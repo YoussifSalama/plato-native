@@ -233,6 +233,40 @@ describe('admin signup', () => {
     expect(s.users).toHaveLength(1);
   });
 
+  it('two super admins: each signs up and resets only with its own key', async () => {
+    const SUPER2 = 'partner@plato.test';
+    const KEY2 = 'q'.repeat(40);
+    liveEnv = {
+      ...env,
+      superAdminEmail: `${SUPER}, ${SUPER2}`,
+      superAdminKey: `${KEY},${KEY2}`,
+    };
+    const s = setup();
+    // the other one's key is refused
+    await expectGeneric(
+      s.auth.signup({ email: SUPER2, password: 'password123', superKey: KEY }),
+    );
+    await s.auth.signup({
+      email: SUPER,
+      password: 'password123',
+      superKey: KEY,
+    });
+    const r = await s.auth.signup({
+      email: SUPER2,
+      password: 'password123',
+      superKey: KEY2,
+    });
+    expect(r.next).toBe('totp_setup');
+    expect(s.users.map((u) => [u.email, u.is_super])).toEqual([
+      [SUPER, true],
+      [SUPER2, true],
+    ]);
+    await expectGeneric(s.auth.superReset({ email: SUPER2, superKey: KEY }));
+    await expect(
+      s.auth.superReset({ email: SUPER2, superKey: KEY2 }),
+    ).resolves.toEqual({ ok: true });
+  });
+
   it('no super admin possible when SUPER_ADMIN_KEY or SUPER_ADMIN_EMAIL is empty: generic 401, empty key never matches', async () => {
     for (const blank of [
       { superAdminKey: '' },

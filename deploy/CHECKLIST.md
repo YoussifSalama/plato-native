@@ -18,11 +18,11 @@ The stack does not start without these values (compose stops with "set ADMIN_DOM
 1. DNS (GoDaddy): add an `A` record for the admin host (for example `admin`, giving `admin.platohiring.com`) pointing to the VPS IP, the same IP as the other records. Keep it under the same parent domain as `API_DOMAIN`, so the admin login cookie is same-site.
 2. In `/opt/plato/.env` on the server, set:
    - `ADMIN_DOMAIN`: the admin host, without `https://` (for example `admin.platohiring.com`).
-   - `SUPER_ADMIN_EMAIL`: the email the owner signs up with as the one super admin.
-   - `SUPER_ADMIN_KEY`: a long random value, for example from `openssl rand -hex 32`. Keep it only in `.env` and a password manager.
+   - `SUPER_ADMIN_EMAIL`: the super admin emails, comma separated (for example `a@x.com,b@y.com`).
+   - `SUPER_ADMIN_KEY`: one long random key per email, in the same order, comma separated (each from `openssl rand -hex 32`). Each super admin gets only their own key. Keep them only in `.env` and a password manager.
    - Remove `ADMIN_REPORT_KEY` if it is still there: the API no longer reads it.
 3. Deploy. Caddy gets the certificate for the new host by itself once DNS points to the VPS.
-4. Open `https://<ADMIN_DOMAIN>/signup`, sign up with `SUPER_ADMIN_EMAIL`, enter the key when asked, and scan the QR code with an authenticator app.
+4. Open `https://<ADMIN_DOMAIN>/signup`, sign up with your email from `SUPER_ADMIN_EMAIL`, enter your own key when asked, and scan the QR code with an authenticator app.
 
 ## One-time steps for the 2026-11-26 work
 

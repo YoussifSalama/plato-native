@@ -15,6 +15,7 @@ import { actionEmail } from '../mail/action-email';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { GRANTABLE_PAGES } from './admin-pages';
+import { superAdmins } from './admin-auth.service';
 import type {
   createInviteSchema,
   createRoleSchema,
@@ -253,7 +254,11 @@ export class AdminManageService {
     invitedBy: string,
   ) {
     const env = this.config.get<IEnvParams>('env');
-    if (env?.superAdminEmail && input.email === env.superAdminEmail)
+    if (
+      superAdmins(env?.superAdminEmail ?? '', '').some(
+        (s) => s.email === input.email,
+      )
+    )
       throw new BadRequestException("The super admin can't be invited.");
     const [role, admin] = await Promise.all([
       this.prisma.adminRole.findUnique({

@@ -34,6 +34,18 @@ const digest = (s: string) => createHash('sha256').update(s).digest();
 export const keyMatches = (given: string | undefined, expected: string) =>
   !!expected && !!given && timingSafeEqual(digest(given), digest(expected));
 
+/**
+ * Super admins from env: SUPER_ADMIN_EMAIL and SUPER_ADMIN_KEY are comma lists,
+ * paired by position (first email ↔ first key). A missing key is '' and never matches.
+ */
+export function superAdmins(emails: string, keys: string) {
+  const ks = keys.split(',').map((k) => k.trim());
+  return emails
+    .split(',')
+    .map((e, i) => ({ email: e.trim().toLowerCase(), key: ks[i] ?? '' }))
+    .filter((s) => s.email);
+}
+
 type AdminWithRole = Prisma.AdminUserGetPayload<{ include: { role: true } }>;
 
 export interface Me {
@@ -87,17 +99,20 @@ export class AdminAuthService {
 
   async signup(input: AdminSignupInput): Promise<SignupResult> {
     const env = this.env();
-    if (env.superEmail && input.email === env.superEmail) {
-      // No SUPER_ADMIN_KEY configured: no super admin can be made, and an
+    const sup = superAdmins(env.superEmail, env.superKey).find(
+      (s) => s.email === input.email,
+    );
+    if (sup) {
+      // No key configured for this email: it can't become a super admin, and an
       // empty key never matches. Same answer, same bcrypt, as any failure.
-      if (!env.superKey) {
+      if (!sup.key) {
         await bcrypt.hash(input.password, SALT_ROUNDS);
         throw genericAuthError();
       }
       if (!input.superKey) return { next: 'super_key' };
-      const keyOk = keyMatches(input.superKey, env.superKey);
-      const taken = await this.prisma.adminUser.findFirst({
-        where: { OR: [{ is_super: true }, { email: input.email }] },
+      const keyOk = keyMatches(input.superKey, sup.key);
+      const taken = await this.prisma.adminUser.findUnique({
+        where: { email: input.email },
         select: { id: true },
       });
       const password_hash = await bcrypt.hash(input.password, SALT_ROUNDS);
@@ -335,8 +350,11 @@ export class AdminAuthService {
   /** Lost phone (or password) of the super admin, proven with SUPER_ADMIN_KEY. */
   async superReset(input: SuperResetInput) {
     const env = this.env();
-    const emailOk = !!env.superEmail && input.email === env.superEmail;
-    const keyOk = keyMatches(input.superKey, env.superKey);
+    const sup = superAdmins(env.superEmail, env.superKey).find(
+      (s) => s.email === input.email,
+    );
+    const emailOk = !!sup;
+    const keyOk = keyMatches(input.superKey, sup?.key ?? '');
     const admin = await this.prisma.adminUser.findUnique({
       where: { email: input.email },
       select: { id: true, is_super: true },

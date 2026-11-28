@@ -50,6 +50,10 @@ const POSITIVE_NUMBERS = [
 
 const set = (env: Env, k: string) =>
   typeof env[k] === 'string' && env[k].trim() !== '';
+const list = (v: unknown) =>
+  String(v)
+    .split(',')
+    .map((s) => s.trim());
 
 export function envProblems(env: Env): string[] {
   const out: string[] = [];
@@ -65,23 +69,36 @@ export function envProblems(env: Env): string[] {
     // A short secret can be guessed offline from any session cookie.
     if (set(env, 'JWT_SECRET') && (env.JWT_SECRET as string).length < 32)
       out.push('JWT_SECRET must be at least 32 characters in production');
-    // It creates the super admin and resets its 2FA: as strong as a signing key.
+    // It creates a super admin and resets its 2FA: as strong as a signing key.
     if (
       set(env, 'SUPER_ADMIN_KEY') &&
-      (env.SUPER_ADMIN_KEY as string).length < 32
+      list(env.SUPER_ADMIN_KEY).some((k) => k.length < 32)
     )
-      out.push('SUPER_ADMIN_KEY must be at least 32 characters in production');
+      out.push(
+        'every SUPER_ADMIN_KEY must be at least 32 characters in production',
+      );
   }
 
   for (const [a, b, what] of PAIRS)
     if (set(env, a) !== set(env, b))
       out.push(`${a} and ${b} go together (${what}): set both or neither`);
 
+  // Comma lists, paired by position: one key per super admin email.
   if (
     set(env, 'SUPER_ADMIN_EMAIL') &&
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.SUPER_ADMIN_EMAIL as string)
+    list(env.SUPER_ADMIN_EMAIL).some(
+      (e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e),
+    )
   )
-    out.push('SUPER_ADMIN_EMAIL must be an email address');
+    out.push('SUPER_ADMIN_EMAIL must be email addresses, comma separated');
+  if (
+    set(env, 'SUPER_ADMIN_EMAIL') &&
+    set(env, 'SUPER_ADMIN_KEY') &&
+    list(env.SUPER_ADMIN_EMAIL).length !== list(env.SUPER_ADMIN_KEY).length
+  )
+    out.push(
+      'SUPER_ADMIN_EMAIL and SUPER_ADMIN_KEY need the same count (one key per email, same order)',
+    );
 
   if (
     set(env, 'MAIL_FROM') &&

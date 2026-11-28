@@ -69,25 +69,32 @@ export class AdminAlertsService implements OnModuleInit, OnModuleDestroy {
       }
       if (!fresh.length) return { sent: 0 };
       const base = (process.env.ADMIN_URL ?? '').replace(/\/+$/, '');
-      const sent = await this.mail.send({
-        to,
-        ...actionEmail({
-          subject:
-            fresh.length === 1
-              ? `Plato: ${fresh[0].title}`
-              : `Plato: ${fresh.length} things need your attention`,
-          name: '',
-          lines: fresh.map(
-            (i) =>
-              `${i.severity === 'high' ? '🔴' : '🟠'} ${i.title}. ${i.detail}`,
-          ),
-          button: 'Open the dashboard',
-          url: base ? `${base}/` : 'https://platohiring.com',
-          footer:
-            'Sent by the Plato admin panel at most once a day per problem. ADMIN_ALERTS=off turns these off.',
-        }),
-        category: 'admin-alerts',
-      });
+      // SUPER_ADMIN_EMAIL is a comma list: every super admin gets the alert.
+      const mail = (addr: string) =>
+        this.mail.send({
+          to: addr,
+          ...actionEmail({
+            subject:
+              fresh.length === 1
+                ? `Plato: ${fresh[0].title}`
+                : `Plato: ${fresh.length} things need your attention`,
+            name: '',
+            lines: fresh.map(
+              (i) =>
+                `${i.severity === 'high' ? '🔴' : '🟠'} ${i.title}. ${i.detail}`,
+            ),
+            button: 'Open the dashboard',
+            url: base ? `${base}/` : 'https://platohiring.com',
+            footer:
+              'Sent by the Plato admin panel at most once a day per problem. ADMIN_ALERTS=off turns these off.',
+          }),
+          category: 'admin-alerts',
+        });
+      const tos = to
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const sent = (await Promise.all(tos.map(mail))).some(Boolean);
       if (!sent) {
         // mail is off or failed: free today's lock so the next pass tries again
         await this.prisma.adminAlert.deleteMany({

@@ -1,12 +1,21 @@
 # Four hostnames from .env: LANDING_DOMAIN (platohiring.com, the static landing), WEB_DOMAIN (the web app), API_DOMAIN (the API),
 # ADMIN_DOMAIN (the admin panel).
 # Caddy fetches and renews the certificates itself.
+
+# Every site is HTTPS only: browsers remember that for a year (HSTS) and never try plain HTTP again.
+(hsts) {
+	header Strict-Transport-Security "max-age=31536000"
+	header -Server
+}
+
 {$WEB_DOMAIN} {
+	import hsts
 	encode gzip
 	reverse_proxy web:3001
 }
 
 {$API_DOMAIN} {
+	import hsts
 	encode gzip
 	# the extension posts screenshots (a few MB) per turn
 	request_body {
@@ -16,11 +25,25 @@
 }
 
 {$ADMIN_DOMAIN} {
+	import hsts
 	encode gzip
+	# The panel runs only its own script and talks only to the API: an injected script or a
+	# hostile page can neither load code, send data elsewhere, nor frame the panel.
+	# style 'unsafe-inline' is for React style attributes (charts, animations), not scripts.
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://{$API_DOMAIN}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		Cross-Origin-Opener-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		X-Robots-Tag "noindex, nofollow"
+	}
 	reverse_proxy admin:80
 }
 
 {$LANDING_DOMAIN} {
+	import hsts
 	encode gzip
 	reverse_proxy landing:80
 }

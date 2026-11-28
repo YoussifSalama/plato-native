@@ -24,7 +24,11 @@ import {
 import { limiter } from './extension-auth.guard';
 import { roleKey } from '../apply/eligibility';
 import { ExtensionPrincipal } from './extension.service';
-import { extensionProvider, policyFor, ProviderPolicy } from './provider-policy';
+import {
+  extensionProvider,
+  policyFor,
+  ProviderPolicy,
+} from './provider-policy';
 import type { StoredReview } from './v3/v3-contract';
 
 const OBJECT_ID = /^[0-9a-f]{24}$/;
@@ -33,7 +37,8 @@ const MAX_BATCH = 50;
 const RETRYABLE = ['FAILED', 'SKIPPED', 'EXPIRED'];
 // ...and with the seeker's explicit "apply again" (owner, 2026-11-18): also one marked as sent. A job Plato is
 // working on right now (EXTENSION_ACTIVE / a live item) is never doubled.
-const retryable = (reapply?: boolean | null) => (reapply ? [...RETRYABLE, 'SUBMITTED'] : RETRYABLE);
+const retryable = (reapply?: boolean | null) =>
+  reapply ? [...RETRYABLE, 'SUBMITTED'] : RETRYABLE;
 const LIVE: ItemState[] = [...PRE_ARMED, 'AWAITING_SUBMIT', 'VERIFY'];
 
 type Detail = Record<string, any>;
@@ -91,7 +96,14 @@ export class ExtensionBatchService {
 
   // `resumes`: the seeker already chose per job on the web's review screen (their own
   // CV, or the resume Plato made and they approved), so the extension won't ask again.
-  async createBatch(jobSeekerId: string, jobIds: string[], searchId?: string, resumes?: Record<string, 'profile' | 'tailored'>, reapply?: boolean, submitMode?: 'auto' | 'review') {
+  async createBatch(
+    jobSeekerId: string,
+    jobIds: string[],
+    searchId?: string,
+    resumes?: Record<string, 'profile' | 'tailored'>,
+    reapply?: boolean,
+    submitMode?: 'auto' | 'review',
+  ) {
     const ids = [...new Set(jobIds)];
     if (
       !ids.length ||
@@ -115,7 +127,8 @@ export class ExtensionBatchService {
       },
       select: { job_id: true },
     });
-    const accepted: { job_id: string; provider: string; reapply?: boolean }[] = [];
+    const accepted: { job_id: string; provider: string; reapply?: boolean }[] =
+      [];
     const rejected: { job_id: string; reason: string }[] = [];
     for (const id of ids) {
       const job = jobs.find((j) => j.id === id);
@@ -130,8 +143,20 @@ export class ExtensionBatchService {
         liveItems.some((i) => i.job_id === id)
       )
         // 'applied': marked as sent, the seeker may ask again with reapply; 'duplicate': Plato is on it now
-        rejected.push({ job_id: id, reason: app?.status === 'SUBMITTED' && !liveItems.some((i) => i.job_id === id) ? 'applied' : 'duplicate' });
-      else accepted.push({ job_id: id, provider: source, ...(app?.status === 'SUBMITTED' && { reapply: true }) });
+        rejected.push({
+          job_id: id,
+          reason:
+            app?.status === 'SUBMITTED' &&
+            !liveItems.some((i) => i.job_id === id)
+              ? 'applied'
+              : 'duplicate',
+        });
+      else
+        accepted.push({
+          job_id: id,
+          provider: source,
+          ...(app?.status === 'SUBMITTED' && { reapply: true }),
+        });
     }
     // Queued from the web means "waiting for the extension": a batch request spends the tag for every job in it,
     // accepted or refused. Clearing only the accepted ones left a refused one (a second, racing request: React's
@@ -142,18 +167,37 @@ export class ExtensionBatchService {
     });
     if (!accepted.length) return { batch_id: null, items: [], rejected };
     // Name the batch after the search it came from (only the seeker's own search).
-    const run = searchId && OBJECT_ID.test(searchId)
-      ? await this.prisma.discoveryRun?.findFirst({ where: { id: searchId, job_seeker_id: jobSeekerId }, select: { id: true, query: true } })
-      : null;
-    const q = (run?.query ?? {}) as { requestedTitles?: string[]; titles?: string[] };
+    const run =
+      searchId && OBJECT_ID.test(searchId)
+        ? await this.prisma.discoveryRun?.findFirst({
+            where: { id: searchId, job_seeker_id: jobSeekerId },
+            select: { id: true, query: true },
+          })
+        : null;
+    const q = (run?.query ?? {}) as {
+      requestedTitles?: string[];
+      titles?: string[];
+    };
     const batch = await this.prisma.applyBatch.create({
-      data: { job_seeker_id: jobSeekerId, ...(submitMode && { submit_mode: submitMode }), ...(run && { search_id: run.id, label: q.requestedTitles?.[0] ?? q.titles?.[0] ?? null }) },
+      data: {
+        job_seeker_id: jobSeekerId,
+        ...(submitMode && { submit_mode: submitMode }),
+        ...(run && {
+          search_id: run.id,
+          label: q.requestedTitles?.[0] ?? q.titles?.[0] ?? null,
+        }),
+      },
     });
     const items: any[] = [];
     for (const a of accepted)
       items.push(
         await this.prisma.applyBatchItem.create({
-          data: { batch_id: batch.id, job_seeker_id: jobSeekerId, ...a, ...(resumes?.[a.job_id] && { resume_choice: resumes[a.job_id] }) },
+          data: {
+            batch_id: batch.id,
+            job_seeker_id: jobSeekerId,
+            ...a,
+            ...(resumes?.[a.job_id] && { resume_choice: resumes[a.job_id] }),
+          },
         }),
       );
     return { batch_id: batch.id, items: items.map(dto), rejected };
@@ -171,13 +215,20 @@ export class ExtensionBatchService {
     });
     const jobs = await this.prisma.job.findMany({
       where: { id: { in: [...new Set(rows.map((r) => r.job_id))] } },
-      select: { id: true, title: true, company: true, url: true, apply_url: true },
+      select: {
+        id: true,
+        title: true,
+        company: true,
+        url: true,
+        apply_url: true,
+      },
     });
     // Which batch (and search) each job came from, so old and new runs are never mixed up on screen.
-    const batches: any[] = (await this.prisma.applyBatch.findMany?.({
-      where: { id: { in: [...new Set(rows.map((r) => r.batch_id))] } },
-      select: { id: true, created_at: true, label: true },
-    })) ?? [];
+    const batches: any[] =
+      (await this.prisma.applyBatch.findMany?.({
+        where: { id: { in: [...new Set(rows.map((r) => r.batch_id))] } },
+        select: { id: true, created_at: true, label: true },
+      })) ?? [];
     return rows.map((r) => {
       const j = jobs.find((x) => x.id === r.job_id);
       const bt = batches.find((x) => x.id === r.batch_id);
@@ -190,9 +241,16 @@ export class ExtensionBatchService {
           r.device_id === p.deviceId ||
           !r.lease_expires_at ||
           r.lease_expires_at < now(),
-        batch: bt ? { label: bt.label ?? null, created_at: bt.created_at } : null,
+        batch: bt
+          ? { label: bt.label ?? null, created_at: bt.created_at }
+          : null,
         job: j
-          ? { title: j.title, company: j.company, url: j.url, apply_url: j.apply_url }
+          ? {
+              title: j.title,
+              company: j.company,
+              url: j.url,
+              apply_url: j.apply_url,
+            }
           : null,
       };
     });
@@ -202,11 +260,27 @@ export class ExtensionBatchService {
    * Where Plato stopped and asked the seeker, kept on the item (newest 20) without changing its
    * state: the run carries on when the seeker answers. Read back by stopReport().
    */
-  async recordStop(p: ExtensionPrincipal, itemId: string, stop: { reason: string; message: string; code?: string; detail?: string; states?: string[] }) {
+  async recordStop(
+    p: ExtensionPrincipal,
+    itemId: string,
+    stop: {
+      reason: string;
+      message: string;
+      code?: string;
+      detail?: string;
+      states?: string[];
+    },
+  ) {
     const item = await this.item(p, itemId);
     const prev = (item.detail ?? {}) as Detail & { stops?: unknown[] };
-    const stops = [...(prev.stops ?? []), { at: new Date().toISOString(), ...stop }].slice(-20);
-    await this.prisma.applyBatchItem.update({ where: { id: item.id }, data: { detail: { ...prev, stops } as object } });
+    const stops = [
+      ...(prev.stops ?? []),
+      { at: new Date().toISOString(), ...stop },
+    ].slice(-20);
+    await this.prisma.applyBatchItem.update({
+      where: { id: item.id },
+      data: { detail: { ...prev, stops } as object },
+    });
   }
 
   /**
@@ -215,17 +289,33 @@ export class ExtensionBatchService {
    */
   async priorApplication(p: ExtensionPrincipal, itemId: string) {
     const item = await this.item(p, itemId);
-    const job = await this.prisma.job.findUnique({ where: { id: item.job_id }, select: { company: true, title: true } });
+    const job = await this.prisma.job.findUnique({
+      where: { id: item.job_id },
+      select: { company: true, title: true },
+    });
     const sent = await this.prisma.jobApplication.findMany({
       where: { job_seeker_id: p.jobSeekerId, status: 'SUBMITTED' },
-      select: { job_id: true, submitted_at: true, updated_at: true, job: { select: { company: true, title: true } } },
+      select: {
+        job_id: true,
+        submitted_at: true,
+        updated_at: true,
+        job: { select: { company: true, title: true } },
+      },
       orderBy: { updated_at: 'desc' },
       take: 500,
     });
     const key = job ? roleKey(job.company, job.title) : null;
-    const hit = sent.find((a) => a.job_id === item.job_id) ?? (key ? sent.find((a) => roleKey(a.job.company, a.job.title) === key) : undefined);
+    const hit =
+      sent.find((a) => a.job_id === item.job_id) ??
+      (key
+        ? sent.find((a) => roleKey(a.job.company, a.job.title) === key)
+        : undefined);
     return hit
-      ? { applied: true, at: (hit.submitted_at ?? hit.updated_at).toISOString(), same_posting: hit.job_id === item.job_id }
+      ? {
+          applied: true,
+          at: (hit.submitted_at ?? hit.updated_at).toISOString(),
+          same_posting: hit.job_id === item.job_id,
+        }
       : { applied: false };
   }
 
@@ -237,14 +327,42 @@ export class ExtensionBatchService {
       orderBy: { updated_at: 'desc' },
       take: 500,
     });
-    const groups = new Map<string, { site: string; reason: string; count: number; examples: { item_id: string; job_id: string; message: string; at: string }[] }>();
+    const groups = new Map<
+      string,
+      {
+        site: string;
+        reason: string;
+        count: number;
+        examples: {
+          item_id: string;
+          job_id: string;
+          message: string;
+          at: string;
+        }[];
+      }
+    >();
     for (const i of items)
-      for (const st of ((i.detail as { stops?: { at: string; reason: string; message: string }[] } | null)?.stops ?? [])) {
+      for (const st of (
+        i.detail as {
+          stops?: { at: string; reason: string; message: string }[];
+        } | null
+      )?.stops ?? []) {
         const site = i.provider ?? 'unknown';
         const key = `${site}|${st.reason}`;
-        const g = groups.get(key) ?? { site, reason: st.reason, count: 0, examples: [] };
+        const g = groups.get(key) ?? {
+          site,
+          reason: st.reason,
+          count: 0,
+          examples: [],
+        };
         g.count++;
-        if (g.examples.length < 5) g.examples.push({ item_id: i.id, job_id: i.job_id, message: st.message, at: st.at });
+        if (g.examples.length < 5)
+          g.examples.push({
+            item_id: i.id,
+            job_id: i.job_id,
+            message: st.message,
+            at: st.at,
+          });
         groups.set(key, g);
       }
     return [...groups.values()].sort((a, b) => b.count - a.count);
@@ -358,7 +476,7 @@ export class ExtensionBatchService {
   }
 
   async heartbeat(p: ExtensionPrincipal, itemId: string, attemptId: string) {
-    if (!limiter.hit(`hb:${itemId}`, 6, 60_000))
+    if (!(await limiter.hit(`hb:${itemId}`, 6, 60_000)))
       throw new HttpException(
         'Too many requests',
         HttpStatus.TOO_MANY_REQUESTS,
@@ -466,14 +584,25 @@ export class ExtensionBatchService {
 
   /** The batch's own Submit mode; null = none chosen at creation (the web made it). v3 holds when this or the setting says review. */
   async submitModeOf(batchId: string): Promise<'auto' | 'review' | null> {
-    const b = await this.prisma.applyBatch.findUnique({ where: { id: batchId }, select: { submit_mode: true } });
-    return b?.submit_mode === 'auto' || b?.submit_mode === 'review' ? b.submit_mode : null;
+    const b = await this.prisma.applyBatch.findUnique({
+      where: { id: batchId },
+      select: { submit_mode: true },
+    });
+    return b?.submit_mode === 'auto' || b?.submit_mode === 'review'
+      ? b.submit_mode
+      : null;
   }
 
   /** The latest review before Submit (v3 SUBMIT_READY), kept on the item; copied to the application on a confirmed submit. */
   async saveReview(itemId: string, review: StoredReview) {
-    const item = await this.prisma.applyBatchItem.findUnique({ where: { id: itemId }, select: { detail: true } });
-    await this.prisma.applyBatchItem.update({ where: { id: itemId }, data: { detail: { ...det(item?.detail), review } as object } });
+    const item = await this.prisma.applyBatchItem.findUnique({
+      where: { id: itemId },
+      select: { detail: true },
+    });
+    await this.prisma.applyBatchItem.update({
+      where: { id: itemId },
+      data: { detail: { ...det(item?.detail), review } as object },
+    });
   }
 
   // ---- web (cookie): release before anything could have been sent --------
@@ -522,9 +651,27 @@ export class ExtensionBatchService {
   async recover(jobSeekerId: string) {
     // A job held by a browser that was unlinked (or whose link expired) can never be finished by it:
     // treat it like a lost lease, so the browser linked now can take it over instead of fighting it.
-    const devices: { id: string; revoked_at: Date | null; expires_at: Date; idle_expires_at: Date }[] =
-      (await this.prisma.extensionDevice?.findMany({ where: { job_seeker_id: jobSeekerId }, select: { id: true, revoked_at: true, expires_at: true, idle_expires_at: true } })) ?? [];
-    const deadIds = devices.filter((d) => d.revoked_at || d.expires_at < now() || d.idle_expires_at < now()).map((d) => d.id);
+    const devices: {
+      id: string;
+      revoked_at: Date | null;
+      expires_at: Date;
+      idle_expires_at: Date;
+    }[] =
+      (await this.prisma.extensionDevice?.findMany({
+        where: { job_seeker_id: jobSeekerId },
+        select: {
+          id: true,
+          revoked_at: true,
+          expires_at: true,
+          idle_expires_at: true,
+        },
+      })) ?? [];
+    const deadIds = devices
+      .filter(
+        (d) =>
+          d.revoked_at || d.expires_at < now() || d.idle_expires_at < now(),
+      )
+      .map((d) => d.id);
     const expired = await this.prisma.applyBatchItem.findMany({
       where: {
         job_seeker_id: jobSeekerId,
@@ -550,7 +697,11 @@ export class ExtensionBatchService {
           }),
         };
         const r = await this.prisma.applyBatchItem.updateMany({
-          where: { id: item.id, state: 'AWAITING_SUBMIT', device_id: item.device_id },
+          where: {
+            id: item.id,
+            state: 'AWAITING_SUBMIT',
+            device_id: item.device_id,
+          },
           data: { state: 'VERIFY', lease_expires_at: null, detail },
         });
         // The seeker has to hear about it even though nobody called us.
@@ -558,7 +709,12 @@ export class ExtensionBatchService {
         continue;
       }
       const r = await this.prisma.applyBatchItem.updateMany({
-        where: { id: item.id, state: st as any, device_id: item.device_id, attempt_id: item.attempt_id },
+        where: {
+          id: item.id,
+          state: st as any,
+          device_id: item.device_id,
+          attempt_id: item.attempt_id,
+        },
         data: {
           state: 'PENDING',
           attempt_id: null,
@@ -673,8 +829,12 @@ export class ExtensionBatchService {
       // Merge into what the application already holds. A screenshotKey without
       // proofCapturedAt is an older attempt's (worker failure shot), not proof
       // of this submit: dropped, the extension uploads its own right after.
-      const prior = (await this.prisma.jobApplication.findFirst({ where, select: { evidence: true } }))
-        ?.evidence as Detail | null | undefined;
+      const prior = (
+        await this.prisma.jobApplication.findFirst({
+          where,
+          select: { evidence: true },
+        })
+      )?.evidence as Detail | null | undefined;
       const { screenshotKey, ...kept } = prior ?? {};
       delete kept.review; // an earlier attempt's list never shows against this one; this item's own goes back below
       await this.prisma.jobApplication.updateMany({
@@ -761,14 +921,24 @@ export class ExtensionBatchService {
       // IN_PROGRESS keeps the row in place; anything else makes the page refetch.
       status: live ? 'IN_PROGRESS' : app.status,
       step,
-      message: last.message ? String(last.message) : `Extension: ${to.toLowerCase().replace(/_/g, ' ')}`,
+      message: last.message
+        ? String(last.message)
+        : `Extension: ${to.toLowerCase().replace(/_/g, ' ')}`,
       attempt: 0,
       at: new Date().toISOString(),
     });
     // No bell for a replay, for VERIFY (markVerify told them), or when the seeker settles a
     // VERIFY themselves ("it was sent" / "it was not"): they just answered it.
-    if (from !== to && from !== 'VERIFY' && step !== 'human_check' && NOTIFY_APPLICATION_STATUSES.includes(app.status))
-      this.notifications.publish(item.job_seeker_id, applicationNotification(app));
+    if (
+      from !== to &&
+      from !== 'VERIFY' &&
+      step !== 'human_check' &&
+      NOTIFY_APPLICATION_STATUSES.includes(app.status)
+    )
+      this.notifications.publish(
+        item.job_seeker_id,
+        applicationNotification(app),
+      );
   }
 }
 

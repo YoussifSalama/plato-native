@@ -15,7 +15,10 @@ import {
 function fakePrisma() {
   const f = fakeDb();
   return {
-    tables: { pairing: f.extensionPairing.rows, device: f.extensionDevice.rows },
+    tables: {
+      pairing: f.extensionPairing.rows,
+      device: f.extensionDevice.rows,
+    },
     prisma: f as any,
   };
 }
@@ -128,12 +131,12 @@ describe('pairing + token lifecycle', () => {
 });
 
 describe('RateLimiter', () => {
-  it('blocks past the limit and resets after the window', () => {
+  it('blocks past the limit and resets after the window', async () => {
     const l = new RateLimiter();
-    for (let i = 0; i < 5; i++) expect(l.hit('k', 5, 1000, 0)).toBe(true);
-    expect(l.hit('k', 5, 1000, 10)).toBe(false);
-    expect(l.hit('other', 5, 1000, 10)).toBe(true);
-    expect(l.hit('k', 5, 1000, 1001)).toBe(true);
+    for (let i = 0; i < 5; i++) expect(await l.hit('k', 5, 1000, 0)).toBe(true);
+    expect(await l.hit('k', 5, 1000, 10)).toBe(false);
+    expect(await l.hit('other', 5, 1000, 10)).toBe(true);
+    expect(await l.hit('k', 5, 1000, 1001)).toBe(true);
   });
 });
 
@@ -163,8 +166,21 @@ describe('CORS per route', () => {
 
 describe('corsFor: several extension origins', () => {
   it('EXTENSION_ORIGIN may list the unpacked build id and the Web Store id; extension routes allow both, the web app none', () => {
-    const o = corsFor({ url: '/extension/v1/me' }, 'https://web', 'chrome-extension://aaaa, chrome-extension://bbbb');
-    expect(o.origin).toEqual(['chrome-extension://aaaa', 'chrome-extension://bbbb']);
-    expect(corsFor({ url: '/jobs' }, 'https://web', 'chrome-extension://aaaa, chrome-extension://bbbb').origin).toBe('https://web');
+    const o = corsFor(
+      { url: '/extension/v1/me' },
+      'https://web',
+      'chrome-extension://aaaa, chrome-extension://bbbb',
+    );
+    expect(o.origin).toEqual([
+      'chrome-extension://aaaa',
+      'chrome-extension://bbbb',
+    ]);
+    expect(
+      corsFor(
+        { url: '/jobs' },
+        'https://web',
+        'chrome-extension://aaaa, chrome-extension://bbbb',
+      ).origin,
+    ).toBe('https://web');
   });
 });

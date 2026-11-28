@@ -462,7 +462,7 @@ describe('admin TOTP and sessions', () => {
     for (let i = 0; i < 5; i++)
       await expectGeneric(s.auth.totpVerify(claims, wrong));
     await expectGeneric(s.auth.totpVerify(claims, right));
-    adminTotpLimiter.reset(`pending:${claims.jti}`);
+    await adminTotpLimiter.reset(`pending:${claims.jti}`);
   });
 
   it('a code works once (no replay on a second login)', async () => {

@@ -31,7 +31,7 @@ export class ActivityController {
   @Post()
   @HttpCode(204)
   async beat(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    if (!activityLimiter.hit(`user:${req.userId}`, 12, 60_000))
+    if (!(await activityLimiter.hit(`user:${req.userId}`, 12, 60_000)))
       throw new HttpException(
         'Too many requests',
         HttpStatus.TOO_MANY_REQUESTS,

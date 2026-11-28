@@ -186,7 +186,7 @@ and every existing session is refused (`403 { code: "BLOCKED", message: "Your ac
 | POST | `/admin/users/:id/unblock` | user row |
 | POST | `/admin/users/:id/verify-email` | user row |
 | POST | `/admin/users/:id/logout-all` | `{ ok }` |
-| GET | `/admin/rate-limits?q` | `[{ limiter, key, hits, resetAt }]` — current in-memory limits (IP / user / email keys). **Super admin only** (page `admin`): it holds the panel's own sign-in limits |
+| GET | `/admin/rate-limits?q` | `[{ limiter, key, hits, resetAt }]` — current limits (IP / user / email keys, shared by every API instance). **Super admin only** (page `admin`): it holds the panel's own sign-in limits |
 | DELETE | `/admin/rate-limits?limiter&key` | `{ ok }` — super admin only |
 | POST | `/admin/users/:id/clear-rate-limits` | `{ cleared: n }` — every limiter key tied to that user, email or last IPs |
 

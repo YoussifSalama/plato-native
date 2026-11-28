@@ -88,7 +88,7 @@ export class GuestController {
     @UploadedFile() file: Express.Multer.File | undefined,
   ) {
     // Bursts from one address, before any AI runs (the daily limits are counted in the database).
-    if (!authLimiter.hit(`guest-cv-ip:${req.ip}`, 6, 10 * 60_000))
+    if (!(await authLimiter.hit(`guest-cv-ip:${req.ip}`, 6, 10 * 60_000)))
       throw new HttpException(
         'Too many uploads. Wait a few minutes.',
         HttpStatus.TOO_MANY_REQUESTS,

@@ -577,7 +577,7 @@ export class AdminUsersService {
       20,
     );
     return {
-      cleared: clearRateLimitsFor([
+      cleared: await clearRateLimitsFor([
         u.id,
         u.email,
         ...(sid ? [sid] : []),

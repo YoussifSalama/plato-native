@@ -48,10 +48,10 @@ const parse = <T>(schema: ZodType<T>, body: unknown): T => {
 };
 
 // Password guessing and mass sign-ups: per account (works behind any proxy)
-// and, more loosely, per address. In memory, per process, like the extension's.
+// and, more loosely, per address. Shared by every API instance (rate_limits in Mongo).
 export const authLimiter = new RateLimiter('auth');
-function allow(key: string, limit: number, windowMs: number) {
-  if (!authLimiter.hit(key, limit, windowMs))
+async function allow(key: string, limit: number, windowMs: number) {
+  if (!(await authLimiter.hit(key, limit, windowMs)))
     throw new HttpException(
       'Too many attempts. Wait a few minutes and try again.',
       HttpStatus.TOO_MANY_REQUESTS,
@@ -97,7 +97,7 @@ export class AuthController {
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
   ) {
-    allow(`signup-ip:${req.ip}`, 10, 10 * MINUTE);
+    await allow(`signup-ip:${req.ip}`, 10, 10 * MINUTE);
     const { token, user } = await this.authService.signup(
       parse(signupSchema, body),
     );
@@ -113,16 +113,16 @@ export class AuthController {
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
   ) {
-    allow(`login-ip:${req.ip}`, 30, MINUTE);
+    await allow(`login-ip:${req.ip}`, 30, MINUTE);
     const input = parse(loginSchema, body);
     // Strict per account and address, so guessing from one place stops; loose per account
     // from anywhere, so a stranger who knows the email can't lock its owner out.
     const strict = `login:${input.email}:${req.ip}`;
-    allow(strict, 10, 15 * MINUTE);
-    allow(`login:${input.email}`, 100, 15 * MINUTE);
+    await allow(strict, 10, 15 * MINUTE);
+    await allow(`login:${input.email}`, 100, 15 * MINUTE);
 
     const { token, user } = await this.authService.login(input);
-    authLimiter.reset(strict);
+    await authLimiter.reset(strict);
     this.setAccessTokenCookie(res, token);
     return user;
   }
@@ -183,8 +183,8 @@ export class AuthController {
   /** Sends a link to the new address; the email changes when it is opened (POST /auth/verify-email). */
   @UseGuards(JwtAuthGuard)
   @Post('change-email')
-  changeEmail(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    allow(`change-email:${req.userId}`, 5, 60 * MINUTE);
+  async changeEmail(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    await allow(`change-email:${req.userId}`, 5, 60 * MINUTE);
     const { email, password } = parse(changeEmailSchema, body);
     return this.account.requestEmailChange(req.userId, email, password);
   }
@@ -197,7 +197,7 @@ export class AuthController {
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
   ) {
-    allow(`change-password:${req.userId}`, 10, 15 * MINUTE);
+    await allow(`change-password:${req.userId}`, 10, 15 * MINUTE);
     const { current, next } = parse(changePasswordSchema, body);
     await this.account.changePassword(req.userId, current, next);
     this.setAccessTokenCookie(
@@ -214,7 +214,7 @@ export class AuthController {
     @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response,
   ) {
-    allow(`export:${req.userId}`, 5, 60 * MINUTE);
+    await allow(`export:${req.userId}`, 5, 60 * MINUTE);
     const data = await this.account.exportData(req.userId);
     // Each document's file, read through the API with this session.
     const api = `${req.protocol}://${req.get('host')}`;
@@ -240,7 +240,7 @@ export class AuthController {
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
   ) {
-    allow(`delete:${req.userId}`, 5, 15 * MINUTE);
+    await allow(`delete:${req.userId}`, 5, 15 * MINUTE);
     const { password } = parse(passwordConfirmSchema, body);
     await this.account.deleteAccount(req.userId, password);
     this.clearCookie(res);
@@ -249,12 +249,12 @@ export class AuthController {
 
   /** Emails a reset link if the address has an account; the answer is the same, and as fast, either way. */
   @Post('forgot-password')
-  forgotPassword(@Req() req: Request, @Body() body: unknown) {
-    allow(`forgot-ip:${req.ip}`, 10, 15 * MINUTE);
+  async forgotPassword(@Req() req: Request, @Body() body: unknown) {
+    await allow(`forgot-ip:${req.ip}`, 10, 15 * MINUTE);
     const { email } = parse(forgotSchema, body);
     // Strict per address and IP; loose per address, so a stranger can't use up its owner's links.
-    allow(`forgot:${email}:${req.ip}`, 3, 60 * MINUTE);
-    allow(`forgot:${email}`, 10, 60 * MINUTE);
+    await allow(`forgot:${email}:${req.ip}`, 3, 60 * MINUTE);
+    await allow(`forgot:${email}`, 10, 60 * MINUTE);
     // Not awaited: the lookup and the email would make a known address answer slower.
     void this.account.forgotPassword(email).catch(() => undefined);
     return { ok: true };
@@ -263,14 +263,14 @@ export class AuthController {
   /** Sets a new password from the emailed link and signs out every other session. */
   @Post('reset-password')
   async resetPassword(@Req() req: Request, @Body() body: unknown) {
-    allow(`reset-ip:${req.ip}`, 20, 15 * MINUTE);
+    await allow(`reset-ip:${req.ip}`, 20, 15 * MINUTE);
     const { token, password } = parse(resetSchema, body);
     return this.account.resetPassword(token, password);
   }
 
   @Post('verify-email')
   async verifyEmail(@Req() req: Request, @Body() body: unknown) {
-    allow(`verify-ip:${req.ip}`, 20, 15 * MINUTE);
+    await allow(`verify-ip:${req.ip}`, 20, 15 * MINUTE);
     const parsed = tokenSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Invalid link');
     return this.account.verifyEmail(parsed.data.token);
@@ -278,8 +278,8 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Post('resend-verification')
-  resendVerification(@Req() req: AuthenticatedRequest) {
-    allow(`resend:${req.userId}`, 3, 60 * MINUTE);
+  async resendVerification(@Req() req: AuthenticatedRequest) {
+    await allow(`resend:${req.userId}`, 3, 60 * MINUTE);
     return this.account.sendVerification(req.userId);
   }
 }

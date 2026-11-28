@@ -12,7 +12,11 @@ import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 import { ExtensionPrincipal, ExtensionService } from './extension.service';
 import { ExtensionScope, RateLimiter } from './extension-token';
-import { blockedError, sessionState, userOfSeeker } from '../auth/session-state';
+import {
+  blockedError,
+  sessionState,
+  userOfSeeker,
+} from '../auth/session-state';
 
 export interface ExtensionRequest extends Request {
   extension: ExtensionPrincipal;
@@ -29,9 +33,14 @@ export const ExtensionPublic = () => SetMetadata(EXTENSION_PUBLIC_KEY, true);
 
 /** The one origin allowed to use extension routes. Unset = everything denied. */
 /** The extension origins the API trusts: EXTENSION_ORIGIN, one or several (comma-separated: the unpacked dev build's id and the Web Store's id). */
-export const extensionOrigins = (): string[] => (process.env.EXTENSION_ORIGIN ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+export const extensionOrigins = (): string[] =>
+  (process.env.EXTENSION_ORIGIN ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 export const extensionOrigin = () => extensionOrigins()[0] ?? null;
-export const isExtensionOrigin = (origin: string | undefined) => !!origin && extensionOrigins().includes(origin);
+export const isExtensionOrigin = (origin: string | undefined) =>
+  !!origin && extensionOrigins().includes(origin);
 
 export const TOKEN_LIMIT = { limit: 120, windowMs: 60_000 };
 export const limiter = new RateLimiter('extension');
@@ -70,11 +79,11 @@ export class ExtensionAuthGuard implements CanActivate {
     if (userId && (await sessionState(userId))?.blocked) throw blockedError();
 
     if (
-      !limiter.hit(
+      !(await limiter.hit(
         `tok:${principal.deviceId}`,
         TOKEN_LIMIT.limit,
         TOKEN_LIMIT.windowMs,
-      )
+      ))
     )
       throw new HttpException(
         'Too many requests',

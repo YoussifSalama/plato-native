@@ -32,13 +32,29 @@ import { ExtensionBatchService } from './batch.service';
 import { TRANSITION_TARGETS } from './batch-state';
 import { CandidateService } from './candidate.service';
 import { ExtensionService } from './extension.service';
-import { autoSubmitProviders, enabledMatches, PROVIDER_POLICY } from './provider-policy';
-import { AnswersService, answersSchema, decideBodySchema, rememberSchema } from './answers.service';
+import {
+  autoSubmitProviders,
+  enabledMatches,
+  PROVIDER_POLICY,
+} from './provider-policy';
+import {
+  AnswersService,
+  answersSchema,
+  decideBodySchema,
+  rememberSchema,
+} from './answers.service';
 import { ResumeFileService, resumeChoiceSchema } from './resume-file.service';
 import { extensionProgress } from './progress';
 import { dropSchema, QueueService } from './queue.service';
-import { ExtensionSettingsService, settingsPatchSchema, siteAccountSchema } from './settings';
-import { OrchestratorService, orchestratorSchema } from './orchestrator.service';
+import {
+  ExtensionSettingsService,
+  settingsPatchSchema,
+  siteAccountSchema,
+} from './settings';
+import {
+  OrchestratorService,
+  orchestratorSchema,
+} from './orchestrator.service';
 import { jobsQuerySchema, SearchesService } from './searches.service';
 import { ProofService, proofSchema } from './proof.service';
 import { ErrorLogService } from '../error-log/error-log.service';
@@ -69,7 +85,7 @@ export class ExtensionWebController {
   @Post('pairing/start')
   async start(@Req() req: AuthenticatedRequest) {
     const id = await this.seekerId(req);
-    if (!limiter.hit(`start:${id}`, 5, MINUTE)) throw tooMany();
+    if (!(await limiter.hit(`start:${id}`, 5, MINUTE))) throw tooMany();
     return this.extension.startPairing(id);
   }
 
@@ -157,7 +173,16 @@ export class ExtensionWebController {
 
 const featuredSchema = z.object({ featured: z.boolean() });
 // code: the error code the panel shows the seeker (PL-XXXXXX); detail: the raw error behind the stop, for us only
-const stopSchema = z.object({ reason: z.string().min(1).max(60), message: z.string().max(300), code: z.string().regex(/^PL-[A-Z2-9]{6}$/).optional(), detail: z.string().max(2000).optional(), states: z.array(z.string().max(300)).max(5).optional() }); // states: the last pages the run saw ("LOGIN https://…"), newest last
+const stopSchema = z.object({
+  reason: z.string().min(1).max(60),
+  message: z.string().max(300),
+  code: z
+    .string()
+    .regex(/^PL-[A-Z2-9]{6}$/)
+    .optional(),
+  detail: z.string().max(2000).optional(),
+  states: z.array(z.string().max(300)).max(5).optional(),
+}); // states: the last pages the run saw ("LOGIN https://…"), newest last
 // An error the extension hit on its side (a script error, a page it could not read), for the admin Logs page.
 const clientErrorSchema = z.object({
   message: z.string().trim().min(1).max(2000),
@@ -183,7 +208,10 @@ const consentSchema = z
 
 const batchSchema = z.object({
   jobIds: z.array(z.string()).min(1).max(50),
-  searchId: z.string().regex(/^[0-9a-f]{24}$/).optional(),
+  searchId: z
+    .string()
+    .regex(/^[0-9a-f]{24}$/)
+    .optional(),
   // Per job, from the web's review screen: 'profile' = their own CV, 'tailored' = the approved one.
   resumes: z.record(z.string(), z.enum(['profile', 'tailored'])).optional(),
   // The seeker confirmed "apply again" for jobs Plato already marked as sent.
@@ -230,8 +258,8 @@ export class ExtensionPairingController {
     // Wrong guesses are throttled per caller and, as a breaker, across all callers.
     const ip = req.ip ?? 'unknown';
     if (
-      !limiter.hit(`xchg:${ip}`, 5, MINUTE) ||
-      limiter.count('xchg-fail') >= 50
+      !(await limiter.hit(`xchg:${ip}`, 5, MINUTE)) ||
+      (await limiter.count('xchg-fail')) >= 50
     )
       throw tooMany();
     const parsed = exchangeSchema.safeParse(body);
@@ -244,7 +272,7 @@ export class ExtensionPairingController {
       );
     } catch (e) {
       if (e instanceof HttpException && e.getStatus() === 401)
-        limiter.hit('xchg-fail', Infinity, 10 * MINUTE);
+        await limiter.hit('xchg-fail', Infinity, 10 * MINUTE);
       throw e;
     }
   }
@@ -281,7 +309,11 @@ export class ExtensionApiController {
 
   @Get('searches/:id/jobs')
   @ExtensionScopes('apply:read')
-  searchJobs(@Req() req: ExtensionRequest, @Param('id') id: string, @Query() query: unknown) {
+  searchJobs(
+    @Req() req: ExtensionRequest,
+    @Param('id') id: string,
+    @Query() query: unknown,
+  ) {
     const q = jobsQuerySchema.safeParse(query);
     if (!q.success) throw new BadRequestException('Invalid filters');
     return this.searches.jobs(req.extension.jobSeekerId, id, q.data);
@@ -293,7 +325,14 @@ export class ExtensionApiController {
   createBatch(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = batchSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    return this.batches.createBatch(req.extension.jobSeekerId, p.data.jobIds, p.data.searchId, undefined, p.data.reapply, p.data.submitMode);
+    return this.batches.createBatch(
+      req.extension.jobSeekerId,
+      p.data.jobIds,
+      p.data.searchId,
+      undefined,
+      p.data.reapply,
+      p.data.submitMode,
+    );
   }
 
   // Audit log of the tab-opening consent, a decline carries the seeker's reason.
@@ -312,28 +351,40 @@ export class ExtensionApiController {
   async orchestrate(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = orchestratorSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!limiter.hit(`orch:${req.extension.deviceId}`, 20, MINUTE)) throw tooMany();
+    if (!(await limiter.hit(`orch:${req.extension.deviceId}`, 20, MINUTE)))
+      throw tooMany();
     return this.orchestrator.turn(req.extension, p.data);
   }
 
   // The whole page in one AI call: page type, every field's value, what is missing, the next move.
   @Post('items/:id/decide')
   @ExtensionScopes('apply:write')
-  async decide(@Req() req: ExtensionRequest, @Param('id') id: string, @Body() body: unknown) {
+  async decide(
+    @Req() req: ExtensionRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
     const p = decideBodySchema.safeParse(body);
     if (!p.success) {
       // Audit: which part of the page snapshot the schema refused (the extension only shows "Invalid request").
-      this.log.warn(`decide ${id} rejected: ${JSON.stringify(p.error.issues.slice(0, 5))}`);
+      this.log.warn(
+        `decide ${id} rejected: ${JSON.stringify(p.error.issues.slice(0, 5))}`,
+      );
       throw new BadRequestException('Invalid request');
     }
-    if (!limiter.hit(`decide:${req.extension.deviceId}`, 60, MINUTE)) throw tooMany();
+    if (!(await limiter.hit(`decide:${req.extension.deviceId}`, 60, MINUTE)))
+      throw tooMany();
     return this.answersSvc.decide(req.extension, id, p.data);
   }
 
   // Which resume this application uploads (asked once per application, kept on the item).
   @Post('items/:id/resume')
   @ExtensionScopes('apply:write')
-  async resumeChoice(@Req() req: ExtensionRequest, @Param('id') id: string, @Body() body: unknown) {
+  async resumeChoice(
+    @Req() req: ExtensionRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
     const p = resumeChoiceSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
     return this.resumeFiles.choose(req.extension, id, p.data.choice);
@@ -349,8 +400,9 @@ export class ExtensionApiController {
   // The chosen resume's bytes, for the page's upload field.
   @Get('items/:id/file')
   @ExtensionScopes('apply:read')
-  resumeFile(@Req() req: ExtensionRequest, @Param('id') id: string) {
-    if (!limiter.hit(`file:${req.extension.deviceId}`, 20, MINUTE)) throw tooMany();
+  async resumeFile(@Req() req: ExtensionRequest, @Param('id') id: string) {
+    if (!(await limiter.hit(`file:${req.extension.deviceId}`, 20, MINUTE)))
+      throw tooMany();
     return this.resumeFiles.file(req.extension, id);
   }
 
@@ -360,17 +412,23 @@ export class ExtensionApiController {
   async remember(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = rememberSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!limiter.hit(`remember:${req.extension.deviceId}`, 60, MINUTE)) throw tooMany();
+    if (!(await limiter.hit(`remember:${req.extension.deviceId}`, 60, MINUTE)))
+      throw tooMany();
     return this.answersSvc.remember(req.extension, p.data.entries);
   }
 
   // The run stopped for the seeker: keep why (state is unchanged), for the stop report.
   @Post('items/:id/stops')
   @ExtensionScopes('apply:write')
-  async stop(@Req() req: ExtensionRequest, @Param('id') id: string, @Body() body: unknown) {
+  async stop(
+    @Req() req: ExtensionRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
     const p = stopSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!limiter.hit(`stop:${req.extension.deviceId}`, 60, MINUTE)) throw tooMany();
+    if (!(await limiter.hit(`stop:${req.extension.deviceId}`, 60, MINUTE)))
+      throw tooMany();
     await this.batches.recordStop(req.extension, id, p.data);
     return { ok: true };
   }
@@ -385,7 +443,8 @@ export class ExtensionApiController {
   ) {
     const p = answersSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!limiter.hit(`ans:${req.extension.deviceId}`, 40, MINUTE)) throw tooMany();
+    if (!(await limiter.hit(`ans:${req.extension.deviceId}`, 40, MINUTE)))
+      throw tooMany();
     return this.answersSvc.draft(req.extension, id, p.data);
   }
 
@@ -402,18 +461,24 @@ export class ExtensionApiController {
     const p = settingsPatchSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
     // the seeker's consent comes from their own web session, never from an extension token
-    if (p.data.createAccounts !== undefined) throw new ForbiddenException('Change this setting on the Plato website');
+    if (p.data.createAccounts !== undefined)
+      throw new ForbiddenException('Change this setting on the Plato website');
     return this.settings.put(req.extension.jobSeekerId, p.data);
   }
 
   // The extension made a job-site account: only its reference (the password stays in that browser).
   @Post('site-accounts')
   @ExtensionScopes('apply:write')
-  addSiteAccount(@Req() req: ExtensionRequest, @Body() body: unknown) {
+  async addSiteAccount(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = siteAccountSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!limiter.hit(`acct:${req.extension.deviceId}`, 20, MINUTE)) throw tooMany();
-    return this.settings.addSiteAccount(req.extension.jobSeekerId, req.extension.deviceId, p.data);
+    if (!(await limiter.hit(`acct:${req.extension.deviceId}`, 20, MINUTE)))
+      throw tooMany();
+    return this.settings.addSiteAccount(
+      req.extension.jobSeekerId,
+      req.extension.deviceId,
+      p.data,
+    );
   }
 
   // The waiting queue with company and match %, and narrowing it (min match, skip companies, by id).
@@ -479,10 +544,15 @@ export class ExtensionApiController {
   // Only for an item this device just submitted (within 15 minutes); a re-upload replaces it.
   @Post('items/:id/proof')
   @ExtensionScopes('apply:write')
-  async proof(@Req() req: ExtensionRequest, @Param('id') id: string, @Body() body: unknown) {
+  async proof(
+    @Req() req: ExtensionRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
     const p = proofSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!limiter.hit(`proof:${req.extension.deviceId}`, 20, MINUTE)) throw tooMany();
+    if (!(await limiter.hit(`proof:${req.extension.deviceId}`, 20, MINUTE)))
+      throw tooMany();
     return this.proofs.save(req.extension, id, p.data);
   }
 
@@ -497,10 +567,11 @@ export class ExtensionApiController {
   // The extension reports an error of its own; stored for the admin Logs page (platform extension, source client).
   @Post('errors')
   @ExtensionScopes()
-  clientError(@Req() req: ExtensionRequest, @Body() body: unknown) {
+  async clientError(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = clientErrorSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!limiter.hit(`err:${req.extension.deviceId}`, 30, MINUTE)) throw tooMany();
+    if (!(await limiter.hit(`err:${req.extension.deviceId}`, 30, MINUTE)))
+      throw tooMany();
     this.errorLog.client(req, req.extension.jobSeekerId, p.data);
     return { ok: true };
   }

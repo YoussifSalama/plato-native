@@ -271,11 +271,11 @@ export class AdminAuthService {
   async totpVerify(claims: AdminPendingClaims, code: string) {
     // Five codes per half-way login, then it is dead.
     if (
-      !adminTotpLimiter.hit(
+      !(await adminTotpLimiter.hit(
         `pending:${claims.jti}`,
         MAX_CODES_PER_PENDING,
         ADMIN_PENDING_MS,
-      )
+      ))
     )
       throw genericAuthError();
     const admin = await this.pendingAdmin(claims);

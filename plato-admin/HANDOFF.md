@@ -99,7 +99,9 @@ spec moved off the old key, account-data spec now includes `errorLog`).
 - Daily cost rollup: `usage_daily` + `UsageRollupService`; `usageGroups` reads it for finished days. Checked live:
   same total and event count as the raw events.
 - Several API instances: used TOTP steps in the DB (`totp_last_step`), plans catalog reloads every minute.
-  Still per process: the rate limiters (a shared store means Redis in front of every request) and the 60 s read cache.
+  Rate limiters count in Mongo (`rate_limits`, one atomic update per hit, TTL index on `reset`), shared by every
+  instance; if the database is unreachable they fall back to memory so requests still work. `RATE_LIMIT_STORE=memory`
+  keeps them in memory. Still per process: the 60 s read cache (only staleness).
 
 ## UX review fixes (2026-11-28, final)
 
@@ -119,8 +121,7 @@ mocked API, every page on laptop + phone) in CI's new `admin` job. CI itself is 
 2. Pages were walked with an empty DB (one test seeker): usage, plans calculator and credits have not been seen
    with real numbers yet.
 3. Known and accepted (owner rules or ponytails): typing the super admin's email at signup reveals it is the super
-   email (asks for the key); admin logout only clears the cookie (the 12 h token stays valid if copied); rate
-   limits and used TOTP steps are per process.
+   email (asks for the key).
 4. Later, not started: jobs/discovery, auto-apply report, content.
 
 ## Constraints

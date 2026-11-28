@@ -3,10 +3,24 @@ jest.mock('@nestjs/jwt', () => {
   // @nestjs/jwt is ESM-only and jest can't load it; a signed-by-JSON stand-in
   // is enough to exercise JwtAuthGuard's cookie path.
   class JwtService {
-    sign(p: object) { return Buffer.from(JSON.stringify(p)).toString('base64url'); }
-    async verifyAsync(t: string) { return JSON.parse(Buffer.from(t, 'base64url').toString()); }
+    sign(p: object) {
+      return Buffer.from(JSON.stringify(p)).toString('base64url');
+    }
+    async verifyAsync(t: string) {
+      return JSON.parse(Buffer.from(t, 'base64url').toString());
+    }
   }
-  return { JwtService, JwtModule: { register: () => ({ module: class {}, providers: [JwtService], exports: [JwtService], global: true }) } };
+  return {
+    JwtService,
+    JwtModule: {
+      register: () => ({
+        module: class {},
+        providers: [JwtService],
+        exports: [JwtService],
+        global: true,
+      }),
+    },
+  };
 });
 import { Controller, Get, INestApplication, UseGuards } from '@nestjs/common';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -56,10 +70,14 @@ describe('route protection over HTTP', () => {
       t === GOOD
         ? { deviceId: 'd1', jobSeekerId: 'js1', scopes: ['apply:read'] }
         : t === WRITER
-          ? { deviceId: 'd3', jobSeekerId: 'js1', scopes: ['apply:read', 'apply:write'] }
-        : t === NOSCOPE
-          ? { deviceId: 'd2', jobSeekerId: 'js1', scopes: [] }
-          : null,
+          ? {
+              deviceId: 'd3',
+              jobSeekerId: 'js1',
+              scopes: ['apply:read', 'apply:write'],
+            }
+          : t === NOSCOPE
+            ? { deviceId: 'd2', jobSeekerId: 'js1', scopes: [] }
+            : null,
     ),
     startPairing: jest.fn(async () => ({ code: 'ABCD-EFGH' })),
     listDevices: jest.fn(async () => []),
@@ -75,7 +93,11 @@ describe('route protection over HTTP', () => {
   };
 
   const batches = {
-    createBatch: jest.fn(async () => ({ batch_id: 'b1', items: [], rejected: [] })),
+    createBatch: jest.fn(async () => ({
+      batch_id: 'b1',
+      items: [],
+      rejected: [],
+    })),
     release: jest.fn(async () => ({ released: true })),
     list: jest.fn(async () => []),
     claim: jest.fn(async () => ({ id: 'i1' })),
@@ -109,7 +131,10 @@ describe('route protection over HTTP', () => {
         { provide: ResumeFileService, useValue: {} },
         { provide: ProofService, useValue: {} },
         { provide: ErrorLogService, useValue: { client: jest.fn() } },
-        { provide: OrchestratorService, useValue: { turn: async () => ({ reply: 'ok', events: [] }) } },
+        {
+          provide: OrchestratorService,
+          useValue: { turn: async () => ({ reply: 'ok', events: [] }) },
+        },
         {
           provide: JobSeekerService,
           useValue: { getByUserId: async () => ({ id: 'js1' }) },
@@ -172,7 +197,10 @@ describe('route protection over HTTP', () => {
       .expect(200);
     delete process.env.EXTENSION_ORIGIN;
     await http().get('/extension/v1/me').set(bearer()).expect(403);
-    await http().get('/extension/v1/me').set({ Authorization: `Bearer ${GOOD}` }).expect(403);
+    await http()
+      .get('/extension/v1/me')
+      .set({ Authorization: `Bearer ${GOOD}` })
+      .expect(403);
     process.env.EXTENSION_ORIGIN = ORIGIN;
   });
 
@@ -244,7 +272,8 @@ describe('route protection over HTTP', () => {
   });
 
   it('exchange: global failure breaker blocks everyone after 50 wrong codes', async () => {
-    for (let i = 0; i < 50; i++) limiter.hit('xchg-fail', Infinity, 600_000);
+    for (let i = 0; i < 50; i++)
+      await limiter.hit('xchg-fail', Infinity, 600_000);
     await http()
       .post('/extension/pairing/exchange')
       .set('Origin', ORIGIN)
@@ -269,37 +298,74 @@ describe('route protection over HTTP', () => {
         ['post', `/extension/v1/items/${ID}/transition`, body],
       ] as const) {
         await (http() as any)[m](url).set(bearer()).send(b).expect(403);
-        await (http() as any)[m](url).set('Cookie', cookie()).set('Origin', ORIGIN).send(b).expect(401);
+        await (http() as any)
+          [m](url)
+          .set('Cookie', cookie())
+          .set('Origin', ORIGIN)
+          .send(b)
+          .expect(401);
         await (http() as any)[m](url).set(write()).send(b).expect(201);
       }
       await http().get('/extension/v1/batches').set(bearer()).expect(200);
     });
 
     it('validate the transition body strictly', async () => {
-      const t = (b: object) => http().post(`/extension/v1/items/${ID}/transition`).set(write()).send(b);
+      const t = (b: object) =>
+        http()
+          .post(`/extension/v1/items/${ID}/transition`)
+          .set(write())
+          .send(b);
       await t({ ...body, to: 'CLAIMED' }).expect(400);
       await t({ ...body, to: 'PENDING' }).expect(400);
       await t({ ...body, seq: 0 }).expect(400);
       await t({ ...body, detail: { failure_kind: 'Bad Kind!' } }).expect(400);
       await t({ ...body, detail: { cookie: 'x' } }).expect(400);
       await t({ ...body, detail: { marker: 'x'.repeat(201) } }).expect(400);
-      await t({ ...body, detail: { failure_kind: 'blocked_by_site' } }).expect(201);
+      await t({ ...body, detail: { failure_kind: 'blocked_by_site' } }).expect(
+        201,
+      );
     });
 
     it('candidate: only through assertWorking', async () => {
-      await http().get(`/extension/v1/items/${ID}/candidate`).set(bearer()).expect(200);
+      await http()
+        .get(`/extension/v1/items/${ID}/candidate`)
+        .set(bearer())
+        .expect(200);
       expect(batches.assertWorking).toHaveBeenCalled();
       const { ConflictException } = await import('@nestjs/common');
-      batches.assertWorking.mockRejectedValueOnce(new ConflictException('Not the active attempt') as never);
-      await http().get(`/extension/v1/items/${ID}/candidate`).set(bearer()).expect(409);
+      batches.assertWorking.mockRejectedValueOnce(
+        new ConflictException('Not the active attempt') as never,
+      );
+      await http()
+        .get(`/extension/v1/items/${ID}/candidate`)
+        .set(bearer())
+        .expect(409);
     });
 
     it('creating a batch and releasing are web-only (cookie), never the token', async () => {
-      await http().post('/extension/apply-batches').set(bearer()).send({ jobIds: [ID] }).expect(401);
-      await http().post(`/extension/items/${ID}/release`).set(bearer()).expect(401);
-      await http().post('/extension/apply-batches').set('Cookie', cookie()).send({ jobIds: [ID] }).expect(201);
-      await http().post('/extension/apply-batches').set('Cookie', cookie()).send({ jobIds: [] }).expect(400);
-      await http().post(`/extension/items/${ID}/release`).set('Cookie', cookie()).expect(201);
+      await http()
+        .post('/extension/apply-batches')
+        .set(bearer())
+        .send({ jobIds: [ID] })
+        .expect(401);
+      await http()
+        .post(`/extension/items/${ID}/release`)
+        .set(bearer())
+        .expect(401);
+      await http()
+        .post('/extension/apply-batches')
+        .set('Cookie', cookie())
+        .send({ jobIds: [ID] })
+        .expect(201);
+      await http()
+        .post('/extension/apply-batches')
+        .set('Cookie', cookie())
+        .send({ jobIds: [] })
+        .expect(400);
+      await http()
+        .post(`/extension/items/${ID}/release`)
+        .set('Cookie', cookie())
+        .expect(201);
     });
   });
 });

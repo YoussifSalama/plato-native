@@ -32,8 +32,35 @@ export const IDLE_TTL_MS = 14 * 86_400_000;
 // Every limiter registers itself by name, so the admin panel can list and clear keys.
 export const rateLimiters = new Map<string, RateLimiter>();
 
-// ponytail: in-memory fixed window, per process. Move to a shared store if
-// the API runs on more than one instance (the admin view then sees one process too).
+export type LimitEntry = { key: string; hits: number; resetAt: Date };
+
+/**
+ * Where the counters live when the API runs: shared by every API process (Mongo), so a
+ * limit holds however many instances run. Without one (unit tests), each limiter counts
+ * in memory.
+ */
+export interface RateLimitStore {
+  hit(limiter: string, key: string, windowMs: number): Promise<number>;
+  count(limiter: string, key: string): Promise<number>;
+  reset(limiter: string, keys: string[]): Promise<void>;
+  entries(limiter?: string): Promise<(LimitEntry & { limiter: string })[]>;
+}
+
+let store: RateLimitStore | null = null;
+let onStoreError: (e: unknown) => void = () => {};
+/** Set at boot by RateLimitStoreService; null puts every limiter back in memory. */
+export function useRateLimitStore(
+  s: RateLimitStore | null,
+  onError: (e: unknown) => void = () => {},
+) {
+  store = s;
+  onStoreError = onError;
+}
+
+/**
+ * Fixed-window counter. Counts in the shared store; if the store fails (database down),
+ * it falls back to this process's memory, so a limit still applies and requests still work.
+ */
 export class RateLimiter {
   private hits = new Map<string, { n: number; reset: number }>();
   readonly name: string;
@@ -46,7 +73,17 @@ export class RateLimiter {
   }
 
   /** Counts a hit; false once `limit` is exceeded inside the window. */
-  hit(key: string, limit: number, windowMs: number, now = Date.now()) {
+  async hit(key: string, limit: number, windowMs: number, now = Date.now()) {
+    if (store)
+      try {
+        return (await store.hit(this.name, key, windowMs)) <= limit;
+      } catch (e) {
+        onStoreError(e);
+      }
+    return this.hitLocal(key, limit, windowMs, now);
+  }
+
+  private hitLocal(key: string, limit: number, windowMs: number, now: number) {
     if (this.hits.size > 10_000)
       for (const [k, v] of this.hits) if (v.reset <= now) this.hits.delete(k);
     const cur = this.hits.get(key);
@@ -58,51 +95,81 @@ export class RateLimiter {
     return cur.n <= limit;
   }
 
-  reset(key: string) {
+  async reset(key: string) {
     this.hits.delete(key);
+    if (store)
+      try {
+        await store.reset(this.name, [key]);
+      } catch (e) {
+        onStoreError(e);
+      }
   }
 
-  count(key: string, now = Date.now()) {
+  async count(key: string, now = Date.now()) {
+    if (store)
+      try {
+        return await store.count(this.name, key);
+      } catch (e) {
+        onStoreError(e);
+      }
     const cur = this.hits.get(key);
     return cur && cur.reset > now ? cur.n : 0;
   }
 
   /** Live keys: what the admin panel lists. */
-  entries(now = Date.now()) {
-    return [...this.hits]
+  async entries(now = Date.now()): Promise<LimitEntry[]> {
+    const local = [...this.hits]
       .filter(([, v]) => v.reset > now)
       .map(([key, v]) => ({ key, hits: v.n, resetAt: new Date(v.reset) }));
+    if (!store) return local;
+    try {
+      return mergeEntries(await store.entries(this.name), local);
+    } catch (e) {
+      onStoreError(e);
+      return local;
+    }
   }
 }
+
+// keys counted in memory while the store was down still show (and clear) in the panel
+const mergeEntries = (shared: LimitEntry[], local: LimitEntry[]) => {
+  const seen = new Set(shared.map((e) => e.key));
+  return [
+    ...shared.map(({ key, hits, resetAt }) => ({ key, hits, resetAt })),
+    ...local.filter((e) => !seen.has(e.key)),
+  ];
+};
 
 /** The admin panel's own sign-in limits: only the super admin sees or clears them. */
 export const isAdminLimiter = (name: string) => name.startsWith('admin-');
 
 /** Every live key of every limiter, optionally only keys containing `q`. */
-export function listRateLimits(q?: string, now = Date.now()) {
+export async function listRateLimits(q?: string, now = Date.now()) {
   const needle = q?.trim().toLowerCase();
-  return [...rateLimiters.values()].flatMap((l) =>
-    l
-      .entries(now)
-      .filter((e) => !needle || e.key.toLowerCase().includes(needle))
-      .map((e) => ({ limiter: l.name, ...e })),
+  const all = await Promise.all(
+    [...rateLimiters.values()].map(async (l) =>
+      (await l.entries(now)).map((e) => ({ limiter: l.name, ...e })),
+    ),
   );
+  return all
+    .flat()
+    .filter((e) => !needle || e.key.toLowerCase().includes(needle));
 }
 
 /**
  * Clears every key that names one of `ids` (a user id, seeker id, device id, email
  * or IP) as one of its parts: "login:a@b.c:1.2.3.4" is tied to the email and the IP.
  */
-export function clearRateLimitsFor(ids: string[], now = Date.now()) {
+export async function clearRateLimitsFor(ids: string[], now = Date.now()) {
   const wanted = ids.filter(Boolean).map((s) => s.toLowerCase());
   let cleared = 0;
   for (const l of rateLimiters.values()) {
     // a seeker's support action never lifts the admin panel's sign-in limits
     if (isAdminLimiter(l.name)) continue;
-    for (const { key } of l.entries(now)) {
+    for (const { key } of await l.entries(now)) {
       const k = key.toLowerCase();
       if (wanted.some((t) => k.endsWith(`:${t}`) || k.includes(`:${t}:`))) {
-        l.reset(key);
+        await l.reset(key);
         cleared++;
       }
     }

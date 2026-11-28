@@ -319,39 +319,41 @@ describe('rate limits from the admin panel', () => {
     rateLimiters.delete(seeker.name);
     rateLimiters.delete(admin.name);
   });
-  beforeEach(() => {
+  beforeEach(async () => {
     for (const k of [
       'login:mona@x.io:1.2.3.4',
       'login:other@x.io:5.6.7.8',
       'dev:abc',
     ])
-      seeker.hit(k, 5, 60_000);
-    admin.hit('email:mona@x.io', 5, 60_000);
+      await seeker.hit(k, 5, 60_000);
+    await admin.hit('email:mona@x.io', 5, 60_000);
   });
-  afterEach(() => {
+  afterEach(async () => {
     for (const l of [seeker, admin])
-      for (const e of l.entries()) l.reset(e.key);
+      for (const e of await l.entries()) await l.reset(e.key);
   });
 
-  it('clears every seeker key tied to the user, email or IP, never an admin sign-in limit', () => {
-    expect(clearRateLimitsFor(['mona@x.io', 'abc'])).toBe(2);
-    expect(seeker.entries().map((e) => e.key)).toEqual([
+  it('clears every seeker key tied to the user, email or IP, never an admin sign-in limit', async () => {
+    expect(await clearRateLimitsFor(['mona@x.io', 'abc'])).toBe(2);
+    expect((await seeker.entries()).map((e) => e.key)).toEqual([
       'login:other@x.io:5.6.7.8',
     ]);
-    expect(admin.count('email:mona@x.io')).toBe(1);
+    expect(await admin.count('email:mona@x.io')).toBe(1);
   });
 
-  it("lists live keys of every limiter (the page is the super admin's)", () => {
+  it("lists live keys of every limiter (the page is the super admin's)", async () => {
     const c = new AdminRateLimitsController();
-    const names = new Set(c.list('x.io').map((r) => r.limiter));
+    const names = new Set((await c.list('x.io')).map((r) => r.limiter));
     expect(names).toEqual(new Set(['test-seeker', 'admin-test']));
-    expect(listRateLimits('abc').map((r) => r.key)).toEqual(['dev:abc']);
+    expect((await listRateLimits('abc')).map((r) => r.key)).toEqual([
+      'dev:abc',
+    ]);
   });
 
-  it('DELETE clears one key', () => {
+  it('DELETE clears one key', async () => {
     const c = new AdminRateLimitsController();
-    expect(c.clear('test-seeker', 'dev:abc')).toEqual({ ok: true });
-    expect(seeker.count('dev:abc')).toBe(0);
-    expect(() => c.clear('nope', 'x')).toThrow();
+    expect(await c.clear('test-seeker', 'dev:abc')).toEqual({ ok: true });
+    expect(await seeker.count('dev:abc')).toBe(0);
+    await expect(c.clear('nope', 'x')).rejects.toThrow();
   });
 });

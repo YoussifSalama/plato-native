@@ -38,7 +38,7 @@ export default function RateLimits() {
             Rate limits
           </span>
         }
-        description="Current in-memory limits (IP, user and email keys). They reset on their own; clear one to let someone in now."
+        description="Current limits (IP, user and email keys), shared by every server. They reset on their own; clear one to let someone in now."
         actions={
           <button type="button" className="btn-outline" onClick={reload}>
             Refresh

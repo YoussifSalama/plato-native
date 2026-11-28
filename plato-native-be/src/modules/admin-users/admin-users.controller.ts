@@ -100,7 +100,7 @@ export class AdminUsersController {
   }
 }
 
-// The in-memory rate limits (IP / user / email keys): the super admin's, like the admin section.
+// The live rate limits (IP / user / email keys, shared by every API instance): the super admin's, like the admin section.
 // Seeker support keeps "Clear rate limits" on a user's page (page "users"), which never lifts the
 // admin panel's own sign-in limits.
 @Controller('admin/rate-limits')
@@ -113,11 +113,11 @@ export class AdminRateLimitsController {
   }
 
   @Delete()
-  clear(@Query('limiter') limiter?: string, @Query('key') key?: string) {
+  async clear(@Query('limiter') limiter?: string, @Query('key') key?: string) {
     const l = limiter ? rateLimiters.get(limiter) : undefined;
     if (!l || !key)
       throw new BadRequestException('limiter and key are required');
-    l.reset(key);
+    await l.reset(key);
     return { ok: true };
   }
 }

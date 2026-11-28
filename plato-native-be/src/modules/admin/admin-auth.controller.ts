@@ -43,13 +43,13 @@ import {
 
 const MINUTE = 60_000;
 
-function allow(
+async function allow(
   limiter: RateLimiter,
   key: string,
   limit: number,
   windowMs: number,
 ) {
-  if (!limiter.hit(key, limit, windowMs)) throw tooManyAttempts();
+  if (!(await limiter.hit(key, limit, windowMs))) throw tooManyAttempts();
 }
 
 @Controller('admin/auth')
@@ -72,9 +72,9 @@ export class AdminAuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     this.origin(req);
-    allow(adminSignupLimiter, `ip:${req.ip}`, 10, 10 * MINUTE);
+    await allow(adminSignupLimiter, `ip:${req.ip}`, 10, 10 * MINUTE);
     const input = parse(signupSchema, body);
-    allow(adminSignupLimiter, `email:${input.email}`, 10, 15 * MINUTE);
+    await allow(adminSignupLimiter, `email:${input.email}`, 10, 15 * MINUTE);
     const result = await this.auth.signup(input);
     if (result.next === 'totp_setup') {
       setAdminCookie(res, ADMIN_PENDING_COOKIE, result.pendingToken);
@@ -91,17 +91,17 @@ export class AdminAuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     this.origin(req);
-    allow(adminLoginLimiter, `ip:${req.ip}`, 30, MINUTE);
+    await allow(adminLoginLimiter, `ip:${req.ip}`, 30, MINUTE);
     const input = parse(loginSchema, body);
     // Strict per email and address; loose per email from anywhere, so a
     // stranger who knows the email can't lock its owner out.
-    allow(
+    await allow(
       adminLoginLimiter,
       `email-ip:${input.email}:${req.ip}`,
       10,
       15 * MINUTE,
     );
-    allow(adminLoginLimiter, `email:${input.email}`, 50, 15 * MINUTE);
+    await allow(adminLoginLimiter, `email:${input.email}`, 50, 15 * MINUTE);
     const { next, pendingToken } = await this.auth.login(input);
     setAdminCookie(res, ADMIN_PENDING_COOKIE, pendingToken);
     return { next };
@@ -109,7 +109,7 @@ export class AdminAuthController {
 
   @Get('totp/setup')
   async totpSetup(@Req() req: Request) {
-    allow(adminTotpLimiter, `ip:${req.ip}`, 30, 10 * MINUTE);
+    await allow(adminTotpLimiter, `ip:${req.ip}`, 30, 10 * MINUTE);
     const claims = await this.tokens.verifyPending(
       req.cookies?.[ADMIN_PENDING_COOKIE],
     );
@@ -125,12 +125,12 @@ export class AdminAuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     this.origin(req);
-    allow(adminTotpLimiter, `ip:${req.ip}`, 30, 10 * MINUTE);
+    await allow(adminTotpLimiter, `ip:${req.ip}`, 30, 10 * MINUTE);
     const claims = await this.tokens.verifyPending(
       req.cookies?.[ADMIN_PENDING_COOKIE],
     );
     if (!claims) throw genericAuthError();
-    allow(adminTotpLimiter, `admin:${claims.sub}`, 20, 10 * MINUTE);
+    await allow(adminTotpLimiter, `admin:${claims.sub}`, 20, 10 * MINUTE);
     const { code } = parse(totpCodeSchema, body);
     const { sessionToken, me } = await this.auth.totpVerify(claims, code);
     clearAdminCookie(res, ADMIN_PENDING_COOKIE);
@@ -162,11 +162,11 @@ export class AdminAuthController {
 
   @Post('super-reset')
   @HttpCode(200)
-  superReset(@Req() req: Request, @Body() body: unknown) {
+  async superReset(@Req() req: Request, @Body() body: unknown) {
     this.origin(req);
-    allow(adminSuperResetLimiter, `ip:${req.ip}`, 5, 60 * MINUTE);
+    await allow(adminSuperResetLimiter, `ip:${req.ip}`, 5, 60 * MINUTE);
     const input = parse(superResetSchema, body);
-    allow(adminSuperResetLimiter, `email:${input.email}`, 5, 60 * MINUTE);
+    await allow(adminSuperResetLimiter, `email:${input.email}`, 5, 60 * MINUTE);
     return this.auth.superReset(input);
   }
 }

@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 import { AdminModule } from '../admin/admin.module';
 import { AuthModule } from '../auth/auth.module';
 import { CreditsAdminController } from './credits-admin.controller';
-import { CreditsController } from './credits.controller';
+import {
+  CreditsController,
+  PublicPricesController,
+} from './credits.controller';
 import { CreditsService } from './credits.service';
 import { CreditsEstimatesService } from './estimates.service';
 import { PlansAdminController } from './plans-admin.controller';
@@ -12,7 +15,12 @@ import { TokensGuard } from './tokens.guard';
 
 @Module({
   imports: [AuthModule, AdminModule],
-  controllers: [CreditsController, CreditsAdminController, PlansAdminController],
+  controllers: [
+    CreditsController,
+    PublicPricesController,
+    CreditsAdminController,
+    PlansAdminController,
+  ],
   providers: [
     CreditsService,
     CreditsEstimatesService,

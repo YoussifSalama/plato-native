@@ -14,7 +14,6 @@ import { InfoTip } from "@/components/info-tip"
 import { spring } from "@/lib/motion-system"
 import { fadeUpItem, staggerContainer } from "@/lib/motion-variants"
 
-const ORDER = ["free", "pro", "max"] as const
 const PITCH: Record<string, string> = {
   free: "Get to know Plato. Enough for a few searches, chats and some interview practice.",
   pro: "For an active search: deep searches across paid boards, a tailored resume per application, regular practice.",
@@ -106,17 +105,19 @@ function useCheckout() {
 export function Plans({ plans, current, estimates }: { plans: TokenPrices["plans"]; current: string | null; estimates: TokenEstimate[] | null }) {
   const reduced = !!useReducedMotion()
   const { busy, go, error, dialog } = useCheckout()
-  const rank = (k: string) => ORDER.indexOf(k as (typeof ORDER)[number])
+  // Whatever the admin has on sale, cheapest first (Free first).
+  const order = Object.keys(plans).sort((a, b) => plans[a].priceUsd - plans[b].priceUsd || plans[a].monthly - plans[b].monthly)
+  const rank = (k: string) => order.indexOf(k)
   // One solid button per view: the next plan up from yours. Every other upgrade is an outline.
-  const next = ORDER.find((k) => plans[k] && k !== "free" && (current === null ? k === "pro" : rank(k) > rank(current)))
+  const next = order.find((k) => k !== "free" && plans[k].priceUsd > 0 && (current === null || rank(k) > rank(current)))
   return (
     <section id="plans" className="flex scroll-mt-6 flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <SectionHeader title="Plans" icon={Layers} accent="cobalt" />
         <p className="text-sm text-text-secondary">Every plan refills each month. Online payment opens soon; until then the Plato team sets up a plan with you by email, and it starts with a fresh month of tokens.</p>
       </div>
-      <motion.div variants={staggerContainer} initial="hidden" whileInView="show" viewport={{ once: true, margin: "-60px" }} className="grid gap-4 lg:grid-cols-3 lg:items-stretch">
-        {ORDER.filter((k) => plans[k]).map((k) => {
+      <motion.div variants={staggerContainer} initial="hidden" whileInView="show" viewport={{ once: true, margin: "-60px" }} className="grid gap-4 lg:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] lg:items-stretch">
+        {order.map((k) => {
           const p = plans[k]
           const mine = current === k
           const featured = k === next
@@ -135,7 +136,7 @@ export function Plans({ plans, current, estimates }: { plans: TokenPrices["plans
             >
               <div className="flex min-h-6 items-center justify-between gap-2">
                 <span className="type-card-title flex items-center gap-2 text-foreground">
-                  {k === "max" ? <Zap className="size-4 text-primary" /> : k === "pro" ? <Sparkles className="size-4 text-primary" /> : <Coins className="size-4 text-text-tertiary" />}
+                  {!p.priceUsd ? <Coins className="size-4 text-text-tertiary" /> : k === "pro" ? <Sparkles className="size-4 text-primary" /> : <Zap className="size-4 text-primary" />}
                   {p.label}
                 </span>
                 {mine ? (
@@ -151,7 +152,7 @@ export function Plans({ plans, current, estimates }: { plans: TokenPrices["plans
                 <span className="text-[32px] leading-none font-semibold tracking-tight text-foreground tabular-nums">{p.priceUsd ? `$${p.priceUsd}` : "$0"}</span>
                 <span className="text-sm text-text-tertiary">/ month</span>
               </div>
-              <p className="text-sm leading-relaxed text-text-secondary">{PITCH[k]}</p>
+              <p className="text-sm leading-relaxed text-text-secondary">{PITCH[k] ?? `${formatTokens(p.monthly)} tokens every month for searching, CVs and interviews.`}</p>
               <div className="h-px bg-divider" />
               <ul className="flex flex-1 flex-col gap-2.5 text-sm">
                 <li className="flex items-center gap-2.5 font-semibold text-foreground">
@@ -181,7 +182,7 @@ export function Plans({ plans, current, estimates }: { plans: TokenPrices["plans
               ) : (
                 <Button
                   variant={featured ? "default" : "outline"}
-                  onClick={() => void go(k, { plan: k as "pro" | "max" }, { what: `the ${p.label} plan`, detail: `$${p.priceUsd} a month, ${formatTokens(p.monthly)} tokens` })}
+                  onClick={() => void go(k, { plan: k }, { what: `the ${p.label} plan`, detail: `$${p.priceUsd} a month, ${formatTokens(p.monthly)} tokens` })}
                   disabled={!!busy}
                 >
                   {busy === k && <Loader2 className="size-4 animate-spin" />}
@@ -201,7 +202,7 @@ export function Plans({ plans, current, estimates }: { plans: TokenPrices["plans
 export function TopUps({ packs, monthlyPricePer1k }: { packs: TokenPrices["topups"]; monthlyPricePer1k: number | null }) {
   const reduced = !!useReducedMotion()
   const { busy, go, error, dialog } = useCheckout()
-  const entries = Object.entries(packs)
+  const entries = Object.entries(packs).sort(([, a], [, b]) => a.tokens - b.tokens)
   const per1k = (p: { tokens: number; priceUsd: number }) => (p.priceUsd / p.tokens) * 1000
   const base = Math.max(...entries.map(([, p]) => per1k(p)))
   return (
@@ -216,7 +217,7 @@ export function TopUps({ packs, monthlyPricePer1k }: { packs: TokenPrices["topup
           {monthlyPricePer1k !== null && " For steady use, a plan works out cheaper."}
         </p>
       </div>
-      <motion.div variants={staggerContainer} initial="hidden" whileInView="show" viewport={{ once: true, margin: "-60px" }} className="grid gap-3 lg:grid-cols-3">
+      <motion.div variants={staggerContainer} initial="hidden" whileInView="show" viewport={{ once: true, margin: "-60px" }} className="grid gap-3 lg:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))]">
         {entries.map(([key, p]) => {
           const saving = Math.round((1 - per1k(p) / base) * 100)
           return (

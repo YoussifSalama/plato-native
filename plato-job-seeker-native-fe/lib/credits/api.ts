@@ -19,7 +19,7 @@ export const getTokens = async (limit = 20, before?: string) => (await apiClient
 export const getTokenPrices = async () => (await apiClient.get<TokenPrices>("/job-seeker/credits/prices")).data
 export const getTokenEstimates = async () => (await apiClient.get<TokenEstimates>("/job-seeker/credits/estimates")).data
 // Start paying for a plan: the provider's checkout URL, or a 503 payments_unavailable until one is connected.
-export const startCheckout = async (item: { plan: "pro" | "max" } | { pack: string }) => (await apiClient.post<{ url: string }>("/job-seeker/credits/checkout", item)).data
+export const startCheckout = async (item: { plan: string } | { pack: string }) => (await apiClient.post<{ url: string }>("/job-seeker/credits/checkout", item)).data
 
 export const isOutOfTokens = (status: number | undefined, data: unknown): data is OutOfTokens => status === 402 && ["insufficient_tokens", "email_unverified"].includes((data as { code?: string } | null)?.code ?? "")
 

@@ -55,10 +55,7 @@ export class CreditsController {
   /** The plans and top-up packs on offer (public). */
   @Get('prices')
   prices() {
-    return {
-      plans: publicList(activePlans()),
-      topups: publicList(activeTopups()),
-    };
+    return prices();
   }
 
   /** What things are likely to cost, in rounded figures: the same answer the assistants get. */
@@ -71,8 +68,21 @@ export class CreditsController {
   @Post('checkout')
   checkout(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const p = checkoutSchema.safeParse(body);
-    if (!p.success)
-      throw new BadRequestException('Choose the Pro or Max plan, or a top-up.');
+    if (!p.success) throw new BadRequestException('Choose a plan or a top-up.');
     return this.credits.checkout(req.userId, p.data);
+  }
+}
+
+const prices = () => ({
+  plans: publicList(activePlans()),
+  topups: publicList(activeTopups()),
+});
+
+/** The same prices with no sign-in: the public landing page shows what the admin set. */
+@Controller('public/prices')
+export class PublicPricesController {
+  @Get()
+  get() {
+    return prices();
   }
 }

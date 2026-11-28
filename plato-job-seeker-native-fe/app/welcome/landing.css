@@ -204,7 +204,7 @@ html:has(.lp) { scroll-behavior: smooth; }
 @media (max-width: 900px) { .lp .rules { grid-template-columns: 1fr; } }
 
 /* ---------- pricing ---------- */
-.lp .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 56px; }
+.lp .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 56px; }
 .lp .plan { border-radius: var(--r-lg); padding: 32px; display: flex; flex-direction: column; border: 1px solid var(--night-line); background: var(--night-2); }
 .lp .plan.hi { background: radial-gradient(90% 70% at 50% 0%, rgba(63,180,238,.32), transparent 70%), var(--night-card); border-color: rgba(169,220,247,.35); }
 .lp .plan .name { font: 500 13px var(--mono); color: var(--night-ink-3); text-transform: uppercase; display: flex; justify-content: space-between; }
@@ -215,7 +215,7 @@ html:has(.lp) { scroll-behavior: smooth; }
 .lp .plan ul { list-style: none; padding: 0; margin: 22px 0 30px; display: grid; gap: 10px; font: 400 14px/1.6 var(--mono); color: var(--night-ink-2); }
 .lp .plan li::before { content: "✓ "; color: #4ade80; }
 .lp .plan .btn { margin-top: auto; }
-.lp .packs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.lp .packs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 16px; }
 .lp .pack { border-radius: var(--r); padding: 20px 24px; border: 1px solid var(--night-line); display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); color: var(--night-ink-2); }
 .lp .pack b { color: #fff; font-family: var(--sans); font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
 @media (max-width: 900px) { .lp .plans, .lp .packs { grid-template-columns: 1fr; } }

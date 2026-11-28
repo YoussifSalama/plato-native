@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { PACKS, PLANS, SEARCH, SOURCES } from "./links";
+import { SEARCH, SOURCES } from "./links";
+export { Plans } from "./plans";
 
 export function Beams({ n = 4 }: { n?: number }) {
   return <>{["b1", "b2", "b3", "b4"].slice(0, n).map((b) => <span key={b} className={`beam ${b}`} aria-hidden />)}</>;
@@ -49,29 +50,6 @@ export function Rules({ title = "The rules Plato follows on every application." 
         <div className="rules">{RULES.map(([b, s]) => <div key={b}><b>{b}</b><span>{s}</span></div>)}</div>
       </div>
     </section>
-  );
-}
-
-export function Plans() {
-  return (
-    <>
-      <div className="plans">
-        {PLANS.map((p) => (
-          <div className={`plan${p.hi ? " hi" : ""}`} key={p.id}>
-            <span className="name">{p.name}</span>
-            <div className="price num">${p.price}<small> / month</small></div>
-            <div className="tok num">{p.tokens} tokens every month</div>
-            <ul>{p.items.map((i) => <li key={i}>{i}</li>)}</ul>
-            {p.soon ? (
-              <span className={`btn ${p.hi ? "white" : "ghost-dark"}`} aria-disabled="true" style={{ opacity: 0.55, cursor: "default" }}>{p.cta}</span>
-            ) : (
-              <a className={`btn ${p.hi ? "white" : "ghost-dark"}`} href={SEARCH}>{p.cta}</a>
-            )}
-          </div>
-        ))}
-      </div>
-      <div className="packs">{PACKS.map(([t, usd]) => <div className="pack" key={t}><span>Top-up · <b className="num">{t}</b> tokens</span><b className="num">${usd}</b></div>)}</div>
-    </>
   );
 }
 

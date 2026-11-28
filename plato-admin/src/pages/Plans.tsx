@@ -1,10 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { DateRange } from '../components/DateRange';
 import { Dialog } from '../components/Dialog';
+import { Input } from '../components/ui/input';
+import { SimpleSelect } from '../components/ui/select';
+import { Switch } from '../components/ui/switch';
 import { ErrorNote, Grid2, Loading, PageHeader, Section, Spinner, StatusChip } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { calculate, type Margin } from '../lib/calculator';
@@ -14,6 +17,7 @@ import type { CalculatorData, Plan, PlansResponse } from '../lib/types';
 import { useApi } from '../lib/useApi';
 
 type Draft = { key: string; kind: Plan['kind']; label: string; tokens: string; priceUsd: string; active: boolean };
+const PLAN_FORM = 'plan-form';
 const blank: Draft = { key: '', kind: 'plan', label: '', tokens: '', priceUsd: '', active: true };
 
 export default function Plans() {
@@ -22,6 +26,8 @@ export default function Plans() {
   const calc = useApi<CalculatorData>('/admin/plans/calculator', { from, to });
   const confirm = useConfirm();
   const [editing, setEditing] = useState<{ draft: Draft; isNew: boolean } | null>(null);
+  // the dialog's footer holds the submit button (pinned, so it is in reach on a phone too)
+  const [{ busy: formBusy, ok: formOk }, setFormState] = useState({ busy: false, ok: true });
 
   const open = (p?: Plan) =>
     setEditing(
@@ -125,7 +131,22 @@ export default function Plans() {
           </Section>
         </Grid2>
       )}
-      <Dialog open={!!editing} onClose={() => setEditing(null)} title={editing?.isNew ? 'New plan or top-up' : `Edit ${editing?.draft.label}`} wide>
+      <Dialog
+        open={!!editing}
+        onClose={() => setEditing(null)}
+        title={editing?.isNew ? 'New plan or top-up' : `Edit ${editing?.draft.label}`}
+        size="xl"
+        footer={
+          <>
+            <button type="button" className="btn-outline" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+            <button type="submit" form={PLAN_FORM} className="btn-primary" disabled={formBusy || !formOk}>
+              {formBusy && <Spinner className="text-white" />} {editing?.isNew ? 'Create' : 'Save'}
+            </button>
+          </>
+        }
+      >
         {editing && (
           <PlanForm
             initial={editing.draft}
@@ -133,6 +154,7 @@ export default function Plans() {
             plans={plans.data}
             calc={calc.data}
             calcLoading={calc.loading}
+            onState={setFormState}
             onSaved={() => {
               setEditing(null);
               plans.reload();
@@ -150,6 +172,7 @@ function PlanForm({
   plans,
   calc,
   calcLoading,
+  onState,
   onSaved,
 }: {
   initial: Draft;
@@ -157,6 +180,7 @@ function PlanForm({
   plans: PlansResponse | null;
   calc: CalculatorData | null;
   calcLoading: boolean;
+  onState: (s: { busy: boolean; ok: boolean }) => void;
   onSaved: () => void;
 }) {
   const [d, setD] = useState(initial);
@@ -165,6 +189,8 @@ function PlanForm({
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const isFree = d.key === 'free';
   const keyOk = /^[a-z0-9_]{2,20}$/.test(d.key);
+  const ok = !isNew || keyOk;
+  useEffect(() => onState({ busy, ok }), [busy, ok, onState]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,63 +221,68 @@ function PlanForm({
   };
 
   return (
-    <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-      <form onSubmit={submit} className="flex flex-col gap-3">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-8">
+      <form id={PLAN_FORM} onSubmit={submit} className="flex flex-col gap-4">
         {isNew && (
-          <>
+          <div className="grid gap-4 sm:grid-cols-2">
             <label>
               <span className="label">Kind</span>
-              <select className="input" value={d.kind} onChange={(e) => set('kind', e.target.value as Plan['kind'])}>
-                <option value="plan">Monthly plan</option>
-                <option value="topup">Top-up pack</option>
-              </select>
+              <SimpleSelect
+                className="w-full"
+                value={d.kind}
+                onChange={(v) => set('kind', v as Plan['kind'])}
+                options={[
+                  { value: 'plan', label: 'Monthly plan' },
+                  { value: 'topup', label: 'Top-up pack' },
+                ]}
+              />
             </label>
             <label>
               <span className="label">Key (a–z, 0–9, _; 2–20)</span>
-              <input
-                className="input"
+              <Input
                 required
                 value={d.key}
                 pattern="[a-z0-9_]{2,20}"
+                aria-invalid={(!!d.key && !keyOk) || undefined}
                 onChange={(e) => set('key', e.target.value.toLowerCase())}
                 placeholder="pro_plus"
               />
               {d.key && !keyOk && <span className="mt-1 block text-xs text-destructive">2–20 characters: lowercase letters, digits, _</span>}
             </label>
-          </>
+          </div>
         )}
         <label>
           <span className="label">Label</span>
-          <input className="input" required value={d.label} onChange={(e) => set('label', e.target.value)} placeholder="Pro Plus" />
+          <Input required value={d.label} onChange={(e) => set('label', e.target.value)} placeholder="Pro Plus" />
         </label>
-        <label>
-          <span className="label">{d.kind === 'plan' ? 'Tokens per month (T)' : 'Tokens in the pack (T)'}</span>
-          <input className="input" type="number" min={0} step={1} required value={d.tokens} onChange={(e) => set('tokens', e.target.value)} />
-        </label>
-        <label>
-          <span className="label">{d.kind === 'plan' ? 'Price per month, USD (P)' : 'Price, USD (P)'}</span>
-          <input
-            className="input"
-            type="number"
-            min={0}
-            step={0.01}
-            required={!isFree}
-            disabled={isFree}
-            value={isFree ? '0' : d.priceUsd}
-            onChange={(e) => set('priceUsd', e.target.value)}
-          />
-          {isFree && <span className="mt-1 block text-xs text-text-tertiary">Free can't be priced.</span>}
-        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label>
+            <span className="label">{d.kind === 'plan' ? 'Tokens per month (T)' : 'Tokens in the pack (T)'}</span>
+            <Input type="number" min={0} step={1} required value={d.tokens} onChange={(e) => set('tokens', e.target.value)} />
+          </label>
+          <label>
+            <span className="label">{d.kind === 'plan' ? 'Price per month, USD (P)' : 'Price, USD (P)'}</span>
+            <Input
+              type="number"
+              min={0}
+              step={0.01}
+              required={!isFree}
+              disabled={isFree}
+              value={isFree ? '0' : d.priceUsd}
+              onChange={(e) => set('priceUsd', e.target.value)}
+            />
+            {isFree && <span className="mt-1 block text-xs text-text-tertiary">Free can't be priced.</span>}
+          </label>
+        </div>
         {!isNew && !isFree && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={d.active} onChange={(e) => set('active', e.target.checked)} /> Active
+          <label className="flex items-center justify-between gap-3 rounded-lg border border-input px-3 py-2.5 text-sm">
+            <span>
+              <span className="block font-medium">Active</span>
+              <span className="block text-xs text-text-tertiary">Inactive plans can't be picked by new seekers.</span>
+            </span>
+            <Switch size="sm" checked={d.active} onCheckedChange={(v) => set('active', v)} />
           </label>
         )}
-        <div className="mt-auto flex justify-end gap-2 pt-2">
-          <button type="submit" className="btn-primary" disabled={busy || (isNew && !keyOk)}>
-            {busy && <Spinner className="text-white" />} {isNew ? 'Create' : 'Save'}
-          </button>
-        </div>
       </form>
       <Calculator price={Number(isFree ? 0 : d.priceUsd)} tokens={Number(d.tokens)} planKey={d.key} plans={plans} calc={calc} loading={calcLoading} />
     </div>
@@ -300,42 +331,47 @@ function Calculator({
 
   const r = calculate(calc, grants, { priceUsd: price, tokens, compareKeys: compare ? [compare] : [], fixedMonthlyUsd: Number(fixed) || 0 });
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-xl bg-primary-tint p-4">
+    <div className="flex min-w-0 flex-col gap-4 rounded-xl bg-primary-tint p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <h3 className="text-sm font-bold">Live calculator</h3>
         <span className="text-xs text-text-tertiary">1 token = {money(calc.usdPerToken)}</span>
       </div>
-      <label>
-        <span className="label">Compare usage with</span>
-        <select className="input" value={compare} onChange={(e) => setCompare(e.target.value)}>
-          <option value="">All plans with users</option>
-          {calc.plans.map((p) => (
-            <option key={p.key} value={p.key} disabled={!p.users}>
-              {p.key} ({num(p.users)} users)
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label>
+          <span className="label">Compare usage with</span>
+          <SimpleSelect
+            className="w-full"
+            value={compare}
+            onChange={setCompare}
+            options={[
+              { value: '', label: 'All plans with users' },
+              ...calc.plans.map((p) => ({ value: p.key, label: `${p.key} (${num(p.users)} users)`, disabled: !p.users })),
+            ]}
+          />
+        </label>
+        <label>
+          <span className="label">Fixed monthly cost to cover, USD</span>
+          <Input type="number" min={0} value={fixed} onChange={(e) => setFixed(e.target.value)} placeholder="e.g. 200" />
+        </label>
+      </div>
       <div className="rounded-lg bg-card px-3">
         <MarginRow label="Fully used" hint={`${num(tokens)} × ${money(calc.usdPerToken)}`} m={r.fullCost} />
         <MarginRow label="At average usage" hint={r.avgShare !== null ? `${pct(r.avgShare)} of the grant used` : undefined} m={r.avgCost} />
         <MarginRow label="At p90 usage" hint={r.p90Share !== null ? `${pct(r.p90Share)} of the grant used` : undefined} m={r.p90Cost} />
       </div>
-      <div className="flex items-end gap-2">
-        <label className="flex-1">
-          <span className="label">Fixed monthly cost to cover, USD</span>
-          <input className="input" type="number" min={0} value={fixed} onChange={(e) => setFixed(e.target.value)} placeholder="e.g. 200" />
-        </label>
-        <p className="mb-2 shrink-0 text-sm">
-          Break-even: <b className="tabular-nums">{r.breakEvenUsers !== null ? `${num(r.breakEvenUsers)} users` : '—'}</b>
-        </p>
-      </div>
+      <p className="flex items-baseline justify-between gap-3 rounded-lg bg-card px-3 py-2.5 text-sm">
+        <span>
+          Break-even
+          <span className="block text-xs text-text-tertiary">Users at average usage it takes to cover the fixed cost</span>
+        </span>
+        <b className="tabular-nums">{r.breakEvenUsers !== null ? `${num(r.breakEvenUsers)} users` : '—'}</b>
+      </p>
       <div>
         <p className="label">What {num(tokens)} tokens buy</p>
         {r.buys.length ? (
-          <ul className="max-h-48 overflow-y-auto rounded-lg bg-card px-3 text-sm">
+          <ul className="rounded-lg bg-card px-3 text-sm">
             {r.buys.map((b) => (
-              <li key={b.feature} className="flex justify-between gap-3 border-b border-divider py-1.5 last:border-0">
+              <li key={b.feature} className="flex justify-between gap-3 border-b border-divider py-2 last:border-0">
                 <span className="min-w-0 truncate">{b.feature}</span>
                 <span className="shrink-0 tabular-nums">
                   <b>{num(b.count)}</b> <span className="text-xs text-text-tertiary">× {num1(b.avgTokensPerEvent)} tok</span>

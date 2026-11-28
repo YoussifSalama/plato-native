@@ -11,6 +11,10 @@ import { useSearchState } from '../lib/searchState';
 import type { AdminRow, Invite, PageInfo, Role } from '../lib/types';
 import { AuditLog } from './AuditLog';
 import { useApi } from '../lib/useApi';
+import { Checkbox } from '../components/ui/checkbox';
+import { Input } from '../components/ui/input';
+import { SimpleSelect } from '../components/ui/select';
+import { Switch } from '../components/ui/switch';
 
 type Tab = 'admins' | 'roles' | 'invites' | 'audit';
 
@@ -134,22 +138,17 @@ function Admins({ roles }: { roles: Role[] }) {
               a.isSuper ? (
                 <span className="chip-primary">Super admin</span>
               ) : (
-                <select
-                  className="input h-8 w-auto max-w-44"
+                <SimpleSelect
+                  size="sm"
+                  className="max-w-44"
                   aria-label={`Role of ${a.email}`}
                   value={a.role?.id ?? ''}
-                  onChange={(e) => {
-                    const r = roles.find((x) => x.id === e.target.value);
+                  onChange={(id) => {
+                    const r = roles.find((x) => x.id === id);
                     if (r) void patch(a, { roleId: r.id }, `Change ${a.email}'s role?`, `New role: ${r.name}. It applies at once.`);
                   }}
-                >
-                  {!a.role && <option value="">No role</option>}
-                  {roles.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
+                  options={[...(a.role ? [] : [{ value: '', label: 'No role' }]), ...roles.map((r) => ({ value: r.id, label: r.name }))]}
+                />
               ),
           },
           {
@@ -160,12 +159,12 @@ function Admins({ roles }: { roles: Role[] }) {
                 <StatusChip tone="success">Active</StatusChip>
               ) : (
                 <label className="inline-flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    className="peer sr-only"
+                  <Switch
+                    size="sm"
+                    // green: on means the account works (colour for meaning)
+                    className="data-checked:bg-success"
                     checked={a.active}
-                    onChange={() =>
+                    onCheckedChange={() =>
                       void patch(
                         a,
                         { active: !a.active },
@@ -174,7 +173,6 @@ function Admins({ roles }: { roles: Role[] }) {
                       )
                     }
                   />
-                  <span className="relative h-5 w-9 rounded-full bg-input transition-colors peer-checked:bg-success peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-4" />
                   <span className={`text-xs font-semibold ${a.active ? 'text-success-ink' : 'text-text-tertiary'}`}>{a.active ? 'Active' : 'Inactive'}</span>
                 </label>
               ),
@@ -296,21 +294,22 @@ function RoleForm({ role, onSaved }: { role: Role | null; onSaved: () => void })
     <form onSubmit={submit} className="flex flex-col gap-3">
       <label>
         <span className="label">Name</span>
-        <input className="input" required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Support" />
+        <Input required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Support" />
       </label>
       <fieldset>
         <legend className="label">Pages this role can open</legend>
         {pages.loading && !pages.data ? (
           <Spinner />
         ) : (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
             {grantable.map((p) => (
-              <label key={p.key} className="flex items-center gap-2 rounded-lg border border-input px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-[var(--primary)]"
+              <label
+                key={p.key}
+                className="flex cursor-pointer items-center gap-2 rounded-lg border border-input px-3 py-2 text-sm transition-colors hover:border-primary-line has-[[data-checked]]:border-primary has-[[data-checked]]:bg-primary-soft"
+              >
+                <Checkbox
                   checked={picked.includes(p.key)}
-                  onChange={(e) => setPicked((x) => (e.target.checked ? [...x, p.key] : x.filter((k) => k !== p.key)))}
+                  onCheckedChange={(on) => setPicked((x) => (on ? [...x, p.key] : x.filter((k) => k !== p.key)))}
                 />
                 {p.label}
               </label>
@@ -409,18 +408,18 @@ function InviteForm({ roles, onSent }: { roles: Role[]; onSent: () => void }) {
     <form onSubmit={submit} className="flex flex-col gap-3">
       <label>
         <span className="label">Email</span>
-        <input className="input" type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
       </label>
       <label>
         <span className="label">Role</span>
-        <select className="input" required value={roleId} onChange={(e) => setRoleId(e.target.value)}>
-          <option value="">Choose a role</option>
-          {roles.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </select>
+        <SimpleSelect
+          className="w-full"
+          required
+          placeholder="Choose a role"
+          value={roleId}
+          onChange={setRoleId}
+          options={roles.map((r) => ({ value: r.id, label: r.name }))}
+        />
         {!roles.length && <span className="mt-1 block text-xs text-text-tertiary">Create a role first (Roles tab).</span>}
       </label>
       <div className="flex justify-end pt-1">

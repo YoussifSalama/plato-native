@@ -60,3 +60,89 @@ test('Ctrl+K finds a seeker and opens their page', async ({ page, isMobile }) =>
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/users/${USER_ID}`));
 });
+
+// ---------- The form controls (Base UI select / checkbox / switch, the popover calendar) ----------
+
+test('the date range: a preset, then a day picked from the calendar', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/usage');
+  await expect(page.getByRole('heading', { level: 1 }).first()).toHaveText(/Usage & cost/);
+  await page.getByRole('button', { name: '7d' }).click();
+  await expect(page).toHaveURL(/from=\d{4}-\d{2}-\d{2}/);
+  const from = new URL(page.url()).searchParams.get('from')!;
+  await page.getByRole('button', { name: /^From:/ }).click();
+  const cal = page.getByRole('dialog', { name: 'Pick the from date' });
+  await expect(cal).toBeVisible();
+  // the day before the current start: one step back on the calendar's own keyboard grid
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(cal).toBeHidden();
+  const day = new Date(`${from}T12:00:00`);
+  day.setDate(day.getDate() - 1);
+  const want = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+  await expect(page).toHaveURL(new RegExp(`from=${want}`));
+  // "To" cannot go before "From"
+  await page.getByRole('button', { name: /^To:/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Pick the to date' }).locator('[data-disabled=true]').first()).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Pick the to date' })).toBeHidden();
+});
+
+test('the plan dialog: roomy, its select works inside it, Esc closes the list first', async ({ page, isMobile }) => {
+  await mockApi(page);
+  await page.goto('/plans');
+  await page.getByRole('button', { name: 'New plan' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New plan or top-up' });
+  await expect(dialog).toBeVisible();
+  // measured once its open animation (a small scale-in) has settled
+  const width = () => dialog.boundingBox().then((b) => Math.round(b!.width));
+  const vw = page.viewportSize()!.width;
+  if (isMobile) await expect.poll(width).toBe(vw); // the whole phone screen
+  else await expect.poll(width).toBeGreaterThanOrEqual(1000);
+
+  // Kind: a Base UI select whose list opens inside the modal dialog and can be clicked
+  await dialog.getByRole('combobox', { name: 'Kind' }).click();
+  await page.getByRole('option', { name: 'Top-up pack' }).click();
+  await expect(dialog.getByText('Tokens in the pack (T)')).toBeVisible();
+
+  // Esc with the list open closes the list, not the dialog
+  await dialog.getByRole('combobox', { name: 'Kind' }).click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(dialog).toBeVisible();
+
+  // the calculator's "What N tokens buy" list shows every row, no small scroll box
+  await dialog.getByLabel('Tokens in the pack (T)').fill('1000');
+  const list = dialog.getByRole('list').last();
+  await expect(list.getByRole('listitem')).toHaveCount(12);
+  const [sh, ch] = await list.evaluate((el) => [el.scrollHeight, el.clientHeight]);
+  expect(sh).toBeLessThanOrEqual(ch);
+  const [scroll, inner] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  expect(scroll).toBeLessThanOrEqual(inner);
+
+  // the footer's Create is disabled until the key is valid
+  const create = dialog.getByRole('button', { name: 'Create' });
+  await expect(create).toBeDisabled();
+  await dialog.getByLabel(/^Key/).fill('pro_plus');
+  await expect(create).toBeEnabled();
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('the users filters: a select and a checkbox write the URL', async ({ page, isMobile }) => {
+  await mockApi(page);
+  await page.goto('/users');
+  await expect(page.getByRole('heading', { level: 1 }).first()).toHaveText(/Users/);
+  if (isMobile) await page.getByRole('button', { name: /Filters/ }).click();
+  await page.getByRole('combobox', { name: 'Plan' }).click();
+  await page.getByRole('option', { name: 'pro' }).click();
+  await expect(page).toHaveURL(/plan=pro/);
+  await expect(page.getByRole('combobox', { name: 'Plan' })).toHaveText(/pro/);
+  await page.getByRole('checkbox', { name: 'Active in the last 7 days' }).click();
+  await expect(page).toHaveURL(/active=1/);
+  await expect(page.getByRole('checkbox', { name: 'Active in the last 7 days' })).toBeChecked();
+  await page.getByText('Active in the last 7 days').click();
+  await expect(page).not.toHaveURL(/active=1/);
+});

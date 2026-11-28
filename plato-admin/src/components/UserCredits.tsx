@@ -9,6 +9,8 @@ import { api, errorMessage } from '../lib/api';
 import { date, dateTime, num, num1 } from '../lib/format';
 import type { CreditLedger, CreditView, Paged, Plan, PlansResponse } from '../lib/types';
 import { useApi } from '../lib/useApi';
+import { Input } from './ui/input';
+import { SimpleSelect } from './ui/select';
 
 type Action = 'adjust' | 'topup' | 'plan' | null;
 
@@ -157,7 +159,8 @@ function ActionForm({
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState({ amount: '', reason: '', pack: '', ref: '', plan: '', months: '1' });
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const pick = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   const packs = plans.filter((p) => p.kind === 'topup' && p.active);
   const planList = plans.filter((p) => p.kind === 'plan' && p.active);
 
@@ -193,11 +196,11 @@ function ActionForm({
         <>
           <label>
             <span className="label">Tokens (negative to take away)</span>
-            <input className="input" type="number" step="any" required autoFocus value={f.amount} onChange={set('amount')} placeholder="500 or -200" />
+            <Input type="number" step="any" required autoFocus value={f.amount} onChange={set('amount')} placeholder="500 or -200" />
           </label>
           <label>
             <span className="label">Reason</span>
-            <input className="input" required minLength={3} maxLength={200} value={f.reason} onChange={set('reason')} placeholder="Refund for a failed apply" />
+            <Input required minLength={3} maxLength={200} value={f.reason} onChange={set('reason')} placeholder="Refund for a failed apply" />
           </label>
         </>
       )}
@@ -205,18 +208,18 @@ function ActionForm({
         <>
           <label>
             <span className="label">Pack</span>
-            <select className="input" required value={f.pack} onChange={set('pack')}>
-              <option value="">Choose a pack</option>
-              {packs.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label} · {num(p.tokens)} tokens · ${p.priceUsd}
-                </option>
-              ))}
-            </select>
+            <SimpleSelect
+              className="w-full"
+              required
+              placeholder="Choose a pack"
+              value={f.pack}
+              onChange={pick('pack')}
+              options={packs.map((p) => ({ value: p.key, label: `${p.label} · ${num(p.tokens)} tokens · $${p.priceUsd}` }))}
+            />
           </label>
           <label>
             <span className="label">Payment reference</span>
-            <input className="input" required minLength={3} maxLength={120} value={f.ref} onChange={set('ref')} placeholder="Bank transfer 12345" />
+            <Input required minLength={3} maxLength={120} value={f.ref} onChange={set('ref')} placeholder="Bank transfer 12345" />
           </label>
         </>
       )}
@@ -224,20 +227,22 @@ function ActionForm({
         <>
           <label>
             <span className="label">Plan</span>
-            <select className="input" required value={f.plan} onChange={set('plan')}>
-              <option value="">Choose a plan</option>
-              {planList.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label} · {num(p.tokens)} tokens / month · ${p.priceUsd}
-                  {p.key === currentPlan ? ' (current)' : ''}
-                </option>
-              ))}
-            </select>
+            <SimpleSelect
+              className="w-full"
+              required
+              placeholder="Choose a plan"
+              value={f.plan}
+              onChange={pick('plan')}
+              options={planList.map((p) => ({
+                value: p.key,
+                label: `${p.label} · ${num(p.tokens)} tokens / month · $${p.priceUsd}${p.key === currentPlan ? ' (current)' : ''}`,
+              }))}
+            />
           </label>
           {f.plan !== 'free' && (
             <label>
               <span className="label">Months paid</span>
-              <input className="input" type="number" min={1} max={24} step={1} required value={f.months} onChange={set('months')} />
+              <Input type="number" min={1} max={24} step={1} required value={f.months} onChange={set('months')} />
             </label>
           )}
         </>

@@ -9,6 +9,11 @@ import type { Paged, PlansResponse, UserRow, UserStatus } from '../../lib/types'
 import { useApi } from '../../lib/useApi';
 import { useAuth } from '../../lib/auth';
 import { canSee } from '../../lib/nav';
+import { Checkbox } from '../../components/ui/checkbox';
+import { SimpleSelect } from '../../components/ui/select';
+
+// a checkbox filter: a control-height box, lit in the brand colour while on
+const FILTER_CHECK = 'inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm whitespace-nowrap transition-colors hover:border-primary-line has-[[data-checked]]:border-primary-line has-[[data-checked]]:bg-primary-tint';
 
 const STATUSES: { value: UserStatus; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -62,26 +67,31 @@ export default function UsersList() {
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <Tabs compact label="Status" value={s.status as UserStatus} onChange={(status) => set({ status })} items={STATUSES} />
             <Filters active={active}>
-              <select className="input w-auto" aria-label="Plan" value={s.plan} onChange={(e) => set({ plan: e.target.value })}>
-                <option value="">Every plan</option>
-                {planKeys.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
-              </select>
-              <select className="input w-auto" aria-label="Joined" value={s.joined} onChange={(e) => set({ joined: e.target.value })}>
-                <option value="">Joined any time</option>
-                <option value="7">Joined in the last 7 days</option>
-                <option value="30">Joined in the last 30 days</option>
-                <option value="90">Joined in the last 90 days</option>
-              </select>
-              <label className="inline-flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm">
-                <input type="checkbox" checked={s.active === '1'} onChange={(e) => set({ active: e.target.checked ? '1' : '' })} />
+              <SimpleSelect
+                className="w-full sm:w-auto"
+                aria-label="Plan"
+                value={s.plan}
+                onChange={(plan) => set({ plan })}
+                options={[{ value: '', label: 'Every plan' }, ...planKeys.map((k) => ({ value: k, label: k }))]}
+              />
+              <SimpleSelect
+                className="w-full sm:w-auto"
+                aria-label="Joined"
+                value={s.joined}
+                onChange={(joined) => set({ joined })}
+                options={[
+                  { value: '', label: 'Joined any time' },
+                  { value: '7', label: 'Joined in the last 7 days' },
+                  { value: '30', label: 'Joined in the last 30 days' },
+                  { value: '90', label: 'Joined in the last 90 days' },
+                ]}
+              />
+              <label className={FILTER_CHECK}>
+                <Checkbox checked={s.active === '1'} onCheckedChange={(on) => set({ active: on ? '1' : '' })} />
                 Active in the last 7 days
               </label>
-              <label className="inline-flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm">
-                <input type="checkbox" checked={s.loss === '1'} onChange={(e) => set({ loss: e.target.checked ? '1' : '' })} />
+              <label className={FILTER_CHECK}>
+                <Checkbox checked={s.loss === '1'} onCheckedChange={(on) => set({ loss: on ? '1' : '' })} />
                 Cost more than their plan
               </label>
               <SearchInput value={s.q} onChange={(q) => set({ q })} placeholder="Search email or name" />

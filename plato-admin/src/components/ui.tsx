@@ -8,6 +8,7 @@ import { spring } from '../lib/motion';
 import { NAV } from '../lib/nav';
 import { BrandHeader } from './BrandHeader';
 import { CountUp } from './CountUp';
+import { Input } from './ui/input';
 
 /**
  * Every page's header: the brand panel (components/BrandHeader.tsx) with the section's name as its
@@ -273,9 +274,9 @@ export function StatusChip({ tone, children }: { tone: keyof typeof CHIP; childr
 
 export function SearchInput({ value, onChange, placeholder = 'Search' }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   return (
-    <input
+    <Input
       type="search"
-      className="input sm:w-64"
+      className="sm:w-64"
       placeholder={placeholder}
       defaultValue={value}
       // commit on Enter or after typing stops, not on every key (each commit is a request)

@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import { num } from '../lib/format';
 import { Skeleton } from './ui';
+import { SimpleSelect } from './ui/select';
 
 export const PAGE_SIZE = 50;
 
@@ -57,24 +58,25 @@ export function DataTable<T>({
     <div className="min-w-0">
       {/* on a phone the column headers are gone (cards, hidden columns): sort from a menu instead */}
       {onSort && columns.some((c) => c.sort) && (
-        <label className="mb-2 flex items-center gap-2 text-xs text-text-secondary sm:hidden">
+        <div className="mb-2 flex items-center gap-2 text-xs text-text-secondary sm:hidden">
           Sort by
-          <select className="input h-8 w-auto" value={sort ?? ''} onChange={(e) => onSort(e.target.value)} aria-label="Sort by">
-            {columns
+          <SimpleSelect
+            size="sm"
+            aria-label="Sort by"
+            placeholder="Default order"
+            value={sort ?? ''}
+            onChange={onSort}
+            options={columns
               .filter((c) => c.sort)
               .flatMap((c) => {
                 const name = typeof c.header === 'string' ? c.header : c.key;
                 return [
-                  <option key={`-${c.sort}`} value={`-${c.sort}`}>
-                    {name} ↓
-                  </option>,
-                  <option key={c.sort} value={c.sort}>
-                    {name} ↑
-                  </option>,
+                  { value: `-${c.sort}`, label: `${name} ↓` },
+                  { value: c.sort!, label: `${name} ↑` },
                 ];
               })}
-          </select>
-        </label>
+          />
+        </div>
       )}
       {renderCard && (
         <ul className={`flex flex-col divide-y divide-divider sm:hidden ${loading && rows?.length ? 'opacity-60' : ''}`}>

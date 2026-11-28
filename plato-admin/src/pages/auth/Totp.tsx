@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import type { Me, TotpSetup } from '../../lib/types';
 import { Spinner } from '../../components/ui';
 import { authError } from './authError';
+import { Input } from '../../components/ui/input';
 
 /** The 6-digit code field + verify. Used after login (step totp) and after the QR setup. */
 export function TotpCode({ onDone, onRestart }: { onDone: (me: Me) => void; onRestart: () => void }) {
@@ -27,8 +28,8 @@ export function TotpCode({ onDone, onRestart }: { onDone: (me: Me) => void; onRe
     <form onSubmit={submit}>
       <label className="mb-3 block">
         <span className="label">6-digit code from your authenticator app</span>
-        <input
-          className="input h-12 text-center text-xl font-semibold tracking-[0.5em] tabular-nums"
+        <Input
+          className="h-12 text-center text-xl font-semibold tracking-[0.5em] tabular-nums"
           inputMode="numeric"
           autoComplete="one-time-code"
           autoFocus

@@ -9,6 +9,7 @@ import { useRange, useSearchState } from '../../lib/searchState';
 import type { ErrorGroup, ErrorGroups, ErrorLog, LogFacets, Paged } from '../../lib/types';
 import { useApi } from '../../lib/useApi';
 import { LogDetail, StatusBadge } from './LogDetail';
+import { SimpleSelect } from '../../components/ui/select';
 
 const PLATFORMS = [
   { value: '', label: 'All' },
@@ -69,24 +70,25 @@ export default function PlatformLogs() {
             <Tabs compact label="Platform" value={s.platform} onChange={(platform) => set({ platform, module: '' })} items={PLATFORMS} />
           </div>
           <Filters active={active}>
-            <select className="input w-auto" aria-label="Module" value={s.module} onChange={(e) => set({ module: e.target.value })}>
-              <option value="">All modules</option>
-              {facets.data?.modules.map((m) => (
-                <option key={m.module} value={m.module}>
-                  {m.module} ({m.count})
-                </option>
-              ))}
-            </select>
-            <select className="input w-auto" aria-label="Status" value={s.status} onChange={(e) => set({ status: e.target.value })}>
-              <option value="">All statuses</option>
-              <option value="4xx">4xx</option>
-              <option value="5xx">5xx</option>
-              {facets.data?.statuses.map((x) => (
-                <option key={x.status} value={String(x.status)}>
-                  {x.status || 'client'} ({x.count})
-                </option>
-              ))}
-            </select>
+            <SimpleSelect
+              className="w-full sm:w-auto"
+              aria-label="Module"
+              value={s.module}
+              onChange={(module) => set({ module })}
+              options={[{ value: '', label: 'All modules' }, ...(facets.data?.modules.map((m) => ({ value: m.module, label: `${m.module} (${m.count})` })) ?? [])]}
+            />
+            <SimpleSelect
+              className="w-full sm:w-auto"
+              aria-label="Status"
+              value={s.status}
+              onChange={(status) => set({ status })}
+              options={[
+                { value: '', label: 'All statuses' },
+                { value: '4xx', label: '4xx' },
+                { value: '5xx', label: '5xx' },
+                ...(facets.data?.statuses.map((x) => ({ value: String(x.status), label: `${x.status || 'client'} (${x.count})` })) ?? []),
+              ]}
+            />
             <SearchInput value={s.q} onChange={(q) => set({ q })} placeholder="Search message, path, code, email" />
           </Filters>
         </div>

@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { canSee, NAV } from '../lib/nav';
 import type { Paged, UserRow } from '../lib/types';
+import { Input } from './ui/input';
 
 type Hit = { key: string; label: string; hint?: string; to: string; icon: 'page' | 'user'; Icon?: typeof Search };
 
@@ -95,9 +96,10 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         <div>
           <div className="flex items-center gap-3 border-b border-divider px-4">
             <Search className="size-4 text-text-tertiary" />
-            <input
+            <Input
               ref={input}
-              className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              // the shared field, borderless: the palette's own frame is the box
+              className="h-12 rounded-none border-0 bg-transparent px-0 focus-visible:ring-0"
               placeholder={canUsers ? 'Search a seeker by email or name, or a page…' : 'Go to a page…'}
               value={q}
               onChange={(e) => setQ(e.target.value)}

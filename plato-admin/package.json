@@ -11,10 +11,13 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@base-ui/react": "^1.8.0",
+    "cn": "^0.2.5",
     "lucide-react": "^1.83.0",
     "motion": "^13.2.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
+    "react-day-picker": "^9.14.0",
     "react-dom": "^19.3.1",
     "react-router": "^7.18.7",
     "recharts": "^3.11.2",

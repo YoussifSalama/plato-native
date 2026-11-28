@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { Dialog } from './Dialog';
+import { Input } from './ui/input';
 
 export type ConfirmOptions = {
   title: string;
@@ -53,9 +54,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           {opts?.input && (
             <label className="mb-4 block">
               <span className="label">{opts.input.label}</span>
-              <input
+              <Input
                 autoFocus
-                className="input"
                 value={text}
                 placeholder={opts.input.placeholder}
                 minLength={min || undefined}

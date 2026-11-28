@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { Input } from '../../components/ui/input';
 
 export function AuthLayout({ title, subtitle, children, footer }: { title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   useEffect(() => {
@@ -28,7 +29,7 @@ export function Field({ label, ...props }: { label: string } & React.InputHTMLAt
   return (
     <label className="mb-3 block">
       <span className="label">{label}</span>
-      <input className="input h-10" {...props} />
+      <Input className="h-10" {...props} />
     </label>
   );
 }

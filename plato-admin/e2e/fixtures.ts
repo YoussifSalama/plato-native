@@ -32,7 +32,19 @@ export const fixtures: [RegExp, unknown][] = [
   [/^\/admin\/usage\/overview$/, { totalCostUsd: 3, events: 4, byProvider: [{ provider: 'apify', costUsd: 2, events: 2 }], byFeature: [{ feature: 'discovery.apify', costUsd: 2, events: 2 }], byDay: [{ day, costUsd: 3, byProvider: { apify: 2 } }] }],
   [/^\/admin\/usage\/providers\/\w+$/, { provider: 'apify', totalCostUsd: 2, events: 2, byModel: [], byFeature: [], byDay: [{ day, costUsd: 2 }], topUsers: [] }],
   [/^\/admin\/usage\/searches$/, { summary, items: [search], total: 1 }],
-  [/^\/admin\/plans\/calculator$/, { usdPerToken: 0.001, plans: [], perFeature: [], providerCostShare: [] }],
+  [/^\/admin\/plans\/calculator$/, {
+    usdPerToken: 0.001,
+    plans: [
+      { key: 'free', users: 4, avgTokensUsed: 120, p50TokensUsed: 90, p90TokensUsed: 300, avgCostUsd: 0.12 },
+      { key: 'pro', users: 1, avgTokensUsed: 2400, p50TokensUsed: 2400, p90TokensUsed: 2400, avgCostUsd: 2.4 },
+      { key: 'max', users: 0, avgTokensUsed: 0, p50TokensUsed: 0, p90TokensUsed: 0, avgCostUsd: 0 },
+    ],
+    // enough features that the "What N tokens buy" list is longer than a small box
+    perFeature: ['chat', 'search', 'cv_parse', 'cover_letter', 'match_score', 'apply_page', 'apply_answer', 'job_summary', 'interview_prep', 'email_draft', 'profile_tips', 'salary_check'].map(
+      (feature, i) => ({ feature, avgTokensPerEvent: 4 + i * 7, avgCostUsdPerEvent: (4 + i * 7) * 0.001 }),
+    ),
+    providerCostShare: [],
+  }],
   [/^\/admin\/plans$/, { items: [{ key: 'pro', kind: 'plan', label: 'Pro', tokens: 7000, priceUsd: 19, active: true, createdAt: null, updatedAt: null }], usdPerToken: 0.001 }],
   [/^\/admin\/credits\/ledger$/, { items: [{ id: 'c1', user_id: ID, email: user.email, name: user.name, kind: 'consume', amount: -12, balance_after: 100, feature: 'chat', usage_event_id: null, settled_at: null, meta: null, created_at: iso }], total: 1, totals: [{ kind: 'consume', amount: -12, count: 1 }] }],
   [/^\/admin\/credits\/[^/]+\/ledger$/, emptyPage],

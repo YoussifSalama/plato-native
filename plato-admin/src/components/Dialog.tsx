@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { PortalContainer } from './ui/portal';
 
@@ -31,6 +31,7 @@ export function Dialog({
 }) {
   const [el, setEl] = useState<HTMLDialogElement | null>(null);
   const titleId = useId();
+  const downOnBackdrop = useRef(false);
   useEffect(() => {
     if (!el) return;
     if (open && !el.open) el.showModal();
@@ -41,8 +42,13 @@ export function Dialog({
       ref={setEl}
       aria-labelledby={titleId}
       onClose={onClose}
+      // backdrop close only when the press also started on the backdrop: a select opens its list over
+      // the trigger on pointer-down, and the click then lands on their common parent, this <dialog>
+      onPointerDown={(e) => {
+        downOnBackdrop.current = e.target === el;
+      }}
       onClick={(e) => {
-        if (e.target === el) onClose();
+        if (e.target === el && downOnBackdrop.current) onClose();
       }}
       onKeyDownCapture={(e) => {
         // Esc with a select or date popup open closes that popup, not the whole dialog

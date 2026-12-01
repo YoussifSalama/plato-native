@@ -10,6 +10,7 @@ import { AlertCadence, JobRemoteType } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { companyMark, normalizeCompany } from '../discovery/company';
 import { CompanyCatalogService } from './company-catalog.service';
+import { ModuleRef } from '@nestjs/core';
 import { CreditsService } from '../credits/credits.service';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -50,7 +51,15 @@ export class InsightsService {
     private readonly mail: MailService,
     // Optional so specs that build the service by hand still work; Nest always provides it.
     @Optional() private readonly catalog?: CompanyCatalogService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
+
+  // The crawler is loaded when first needed: its import chain reaches the ESM-only agents SDK, which specs cannot load.
+  private async crawler() {
+    if (!this.moduleRef) return null;
+    const { CompanyCrawlerService } = await import('./company-crawler.service');
+    return this.moduleRef.get(CompanyCrawlerService, { strict: false });
+  }
 
   private async seekerId(userId: string) {
     const s = await this.seekers.getByUserId(userId);
@@ -205,6 +214,16 @@ export class InsightsService {
       data: { job_seeker_id: id, kind: input.kind, paused: false, ...data },
     });
     await this.matcher.seed(alert);
+    // A new company follow: into the catalogue and visited now, not on the next crawl round (docs/rag/05-company-jobs.md).
+    if (alert.kind === 'COMPANY' && alert.company_key) {
+      const key = alert.company_key;
+      void this.catalog
+        ?.syncFollowers()
+        .then(() => this.crawler())
+        .then((crawler) => crawler?.visitNow(key))
+        .then(() => this.matcher.seed(alert))
+        .catch(() => undefined);
+    }
     return alert;
   }
 

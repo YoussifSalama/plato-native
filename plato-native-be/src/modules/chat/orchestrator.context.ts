@@ -80,6 +80,8 @@ export interface OrchestratorContext extends RankingAgentContext {
   extensionProgress: () => Promise<unknown>;
   // The seeker's Plato tokens summary (credits/estimates.service.ts): no money costs or rates in it.
   tokens: () => Promise<unknown>;
+  // The seeker's own jobs closest in meaning to a request (semantic/seeker-jobs.ts).
+  findJobs?: (query: string) => Promise<unknown>;
   // Application snapshot: read what's missing, save what the seeker says.
   applyService: ApplyService;
   preferenceService: JobSeekerPreferenceService;

@@ -28,6 +28,8 @@ export interface AskQuestion {
   other?: boolean; // "Something else" with a free text box, beside the options
   why?: string; // the form field behind it and the fact the profile lacks
   required?: boolean; // default true
+  suggested?: string; // the seeker's closest earlier answer (server's semantic search): pre-filled, the seeker confirms
+  suggestedFrom?: string; // the earlier question it answered
 }
 export interface SeekerAnswer {
   id: string;

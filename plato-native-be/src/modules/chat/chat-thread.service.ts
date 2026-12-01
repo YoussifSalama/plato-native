@@ -1,5 +1,7 @@
 import { pathOfControl } from './page-registry';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { SemanticService } from '../semantic/semantic.service';
+import { findSeekerJobs } from '../semantic/seeker-jobs';
 import { ConfigService } from '@nestjs/config';
 import { run, type AgentInputItem, type Tool } from '@openai/agents';
 import { ChatRole, Prisma } from '@prisma/client';
@@ -74,6 +76,7 @@ export class ChatThreadService {
     private readonly applyService: ApplyService,
     private readonly estimates: CreditsEstimatesService,
     private readonly career: CareerService,
+    @Optional() private readonly semantic?: SemanticService,
   ) {}
 
   private async seekerFor(userId: string) {
@@ -323,6 +326,8 @@ export class ChatThreadService {
       applyService: this.applyService,
       extensionProgress: () => extensionProgress(this.prisma, jobSeeker.id),
       tokens: () => this.estimates.summary(userId),
+      findJobs: (query: string) =>
+        findSeekerJobs(this.prisma, this.semantic, jobSeeker.id, query),
       preferenceService: this.preferenceService,
       snapshot,
     };

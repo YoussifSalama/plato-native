@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { JobRemoteType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
 import { postedCutoff } from '../discovery-run.helpers';
 import { inCountries, countryNames } from '../countries';
+import { SemanticService } from '../../semantic/semantic.service';
 
 // Every crawled posting already lives in `jobs`; that collection is our
 // cache. Fresh postings that match the query come back instantly and reduce
@@ -69,7 +70,36 @@ export function indexFilter(query: IndexQuery): Record<string, unknown> {
 
 @Injectable()
 export class LocalIndexAdapter implements DiscoveryAdapter {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly semantic?: SemanticService,
+  ) {}
+
+  // Jobs in the index whose meaning is close to the searched titles though their words differ
+  // ("React Engineer" for "Frontend Developer"), under the same freshness and place rules.
+  private async byMeaning(
+    query: DiscoveryQuery,
+    filter: Record<string, unknown>,
+  ) {
+    if (!this.semantic?.enabled) return [] as string[];
+    const near = await this.semantic.nearestJobs(
+      query.titles.join(', '),
+      MAX_LOCAL,
+      Number(process.env.SEMANTIC_INDEX_MIN_SIM ?? 0.35),
+    );
+    if (!near.length) return [];
+    const rest = { ...filter };
+    delete rest.$or; // the title words: meaning replaces them here
+    const raw = (await this.prisma.job.findRaw({
+      filter: {
+        ...rest,
+        _id: { $in: near.map((n) => ({ $oid: n.id })) },
+      } as Prisma.InputJsonValue,
+      options: { projection: { _id: 1 } },
+    })) as unknown as { _id: { $oid: string } }[];
+    const ok = new Set(raw.map((r) => r._id.$oid));
+    return near.filter((n) => ok.has(n.id)).map((n) => n.id);
+  }
 
   async discover(query: DiscoveryQuery): Promise<NormalizedJob[]> {
     if (!query.titles.length) return [];
@@ -84,7 +114,12 @@ export class LocalIndexAdapter implements DiscoveryAdapter {
         limit: MAX_LOCAL,
       },
     })) as unknown as { _id: { $oid: string } }[];
-    const ids = raw.map((r) => r._id.$oid);
+    const ids = [
+      ...new Set([
+        ...raw.map((r) => r._id.$oid),
+        ...(await this.byMeaning(query, filter)),
+      ]),
+    ].slice(0, MAX_LOCAL);
     if (!ids.length) return [];
 
     const rows = await this.prisma.job.findMany({ where: { id: { in: ids } } });

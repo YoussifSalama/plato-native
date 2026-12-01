@@ -6,22 +6,51 @@ import { z } from 'zod';
 // The call/result shapes mirror Anthropic's browser use tool members, so the executor is a plain driver.
 
 export const V3_CONTRACT_VERSION = 1;
-export const PAGE_KINDS = ['APPLICATION_FORM', 'ACCOUNT_SIGNUP', 'LOGIN', 'EMAIL_VERIFICATION', 'CAPTCHA', 'SUBMITTED', 'JOB_DESCRIPTION', 'UNKNOWN'] as const;
+export const PAGE_KINDS = [
+  'APPLICATION_FORM',
+  'ACCOUNT_SIGNUP',
+  'LOGIN',
+  'EMAIL_VERIFICATION',
+  'CAPTCHA',
+  'SUBMITTED',
+  'JOB_DESCRIPTION',
+  'UNKNOWN',
+] as const;
 
 /** The page an application starts on: apply_url when the job has one, else the listing. Board jobs (LinkedIn) store apply_url as '' (not null); `??` kept it and `new URL('')` threw (2026-10-30). */
-export const applyPageOf = (job: { apply_url?: string | null; url: string }): string => job.apply_url || job.url;
+export const applyPageOf = (job: {
+  apply_url?: string | null;
+  url: string;
+}): string => job.apply_url || job.url;
 
 export const callResultSchema = z.object({
   call_id: z.string().min(1).max(64),
   ok: z.boolean(),
   // what the member returned, as the tool contract renders it (text for most members, image for screenshot/zoom)
   text: z.string().max(60_000).optional(),
-  image: z.object({ media_type: z.enum(['image/png', 'image/jpeg', 'image/webp']), data: z.string().max(6_000_000) }).optional(),
+  image: z
+    .object({
+      media_type: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+      data: z.string().max(6_000_000),
+    })
+    .optional(),
   // the open tabs after the call (exactly one active) and what changed; omitted on an error
   state: z
     .object({
-      tabs: z.array(z.object({ tab_id: z.string().max(64), title: z.string().max(4096), url: z.string().max(4096), active: z.boolean().optional() })).max(100),
-      state_changes: z.array(z.record(z.string(), z.unknown())).max(200).optional(),
+      tabs: z
+        .array(
+          z.object({
+            tab_id: z.string().max(64),
+            title: z.string().max(4096),
+            url: z.string().max(4096),
+            active: z.boolean().optional(),
+          }),
+        )
+        .max(100),
+      state_changes: z
+        .array(z.record(z.string(), z.unknown()))
+        .max(200)
+        .optional(),
     })
     .optional(),
   error: z.string().max(600).optional(),
@@ -34,15 +63,38 @@ export const turnRequestSchema = z.object({
   // start: open the conversation. results: the previous turn's calls were run. seeker_answer: the seeker answered an ASK.
   // solved: the seeker cleared a human check. submit: the item is armed, the model may press Submit once.
   // continue: the seeker did what the site needed (made the account, signed in, confirmed the email) or looked at the page; carry on from it.
-  event: z.enum(['start', 'results', 'seeker_answer', 'solved', 'submit', 'check', 'continue']),
+  event: z.enum([
+    'start',
+    'results',
+    'seeker_answer',
+    'solved',
+    'submit',
+    'check',
+    'continue',
+  ]),
   results: z.array(callResultSchema).max(64).optional(),
   text: z.string().max(4000).optional(),
   // seeker_answer: the structured answers behind `text` (one per question the brain asked), when the panel's form collected them
-  answers: z.array(z.object({ id: z.string().min(1).max(40), label: z.string().min(1).max(300), value: z.string().max(2000) })).max(20).optional(),
+  answers: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(40),
+        label: z.string().min(1).max(300),
+        value: z.string().max(2000),
+      }),
+    )
+    .max(20)
+    .optional(),
   // submit: the seeker approved the review list the panel showed them. Required while that review holds Submit.
   approved: z.boolean().optional(),
   // the page as the extension's classifier sees it now (plato-extension src/dom/page-state.ts): a hint for the brain, and the log
-  page: z.object({ kind: z.enum(PAGE_KINDS), url: z.string().max(4096), fields: z.number().int().min(0).max(10_000) }).optional(),
+  page: z
+    .object({
+      kind: z.enum(PAGE_KINDS),
+      url: z.string().max(4096),
+      fields: z.number().int().min(0).max(10_000),
+    })
+    .optional(),
 });
 export type TurnRequest = z.infer<typeof turnRequestSchema>;
 
@@ -55,20 +107,37 @@ export interface BrowserCall {
 // A question the brain cannot answer from the profile, shaped so the panel can draw the right control instead of a
 // text box: Yes/No pills, a choice list, several picks, a short value, or a sentence. The brain asks them all at once.
 export const askQuestionSchema = z.object({
-  id: z.string().min(1).max(40).regex(/^[a-z0-9_-]+$/i),
+  id: z
+    .string()
+    .min(1)
+    .max(40)
+    .regex(/^[a-z0-9_-]+$/i),
   label: z.string().min(1).max(300), // a complete question the seeker can answer without seeing the page
   type: z.enum(['boolean', 'choice', 'multi', 'text', 'textarea']),
   options: z.array(z.string().min(1).max(120)).max(20).optional(),
   other: z.boolean().optional(), // "Something else" with a free text box, beside the options
   why: z.string().max(300).optional(), // the form field behind it and the fact the profile lacks
   required: z.boolean().optional(), // default true
+  // Set by the backend, never the model: the seeker's closest earlier answer (semantic search), pre-filled.
+  suggested: z.string().max(1000).optional(),
+  suggestedFrom: z.string().max(300).optional(),
 });
 export type AskQuestion = z.infer<typeof askQuestionSchema>;
-export const askSchema = z.object({ questions: z.array(askQuestionSchema).min(1).max(8) });
+export const askSchema = z.object({
+  questions: z.array(askQuestionSchema).min(1).max(8),
+});
 
-export const REVIEW_SOURCES = ['cv', 'answer', 'profile', 'job', 'rule', 'guess'] as const;
+export const REVIEW_SOURCES = [
+  'cv',
+  'answer',
+  'profile',
+  'job',
+  'rule',
+  'guess',
+] as const;
 export type ReviewSource = (typeof REVIEW_SOURCES)[number];
-export type SensitiveCategory = 'pay' | 'work_auth' | 'sponsorship' | 'legal' | 'demographic';
+export type SensitiveCategory =
+  'pay' | 'work_auth' | 'sponsorship' | 'legal' | 'demographic';
 /** One field the model filled, as the backend checked it (review.ts): the model's label alone is never trusted. */
 export interface ReviewField {
   label: string;
@@ -87,7 +156,12 @@ export interface Review {
   holdReason?: 'review_mode' | 'sensitive' | 'no_list';
 }
 /** The Review as kept on the item (detail.review) and the application (evidence.review). */
-export type StoredReview = Review & { summary?: string; at?: string; approvedBy?: 'user' | 'auto'; approvedAt?: string };
+export type StoredReview = Review & {
+  summary?: string;
+  at?: string;
+  approvedBy?: 'user' | 'auto';
+  approvedAt?: string;
+};
 
 export type Outcome =
   | { kind: 'submit_ready'; summary: string; review: Review }
@@ -95,21 +169,33 @@ export type Outcome =
   | { kind: 'captcha'; text: string }
   | { kind: 'closed'; reason: string }
   | { kind: 'blocked'; reason: string }
-  | { kind: 'site'; page: 'ACCOUNT_SIGNUP' | 'LOGIN' | 'EMAIL_VERIFICATION' | 'UNKNOWN'; reason: string } // the seeker must act on the site first, or the brain cannot tell what the page is
+  | {
+      kind: 'site';
+      page: 'ACCOUNT_SIGNUP' | 'LOGIN' | 'EMAIL_VERIFICATION' | 'UNKNOWN';
+      reason: string;
+    } // the seeker must act on the site first, or the brain cannot tell what the page is
   | { kind: 'confirmed'; quote: string }
   | { kind: 'refused'; quote: string }
   | { kind: 'unconfirmed'; text: string }
   | { kind: 'error'; message: string; fatal?: boolean; code?: string }; // fatal: the request itself is wrong (a 4xx other than 429), retrying cannot help; code: errorCode(), in the server log and the seeker's stop
 
 /** parseOutcome's result: a SUBMIT_READY becomes an Outcome once the backend has checked its field list (review.ts). */
-export type ParsedOutcome = Exclude<Outcome, { kind: 'submit_ready' }> | { kind: 'submit_ready'; summary: string };
+export type ParsedOutcome =
+  | Exclude<Outcome, { kind: 'submit_ready' }>
+  | { kind: 'submit_ready'; summary: string };
 
 export type TurnResponse =
   | { version: 1; turn: number; calls: BrowserCall[]; submit_allowed: boolean }
   | { version: 1; turn: number; outcome: Outcome };
 
-const KEYWORD = /^(?:(?:SUBMIT_READY|UNCONFIRMED|CONFIRMED|REFUSED|CAPTCHA|CLOSED|BLOCKED|ACCOUNT_REQUIRED|LOGIN_REQUIRED|VERIFY_EMAIL|UNKNOWN_PAGE)\b|ASK\s*:)/i;
-const SITE = { ACCOUNT_REQUIRED: 'ACCOUNT_SIGNUP', LOGIN_REQUIRED: 'LOGIN', VERIFY_EMAIL: 'EMAIL_VERIFICATION', UNKNOWN_PAGE: 'UNKNOWN' } as const;
+const KEYWORD =
+  /^(?:(?:SUBMIT_READY|UNCONFIRMED|CONFIRMED|REFUSED|CAPTCHA|CLOSED|BLOCKED|ACCOUNT_REQUIRED|LOGIN_REQUIRED|VERIFY_EMAIL|UNKNOWN_PAGE)\b|ASK\s*:)/i;
+const SITE = {
+  ACCOUNT_REQUIRED: 'ACCOUNT_SIGNUP',
+  LOGIN_REQUIRED: 'LOGIN',
+  VERIFY_EMAIL: 'EMAIL_VERIFICATION',
+  UNKNOWN_PAGE: 'UNKNOWN',
+} as const;
 
 /** The model's final text, mapped to an outcome the state machine understands. The keyword may follow a sentence
  * of its own ("All fields hold a value.\nSUBMIT_READY …"): the LAST line that starts with one is the answer. */
@@ -119,18 +205,53 @@ export function parseOutcome(text: string): ParsedOutcome {
   const t = (at >= 0 ? lines.slice(at).join('\n') : text).trim();
   const m = (re: RegExp) => re.exec(t)?.[1]?.trim() ?? '';
   // the field list (a ```json block or a bare object) follows the summary; it is read by review.ts, not shown here
-  if (/^SUBMIT_READY\b/i.test(t)) return { kind: 'submit_ready', summary: m(/^SUBMIT_READY[:\s\-—–]*([^`{]*)/i).replace(/\s+/g, ' ').trim().slice(0, 400) };
-  if (/^CONFIRMED\b/i.test(t)) return { kind: 'confirmed', quote: m(/^CONFIRMED[:\s\-—–]*([\s\S]*)$/i).slice(0, 300) };
-  if (/^REFUSED\b/i.test(t)) return { kind: 'refused', quote: m(/^REFUSED[:\s\-—–]*([\s\S]*)$/i).slice(0, 300) };
-  if (/^UNCONFIRMED\b/i.test(t)) return { kind: 'unconfirmed', text: t.slice(0, 300) };
+  if (/^SUBMIT_READY\b/i.test(t))
+    return {
+      kind: 'submit_ready',
+      summary: m(/^SUBMIT_READY[:\s\-—–]*([^`{]*)/i)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 400),
+    };
+  if (/^CONFIRMED\b/i.test(t))
+    return {
+      kind: 'confirmed',
+      quote: m(/^CONFIRMED[:\s\-—–]*([\s\S]*)$/i).slice(0, 300),
+    };
+  if (/^REFUSED\b/i.test(t))
+    return {
+      kind: 'refused',
+      quote: m(/^REFUSED[:\s\-—–]*([\s\S]*)$/i).slice(0, 300),
+    };
+  if (/^UNCONFIRMED\b/i.test(t))
+    return { kind: 'unconfirmed', text: t.slice(0, 300) };
   if (/^CAPTCHA\b/i.test(t)) return { kind: 'captcha', text: t.slice(0, 300) };
   if (/^ASK\s*:/i.test(t)) return parseAsk(m(/^ASK\s*:\s*([\s\S]*)$/i));
-  if (/^CLOSED\b/i.test(t)) return { kind: 'closed', reason: m(/^CLOSED[:\s\-—–]*([\s\S]*)$/i).slice(0, 300) };
-  const site = /^(ACCOUNT_REQUIRED|LOGIN_REQUIRED|VERIFY_EMAIL|UNKNOWN_PAGE)\b[:\s\-—–]*([\s\S]*)$/i.exec(t);
-  if (site) return { kind: 'site', page: SITE[site[1]!.toUpperCase() as keyof typeof SITE], reason: site[2]!.trim().slice(0, 300) };
-  if (/^BLOCKED\b/i.test(t)) return { kind: 'blocked', reason: m(/^BLOCKED[:\s\-—–]*([\s\S]*)$/i).slice(0, 300) };
+  if (/^CLOSED\b/i.test(t))
+    return {
+      kind: 'closed',
+      reason: m(/^CLOSED[:\s\-—–]*([\s\S]*)$/i).slice(0, 300),
+    };
+  const site =
+    /^(ACCOUNT_REQUIRED|LOGIN_REQUIRED|VERIFY_EMAIL|UNKNOWN_PAGE)\b[:\s\-—–]*([\s\S]*)$/i.exec(
+      t,
+    );
+  if (site)
+    return {
+      kind: 'site',
+      page: SITE[site[1]!.toUpperCase() as keyof typeof SITE],
+      reason: site[2]!.trim().slice(0, 300),
+    };
+  if (/^BLOCKED\b/i.test(t))
+    return {
+      kind: 'blocked',
+      reason: m(/^BLOCKED[:\s\-—–]*([\s\S]*)$/i).slice(0, 300),
+    };
   // no keyword: the model stopped talking; treat as blocked with its words, never as success
-  return { kind: 'blocked', reason: (t || 'The model ended without a result.').slice(0, 300) };
+  return {
+    kind: 'blocked',
+    reason: (t || 'The model ended without a result.').slice(0, 300),
+  };
 }
 
 /** `ASK: <one line>` followed by a ```json {"questions":[…]} block (or a bare object). A missing or malformed block
@@ -138,8 +259,15 @@ export function parseOutcome(text: string): ParsedOutcome {
 export function parseAsk(body: string): Extract<Outcome, { kind: 'ask' }> {
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(body);
   const open = body.indexOf('{');
-  const raw = fence?.[1] ?? (open >= 0 ? body.slice(open, body.lastIndexOf('}') + 1) : '');
-  const line = (fence ? body.slice(0, fence.index) : open >= 0 ? body.slice(0, open) : body).replace(/\s+/g, ' ').trim().slice(0, 400);
+  const raw =
+    fence?.[1] ??
+    (open >= 0 ? body.slice(open, body.lastIndexOf('}') + 1) : '');
+  const line = (
+    fence ? body.slice(0, fence.index) : open >= 0 ? body.slice(0, open) : body
+  )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 400);
   let questions: AskQuestion[] | undefined;
   if (raw) {
     try {
@@ -153,11 +281,29 @@ export function parseAsk(body: string): Extract<Outcome, { kind: 'ask' }> {
   questions = questions
     ?.filter((q) => !seen.has(q.id) && seen.add(q.id))
     .map((q) => {
-      const options = q.type === 'boolean' ? ['Yes', 'No'] : q.options?.filter(Boolean);
+      const options =
+        q.type === 'boolean' ? ['Yes', 'No'] : q.options?.filter(Boolean);
       // a choice with no options is a free answer; a boolean always has its two
-      const type = (q.type === 'choice' || q.type === 'multi') && !options?.length ? 'text' : q.type;
-      return { ...q, type, ...(options?.length && { options }), required: q.required !== false };
+      const type =
+        (q.type === 'choice' || q.type === 'multi') && !options?.length
+          ? 'text'
+          : q.type;
+      return {
+        ...q,
+        type,
+        ...(options?.length && { options }),
+        required: q.required !== false,
+      };
     });
-  const question = line || questions?.map((q) => q.label).join(' ') || 'Plato needs an answer from you to finish this application.';
-  return { kind: 'ask', question, questions: questions?.length ? questions : [{ id: 'answer', label: question, type: 'textarea', required: true }] };
+  const question =
+    line ||
+    questions?.map((q) => q.label).join(' ') ||
+    'Plato needs an answer from you to finish this application.';
+  return {
+    kind: 'ask',
+    question,
+    questions: questions?.length
+      ? questions
+      : [{ id: 'answer', label: question, type: 'textarea', required: true }],
+  };
 }

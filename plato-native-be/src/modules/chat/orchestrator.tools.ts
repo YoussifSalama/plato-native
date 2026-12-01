@@ -653,7 +653,22 @@ export const getPlatoTokensTool = tool<typeof noParams, OrchestratorContext>({
     JSON.stringify(await runContext!.context.tokens()),
 });
 
+const findJobsParams = z.object({ query: z.string().min(2).max(300) });
+export const findMyJobsTool = tool<typeof findJobsParams, OrchestratorContext>({
+  name: 'find_my_jobs',
+  description:
+    'Search the seeker\'s OWN jobs (every job Plato found for them, with whether and how they applied) by meaning, not exact words: "the fintech ones", "remote React roles", "jobs like my last role", "which design jobs did I apply to". Returns up to 10, closest first, each with its id (for open_job), company, place, link and application status. Use it before saying the seeker has no such jobs. Answer only from what it returns.',
+  parameters: findJobsParams,
+  execute: async ({ query }, runContext) => {
+    const ctx = runContext!.context;
+    return ctx.findJobs
+      ? JSON.stringify(await ctx.findJobs(query))
+      : 'Job search by meaning is not available here.';
+  },
+});
+
 export const orchestratorTools = [
+  findMyJobsTool,
   getPlatoTokensTool,
   getExtensionProgressTool,
   describePageTool,

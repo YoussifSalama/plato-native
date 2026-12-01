@@ -140,6 +140,34 @@ export class ExtensionBatchService {
       },
       select: { job_id: true },
     });
+    // A merged copy of a job already sent (docs/rag/02-dedupe.md) counts as sent: never a second application.
+    const copies =
+      (await this.prisma.jobSeekerJobMatch?.findMany?.({
+        where: {
+          job_seeker_id: jobSeekerId,
+          job_id: { in: ids },
+          duplicate_of: { not: null },
+        },
+        select: { job_id: true, duplicate_of: true },
+      })) ?? [];
+    const sentKeepers = new Set(
+      (copies.length
+        ? await this.prisma.jobApplication.findMany({
+            where: {
+              job_seeker_id: jobSeekerId,
+              job_id: { in: copies.map((c) => c.duplicate_of!) },
+              status: 'SUBMITTED',
+            },
+            select: { job_id: true },
+          })
+        : []
+      ).map((a) => a.job_id),
+    );
+    const sentCopy = new Set(
+      copies
+        .filter((c) => sentKeepers.has(c.duplicate_of!))
+        .map((c) => c.job_id),
+    );
     const accepted: { job_id: string; provider: string; reapply?: boolean }[] =
       [];
     const rejected: { job_id: string; reason: string }[] = [];
@@ -148,6 +176,8 @@ export class ExtensionBatchService {
       const app = apps.find((a) => a.job_id === id);
       const source = job && extensionProvider(job);
       if (!job) rejected.push({ job_id: id, reason: 'unknown_job' });
+      else if (sentCopy.has(id) && !reapply)
+        rejected.push({ job_id: id, reason: 'applied' });
       else if (!source) rejected.push({ job_id: id, reason: 'no_provider' });
       else if (this.policy(source) !== 'FILL_ONLY')
         rejected.push({ job_id: id, reason: 'provider_blocked' });

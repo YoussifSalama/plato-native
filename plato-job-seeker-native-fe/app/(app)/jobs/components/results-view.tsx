@@ -219,6 +219,15 @@ function JobItem({ match, selected, highlight, position, cards, onToggle, onSave
   )
   const extra = (
     <>
+      {match.ai_reason && (
+        <p className="mt-1 flex items-start gap-1.5 text-[13px] text-text-secondary" title="Why Plato ranked this job here">
+          <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" />
+          <span className="line-clamp-2">{match.ai_reason}</span>
+        </p>
+      )}
+      {!!match.also_on?.length && (
+        <p className="mt-1 text-xs text-text-tertiary">Also on {match.also_on.map((s) => SOURCE_LABEL[s as JobSourceName] ?? s).join(", ")}</p>
+      )}
       {(tags.length > 0 || warn) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           {tags.map((t) => (

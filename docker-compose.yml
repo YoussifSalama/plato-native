@@ -44,6 +44,23 @@ services:
       timeout: 3s
       retries: 10
 
+  # Embeddings for meaning-based job matching and answer search (pgvector). Internal only: no port.
+  vectors:
+    <<: *logging
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: plato
+      POSTGRES_DB: plato_vectors
+      POSTGRES_PASSWORD: ${VECTOR_DB_PASSWORD:?set VECTOR_DB_PASSWORD in .env}
+    volumes:
+      - vectors-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plato -d plato_vectors"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   api:
     <<: *logging
     image: ${API_IMAGE:-ghcr.io/youssifsalama/plato-api:latest}
@@ -58,6 +75,7 @@ services:
       TRUST_PROXY: "1"
       DB_URI: mongodb://root:${MONGO_ROOT_PASSWORD}@mongo:27017/plato?authSource=admin&replicaSet=rs0&directConnection=true
       REDIS_URL: redis://redis:6379
+      VECTOR_DB_URL: postgresql://plato:${VECTOR_DB_PASSWORD}@vectors:5432/plato_vectors
       FRONTEND_URL: https://${WEB_DOMAIN:?set WEB_DOMAIN in .env}
       API_PUBLIC_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
       ADMIN_URL: https://${ADMIN_DOMAIN:?set ADMIN_DOMAIN in .env}
@@ -67,6 +85,8 @@ services:
       mongo:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      vectors:
         condition: service_healthy
 
   web:
@@ -128,5 +148,6 @@ volumes:
   mongo-data:
   mongo-key:
   redis-data:
+  vectors-data:
   caddy-data:
   caddy-config:

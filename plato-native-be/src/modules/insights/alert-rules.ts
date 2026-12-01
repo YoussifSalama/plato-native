@@ -66,7 +66,13 @@ const words = (s: string) =>
 
 // Same title rule the search uses ("Frontend Engineer" also finds
 // "Front-end Developer"), plus an optional place or remote-only.
-export function matchesAlert(alert: AlertLike, job: JobLike): boolean {
+// `titleByMeaning`: the role and the job are the same work in other words (embeddings,
+// AlertMatcherService); the place and remote-only rules still apply.
+export function matchesAlert(
+  alert: AlertLike,
+  job: JobLike,
+  titleByMeaning = false,
+): boolean {
   // A link one seeker pasted never goes to another (see AlertMatcherService).
   if (alert.paused || job.source === JobSource.MANUAL) return false;
   if (alert.kind === 'COMPANY')
@@ -75,7 +81,11 @@ export function matchesAlert(alert: AlertLike, job: JobLike): boolean {
       normalizeCompany(job.company).key === alert.company_key
     );
   if (!alert.title?.trim()) return false;
-  if (!new RegExp(titlePattern(alert.title), 'i').test(job.title)) return false;
+  if (
+    !titleByMeaning &&
+    !new RegExp(titlePattern(alert.title), 'i').test(job.title)
+  )
+    return false;
   const remote = job.remote_type === JobRemoteType.REMOTE;
   if (alert.remote_only) return remote;
   if (!alert.location?.trim() || remote) return true;

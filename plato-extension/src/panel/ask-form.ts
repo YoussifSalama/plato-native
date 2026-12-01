@@ -38,7 +38,8 @@ export function collect(d: Draft, questions: AskQuestion[]): { text: string; ans
 }
 
 export function renderAskForm(doc: Document, key: string, questions: AskQuestion[], o: { busy?: boolean; submitLabel?: string; onSubmit(text: string, answers: AskAnswer[]): void }): HTMLElement {
-  const d = drafts.get(key) ?? { step: 0, values: {}, other: {} };
+  // An earlier answer to the same fact in other words starts the form filled; the seeker confirms or changes it.
+  const d = drafts.get(key) ?? { step: 0, values: Object.fromEntries(questions.flatMap((q) => (q.suggested ? [[q.id, q.type === 'multi' ? [q.suggested] : q.suggested]] : []))), other: {} };
   drafts.set(key, d);
   const root = h(doc, 'div', { class: 'ask', id: `ask-${key}` });
   const n = questions.length;
@@ -102,6 +103,7 @@ export function renderAskForm(doc: Document, key: string, questions: AskQuestion
     const nodes: Node[] = [];
     if (n > 1) nodes.push(h(doc, 'div', { class: 'steps' }, h(doc, 'span', { class: 'num', text: `Question ${d.step + 1} of ${n}` }), h(doc, 'span', { class: 'dots' }, ...questions.map((_, i) => h(doc, 'i', { class: i === d.step ? 'on' : i < d.step ? 'done' : '' })))));
     nodes.push(h(doc, 'p', { class: 'ql', text: q.label }, q.why ? h(doc, 'small', { text: q.why }) : null));
+    if (q.suggested) nodes.push(h(doc, 'p', { class: 'note', text: `Filled from your earlier answer${q.suggestedFrom ? ` to “${q.suggestedFrom}”` : ''}. Change it if it no longer fits.` }));
     nodes.push(...control(q));
     navBtn = h(doc, 'button', { class: 'btn primary sm', type: 'button', onclick: next, id: d.step === n - 1 ? `ask-send-${key}` : `ask-next-${key}` }, d.step === n - 1 ? (o.submitLabel ?? (n > 1 ? 'Answer all' : 'Answer')) : 'Next');
     nodes.push(h(doc, 'div', { class: 'nav' }, d.step > 0 ? h(doc, 'button', { class: 'btn ghost sm', type: 'button', onclick: () => ((d.step--), paint()) }, 'Back') : null, navBtn));

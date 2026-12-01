@@ -152,6 +152,11 @@ export type JobMatch = {
   // How many rounds this job was in, and how the last one ended (same tags as the extension; newer servers).
   apply_tries?: number
   apply_outcome?: ApplyOutcome | null
+  // Re-rank of the search's top jobs (newer servers): fit 0-100 and one line on why it suits the seeker.
+  ai_fit?: number | null
+  ai_reason?: string | null
+  // Boards the same job was also found on, merged into this row (newer servers).
+  also_on?: string[]
   job: {
     id: string
     source: JobSourceName
@@ -415,6 +420,8 @@ export type ApplyBatchItemView = {
   state: string
   provider: string | null
   resume_choice: "profile" | "tailored" | null
+  // The file that actually went up. "profile_fallback": tailoring failed, the profile resume was sent instead.
+  resume_sent?: { kind?: "approved" | "saved" | "built" | "profile_fallback"; reason?: string } | null
   last: { seq: number; to: string; at: string; message?: string; reason?: string; marker?: string; failure_kind?: string } | null
   history: ApplyItemStep[]
   verify_reason: string | null

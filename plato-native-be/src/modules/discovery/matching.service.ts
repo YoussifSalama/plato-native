@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import BM25 from 'okapibm25';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobSeekerSnapshot } from './job-seeker-snapshot';
+import { SemanticService, minSimilarity } from '../semantic/semantic.service';
 
 const DEFAULT_SHORTLIST_SIZE = 1000;
 
@@ -14,7 +15,10 @@ function escapeRegExp(term: string): string {
 
 @Injectable()
 export class MatchingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly semantic?: SemanticService,
+  ) {}
 
   // Layer 2: pure keyword/BM25 scoring — no AI here. Ranks every job
   // currently matched to this seeker against their skills/titles/experience
@@ -44,27 +48,84 @@ export class MatchingService {
       ? (BM25(documents, keywords) as number[])
       : documents.map(() => 0);
 
+    // Meaning on top of keywords (when the vector store is on): a job close to the seeker's
+    // CV moves up even when it uses other words, and one far from it (a "Senior Solutions
+    // Architect" for a computer-science graduate) is never shortlisted. Off: BM25 alone.
+    const fit = await this.meaningFit(
+      snapshot,
+      matches.map((m) => m.job),
+    );
+    const top = Math.max(0, ...scores);
     const ranked = matches
-      .map((match, index) => ({ match, score: scores[index] }))
-      .sort((a, b) => b.score - a.score);
+      .map((match, index) => {
+        const sim = fit.get(match.job_id);
+        if (sim === undefined)
+          return { match, score: scores[index], off: false };
+        const s = Math.max(0, Math.min(1, (sim - 0.15) / 0.45)); // 0.15 → 0, 0.60 → 1
+        return {
+          match,
+          // Same scale as BM25, so match percentages stay comparable.
+          score: scores[index] * (0.5 + s) + top * 0.25 * s,
+          off: sim < minSimilarity(),
+        };
+      })
+      .sort((a, b) => Number(a.off) - Number(b.off) || b.score - a.score);
 
     // Plain concurrent updates, not $transaction — this can be thousands of
     // rows and each write is independent, so there's no need to pay for
     // transactional atomicity (or risk hitting a transaction time limit).
     await Promise.all(
-      ranked.map(({ match, score }, index) =>
+      ranked.map(({ match, score, off }, index) =>
         this.prisma.jobSeekerJobMatch.update({
           where: { id: match.id },
-          data: { match_score: score, shortlisted: index < shortlistSize },
+          data: {
+            match_score: score,
+            shortlisted: !off && index < shortlistSize,
+          },
         }),
       ),
     );
 
+    const kept = ranked.filter((r) => !r.off).length;
     return {
       ranked: ranked.length,
-      shortlisted: Math.min(shortlistSize, ranked.length),
+      shortlisted: Math.min(shortlistSize, kept),
     };
   }
+
+  // Cosine of each job to the seeker (CV roles, skills, recent work). Empty when the store is off.
+  private async meaningFit(
+    snapshot: JobSeekerSnapshot,
+    jobs: {
+      id: string;
+      title: string;
+      company: string;
+      description: string | null;
+    }[],
+  ) {
+    if (!this.semantic?.enabled) return new Map<string, number>();
+    await this.semantic.ensureJobs(jobs);
+    return this.semantic.similarity(
+      seekerText(snapshot),
+      jobs.map((j) => j.id),
+    );
+  }
+}
+
+/** The seeker as one text for embedding: the roles they want, then skills, then recent work. */
+export function seekerText(s: JobSeekerSnapshot) {
+  const work = s.experiences
+    .slice(0, 3)
+    .map((e) => [e.title, e.technologies.join(', ')].filter(Boolean).join(': '))
+    .join('; ');
+  return [
+    s.roles.length && `Roles: ${s.roles.join(', ')}`,
+    s.seniority && `Level: ${s.seniority}`,
+    s.skills.length && `Skills: ${s.skills.slice(0, 40).join(', ')}`,
+    work && `Recent work: ${work}`,
+  ]
+    .filter(Boolean)
+    .join('. ');
 }
 
 /** The words a job is scored on (BM25): the seeker's skills, roles and work history. */

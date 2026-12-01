@@ -3,7 +3,9 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
+import { SemanticService } from '../semantic/semantic.service';
 import { JobAlert } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobLike, matchesAlert, withinLimits } from './alert-rules';
@@ -42,7 +44,43 @@ export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
   private timers: NodeJS.Timeout[] = [];
   private running = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly semantic?: SemanticService,
+  ) {}
+
+  /**
+   * Role alerts whose words miss a job that is the same work ("Frontend Engineer" vs "React
+   * Developer"): alert id → the jobs it fits by meaning. Empty with the vector store off.
+   * Plan: docs/rag/04-alerts.md.
+   */
+  private async byMeaning(alerts: JobAlert[], jobs: JobLike[]) {
+    const out = new Map<string, Set<string>>();
+    const roles = alerts.filter((a) => a.kind === 'FIELD' && a.title?.trim());
+    if (!this.semantic?.enabled || !roles.length || !jobs.length) return out;
+    const ids = jobs.map((j) => j.id);
+    // Jobs a search did not embed yet (the company crawler's): embedded from their full text.
+    await this.semantic.ensureJobs(
+      await this.prisma.job.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, title: true, company: true, description: true },
+      }),
+    );
+    const min = Number(process.env.ALERT_MIN_SIM ?? 0.45);
+    const byTitle = new Map<string, Set<string>>();
+    for (const a of roles) {
+      const t = a.title!.trim().toLowerCase();
+      if (!byTitle.has(t)) {
+        const sims = await this.semantic.similarity(t, ids);
+        byTitle.set(
+          t,
+          new Set([...sims].filter(([, s]) => s >= min).map(([id]) => id)),
+        );
+      }
+      out.set(a.id, byTitle.get(t)!);
+    }
+    return out;
+  }
 
   onModuleInit() {
     if (process.env.INSIGHTS_JOBS === 'off') return;
@@ -144,11 +182,21 @@ export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
 
   private async hold(alerts: JobAlert[], jobs: JobLike[]) {
     let held = 0;
+    const meaning = await this.byMeaning(alerts, jobs).catch(
+      () => new Map<string, Set<string>>(),
+    );
     for (const job of jobs) {
       // One match per seeker per job, even when two of their alerts fit.
       const taken = new Set<string>();
       for (const alert of alerts) {
-        if (taken.has(alert.job_seeker_id) || !matchesAlert(alert, job))
+        if (
+          taken.has(alert.job_seeker_id) ||
+          !(
+            matchesAlert(alert, job) ||
+            (!!meaning.get(alert.id)?.has(job.id) &&
+              matchesAlert(alert, job, true))
+          )
+        )
           continue;
         taken.add(alert.job_seeker_id);
         try {

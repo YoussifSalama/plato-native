@@ -322,7 +322,9 @@ function Resume({ app }: { app: ApplicationDetail }) {
   const [error, setError] = useState<string | null>(null)
   const ext = isExtension(app)
   const choice = app.batch_item?.resume_choice ?? null
-  const tailored = ext ? choice === "tailored" : !!app.resume_key
+  // Tailoring failed for this posting and the profile's resume went up instead.
+  const fellBack = ext && app.batch_item?.resume_sent?.kind === "profile_fallback"
+  const tailored = ext ? choice === "tailored" && !fellBack : !!app.resume_key
   const known = ext ? choice !== null : app.status !== "QUEUED" || !!app.resume_key
   const canOpen = !!app.has_tailored_resume || !!app.resume_key
   const strategy = app.resume_strategy
@@ -353,7 +355,7 @@ function Resume({ app }: { app: ApplicationDetail }) {
         <p className="text-sm text-text-secondary">{app.status === "SUBMITTED" ? "Plato didn't record which resume went with this one." : ended ? "None. This one ended before a resume was chosen." : ext ? "Not chosen yet. The extension asks which resume to use when it starts." : "Plato picks the resume when it applies."}</p>
       ) : (
         <>
-          <p className="text-sm text-text-secondary">{tailored ? "A resume Plato wrote from your profile for this posting." : "The resume on your profile, as you uploaded it."}</p>
+          <p className="text-sm text-text-secondary">{tailored ? "A resume Plato wrote from your profile for this posting." : fellBack ? "Plato couldn't write a tailored resume for this posting, so it sent the resume on your profile." : "The resume on your profile, as you uploaded it."}</p>
           {canOpen && (
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void open("open")}>

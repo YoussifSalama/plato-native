@@ -15,11 +15,16 @@ import { ExtensionService } from './extension.service';
 import { QueueService } from './queue.service';
 import { ExtensionSettingsService } from './settings';
 import { OrchestratorService } from './orchestrator.service';
-import { DOC_STORAGE, RESUME_ENGINE, ResumeFileService } from './resume-file.service';
+import {
+  CAREER_RESUMES,
+  DOC_STORAGE,
+  ResumeFileService,
+} from './resume-file.service';
 import { StorageService } from '../documents/storage.service';
 import { ResumeModule } from '../resume/resume.module';
 import { DocumentsModule } from '../documents/documents.module';
-import { ResumeEngine } from '../resume/resume-engine.service';
+import { CareerModule } from '../career/career.module';
+import { CareerResumesService } from '../career/career-resumes.service';
 import { DiscoveryService } from '../discovery/discovery.service';
 import { DISCOVERY_MATCHES, SearchesService } from './searches.service';
 import { ApplyModule } from '../apply/apply.module';
@@ -28,7 +33,15 @@ import { V3SessionService } from './v3/v3-session.service';
 import { ProofService } from './proof.service';
 
 @Module({
-  imports: [AuthModule, UserModule, DiscoveryModule, ResumeModule, DocumentsModule, ApplyModule],
+  imports: [
+    AuthModule,
+    UserModule,
+    DiscoveryModule,
+    ResumeModule,
+    DocumentsModule,
+    ApplyModule,
+    CareerModule,
+  ],
   controllers: [
     V3Controller,
     ExtensionWebController,
@@ -45,7 +58,7 @@ import { ProofService } from './proof.service';
     OrchestratorService,
     AnswersService,
     ResumeFileService,
-    { provide: RESUME_ENGINE, useExisting: ResumeEngine },
+    { provide: CAREER_RESUMES, useExisting: CareerResumesService },
     { provide: DOC_STORAGE, useExisting: StorageService },
     QueueService,
     ExtensionSettingsService,

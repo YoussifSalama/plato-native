@@ -1517,14 +1517,32 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
   async resume(jobSeekerId: string, id: string): Promise<Buffer> {
     const app = await this.own(jobSeekerId, id);
     const key =
-      app.resume_key ?? (await this.approvedResumeKey(jobSeekerId, app.job_id));
+      app.resume_key ??
+      (await this.sentResumeKey(jobSeekerId, id, app.job_id)) ??
+      (await this.approvedResumeKey(jobSeekerId, app.job_id));
     if (!key)
       throw new NotFoundException('No tailored resume for this application');
     return this.storage.getObjectBuffer(key);
   }
 
+  // The exact file the extension uploaded (its latest round for this job), recorded since 2 Dec 2026.
+  private async sentResumeKey(jobSeekerId: string, id: string, jobId: string) {
+    const item = await this.prisma.applyBatchItem
+      .findFirst({
+        where: {
+          job_seeker_id: jobSeekerId,
+          OR: [{ application_id: id }, { job_id: jobId }],
+        },
+        orderBy: { created_at: 'desc' },
+        select: { resume_sent: true },
+      })
+      .catch(() => null);
+    const sent = item?.resume_sent as { storage_key?: string } | null;
+    return sent?.storage_key ?? null;
+  }
+
   // The resume made for this job and approved on the review screen: what the
-  // extension uploads when the seeker chose "tailored" (it never sets resume_key).
+  // extension uploaded on rounds from before resume_sent was recorded.
   private async approvedResumeKey(jobSeekerId: string, jobId: string) {
     const r = await this.prisma.careerResume
       .findFirst({
@@ -1564,6 +1582,7 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
           state: true,
           provider: true,
           resume_choice: true,
+          resume_sent: true,
           detail: true,
           created_at: true,
           updated_at: true,
@@ -1581,6 +1600,10 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
           state: item.state,
           provider: item.provider,
           resume_choice: item.resume_choice ?? itemDetail.resume_choice ?? null,
+          // what actually went up: kind "profile_fallback" = tailoring failed, the profile resume was sent
+          resume_sent:
+            (item.resume_sent as { kind?: string; reason?: string } | null) ??
+            null,
           last: itemDetail.last ?? null,
           history: Array.isArray(itemDetail.history) ? itemDetail.history : [],
           verify_reason: itemDetail.verify_reason ?? null,
@@ -1589,10 +1612,13 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
         }
       : null;
     // GET :id/resume serves it (resume_key, else the approved tailored resume).
+    const sentKind = batch_item?.resume_sent?.kind;
     const has_tailored_resume =
       !!app.resume_key ||
-      (batch_item?.resume_choice === 'tailored' &&
-        !!(await this.approvedResumeKey(jobSeekerId, app.job_id)));
+      (sentKind
+        ? sentKind !== 'profile_fallback'
+        : batch_item?.resume_choice === 'tailored' &&
+          !!(await this.approvedResumeKey(jobSeekerId, app.job_id)));
     // Why this job was a match: the same percent and reasons the job cards show.
     const [matchRow, reference, terms] = await Promise.all([
       this.prisma.jobSeekerJobMatch.findUnique({

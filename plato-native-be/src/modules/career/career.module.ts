@@ -10,10 +10,16 @@ import { CareerVoiceService } from './career-voice.service';
 import { CreditsModule } from '../credits/credits.module';
 
 @Module({
-  imports: [AuthModule, ResumeModule, DocumentsModule, UserModule, CreditsModule],
+  imports: [
+    AuthModule,
+    ResumeModule,
+    DocumentsModule,
+    UserModule,
+    CreditsModule,
+  ],
   controllers: [CareerController],
   providers: [CareerService, CareerResumesService, CareerVoiceService],
   // The one Plato AI (chat module) runs the career tools in its own conversation.
-  exports: [CareerService],
+  exports: [CareerService, CareerResumesService],
 })
 export class CareerModule {}

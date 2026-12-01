@@ -234,8 +234,30 @@ export class CareerResumesService {
       },
     });
     if (!match) throw new NotFoundException('Job not found');
-    const job = match.job;
+    return this.forSeekerJob(seeker.id, jobId, match.job, opts);
+  }
 
+  /**
+   * forJob for a seeker already known, with the job already read: also the extension's
+   * "tailored" upload (extension/resume-file.service.ts), so a resume it builds is saved
+   * as this job's resume like one made on the Tailor screen.
+   */
+  async forSeekerJob(
+    seekerId: string,
+    jobId: string,
+    job: {
+      title: string;
+      company: string;
+      description: string | null;
+      location: string | null;
+    },
+    opts: {
+      confirmedSkills?: string[];
+      ignoreGaps?: boolean;
+      rebuild?: boolean;
+    },
+  ) {
+    const seeker = { id: seekerId };
     const existing = await this.prisma.careerResume.findFirst({
       where: { job_seeker_id: seeker.id, job_id: jobId },
       orderBy: { created_at: 'desc' },

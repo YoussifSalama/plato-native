@@ -69,7 +69,7 @@ export function UserEngagement({ id, from, to }: { id: string; from: string; to:
           ))}
         </div>
       ) : (
-        <StatGrid>
+        <StatGrid guide="user-time">
           <Stat label="Time in app" value={duration(data.timeInApp.seconds)} hint={`${num(data.timeInApp.activeDays)} days with activity`} />
           <Stat label="Per active day" value={duration(data.timeInApp.avgSecondsPerActiveDay)} hint="Average session time" />
           <Stat
@@ -104,7 +104,7 @@ export function UserEngagement({ id, from, to }: { id: string; from: string; to:
               />
             )}
           </Section>
-          <Section title="Pages they use">
+          <Section title="Pages they use" guide="user-pages">
             {data.pages.length === 0 ? (
               <Empty>No page visits recorded in this range.</Empty>
             ) : (
@@ -136,7 +136,7 @@ export function UserEngagement({ id, from, to }: { id: string; from: string; to:
               </div>
             )}
           </Section>
-          <Section title={`Their searches${sum ? ` · ${num(sum.searches)}` : ''}`} wide>
+          <Section guide="user-searches" title={`Their searches${sum ? ` · ${num(sum.searches)}` : ''}`} wide>
             <SearchesTable
               withUser={false}
               rows={searches.data?.items}

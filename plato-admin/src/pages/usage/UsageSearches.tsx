@@ -26,14 +26,14 @@ export default function UsageSearches() {
         loading && <PageSkeleton stats={8} />
       ) : (
         <>
-          <StatGrid>
+          <StatGrid guide="search-stats">
             <Stat label="Searches" value={num(sum.searches)} hint={`${num(sum.searchers)} seekers · ${num1(sum.searchesPerSearcher)} each`} />
-            <Stat label="Avg cost / search" value={money(sum.avgCostUsd)} hint={`Median ${money(sum.p50CostUsd)} · p90 ${money(sum.p90CostUsd)}`} />
+            <Stat guide="avg-search-cost" label="Avg cost / search" value={money(sum.avgCostUsd)} hint={`Median ${money(sum.p50CostUsd)} · p90 ${money(sum.p90CostUsd)}`} />
             <Stat label="Avg time / search" value={duration(sum.avgDurationSec)} hint={`Median ${duration(sum.p50DurationSec)} · p90 ${duration(sum.p90DurationSec)}`} />
             <Stat label="Avg tokens / search" value={num1(sum.avgTokens)} hint="What the seeker pays, in Plato tokens" />
             <Stat label="Total cost" value={money(sum.totalCostUsd)} hint={`${num1(sum.totalTokens)} tokens charged`} />
             <Stat label="Jobs kept / search" value={num1(sum.avgShortlisted)} hint={`of ${num1(sum.avgFetched)} fetched`} />
-            <Stat label="Cost per kept job" value={money(sum.costPerShortlistedUsd)} hint="Our cost ÷ jobs kept for seekers" />
+            <Stat guide="cost-per-kept-job" label="Cost per kept job" value={money(sum.costPerShortlistedUsd)} hint="Our cost ÷ jobs kept for seekers" />
             <Stat
               label="Failed"
               value={num(sum.failed)}
@@ -50,10 +50,11 @@ export default function UsageSearches() {
       )}
       <div className="mt-4">
         <Section
+          guide="every-search"
           title="Every search"
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <Tabs compact label="Status" value={s.status} onChange={(status) => set({ status })} items={STATUSES} />
+              <Tabs compact guide="search-status" label="Status" value={s.status} onChange={(status) => set({ status })} items={STATUSES} />
               <ExportButton<SearchRow>
                 name="searches"
                 path="/admin/usage/searches"

@@ -329,20 +329,95 @@ dialog[open]::backdrop {
 @keyframes drawer-in {
   from { translate: -100% 0; }
 }
-@keyframes drawer-in-end {
-  from { translate: 100% 0; }
-}
 @keyframes fade-in {
   from { opacity: 0; }
 }
 @utility drawer-in {
   animation: drawer-in 0.3s var(--ease-out) both;
 }
-@utility drawer-in-end {
-  animation: drawer-in-end 0.3s var(--ease-out) both;
-}
 @utility fade-in {
   animation: fade-in 0.2s ease-out both;
+}
+
+/* ---------- Page tour (driver.js, src/components/Guide.tsx): the popover in the app's own colours ---------- */
+.driver-popover.plato-tour {
+  background-color: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.4);
+  box-shadow: 0 12px 32px -12px rgba(0, 58, 110, 0.3), 0 2px 6px -2px rgba(14, 27, 44, 0.08);
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 16px 18px;
+}
+.plato-tour .driver-popover-title {
+  font-size: 15px;
+  font-weight: 700;
+  padding-right: 24px;
+}
+.plato-tour .driver-popover-description {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.plato-tour .driver-popover-progress-text {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.plato-tour .driver-popover-close-btn {
+  color: var(--text-tertiary);
+}
+.plato-tour .driver-popover-close-btn:hover,
+.plato-tour .driver-popover-close-btn:focus-visible {
+  color: var(--foreground);
+}
+.plato-tour .driver-popover-footer-btn {
+  border: 1px solid var(--input);
+  border-radius: calc(var(--radius) * 0.8);
+  background-color: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 12px;
+  text-shadow: none;
+}
+.plato-tour .driver-popover-footer-btn:hover,
+.plato-tour .driver-popover-footer-btn:focus-visible {
+  border-color: var(--primary-line);
+  background-color: var(--primary-tint);
+}
+.plato-tour .driver-popover-next-btn {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+.plato-tour .driver-popover-next-btn:hover,
+.plato-tour .driver-popover-next-btn:focus-visible {
+  border-color: var(--primary-hover);
+  background-color: var(--primary-hover);
+}
+.plato-tour .driver-popover-arrow {
+  border-color: var(--popover);
+}
+.plato-tour .driver-popover-arrow-side-left {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  border-right-color: transparent;
+}
+.plato-tour .driver-popover-arrow-side-right {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+.plato-tour .driver-popover-arrow-side-top {
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+  border-right-color: transparent;
+}
+.plato-tour .driver-popover-arrow-side-bottom {
+  border-top-color: transparent;
+  border-left-color: transparent;
+  border-right-color: transparent;
 }
 
 /* ---------- Reduced motion: nothing moves, everything is still there ---------- */

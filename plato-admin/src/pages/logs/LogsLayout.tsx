@@ -19,6 +19,7 @@ export default function LogsLayout() {
         actions={<DateRange from={from} to={to} onChange={setRange} />}
       />
       <RouteTabs
+        guide="logs-tabs"
         items={[
           { to: `/logs${q}`, label: 'Platform', end: true },
           { to: `/logs/extension${q}`, label: 'Extension' },

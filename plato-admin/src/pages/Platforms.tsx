@@ -81,7 +81,7 @@ export default function Platforms() {
       />
       <ErrorNote error={data.error} onRetry={data.reload} />
       {changed.length > 0 && (
-        <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+        <div data-guide="price-changed" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
           Apify changed its price for {changed.map((p) => p.label).join(', ')}. Seekers still pay the price you approved
           until you approve the new one.
         </div>
@@ -89,10 +89,11 @@ export default function Platforms() {
       {!items && data.loading ? (
         <Loading />
       ) : (
-        <Section wide>
+        <Section wide guide="platforms-table">
           <DataTable<Platform>
             rows={items}
             rowKey={(p) => p.key}
+            guideRow="platform-row"
             columns={[
               {
                 key: 'label',
@@ -110,6 +111,7 @@ export default function Platforms() {
               {
                 key: 'on',
                 header: 'On',
+                guide: 'col-on',
                 render: (p) => (
                   <Switch
                     checked={p.enabled}
@@ -122,12 +124,14 @@ export default function Platforms() {
               {
                 key: 'price',
                 header: 'Our price',
+                guide: 'col-our-price',
                 hideOnMobile: true,
                 render: (p) => (p.paid ? priceText(p.price) : '$0'),
               },
               {
                 key: 'apify',
                 header: `Apify now (${data.data?.tier ?? ''})`,
+                guide: 'col-apify-now',
                 hideOnMobile: true,
                 render: (p) =>
                   !p.paid ? (
@@ -144,6 +148,7 @@ export default function Platforms() {
               {
                 key: 'billed',
                 header: 'Billed, 30 days',
+                guide: 'col-billed',
                 align: 'right',
                 hideOnMobile: true,
                 render: (p) =>
@@ -162,6 +167,7 @@ export default function Platforms() {
               {
                 key: 'fit',
                 header: 'Jobs found → kept → shortlisted',
+                guide: 'col-fit',
                 align: 'right',
                 hideOnMobile: true,
                 render: (p) =>
@@ -174,12 +180,12 @@ export default function Platforms() {
                 render: (p) => (
                   <div className="flex justify-end gap-1">
                     {isSuper && p.paid && (
-                      <button type="button" className="btn-ghost h-8 px-2" onClick={() => open({ kind: 'price', p })} aria-label={`Edit ${p.label} price`}>
+                      <button type="button" data-guide="price-edit" className="btn-ghost h-8 px-2" onClick={() => open({ kind: 'price', p })} aria-label={`Edit ${p.label} price`}>
                         <Pencil className="size-4" />
                       </button>
                     )}
                     {p.history.length > 0 && (
-                      <button type="button" className="btn-ghost h-8 px-2" onClick={() => open({ kind: 'history', p })} aria-label={`${p.label} changes`}>
+                      <button type="button" data-guide="price-history" className="btn-ghost h-8 px-2" onClick={() => open({ kind: 'history', p })} aria-label={`${p.label} changes`}>
                         <History className="size-4" />
                       </button>
                     )}

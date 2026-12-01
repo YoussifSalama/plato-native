@@ -26,12 +26,12 @@ function Attention({ items }: { items: AttentionItem[] | null }) {
   if (!items) return null;
   if (!items.length)
     return (
-      <p className="mb-4 flex items-center gap-2 text-sm text-text-secondary">
+      <p data-guide="attention" className="mb-4 flex items-center gap-2 text-sm text-text-secondary">
         <CheckCircle2 className="size-4 text-success" /> Nothing needs your attention right now.
       </p>
     );
   return (
-    <Section title="Needs your attention">
+    <Section title="Needs your attention" guide="attention">
       <ul className="stagger flex flex-col divide-y divide-divider">
         {items.map((i) => (
           <li key={i.kind + i.title}>
@@ -169,10 +169,11 @@ export default function Dashboard() {
               }}
             />
           </div>
-          <StatGrid>
+          <StatGrid guide="stats-people">
             <Stat label="Signups" to={to('users', '/users')} value={num(data.users.new)} change={c?.signups} hint={`${num(data.users.total)} users in all`} />
             <Stat label="Active users" to={to('users', '/users?sort=-lastActiveAt')} value={num(data.users.activeInRange)} change={c?.active} hint="Did anything in the range" />
             <Stat
+              guide="our-cost"
               label="Our cost"
               to={to('usage', `/usage?${q}`)}
               value={money(data.costUsd)}
@@ -181,6 +182,7 @@ export default function Dashboard() {
               hint={`${money(data.costMonthlyRunRateUsd)} a month at this pace`}
             />
             <Stat
+              guide="revenue"
               label={data.revenue.paymentsConnected ? 'Revenue / month' : 'Paid plans (set by hand)'}
               to={to('credits', '/credits')}
               value={money(data.revenue.plansMonthlyUsd)}
@@ -188,7 +190,7 @@ export default function Dashboard() {
             />
           </StatGrid>
           <div className="mt-3 sm:mt-4">
-            <StatGrid>
+            <StatGrid guide="stats-search">
               <Stat label="Searches" to={to('usage', `/usage/searches?${q}`)} value={num(data.searches.total)} change={c?.searches} hint="Job searches run" />
               <Stat
                 label="Avg cost / search"
@@ -207,6 +209,7 @@ export default function Dashboard() {
                 hint="Start to results"
               />
               <Stat
+                guide="cost-per-user"
                 label="Cost / active user"
                 to={to('users', '/users?sort=-costUsd')}
                 value={money(data.perActiveUser.costUsd)}
@@ -217,7 +220,7 @@ export default function Dashboard() {
             </StatGrid>
           </div>
           <div className="mt-3 sm:mt-4">
-            <StatGrid>
+            <StatGrid guide="stats-apply">
               <Stat label="Applications" value={num(data.applications.total)} change={c?.applications} hint={`${num(data.applications.submitted)} went through`} />
               <Stat
                 label="Failed applications"
@@ -226,6 +229,7 @@ export default function Dashboard() {
                 tone={data.applications.failed > 0 ? 'warning' : undefined}
               />
               <Stat
+                guide="server-errors"
                 label="Server errors"
                 to={to('logs', `/logs?status=5xx&${q}`)}
                 value={num(data.errors.server)}
@@ -235,6 +239,7 @@ export default function Dashboard() {
                 hint={`5xx: ours to fix · ${num(data.errors.client)} other 4xx`}
               />
               <Stat
+                guide="out-of-tokens"
                 label="Ran out of tokens"
                 to={to('logs', `/logs?status=402&${q}`)}
                 value={num(data.errors.outOfTokens)}
@@ -244,7 +249,7 @@ export default function Dashboard() {
             </StatGrid>
           </div>
           <Grid2>
-            <Section title="Every day" wide actions={<Tabs compact label="Metric" value={trend} onChange={setTrend} items={TRENDS} />}>
+            <Section title="Every day" guide="every-day" wide actions={<Tabs compact label="Metric" value={trend} onChange={setTrend} items={TRENDS} />}>
               <DayChart
                 data={data.byDay}
                 x="day"
@@ -254,10 +259,10 @@ export default function Dashboard() {
                 height="h-56"
               />
             </Section>
-            <Section title="Signup funnel">
+            <Section title="Signup funnel" guide="funnel">
               <Funnel steps={data.funnel} />
             </Section>
-            <Section title="Costliest seekers">
+            <Section title="Costliest seekers" guide="costliest">
               {data.topUsers.length === 0 ? (
                 <Empty>No usage in this range.</Empty>
               ) : (
@@ -279,7 +284,7 @@ export default function Dashboard() {
                 </ul>
               )}
             </Section>
-            <Section title="Do they come back?" wide>
+            <Section title="Do they come back?" guide="retention" wide>
               {retention.data ? <Retention rows={retention.data} /> : <Empty>Loading…</Empty>}
             </Section>
           </Grid2>

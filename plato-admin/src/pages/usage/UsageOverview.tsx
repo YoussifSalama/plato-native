@@ -14,17 +14,17 @@ export default function UsageOverview() {
   return (
     <>
       <ErrorNote error={error} onRetry={reload} />
-      <StatGrid>
+      <StatGrid guide="usage-stats">
         <Stat label="Total cost" value={money(data.totalCostUsd)} />
         <Stat label="Events" value={num(data.events)} hint="Billable calls" />
         <Stat label="Per day" value={money(data.totalCostUsd / days)} hint={`Average over ${num(days)} days`} />
         <Stat label="Biggest provider" value={top ? providerLabel(top.provider) : '—'} hint={top ? money(top.costUsd) : undefined} />
       </StatGrid>
       <Grid2>
-        <Section title="Cost per day" wide>
+        <Section title="Cost per day" guide="cost-per-day" wide>
           <StackedDayChart data={data.byDay} />
         </Section>
-        <Section title="By provider">
+        <Section title="By provider" guide="by-provider">
           <BarList
             color={providerColor}
             items={[...data.byProvider]
@@ -39,7 +39,7 @@ export default function UsageOverview() {
             </p>
           )}
         </Section>
-        <Section title="By feature">
+        <Section title="By feature" guide="by-feature">
           <BarList
             items={[...data.byFeature]
               .sort((a, b) => b.costUsd - a.costUsd)

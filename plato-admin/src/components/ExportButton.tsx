@@ -25,7 +25,7 @@ export function ExportButton<T>({ path, query, columns, name }: { path: string; 
     }
   };
   return (
-    <button type="button" className="btn-outline h-8" onClick={() => void run()} disabled={busy !== null} title="Download every row matching these filters as CSV">
+    <button type="button" data-guide="export" className="btn-outline h-8" onClick={() => void run()} disabled={busy !== null} title="Download every row matching these filters as CSV">
       {busy !== null ? <Spinner /> : <Download className="size-4" />}
       <span className="hidden sm:inline">{busy !== null && busy !== '0' ? busy : 'Export'}</span>
     </button>

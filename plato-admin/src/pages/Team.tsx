@@ -35,17 +35,18 @@ export default function Team() {
         description="Who can open the admin panel, and what each role sees."
         actions={
           tab === 'roles' ? (
-            <button type="button" className="btn-primary" onClick={() => setRoleDialog('new')}>
+            <button type="button" data-guide="new-role" className="btn-primary" onClick={() => setRoleDialog('new')}>
               <Plus className="size-4" /> New role
             </button>
           ) : tab === 'invites' ? (
-            <button type="button" className="btn-primary" onClick={() => setInviteOpen(true)}>
+            <button type="button" data-guide="invite-admin" className="btn-primary" onClick={() => setInviteOpen(true)}>
               <Plus className="size-4" /> Invite admin
             </button>
           ) : undefined
         }
       />
       <Tabs
+        guide="team-tabs"
         value={tab}
         onChange={(t) => set({ tab: t })}
         items={[
@@ -113,7 +114,7 @@ function Admins({ roles }: { roles: Role[] }) {
   };
 
   return (
-    <Section>
+    <Section guide="team-list">
       <ErrorNote error={error} onRetry={reload} />
       <DataTable
         rows={data}
@@ -154,6 +155,7 @@ function Admins({ roles }: { roles: Role[] }) {
           {
             key: 'active',
             header: 'Active',
+            guide: 'admin-col-active',
             render: (a) =>
               a.isSuper ? (
                 <StatusChip tone="success">Active</StatusChip>
@@ -180,6 +182,7 @@ function Admins({ roles }: { roles: Role[] }) {
           {
             key: 'totp',
             header: '2FA',
+            guide: 'admin-col-2fa',
             hideOnMobile: true,
             render: (a) => (a.totpEnabled ? <StatusChip tone="success">On</StatusChip> : <StatusChip tone="warning">Not set up</StatusChip>),
           },
@@ -190,7 +193,7 @@ function Admins({ roles }: { roles: Role[] }) {
             align: 'right',
             render: (a) =>
               !a.isSuper && (
-                <button type="button" className="btn-ghost h-8 px-2 text-xs" onClick={() => void reset2fa(a)}>
+                <button type="button" data-guide="reset-2fa" className="btn-ghost h-8 px-2 text-xs" onClick={() => void reset2fa(a)}>
                   Reset 2FA
                 </button>
               ),
@@ -216,7 +219,7 @@ function Roles({ roles, onEdit }: { roles: ReturnType<typeof useApi<Role[]>>; on
     }
   };
   return (
-    <Section>
+    <Section guide="team-list">
       <ErrorNote error={roles.error} onRetry={roles.reload} />
       <DataTable
         rows={roles.data}
@@ -228,6 +231,7 @@ function Roles({ roles, onEdit }: { roles: ReturnType<typeof useApi<Role[]>>; on
           {
             key: 'pages',
             header: 'Pages',
+            guide: 'role-col-pages',
             render: (r) => (
               <span className="flex flex-wrap gap-1">
                 {r.pages.length ? r.pages.map((p) => <span key={p} className="chip-neutral">{label(p)}</span>) : <span className="text-xs text-text-tertiary">None</span>}
@@ -348,7 +352,7 @@ function Invites() {
     }
   };
   return (
-    <Section>
+    <Section guide="team-list">
       <ErrorNote error={error} onRetry={reload} />
       <DataTable
         rows={data}

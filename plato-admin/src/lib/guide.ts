@@ -1,466 +1,552 @@
 import { matchPath } from 'react-router';
 
 /**
- * The "شرح الصفحة" drawer: one plain Egyptian-Arabic guide per admin page, for the business owner.
- * Keyed by route pattern; the first pattern that matches the current path wins, so a fixed path
- * (/users/rate-limits) is listed before a parameter (/users/:id). Edit the text here freely.
+ * The page tour behind the top bar's "Guide" button: one tour per admin page, in plain English for
+ * the business owner. Each step spotlights the element marked `data-guide="<target>"` on that page
+ * (a `guide` prop on Stat, Section, DataTable, Tabs...). A step whose element is not on screen
+ * (no rows yet, a super-admin-only button) is skipped. Keyed by route pattern; the first match wins,
+ * so a fixed path (/users/rate-limits) comes before a parameter (/users/:id). Edit the text freely.
  */
-export type GuideSection = { heading: string; points: string[] };
-export type Guide = { title: string; summary: string; sections: GuideSection[]; examples: string[] };
+export type TourStep = { target: string; title: string; text: string };
+export type Tour = { title: string; intro: string; steps: TourStep[] };
 
-// Said once on every money page, so "measured" and "from the price table" mean the same everywhere.
-const NUMBERS_SOURCE: GuideSection = {
-  heading: 'الأرقام دي جاية منين؟',
-  points: [
-    'تكلفة Apify (منصات الوظايف) بتتقري من فاتورة Apify نفسها لكل تشغيلة، مش تخمين.',
-    'تكلفة الـ AI (OpenAI وClaude) بتتحسب من عدد الكلمات اللي اتبعتت واتردّت، وبتتقارن بفواتيرهم في صفحة AI bills.',
-    '"متقاس" يعني الرقم طالع من حاجات حصلت فعلاً، ومكتوب جنبه اتقاس على كام مرة.',
-    '"من جدول الأسعار" يعني الرقم محسوب من السعر المتفق عليه، لأن الفاتورة الأصلية مش متاحة (زي التشغيلات القديمة قبل 31 أكتوبر).',
-  ],
+// Said the same way on every money page.
+const SOURCES =
+  'Apify (the job boards) costs are read from Apify’s own bill for every run. AI costs (OpenAI, Claude) are worked out from the words sent and received, and checked against their bills on the AI bills page. “Measured” means the number comes from things that really happened (with how many); “from the price table” means it is worked out from the agreed price because the bill is not available (runs before 31 Oct).';
+
+const RANGE: TourStep = {
+  target: 'date-range',
+  title: 'Date range',
+  text: 'Pick the days to look at. Every number on this page follows it.',
 };
 
-const RANGE: GuideSection = {
-  heading: 'الفترة',
-  points: ['فوق فيه اختيار للفترة (من يوم لـ يوم). كل الأرقام في الصفحة بتتغير على حسبها.'],
+const EXPORT: TourStep = {
+  target: 'export',
+  title: 'Export',
+  text: 'Downloads every row that matches the current filters as a spreadsheet (CSV).',
 };
 
-export const GUIDES: { pattern: string; guide: Guide }[] = [
+const USAGE_TABS: TourStep = {
+  target: 'usage-tabs',
+  title: 'Tabs',
+  text: 'Overview is the whole picture. Apify, Anthropic and OpenAI show one provider each. Searches lists every job search and its cost.',
+};
+
+export const TOURS: { pattern: string; tour: Tour }[] = [
   {
     pattern: '/',
-    guide: {
-      title: 'الرئيسية (Dashboard)',
-      summary: 'نظرة سريعة على Plato كله في الفترة اللي إنت مختارها: مين سجّل، مين بيستخدم، وصرفنا كام.',
-      sections: [
+    tour: {
+      title: 'Dashboard',
+      intro: 'Plato at a glance for the days you pick: who signed up, who is using it, and what it cost us.',
+      steps: [
         RANGE,
         {
-          heading: 'محتاج تاخد بالك (Needs your attention)',
-          points: ['حاجات محتاجة تدخّل منك، زي أخطاء كتير في السيرفر أو ناس خلص رصيدها. دوس على أي واحدة توديك للصفحة اللي فيها التفاصيل.'],
+          target: 'attention',
+          title: 'Needs your attention',
+          text: 'Things you may need to act on, like a burst of server errors or people running out of tokens. Click one to open the page with the details.',
         },
         {
-          heading: 'الكروت اللي فوق',
-          points: [
-            'Signups: كام واحد سجّل جديد. Active users: كام واحد عمل أي حاجة في الفترة دي.',
-            'Our cost: إحنا دفعنا كام (Apify + AI)، وتحته لو كملنا بنفس المعدل هندفع كام في الشهر.',
-            'Searches / Avg cost / Avg time: عدد البحوث، ومتوسط تكلفة البحث الواحد، وبياخد قد إيه وقت.',
-            'Cost / active user: تكلفة المستخدم النشيط الواحد علينا.',
-            'Applications / Failed: التقديمات اللي الإكستنشن عملها، وكام منها فشل.',
-            'Server errors: أخطاء من عندنا لازم تتصلح. Ran out of tokens: مرات حد حاول يعمل حاجة ورصيده ماكفّاش.',
-            'أي كارت تدوس عليه بيوديك للصفحة اللي فيها تفاصيله.',
-          ],
+          target: 'stats-people',
+          title: 'People and money',
+          text: 'Signups: new accounts. Active users: anyone who did something in the range. Each tile shows the change against the same number of days just before. Click a tile to open its page.',
         },
         {
-          heading: 'تحت',
-          points: [
-            'Every day: رسمة يوم بيوم للرقم اللي تختاره.',
-            'Signup funnel: من الناس اللي سجّلوا، كام كمّل كل خطوة (تأكيد الإيميل، رفع الـ CV، أول بحث...).',
-            'Costliest seekers: أكتر ناس بيكلفونا، وجنب كل واحد لو بنخسر فيه.',
-            'Do they come back?: الناس اللي سجّلت في أسبوع معين، كام منهم رجع تاني.',
-          ],
+          target: 'our-cost',
+          title: 'Our cost',
+          text: `What Plato paid in the range (Apify job boards + AI), and below it what a month would cost at this pace. ${SOURCES}`,
+        },
+        {
+          target: 'revenue',
+          title: 'Revenue',
+          text: 'Paid plans per month. Until card payments are connected, this counts plans an admin set by hand.',
+        },
+        {
+          target: 'stats-search',
+          title: 'Searches',
+          text: 'How many job searches ran, what one cost us on average, and how long it took. Cost / active user is what one active person cost us.',
+        },
+        {
+          target: 'stats-apply',
+          title: 'Applications and problems',
+          text: 'Applications the extension made and how many failed. Server errors are our bugs to fix. Ran out of tokens counts paid actions refused because the balance was too low.',
+        },
+        {
+          target: 'every-day',
+          title: 'Every day',
+          text: 'A day-by-day chart. Switch the metric with the small tabs on the right.',
+        },
+        {
+          target: 'funnel',
+          title: 'Signup funnel',
+          text: 'Of the people who signed up, how many reached each next step: confirmed email, uploaded a CV, first search, and so on.',
+        },
+        {
+          target: 'costliest',
+          title: 'Costliest seekers',
+          text: 'The people who cost us most. “Loss” means they cost more than their plan pays.',
+        },
+        {
+          target: 'retention',
+          title: 'Do they come back?',
+          text: 'People who signed up in a given week, and how many came back in the weeks after.',
         },
       ],
-      examples: ['الصبح تبص بصّة سريعة: فيه حاجة محتاجة تدخّل؟ صرفنا كام امبارح؟', 'قبل اجتماع: كام واحد سجّل الشهر ده وكام منهم بيستخدم فعلاً.'],
     },
   },
   {
     pattern: '/usage',
-    guide: {
-      title: 'الاستهلاك والتكلفة (Usage & cost)',
-      summary: 'إحنا صرفنا كام وعلى إيه بالظبط: لكل مزوّد خدمة، ولكل خاصية، ولكل يوم.',
-      sections: [
+    tour: {
+      title: 'Usage & cost',
+      intro: 'What we spent and on what: per provider, per feature and per day.',
+      steps: [
         RANGE,
+        USAGE_TABS,
         {
-          heading: 'التابات',
-          points: [
-            'Overview: الصورة الكاملة (الصفحة دي).',
-            'Apify / Anthropic / OpenAI: تفاصيل كل مزوّد لوحده.',
-            'Searches: كل بحث اتعمل وتكلفته.',
-          ],
+          target: 'usage-stats',
+          title: 'Totals',
+          text: 'Total cost, how many billable calls (events), the average per day, and which provider took the most.',
         },
         {
-          heading: 'الأرقام',
-          points: [
-            'Total cost: إجمالي اللي دفعناه. Events: عدد المرات اللي اتحاسبنا فيها. Per day: متوسط اليوم.',
-            'Biggest provider: مين أكتر واحد واخد فلوس.',
-            'By provider / By feature: التكلفة متقسمة على المزوّدين وعلى الخصائص (بحث، تقديم، CV...).',
-            'تحت Apify مكتوب كام تكلفة اتقرت من الفاتورة وكام اتحسبت من جدول الأسعار.',
-          ],
+          target: 'cost-per-day',
+          title: 'Cost per day',
+          text: 'Each day’s cost, coloured by provider. A sudden jump shows here first.',
         },
-        NUMBERS_SOURCE,
+        {
+          target: 'by-provider',
+          title: 'By provider',
+          text: `The cost split between Apify, Anthropic and OpenAI. Under Apify it says how many costs were read from Apify’s bill and how many from the price table. ${SOURCES}`,
+        },
+        {
+          target: 'by-feature',
+          title: 'By feature',
+          text: 'The same money split by what it was for: search, apply, resume, chat and so on.',
+        },
       ],
-      examples: ['عايز تعرف الفلوس رايحة فين: البحث ولا التقديم؟', 'لاحظت التكلفة زادت يوم معين: تشوف السبب من رسمة كل يوم.'],
     },
   },
   {
     pattern: '/usage/searches',
-    guide: {
-      title: 'البحوث (Searches)',
-      summary: 'كل بحث عن وظايف اتعمل، كلّفنا كام، وجاب كام وظيفة.',
-      sections: [
+    tour: {
+      title: 'Searches',
+      intro: 'Every job search: what it cost us and how many jobs it found.',
+      steps: [
         RANGE,
+        USAGE_TABS,
         {
-          heading: 'الأرقام اللي فوق',
-          points: [
-            'Searches: عدد البحوث، وكام شخص عملهم.',
-            'Avg cost / search: متوسط تكلفة البحث. تحته الـ Median (النص) والـ p90 (90% من البحوث أرخص من الرقم ده).',
-            'Avg tokens / search: الـ job seeker بيدفع كام توكن في البحث.',
-            'Jobs kept / search: كام وظيفة بنحتفظ بيها من اللي اتجابت.',
-            'Cost per kept job: كل وظيفة نافعة كلفتنا كام.',
-            'Failed: بحوث وقعت.',
-          ],
+          target: 'search-stats',
+          title: 'Search numbers',
+          text: 'How many searches and by how many people, the average time, the tokens the seeker paid, and how many jobs we kept per search.',
         },
-        { heading: 'الجدول (Every search)', points: ['كل بحث لوحده: مين عمله، إمتى، حالته، تكلفته، وكام وظيفة جاب.'] },
-        NUMBERS_SOURCE,
+        {
+          target: 'avg-search-cost',
+          title: 'Average cost per search',
+          text: 'What one search cost us. Median is the middle search; p90 means 9 in 10 searches cost less than that.',
+        },
+        {
+          target: 'cost-per-kept-job',
+          title: 'Cost per kept job',
+          text: 'Our cost divided by the jobs kept for seekers: what one useful job cost us.',
+        },
+        {
+          target: 'search-status',
+          title: 'Status filter',
+          text: 'Show all searches, or only finished, failed or running ones.',
+        },
+        EXPORT,
+        {
+          target: 'search-row',
+          title: 'One search',
+          text: `Who ran it, when, its status, its cost and the jobs it found. ${SOURCES}`,
+        },
       ],
-      examples: ['تشوف بحث غالي بزيادة وتعرف السبب.', 'تقارن تكلفة البحث قبل وبعد ما قفلت منصة من صفحة Platforms.'],
     },
   },
   {
     pattern: '/usage/:provider',
-    guide: {
-      title: 'تفاصيل مزوّد خدمة (Apify / Anthropic / OpenAI)',
-      summary: 'كل اللي دفعناه لمزوّد واحد: Apify (منصات الوظايف)، أو Anthropic (Claude اللي بيقدّم في الإكستنشن)، أو OpenAI (البحث الذكي والـ CV).',
-      sections: [
+    tour: {
+      title: 'One provider',
+      intro: 'Everything we paid one provider: Apify (job boards), Anthropic (Claude, who fills the application forms in the extension) or OpenAI (search AI and resumes).',
+      steps: [
         RANGE,
+        USAGE_TABS,
         {
-          heading: 'الأرقام',
-          points: [
-            'Cost: إجمالي اللي دفعناه للمزوّد ده. Events: كام مرة. Cost per event: متوسط المرة.',
-            'Tokens: عدد الكلمات اللي الـ AI قراها وكتبها (Apify مالوش الرقم ده، بيتحاسب بالتشغيلة).',
-            'By model: لكل موديل أو منصة. By feature: لكل خاصية.',
-            'Top users: أكتر ناس صرفوا عند المزوّد ده.',
-          ],
+          target: 'provider-stats',
+          title: 'Totals',
+          text: 'What we paid this provider, how many calls, and the average per call.',
         },
-        NUMBERS_SOURCE,
+        {
+          target: 'provider-tokens',
+          title: 'Tokens',
+          text: 'How many words (tokens) the AI read and wrote. Apify has none: it bills per run.',
+        },
+        { target: 'cost-per-day', title: 'Cost per day', text: 'This provider’s cost, day by day.' },
+        {
+          target: 'by-model',
+          title: 'By model',
+          text: `Per AI model, or per job board for Apify. ${SOURCES}`,
+        },
+        { target: 'by-feature', title: 'By feature', text: 'What the money was for.' },
+        { target: 'top-users', title: 'Top users', text: 'The people who used this provider most.' },
       ],
-      examples: ['تعرف أنهي منصة على Apify أغلى.', 'تتأكد إن Claude مش بيصرف أكتر من المتوقع في التقديم.'],
     },
   },
   {
     pattern: '/plans',
-    guide: {
-      title: 'الباقات (Plans)',
-      summary: 'الباقات اللي الـ job seekers بيشتركوا فيها، وباقات شحن التوكنز، وآلة حاسبة تعرف منها هتكسب كام.',
-      sections: [
+    tour: {
+      title: 'Plans',
+      intro: 'The plans seekers subscribe to, the one-off token packs, and a calculator that shows the margin.',
+      steps: [
+        RANGE,
         {
-          heading: 'الجداول',
-          points: [
-            'Plans: الباقات الشهرية. كل باقة ليها سعر وعدد توكنز في الشهر.',
-            'Top-ups: باقات شحن مرة واحدة، التوكنز بتاعتها مش بتخلص مع الشهر.',
-            'الباقة المجانية (Free) ماينفعش يبقى ليها سعر ولا تتقفل، بس تقدر تغيّر عدد توكنزها.',
-            'المسح هنا معناه إن الباقة تتقفل للبيع، بس اللي مشتركين فيها بيكمّلوا عادي.',
-          ],
+          target: 'new-plan',
+          title: 'New plan',
+          text: 'Creates a plan or a top-up. The form has a live calculator: type a price and a token amount and it shows what we earn if the person uses all their tokens, an average amount, or as much as our heaviest users, from real usage in the chosen range. The fixed monthly cost comes from the System cost page, and it shows how many subscribers cover it.',
         },
         {
-          heading: 'الآلة الحاسبة (Live calculator)',
-          points: [
-            'لما تعدّل باقة، الحاسبة بتوريك: لو الشخص استهلك كل توكنزه هنكسب كام، ولو استهلك زي المتوسط، ولو زي أكتر الناس استهلاك.',
-            'المكسب بيتحسب من استهلاك الناس الحقيقي، مش تخمين.',
-            'Fixed monthly cost: المصاريف الثابتة (السيرفر والإيميل...). بتيجي لوحدها من صفحة System cost، وتقدر تغيّرها هنا للتجربة.',
-            'تحتها: محتاجين كام مشترك عشان نغطي المصاريف الثابتة.',
-          ],
+          target: 'plans-table',
+          title: 'Plans',
+          text: 'Monthly plans: price and tokens per month. The Free plan cannot have a price or be switched off, but you can change its tokens.',
+        },
+        {
+          target: 'plan-cost',
+          title: 'Cost if fully used',
+          text: 'What the plan costs us if someone uses every token (1,000 tokens = $1 of our cost).',
+        },
+        {
+          target: 'plan-edit',
+          title: 'Edit',
+          text: 'Change a plan’s name, price or tokens, with the calculator. Deactivate stops selling it; people already on it keep it.',
+        },
+        {
+          target: 'topups-table',
+          title: 'Top-ups',
+          text: 'One-off token packs. Their tokens do not expire at the end of the month.',
         },
       ],
-      examples: ['عايز تعمل باقة جديدة: تجرب سعر وعدد توكنز وتشوف المكسب قبل ما تحفظ.', 'عايز تزوّد توكنز الباقة المجانية للكل.'],
     },
   },
   {
     pattern: '/platforms',
-    guide: {
-      title: 'المنصات (Platforms)',
-      summary: 'كل المواقع اللي بنجيب منها وظايف في البحث (31 منصة)، وتقدر تقفل أو تفتح أي واحدة، وتشوف سعرها.',
-      sections: [
+    tour: {
+      title: 'Platforms',
+      intro: 'Every site a job search pulls jobs from (31 in all). Switch any of them on or off and see what each one costs and finds.',
+      steps: [
         {
-          heading: 'الأعمدة',
-          points: [
-            'Platform: اسم المنصة، ولو مقفولة في بلاد معينة بيتكتب تحتها.',
-            'On: زرار تشغيل وقفل. المقفولة مش بتتنادى في أي بحث جاي، ومن غير ما نعيد تشغيل السيرفر.',
-            'Our price: السعر اللي بنحاسب بيه الـ job seeker (سعر بداية التشغيلة + سعر كل وظيفة).',
-            'Apify now: سعر Apify الحالي. لو اتغيّر عن سعرنا يظهر بالأحمر.',
-            'Billed, 30 days: Apify حاسبنا كام فعلاً آخر 30 يوم على المنصة دي.',
-            'Jobs found → kept → shortlisted: جابت كام وظيفة، واحتفظنا بكام، وكام دخلوا أحسن الترشيحات. المنصة الغالية اللي مش بتجيب حاجة نافعة بتبان هنا.',
-          ],
+          target: 'price-changed',
+          title: 'Apify changed a price',
+          text: 'Apify changed its list price for these platforms. Seekers keep paying the price you approved until you approve a new one.',
         },
         {
-          heading: 'مين يعمل إيه',
-          points: [
-            'السوبر أدمن بس هو اللي يقفل ويفتح ويغيّر السعر.',
-            'لو Apify غيّر سعر، مفيش حاجة بتتغيّر على الناس غير لما السوبر أدمن يوافق ويحط السعر الجديد.',
-            'كل تغيير بيطلب سبب، وبيتسجل مين عمله وإمتى (زرار التاريخ جنب كل منصة).',
-            'المنصات المجانية (زي Greenhouse وLever) سعرها صفر.',
-          ],
+          target: 'platforms-table',
+          title: 'The platforms',
+          text: 'One row per platform. “Apify” ones cost us money per run; “Free” ones cost nothing.',
+        },
+        {
+          target: 'col-on',
+          title: 'On / off',
+          text: 'Off means no search calls it from the next search on, with no restart. Only a super admin can switch, and every switch asks for a reason.',
+        },
+        {
+          target: 'col-our-price',
+          title: 'Our price',
+          text: 'What a seeker pays for one run: a start fee plus a price per job. It comes from what Apify actually billed us, so seekers pay what it really costs.',
+        },
+        {
+          target: 'col-apify-now',
+          title: 'Apify now',
+          text: 'Apify’s list price for our plan, read once a day. Careful: for Google Jobs, Glassdoor, Jobillico and NoDesk the list price is not what Apify actually bills (some charge the start fee several times or bill search pages). “Our price” comes from the bill, so do not click “Use Apify’s price” for those without checking.',
+        },
+        {
+          target: 'col-billed',
+          title: 'Billed, 30 days',
+          text: 'What Apify really charged us for this platform in the last 30 days, per call and per 1,000 jobs. This is the number to trust.',
+        },
+        {
+          target: 'col-fit',
+          title: 'Jobs found → kept → shortlisted',
+          text: 'Jobs it brought, jobs we kept, and jobs that made the shortlist. A platform that costs a lot and finds nothing useful stands out here.',
+        },
+        {
+          target: 'price-edit',
+          title: 'Edit price',
+          text: 'Super admin only: set our price by hand, or take Apify’s new price. Nothing changes for seekers until you save, and the reason goes in the audit log.',
+        },
+        {
+          target: 'price-history',
+          title: 'History',
+          text: 'Every change to this platform: who, when, why, and the before and after.',
         },
       ],
-      examples: ['منصة بتكلف كتير ومش بتجيب وظايف نافعة: تقفلها.', 'Apify غيّر سعر: تراجع السعر الجديد وتوافق عليه.'],
     },
   },
   {
     pattern: '/costs',
-    guide: {
-      title: 'تكلفة النظام (System cost)',
-      summary: 'كل خطوة الـ job seeker بيعملها في Plato بتكلفنا كام، بالترتيب: التسجيل، البحث، التقديم، المتابعة، والمصاريف الشهرية.',
-      sections: [
+    tour: {
+      title: 'System cost',
+      intro: 'What each step of a seeker’s journey costs us, in order: sign-up, search, apply, following, and the monthly bills.',
+      steps: [
         RANGE,
         {
-          heading: 'الأقسام',
-          points: [
-            '1 · Sign-up: تكلفة الحساب الجديد (قراية الـ CV وظبط التفضيلات).',
-            '2 · Search: تكلفة البحث: المتوسط، والنص، و90% أرخص من كام، وأغلى بحث. وتحته تكلفة كل منصة، وتكلفة الـ AI في البحث.',
-            '3 · Apply: تكلفة التقديم الواحد في الإكستنشن، وClaude بياخد كام خطوة في المتوسط. المحاولات اللي فشلت أو اتلغت تكلفتها داخلة في التقديمات اللي نجحت.',
-            'Tailored resume: تكلفة عمل CV متظبط على وظيفة.',
-            '4 · Following: تكلفة جلب وظايف الشركات اللي الناس متابعينها (من LinkedIn).',
-            '5 · Monthly services: المصاريف الشهرية الثابتة.',
-          ],
+          target: 'cost-signup',
+          title: '1 · Sign-up',
+          text: 'What a new account costs us: reading the CV and setting preferences.',
         },
         {
-          heading: 'المصاريف الشهرية',
-          points: [
-            'السيرفر، والإيميل، والدومين، والتخزين... بتتكتب باليد لأنها مش بتعدّي على السيستم.',
-            'السوبر أدمن بس هو اللي يضيف أو يعدّل أو يمسح.',
-            'إجماليها بيروح لوحده للآلة الحاسبة في صفحة Plans.',
-          ],
+          target: 'cost-search',
+          title: '2 · Search',
+          text: 'What one search costs: the average, the middle (median), the price 9 in 10 searches stay under, and the most expensive one.',
         },
-        NUMBERS_SOURCE,
+        {
+          target: 'cost-sources',
+          title: 'Where the search cost comes from',
+          text: SOURCES,
+        },
+        {
+          target: 'cost-platforms',
+          title: 'Search platforms',
+          text: 'Each Apify platform: how many calls, cost per call and per 1,000 jobs. Switch an expensive one off on the Platforms page.',
+        },
+        { target: 'cost-search-ai', title: 'AI in a search', text: 'The AI part of a search: planning the keywords and ranking the results.' },
+        {
+          target: 'cost-apply',
+          title: '3 · Apply',
+          text: 'What one application in the extension costs, and how many steps Claude takes. Failed and cancelled attempts are counted inside the cost of the ones that went through.',
+        },
+        { target: 'cost-resume', title: 'Tailored resume', text: 'What writing a resume for one job costs.' },
+        {
+          target: 'cost-following',
+          title: '4 · Following companies',
+          text: 'What fetching jobs for followed companies (from LinkedIn) costs.',
+        },
+        {
+          target: 'cost-monthly',
+          title: '5 · Monthly services',
+          text: 'Fixed bills that do not pass through Plato: server, email, domain, storage. Their total feeds the calculator on the Plans page.',
+        },
+        {
+          target: 'monthly-add',
+          title: 'Add a service',
+          text: 'Super admin only: add, edit or remove a monthly bill by hand.',
+        },
       ],
-      examples: ['قبل ما تحدد سعر باقة: تعرف البحث والتقديم بيكلفوا كام بالظبط.', 'دفعت فاتورة خدمة جديدة: تضيفها في المصاريف الشهرية.'],
     },
   },
   {
     pattern: '/ai-bills',
-    guide: {
-      title: 'فواتير الـ AI (AI bills)',
-      summary: 'بنقارن اللي إحنا حاسبينه على OpenAI وClaude بالفاتورة الحقيقية بتاعتهم، يوم بيوم ولكل موديل، عشان نتأكد إن أسعارنا مظبوطة.',
-      sections: [
+    tour: {
+      title: 'AI bills',
+      intro: 'What OpenAI and Anthropic (Claude) actually billed, next to what we recorded, day by day and model by model, so we know our AI prices are right.',
+      steps: [
         RANGE,
+        { target: 'bill-provider', title: 'Provider', text: 'Switch between OpenAI and Claude.' },
         {
-          heading: 'مصدر الفاتورة',
-          points: [
-            'لو فيه مفتاح أدمن على السيرفر، الفاتورة بتتسحب لوحدها كل يوم.',
-            'لو مفيش (زي Claude دلوقتي لحد ما الحساب يبقى team)، تقدر ترفع ملف الاستهلاك اللي بتنزّله من لوحة OpenAI أو Anthropic (CSV أو JSON)، وبيوريك الأرقام قبل ما يحفظها.',
-            'زرار السحب والرفع للسوبر أدمن بس.',
-          ],
+          target: 'bill-source',
+          title: 'Where the bill comes from',
+          text: 'With an admin key on the server, the bill is pulled by itself once a day. Without one (Claude today, until the account becomes a team), upload the usage export from their dashboard instead.',
+        },
+        { target: 'bill-pull', title: 'Pull now', text: 'Super admin only: read the bill again right now.' },
+        {
+          target: 'bill-upload',
+          title: 'Upload export',
+          text: 'Super admin only: upload a CSV or JSON usage export from the OpenAI or Anthropic dashboard. You see the numbers before anything is saved.',
         },
         {
-          heading: 'الأرقام',
-          points: [
-            'Billed: الفاتورة قالت كام. We recorded: إحنا حسبنا كام لنفس الأيام.',
-            'Difference: الفرق. لو موجب يبقى إحنا حاسبين أكتر من الفاتورة.',
-            'Not billed yet: أيام لسه الفاتورة بتاعتها مانزلتش (بتتأخر يوم تقريباً).',
-            'By day and model: لكل يوم ولكل موديل. أي فرق أكتر من 2% بيظهر بالأحمر، وجنبه عدد الكلمات عندنا وعندهم، فلو السعر غلط يبان.',
-            'خلي بالك: حساب OpenAI ممكن يكون فيه استخدام تاني غير Plato، فالفاتورة تطلع أكبر.',
-          ],
+          target: 'bill-totals',
+          title: 'Billed vs recorded',
+          text: 'Billed is what they charged; We recorded is what we counted for the same days.',
+        },
+        {
+          target: 'bill-diff',
+          title: 'Difference',
+          text: 'Positive means we recorded more than the bill. The OpenAI account may also hold use outside Plato, which makes the bill bigger.',
+        },
+        {
+          target: 'bill-not-yet',
+          title: 'Not billed yet',
+          text: 'Our cost on days the bill does not have yet (bills arrive about a day late).',
+        },
+        {
+          target: 'bill-rows',
+          title: 'By day and model',
+          text: 'One row per day and model. Anything more than 2% off is flagged.',
+        },
+        {
+          target: 'bill-col-diff',
+          title: 'Difference per row',
+          text: 'Red rows are off by more than 2%.',
+        },
+        {
+          target: 'bill-col-tokens',
+          title: 'Tokens: ours / the bill’s',
+          text: 'Same tokens but different dollars means a wrong price in our table. Different tokens means calls we did not record, or another project on the same account.',
         },
       ],
-      examples: ['آخر الشهر: تتأكد إن اللي حسبناه على الناس قريب من اللي دفعناه فعلاً.', 'OpenAI غيّروا سعر: الفرق هيبان هنا بالأحمر.'],
     },
   },
   {
     pattern: '/credits',
-    guide: {
-      title: 'التوكنز (Credits)',
-      summary: 'كل حركة توكنز لكل الـ job seekers: اللي اتصرف، واللي اتشحن، واللي اتدّى ببلاش.',
-      sections: [
+    tour: {
+      title: 'Credits',
+      intro: 'Every token movement for every seeker: spent, bought, given free, or adjusted by an admin.',
+      steps: [
         RANGE,
         {
-          heading: 'الأرقام',
-          points: [
-            'Granted: توكنز اتدّت (الباقة الشهرية أو المجانية).',
-            'Spent: توكنز اتصرفت على بحث وتقديم وغيره.',
-            'Topped up: توكنز اتشحنت (اتدفع تمنها).',
-            'Adjusted by admins: توكنز الأدمن زوّدها أو شالها بإيده.',
-          ],
+          target: 'credit-totals',
+          title: 'Totals',
+          text: 'Granted: tokens given by a plan (including Free). Spent: used on searches, applications and so on. Topped up: bought. Adjusted by admins: added or removed by hand.',
         },
+        { target: 'ledger', title: 'Every movement', text: 'One row per movement: when, who, what kind, how many tokens, and why.' },
+        { target: 'ledger-kind', title: 'Kind', text: 'Show only one kind of movement.' },
+        { target: 'ledger-search', title: 'Search', text: 'Find one seeker by email or name.' },
         {
-          heading: 'الجدول',
-          points: [
-            'كل حركة: إمتى، لمين، نوعها، كام توكن، وتفاصيلها.',
-            'تقدر تفلتر بالنوع أو تدوّر على شخص.',
-            'عشان تزوّد أو تشيل توكنز لحد معين: ادخل على صفحته من Users.',
-          ],
+          target: 'ledger-row',
+          title: 'One movement',
+          text: 'To add or remove tokens for someone, open their page from Users.',
         },
       ],
-      examples: ['حد اشتكى إن رصيده نقص: تشوف اتصرف على إيه.', 'تعرف الناس بتصرف كام توكن في الشهر.'],
-    },
-  },
-  {
-    pattern: '/users',
-    guide: {
-      title: 'المستخدمين (Users)',
-      summary: 'كل الـ job seekers المسجلين، مع باقتهم ورصيدهم وتكلفتهم علينا.',
-      sections: [
-        {
-          heading: 'الجدول',
-          points: [
-            'User: الاسم والإيميل. Status: متأكد الإيميل ولا لأ، أو محظور.',
-            'Plan / Balance: الباقة والرصيد. Our cost: كلّفنا كام.',
-            'Joined / Last active: سجّل إمتى وآخر مرة استخدم Plato إمتى.',
-            'فوق فيه فلاتر (تاريخ التسجيل، الباقة، الحالة) وبحث بالاسم أو الإيميل، وتقدر ترتب بأي عمود.',
-            'دوس على أي شخص تدخل على صفحته.',
-          ],
-        },
-      ],
-      examples: ['تدوّر على حد بالإيميل عشان تساعده.', 'ترتب بالتكلفة وتشوف مين أكتر حد بيكلفنا.'],
     },
   },
   {
     pattern: '/users/rate-limits',
-    guide: {
-      title: 'حدود الاستخدام (Rate limits)',
-      summary: 'السيستم بيوقف أي حد بيعمل طلبات كتير ورا بعض (حماية من الاختراق والإساءة). هنا تشوف مين اتوقف وتفكّه.',
-      sections: [
+    tour: {
+      title: 'Rate limits',
+      intro: 'Plato blocks anyone sending too many requests in a row (protection against attacks and abuse). See who is blocked and unblock them. Super admin only.',
+      steps: [
         {
-          heading: 'الجدول',
-          points: [
-            'Limiter: نوع الحد (زي محاولات تسجيل الدخول). Key: على مين (إيميل أو عنوان).',
-            'Hits: عدد المحاولات. Resets: الحد بيتفك لوحده إمتى.',
-            'زرار Clear بيفك الحد على طول. الصفحة دي للسوبر أدمن بس.',
-          ],
+          target: 'limits-table',
+          title: 'Active limits',
+          text: 'Limiter: what kind of limit (for example sign-in attempts). Key: on whom (an email or an address). Hits: attempts. Resets: when it lifts by itself.',
         },
+        { target: 'limit-row', title: 'One limit', text: 'Someone who mistyped their password too many times shows up here.' },
+        { target: 'limit-clear', title: 'Clear', text: 'Lifts this limit right now.' },
       ],
-      examples: ['حد بيقول "مش عارف أسجل دخول" بعد ما غلط في الباسورد كذا مرة: تفك الحد بتاعه.'],
     },
   },
   {
     pattern: '/users/:id',
-    guide: {
-      title: 'صفحة مستخدم',
-      summary: 'كل حاجة عن job seeker واحد: حسابه، نشاطه، تقديماته، وتوكنزه.',
-      sections: [
+    tour: {
+      title: 'One user',
+      intro: 'Everything about one seeker: their account, activity, applications and tokens.',
+      steps: [
+        { target: 'user-block', title: 'Block / Unblock', text: 'Block stops them signing in (it asks for a reason). Unblock lets them back.' },
+        { target: 'user-verify', title: 'Verify email', text: 'Confirm their email by hand if the email never reached them. They then get the free tokens.' },
+        { target: 'user-logout', title: 'Log out all', text: 'Signs them out on every device.' },
+        { target: 'user-clear-limits', title: 'Clear rate limits', text: 'Lifts any block from too many attempts.' },
+        RANGE,
         {
-          heading: 'أزرار الحساب',
-          points: [
-            'Block / Unblock: تحظره (مايقدرش يدخل) أو تفك الحظر. الحظر بيطلب سبب.',
-            'Verify email: تأكد إيميله بإيدك لو الإيميل ماوصلوش.',
-            'Log out all: تخرجه من كل الأجهزة.',
-            'Clear rate limits: تفك أي حد استخدام عليه (لو اتوقف من كتر المحاولات).',
-          ],
+          target: 'user-stats',
+          title: 'Their numbers',
+          text: 'Days they used Plato, applications, tokens they spent, and what they cost us in the range.',
         },
-        {
-          heading: 'الأرقام',
-          points: [
-            'Active days: كام يوم استخدم Plato. Applications: كام تقديم (حسب الحالة وحسب طريقة التقديم).',
-            'Our cost: كلفنا كام. Tokens spent: صرف كام توكن.',
-            'Features used: استخدم أنهي خصائص وقد إيه. Activity: آخر حاجات عملها.',
-          ],
-        },
-        {
-          heading: 'التوكنز',
-          points: [
-            'Adjust: تزوّد أو تشيل توكنز بإيدك مع سبب (رقم سالب للشيل).',
-            'Top-up: تسجّل إنه شحن ودفع (مع رقم العملية).',
-            'Change plan: تغيّر باقته وعدد الشهور المدفوعة.',
-            'Token movements: كل حركة توكنز عنده. كل الحاجات دي بتتسجل في سجل الأدمنز.',
-          ],
-        },
+        { target: 'user-features', title: 'Features used', text: 'Which parts of Plato they use, and how much.' },
+        { target: 'user-applications', title: 'Applications', text: 'Their applications by status and by how they were sent.' },
+        { target: 'user-account', title: 'Account', text: 'Sign-up date, plan, contact details.' },
+        { target: 'credits-balance', title: 'Tokens', text: 'Their balance (bought tokens never expire), plan, paid-until date, and when the monthly tokens reset.' },
+        { target: 'credits-adjust', title: 'Adjust', text: 'Add or remove tokens by hand, with a reason (a negative number removes).' },
+        { target: 'credits-topup', title: 'Top-up', text: 'Record a pack they paid for, with the payment reference.' },
+        { target: 'credits-plan', title: 'Change plan', text: 'Move them to another plan and set how many months are paid. All of these go in the audit log.' },
+        { target: 'credits-movements', title: 'Token movements', text: 'Every token in and out of their account.' },
+        { target: 'user-time', title: 'Time in app', text: 'How long they spend in Plato.' },
+        { target: 'user-pages', title: 'Pages they use', text: 'Which pages they open most.' },
+        { target: 'user-searches', title: 'Their searches', text: 'Every search they ran, with its cost.' },
       ],
-      examples: ['حد اشتكى إن البحث كلفه كتير: تشوف صرف على إيه وترجعله توكنز لو فيه غلط.', 'حد دفع تحويل بنكي: تسجّل الشحن أو ترقّي باقته.'],
     },
   },
   {
-    pattern: '/logs',
-    guide: {
-      title: 'الأخطاء (Logs)',
-      summary: 'الأخطاء اللي حصلت في الموقع والسيرفر، عشان نعرف إيه اللي محتاج يتصلح.',
-      sections: [
-        RANGE,
-        {
-          heading: 'التابات',
-          points: ['Platform: أخطاء الموقع والسيرفر (الصفحة دي).', 'Extension: أخطاء الإكستنشن لكل job seeker.'],
-        },
-        {
-          heading: 'الجدول',
-          points: [
-            'What happened: الخطأ بكلام بسيط. Times: اتكرر كام مرة. First / Last seen: أول وآخر مرة.',
-            'Status: نوع الخطأ. اللي بيبدأ بـ 5 ده غلط عندنا ولازم يتصلح، واللي بيبدأ بـ 4 غالباً من المستخدم (زي رصيد مش كفاية).',
-            'Module / Page / Platform: الخطأ حصل في أنهي جزء.',
-            'دوس على أي خطأ تشوف تفاصيله (البيانات الحساسة زي الباسوردات بتتشال).',
-          ],
-        },
+    pattern: '/users',
+    tour: {
+      title: 'Users',
+      intro: 'Every seeker account, with their plan, balance and what they cost us.',
+      steps: [
+        { target: 'rate-limits-link', title: 'Rate limits', text: 'Super admin only: people blocked for too many attempts.' },
+        { target: 'users-status', title: 'Status', text: 'Show everyone, or only verified, unverified or blocked accounts.' },
+        { target: 'users-filters', title: 'Filters', text: 'Narrow by sign-up date or plan, or search by email or name.' },
+        { target: 'users-table', title: 'The list', text: 'Status, plan, balance, our cost, last active and sign-up date. Click a column title to sort.' },
+        { target: 'users-col-cost', title: 'Our cost', text: 'What this person cost us. Sort by it to find the most expensive users.' },
+        { target: 'user-row', title: 'One user', text: 'Click a row to open their page.' },
       ],
-      examples: ['حد اشتكى إن حاجة مش شغالة: تدوّر على الخطأ بتاعه وتبعته للمبرمج.'],
-    },
-  },
-  {
-    pattern: '/logs/extension',
-    guide: {
-      title: 'أخطاء الإكستنشن (Extension)',
-      summary: 'مشاكل التقديم الأوتوماتيك في الإكستنشن، مجمّعة لكل job seeker.',
-      sections: [
-        RANGE,
-        {
-          heading: 'الجدول',
-          points: [
-            'User: مين. Errors: كام خطأ. Top codes: أكتر أنواع أخطاء حصلت.',
-            'Last error: آخر خطأ وحصل إمتى.',
-            'دوس على أي شخص تشوف كل أخطاءه بالتفصيل.',
-          ],
-        },
-      ],
-      examples: ['التقديمات بتفشل عند حد معين: تشوف إيه اللي بيوقفه.'],
     },
   },
   {
     pattern: '/logs/extension/:userId',
-    guide: {
-      title: 'أخطاء الإكستنشن لشخص واحد',
-      summary: 'كل اللي حصل في الإكستنشن لـ job seeker واحد، خطأ بخطأ.',
-      sections: [
-        {
-          heading: 'الجدول',
-          points: [
-            'Time: إمتى. Source: من أنهي جزء في الإكستنشن. What happened: إيه اللي حصل.',
-            'دوس على أي سطر تشوف التفاصيل كاملة.',
-          ],
-        },
+    tour: {
+      title: 'One user’s extension errors',
+      intro: 'Everything that went wrong in the extension for one seeker, error by error.',
+      steps: [
+        { target: 'logs-tabs', title: 'Tabs', text: 'Platform: website and server errors. Extension: auto-apply errors.' },
+        { target: 'ext-user-table', title: 'Their errors', text: 'When, which part of the extension, and what happened.' },
+        { target: 'ext-row', title: 'One error', text: 'Click a row for the full details.' },
       ],
-      examples: ['حد بيقول الإكستنشن وقف في نص التقديم: تعرف وقف فين وليه.'],
+    },
+  },
+  {
+    pattern: '/logs/extension',
+    tour: {
+      title: 'Extension errors',
+      intro: 'Problems with auto-apply in the extension.',
+      steps: [
+        RANGE,
+        { target: 'logs-tabs', title: 'Tabs', text: 'Platform: website and server errors. Extension: auto-apply errors.' },
+        { target: 'ext-view', title: 'View', text: 'All errors in one list, or one row per user.' },
+        { target: 'ext-table', title: 'The errors', text: 'Search by message, code or email.' },
+        { target: 'ext-row', title: 'One error', text: 'When, where in the extension, and what happened. Click for the details.' },
+        { target: 'ext-user-row', title: 'One user', text: 'How many errors they had and the most common kinds. Click to see all of theirs.' },
+      ],
+    },
+  },
+  {
+    pattern: '/logs',
+    tour: {
+      title: 'Logs',
+      intro: 'Errors on the website and the server, so we know what needs fixing.',
+      steps: [
+        RANGE,
+        { target: 'logs-tabs', title: 'Tabs', text: 'Platform: website and server errors (this page). Extension: auto-apply errors.' },
+        { target: 'logs-view', title: 'Grouped or every error', text: 'Grouped puts the same error together with how many times it happened. Every error lists them one by one.' },
+        { target: 'logs-filters', title: 'Filters', text: 'Narrow by module, status or user.' },
+        { target: 'logs-table', title: 'The errors', text: 'What happened in plain words, how many times, and when it was first and last seen.' },
+        {
+          target: 'log-col-status',
+          title: 'Status',
+          text: 'Starting with 5: our bug, to fix. Starting with 4: usually the user’s side (for example not enough tokens).',
+        },
+        { target: 'log-row', title: 'One error', text: 'Click for the details. Passwords and other sensitive data are removed.' },
+      ],
     },
   },
   {
     pattern: '/team',
-    guide: {
-      title: 'الفريق (Team)',
-      summary: 'الأدمنز اللي بيدخلوا لوحة التحكم دي، وصلاحياتهم، وسجل كل حاجة عملوها. للسوبر أدمن بس.',
-      sections: [
+    tour: {
+      title: 'Team',
+      intro: 'Who can open this admin panel, what each role sees, and a record of everything admins did. Super admin only.',
+      steps: [
         {
-          heading: 'التابات',
-          points: [
-            'Admins: كل أدمن، دوره، مفعّل ولا لأ، عامل 2FA (كود التليفون) ولا لأ، وآخر دخول.',
-            'Roles: الأدوار. كل دور ليه صفحات يقدر يفتحها (مثلاً واحد يشوف Users بس).',
-            'Invites: الدعوات اللي اتبعتت لأدمنز جداد: تعيد بعتها أو تلغيها.',
-            'Audit log: سجل كل حاجة الأدمنز عملوها: مين، عمل إيه، في مين، وإمتى.',
-          ],
+          target: 'team-tabs',
+          title: 'Tabs',
+          text: 'Admins: every admin. Roles: which pages each role opens. Invites: invitations sent. Audit log: every admin action.',
         },
-        {
-          heading: 'أزرار مهمة',
-          points: [
-            'Invite: تدعو أدمن جديد بالإيميل وتختار دوره.',
-            'Reset 2FA: لو أدمن ضيّع تليفونه، تمسح الـ 2FA بتاعه عشان يعمله من جديد.',
-            'تقفل أدمن (Active) من غير ما تمسحه، فيبطل يقدر يدخل على طول.',
-          ],
-        },
+        { target: 'new-role', title: 'New role', text: 'Create a role and choose its pages (for example support sees Users and Credits only).' },
+        { target: 'invite-admin', title: 'Invite admin', text: 'Invite someone by email and choose their role.' },
+        { target: 'team-list', title: 'The list', text: 'Admins, roles or invites, depending on the tab.' },
+        { target: 'admin-col-active', title: 'Active', text: 'Switch an admin off without deleting them: they are signed out at once.' },
+        { target: 'admin-col-2fa', title: '2FA', text: 'Whether they set up the phone code for signing in.' },
+        { target: 'reset-2fa', title: 'Reset 2FA', text: 'If an admin lost their phone, reset it so they set it up again.' },
+        { target: 'role-col-pages', title: 'Pages', text: 'The pages this role can open.' },
+        { target: 'audit-table', title: 'Audit log', text: 'Who did what, to whom, and when. Search by admin email or action.' },
+        EXPORT,
+        { target: 'audit-row', title: 'One action', text: 'Click for the details of what was sent.' },
       ],
-      examples: ['موظف جديد في خدمة العملاء: تعمله دور يشوف Users وCredits بس وتبعتله دعوة.', 'حاجة اتغيرت ومحدش عارف مين: تشوف الـ Audit log.'],
     },
   },
 ];
 
-export const GENERAL_GUIDE: Guide = {
-  title: 'لوحة تحكم Plato',
-  summary: 'من هنا بتتابع Plato كله: المستخدمين، والتكلفة، والباقات، والأخطاء.',
-  sections: [
-    {
-      heading: 'إزاي تستخدمها',
-      points: [
-        'القايمة اللي على الجنب فيها كل الصفحات اللي صلاحيتك تسمح بيها.',
-        'Ctrl + K يفتح بحث سريع عن أي شخص أو صفحة.',
-        'زرار "شرح الصفحة" ده بيشرح الصفحة اللي إنت فيها.',
-      ],
-    },
-  ],
-  examples: [],
+export const GENERAL_TOUR: Tour = {
+  title: 'Plato admin',
+  intro: 'Follow everything from here: users, costs, plans and errors. The menu on the left has every page your role can open; Ctrl + K searches for a person or a page. The Guide button explains the page you are on.',
+  steps: [],
 };
 
-/** The guide for a path: the first route pattern that matches it, else the general one. */
-export function guideFor(pathname: string): Guide {
-  return GUIDES.find((g) => matchPath({ path: g.pattern, end: true }, pathname))?.guide ?? GENERAL_GUIDE;
+/** The tour for a path: the first route pattern that matches it, else the general one. */
+export function tourFor(pathname: string): Tour {
+  return TOURS.find((t) => matchPath({ path: t.pattern, end: true }, pathname))?.tour ?? GENERAL_TOUR;
 }

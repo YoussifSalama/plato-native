@@ -16,6 +16,8 @@ export type Column<T> = {
   /** Hidden below `sm` to keep phone tables readable. */
   hideOnMobile?: boolean;
   className?: string;
+  /** Target for the page tour on this column's header (src/lib/guide.ts). */
+  guide?: string;
 };
 
 export function DataTable<T>({
@@ -33,6 +35,8 @@ export function DataTable<T>({
   expanded,
   renderExpanded,
   renderCard,
+  guide,
+  guideRow,
 }: {
   columns: Column<T>[];
   rows: T[] | null | undefined;
@@ -49,13 +53,16 @@ export function DataTable<T>({
   renderExpanded?: (row: T) => ReactNode;
   /** On a phone, each row as a card (all of it readable) instead of a table that cuts text off. */
   renderCard?: (row: T) => ReactNode;
+  /** Page-tour targets: the whole table, and its first row (src/lib/guide.ts). */
+  guide?: string;
+  guideRow?: string;
 }) {
   const desc = sort?.startsWith('-');
   const field = sort?.replace(/^-/, '');
   const pages = total !== undefined ? Math.max(1, Math.ceil(total / PAGE_SIZE)) : 1;
 
   return (
-    <div className="min-w-0">
+    <div data-guide={guide} className="min-w-0">
       {/* on a phone the column headers are gone (cards, hidden columns): sort from a menu instead */}
       {onSort && columns.some((c) => c.sort) && (
         <div className="mb-2 flex items-center gap-2 text-xs text-text-secondary sm:hidden">
@@ -80,10 +87,10 @@ export function DataTable<T>({
       )}
       {renderCard && (
         <ul className={`flex flex-col divide-y divide-divider sm:hidden ${loading && rows?.length ? 'opacity-60' : ''}`}>
-          {rows?.map((r) => {
+          {rows?.map((r, i) => {
             const id = rowKey(r);
             return (
-              <li key={id}>
+              <li key={id} data-guide={i === 0 ? guideRow : undefined}>
                 <div
                   role={onRowClick ? 'button' : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
@@ -109,6 +116,7 @@ export function DataTable<T>({
                   <th
                     key={c.key}
                     scope="col"
+                    data-guide={c.guide}
                     aria-sort={active ? (desc ? 'descending' : 'ascending') : undefined}
                     className={`px-4 py-2.5 font-semibold whitespace-nowrap first:pl-4 sm:first:pl-5 last:pr-4 sm:last:pr-5 ${c.align === 'right' ? 'text-right' : ''} ${c.hideOnMobile ? 'hidden sm:table-cell' : ''}`}
                   >
@@ -131,11 +139,12 @@ export function DataTable<T>({
             </tr>
           </thead>
           <tbody className={loading && rows?.length ? 'opacity-60 transition-opacity' : ''}>
-            {rows?.map((r) => {
+            {rows?.map((r, i) => {
               const id = rowKey(r);
               return (
                 <Fragment key={id}>
                   <tr
+                    data-guide={i === 0 ? guideRow : undefined}
                     className={`border-b border-divider transition-colors duration-150 last:border-0 ${onRowClick ? 'cursor-pointer hover:bg-primary-tint' : ''} ${expanded === id ? 'bg-primary-tint' : ''}`}
                     onClick={onRowClick ? () => onRowClick(r) : undefined}
                   >

@@ -76,24 +76,25 @@ export default function UserDetail() {
           u && (
             <>
           {u.blocked ? (
-            <button type="button" className="btn-outline" onClick={() => void simple('unblock', `Unblock ${u.email}?`, 'They can sign in again.', 'Unblocked')}>
+            <button type="button" data-guide="user-block" className="btn-outline" onClick={() => void simple('unblock', `Unblock ${u.email}?`, 'They can sign in again.', 'Unblocked')}>
               <ShieldCheck className="size-4" /> Unblock
             </button>
           ) : (
-            <button type="button" className="btn-outline text-destructive" onClick={() => void block()}>
+            <button type="button" data-guide="user-block" className="btn-outline text-destructive" onClick={() => void block()}>
               <Ban className="size-4" /> Block
             </button>
           )}
           {!u.verified && (
-            <button type="button" className="btn-outline" onClick={() => void simple('verify-email', 'Mark the email as verified?', `${u.email} will count as confirmed (and get the free grant).`, 'Email verified')}>
+            <button type="button" data-guide="user-verify" className="btn-outline" onClick={() => void simple('verify-email', 'Mark the email as verified?', `${u.email} will count as confirmed (and get the free grant).`, 'Email verified')}>
               <CheckCheck className="size-4" /> Verify email
             </button>
           )}
-          <button type="button" className="btn-outline" onClick={() => void simple('logout-all', 'Log out everywhere?', 'Every session of this seeker ends now.', 'Logged out everywhere')}>
+          <button type="button" data-guide="user-logout" className="btn-outline" onClick={() => void simple('logout-all', 'Log out everywhere?', 'Every session of this seeker ends now.', 'Logged out everywhere')}>
             <LogOut className="size-4" /> Log out all
           </button>
           <button
             type="button"
+            data-guide="user-clear-limits"
             className="btn-outline"
             onClick={() => void simple('clear-rate-limits', 'Clear rate limits?', "Every limiter key tied to this seeker, their email and last IPs is reset.", 'Rate limits cleared')}
           >
@@ -115,19 +116,19 @@ export default function UserDetail() {
           {data.user.blocked && data.user.blockedReason && (
             <p className="mb-4 rounded-lg border border-destructive/30 bg-danger-soft px-3 py-2 text-sm text-destructive">Blocked: {data.user.blockedReason}</p>
           )}
-          <StatGrid>
+          <StatGrid guide="user-stats">
             <Stat label="Active days" value={num(data.activity.activeDays)} hint={`Last active ${date(data.activity.lastActiveAt)}`} />
             <Stat label="Applications" value={num(data.applications.total)} hint={`${num(data.applications.byStatus.SUBMITTED ?? 0)} went through`} />
             <Stat label="Tokens spent" value={num1(data.spentTokens)} hint={`Balance ${num1(data.user.balance)}`} />
             <Stat label="Our cost" value={money(data.costUsd)} hint="This range" />
           </StatGrid>
           <Grid2>
-            <Section title="Features used">
+            <Section title="Features used" guide="user-features">
               <BarList
                 items={[...data.features].sort((a, b) => b.costUsd - a.costUsd).map((f) => ({ key: f.feature, label: f.feature, value: f.costUsd, sub: `${num(f.events)} ev.` }))}
               />
             </Section>
-            <Section title={`Applications · ${num(data.applications.total)}`}>
+            <Section title={`Applications · ${num(data.applications.total)}`} guide="user-applications">
               {data.applications.total === 0 ? (
                 <Empty>No applications in this range.</Empty>
               ) : (
@@ -143,7 +144,7 @@ export default function UserDetail() {
                 </div>
               )}
             </Section>
-            <Section title="Account" wide>
+            <Section title="Account" guide="user-account" wide>
               <KeyValues
                 rows={[
                   ['Joined', dateTime(data.user.createdAt)],

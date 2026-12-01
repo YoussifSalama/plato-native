@@ -39,13 +39,13 @@ export function UserCredits({ user, onChanged }: { user: string; onChanged?: () 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-text-secondary">Tokens</h2>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-outline" disabled={!acc} onClick={() => setAction('adjust')}>
+          <button type="button" data-guide="credits-adjust" className="btn-outline" disabled={!acc} onClick={() => setAction('adjust')}>
             <Coins className="size-4" /> Adjust
           </button>
-          <button type="button" className="btn-outline" disabled={!acc} onClick={() => setAction('topup')}>
+          <button type="button" data-guide="credits-topup" className="btn-outline" disabled={!acc} onClick={() => setAction('topup')}>
             <PackagePlus className="size-4" /> Top-up
           </button>
-          <button type="button" className="btn-primary" disabled={!acc} onClick={() => setAction('plan')}>
+          <button type="button" data-guide="credits-plan" className="btn-primary" disabled={!acc} onClick={() => setAction('plan')}>
             <Repeat className="size-4" /> Change plan
           </button>
         </div>
@@ -61,7 +61,7 @@ export function UserCredits({ user, onChanged }: { user: string; onChanged?: () 
         )
       ) : (
         <>
-          <StatGrid>
+          <StatGrid guide="credits-balance">
             <Stat label="Balance" value={num1(acc.balance)} hint={`${num1(Math.min(acc.topup, acc.balance))} from top-ups (never expire)`} tone={acc.balance < 0 ? 'danger' : undefined} />
             <Stat label="Plan" value={acc.plan} hint={acc.unverified ? 'Grant waits for a confirmed email' : undefined} />
             <Stat label="Paid until" value={acc.paid_until ? date(acc.paid_until) : '—'} hint={acc.plan === 'free' ? 'Free plan' : 'Lapses to Free after'} />
@@ -69,6 +69,7 @@ export function UserCredits({ user, onChanged }: { user: string; onChanged?: () 
           </StatGrid>
           <div className="mt-4">
             <Section
+              guide="credits-movements"
               title="Token movements"
               actions={
                 (ledger.data?.total ?? 0) > 10 && (

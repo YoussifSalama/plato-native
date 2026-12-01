@@ -53,6 +53,7 @@ export function SearchesTable({
       onSort={onSort}
       loading={loading}
       rowKey={(r) => r.id}
+      guideRow="search-row"
       empty="No searches in this range."
       columns={[
         { key: 'when', header: 'Started', sort: 'startedAt', render: (r) => <span className="whitespace-nowrap">{dateTime(r.startedAt)}</span> },

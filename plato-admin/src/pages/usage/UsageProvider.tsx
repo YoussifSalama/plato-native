@@ -25,17 +25,17 @@ export default function UsageProvider() {
   return (
     <>
       <ErrorNote error={error} onRetry={reload} />
-      <StatGrid>
+      <StatGrid guide="provider-stats">
         <Stat label={`${providerLabel(provider)} cost`} value={money(data.totalCostUsd)} />
         <Stat label="Events" value={num(data.events)} />
         <Stat label="Cost per event" value={money(data.events ? data.totalCostUsd / data.events : 0)} />
-        <Stat label="Tokens" value={num(tokens)} hint={provider === 'apify' ? 'Apify bills per run, not tokens' : 'Input + output'} />
+        <Stat guide="provider-tokens" label="Tokens" value={num(tokens)} hint={provider === 'apify' ? 'Apify bills per run, not tokens' : 'Input + output'} />
       </StatGrid>
       <Grid2>
-        <Section title="Cost per day" wide>
+        <Section title="Cost per day" guide="cost-per-day" wide>
           <DayChart data={data.byDay} x="day" y="costUsd" name="Cost" />
         </Section>
-        <Section title="By model" wide>
+        <Section title="By model" guide="by-model" wide>
           <DataTable<ModelRow>
             rows={sortRows(data.byModel, sort, (r, f) => r[f as keyof ModelRow])}
             rowKey={(r) => r.model}
@@ -51,7 +51,7 @@ export default function UsageProvider() {
             ]}
           />
         </Section>
-        <Section title="By feature">
+        <Section title="By feature" guide="by-feature">
           <BarList
             items={[...data.byFeature]
               .sort((a, b) => b.costUsd - a.costUsd)
@@ -60,6 +60,7 @@ export default function UsageProvider() {
           />
         </Section>
         <Section
+          guide="top-users"
           title="Top users"
           actions={
             data.topUsers.length > 10 && (

@@ -54,11 +54,13 @@ export default function PlatformLogs() {
 
   return (
     <Section
+      guide="logs-table"
       actions={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <Tabs
               compact
+              guide="logs-view"
               label="View"
               value={s.view as 'groups' | 'all'}
               onChange={(view) => set({ view, page: '1' })}
@@ -69,7 +71,7 @@ export default function PlatformLogs() {
             />
             <Tabs compact label="Platform" value={s.platform} onChange={(platform) => set({ platform, module: '' })} items={PLATFORMS} />
           </div>
-          <Filters active={active}>
+          <Filters guide="logs-filters" active={active}>
             <SimpleSelect
               className="w-full sm:w-auto"
               aria-label="Module"
@@ -160,6 +162,7 @@ export default function PlatformLogs() {
             onPage={(p) => set({ page: String(p) })}
             loading={groups.loading}
             rowKey={(g) => `${g.platform}|${g.module}|${g.status}|${g.code}|${g.message}`}
+            guideRow="log-row"
             // open the group as its individual errors
             onRowClick={(g) => set({ view: 'all', q: g.message.slice(0, 80), module: g.module, status: String(g.status), page: '1' })}
             empty="No errors in this range."
@@ -179,7 +182,7 @@ export default function PlatformLogs() {
             )}
             columns={[
               { key: 'count', header: 'Times', align: 'right', render: (g) => <b className="tabular-nums">{num(g.count)}</b> },
-              { key: 'status', header: 'Status', render: (g) => <StatusBadge status={g.status} /> },
+              { key: 'status', header: 'Status', guide: 'log-col-status', render: (g) => <StatusBadge status={g.status} /> },
               {
                 key: 'what',
                 header: 'What happened',
@@ -209,6 +212,7 @@ export default function PlatformLogs() {
         <>
       <ErrorNote error={error} onRetry={reload} />
         <DataTable
+          guideRow="log-row"
           rows={data?.items}
           total={data?.total}
           page={page}
@@ -234,7 +238,7 @@ export default function PlatformLogs() {
           empty="No errors in this range."
           columns={[
             { key: 'time', header: 'Time', sort: 'createdAt', render: (r) => <span className="whitespace-nowrap">{dateTime(r.createdAt)}</span> },
-            { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+            { key: 'status', header: 'Status', guide: 'log-col-status', render: (r) => <StatusBadge status={r.status} /> },
             {
               key: 'what',
               header: 'What happened',

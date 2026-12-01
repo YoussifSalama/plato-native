@@ -117,18 +117,18 @@ export default function SystemCost() {
       ) : (
         d && (
           <div className="flex flex-col gap-6">
-            <Section title="1 · Sign-up">
+            <Section title="1 · Sign-up" guide="cost-signup">
               <StatGrid>
                 <Stat label="Per new account" value={money(d.signup.perAccountUsd)} hint="Reading the CV + setting preferences, on average" />
               </StatGrid>
               <Features rows={d.signup.features} />
             </Section>
 
-            <Section title="2 · Search" wide>
+            <Section title="2 · Search" guide="cost-search" wide>
               <MeasuredStats m={d.search.perSearch} what="searches" unit="per search" />
-              <p className="my-2 text-xs text-text-tertiary">{sourcesNote(d.search.apifySources)}</p>
+              <p data-guide="cost-sources" className="my-2 text-xs text-text-tertiary">{sourcesNote(d.search.apifySources)}</p>
               <Grid2>
-                <Section title="Search platforms (Apify)" wide>
+                <Section title="Search platforms (Apify)" guide="cost-platforms" wide>
                   <DataTable
                     rows={d.search.platforms}
                     rowKey={(r) => r.actor}
@@ -142,13 +142,13 @@ export default function SystemCost() {
                     ]}
                   />
                 </Section>
-                <Section title="AI in a search" wide>
+                <Section title="AI in a search" guide="cost-search-ai" wide>
                   <Features rows={d.search.ai} />
                 </Section>
               </Grid2>
             </Section>
 
-            <Section title="3 · Apply in the extension" wide>
+            <Section title="3 · Apply in the extension" guide="cost-apply" wide>
               <MeasuredStats m={d.apply.perApplication} what="applications" unit="per application" />
               <StatGrid>
                 <Stat label="Claude steps per application" value={num1(d.apply.stepsPerApplication.avg)} hint={`90%: ${num1(d.apply.stepsPerApplication.p90)} or fewer · most: ${num(d.apply.stepsPerApplication.max)}`} />
@@ -157,23 +157,24 @@ export default function SystemCost() {
               {d.apply.olderEngine.some((r) => r.n) && <Features rows={d.apply.olderEngine} />}
             </Section>
 
-            <Section title="Tailored resume">
+            <Section title="Tailored resume" guide="cost-resume">
               <StatGrid>
                 <Stat label="Per resume" value={money(d.resume.perResumeUsd)} hint="Reading the job + writing the resume, on average" />
               </StatGrid>
               <Features rows={d.resume.features} />
             </Section>
 
-            <Section title="4 · Following companies">
+            <Section title="4 · Following companies" guide="cost-following">
               <MeasuredStats m={d.following.linkedin} what="LinkedIn calls" unit="per LinkedIn call" />
               <p className="mt-2 text-xs text-text-tertiary">Calls made for followed companies, counted since 1 Dec 2026. {sourcesNote(d.following.apifySources)}</p>
             </Section>
 
             <Section
+              guide="cost-monthly"
               title={`5 · Monthly services: ${money(d.monthly.totalUsd)} a month`}
               actions={
                 isSuper && (
-                  <button type="button" className="btn-primary" onClick={() => setDraft({ name: '', usd: '', note: '' })}>
+                  <button type="button" data-guide="monthly-add" className="btn-primary" onClick={() => setDraft({ name: '', usd: '', note: '' })}>
                     <Plus className="size-4" /> Add
                   </button>
                 )

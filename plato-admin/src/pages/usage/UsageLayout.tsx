@@ -16,6 +16,7 @@ export default function UsageLayout() {
     <>
       <PageHeader title="Usage & cost" description="What Plato spends on each provider and feature." actions={<DateRange from={from} to={to} onChange={setRange} />} />
       <RouteTabs
+        guide="usage-tabs"
         items={[
           { to: `/usage${q}`, label: 'Overview', end: true },
           { to: `/usage/apify${q}`, label: 'Apify' },

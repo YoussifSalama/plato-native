@@ -45,7 +45,7 @@ export default function Credits() {
         description="Every token movement: grants, spending, top-ups and every change an admin made. A seeker's balance and actions are on their page."
         actions={<DateRange from={from} to={to} onChange={setRange} />}
       />
-      <StatGrid>
+      <StatGrid guide="credit-totals">
         <Stat label="Granted" value={num1(total('grant')?.amount ?? 0)} hint={`${num(total('grant')?.count ?? 0)} plan grants`} />
         <Stat label="Spent" value={num1(Math.abs(total('consume')?.amount ?? 0))} hint={`${num(total('consume')?.count ?? 0)} charges`} />
         <Stat label="Topped up" value={num1(total('topup')?.amount ?? 0)} hint={`${num(total('topup')?.count ?? 0)} packs recorded`} />
@@ -53,11 +53,12 @@ export default function Credits() {
       </StatGrid>
       <div className="mt-4">
         <Section
+          guide="ledger"
           actions={
             <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <Tabs compact label="Kind" value={s.kind} onChange={(kind) => set({ kind })} items={KINDS} />
+              <Tabs compact guide="ledger-kind" label="Kind" value={s.kind} onChange={(kind) => set({ kind })} items={KINDS} />
               <div className="flex flex-wrap items-center gap-2">
-                <Filters active={s.q ? 1 : 0}>
+                <Filters guide="ledger-search" active={s.q ? 1 : 0}>
                   <SearchInput value={s.q} onChange={(q) => set({ q })} placeholder="Search seeker email or name" />
                 </Filters>
                 <ExportButton<LedgerRow>
@@ -80,6 +81,7 @@ export default function Credits() {
         >
           <ErrorNote error={error} onRetry={reload} />
           <DataTable
+            guideRow="ledger-row"
             rows={data?.items}
             total={data?.total}
             page={page}

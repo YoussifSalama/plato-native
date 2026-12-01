@@ -5,7 +5,7 @@ import { defaultRange } from '../lib/searchState';
 export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (r: { from: string; to: string }) => void }) {
   const presets = [7, 30, 90];
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div data-guide="date-range" className="flex flex-wrap items-center gap-2">
       <div className="flex rounded-lg border border-input bg-card p-0.5">
         {presets.map((d) => {
           const r = defaultRange(d);

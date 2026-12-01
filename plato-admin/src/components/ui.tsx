@@ -46,6 +46,7 @@ export function Stat({
   to,
   change,
   good = 'up',
+  guide,
 }: {
   label: string;
   value: ReactNode;
@@ -55,6 +56,8 @@ export function Stat({
   /** Change against the previous period (0.12 = +12%); green when it moved the `good` way. */
   change?: number | null;
   good?: 'up' | 'down';
+  /** Target for the page tour (src/lib/guide.ts). */
+  guide?: string;
 }) {
   const color =
     tone === 'success' ? 'text-success-ink' : tone === 'warning' ? 'text-warning-ink' : tone === 'danger' ? 'text-destructive' : 'text-foreground';
@@ -73,11 +76,15 @@ export function Stat({
   );
   if (to)
     return (
-      <Link to={to} className="card card-lift group/stat flex min-h-[104px] flex-col" aria-label={`${label}: open`}>
+      <Link to={to} data-guide={guide} className="card card-lift group/stat flex min-h-[104px] flex-col" aria-label={`${label}: open`}>
         {body}
       </Link>
     );
-  return <div className="card flex min-h-[104px] flex-col">{body}</div>;
+  return (
+    <div data-guide={guide} className="card flex min-h-[104px] flex-col">
+      {body}
+    </div>
+  );
 }
 
 /** "+12%" against the previous period: green when better, red when worse, grey when flat or unknown. */
@@ -96,8 +103,8 @@ export function Delta({ change, good = 'up' }: { change: number | null; good?: '
 }
 
 /** A row of KPI tiles; they rise in one after another. */
-export function StatGrid({ children }: { children: ReactNode }) {
-  return <div className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">{children}</div>;
+export function StatGrid({ children, guide }: { children: ReactNode; guide?: string }) {
+  return <div data-guide={guide} className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">{children}</div>;
 }
 
 /** The shape of a StatGrid while its numbers load. */
@@ -121,9 +128,21 @@ export function Skeleton({ className = '' }: { className?: string }) {
 }
 
 /** A titled card; `wide` spans both columns of a `Grid2`. */
-export function Section({ title, actions, children, wide }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
+export function Section({
+  title,
+  actions,
+  children,
+  wide,
+  guide,
+}: {
+  title?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+  wide?: boolean;
+  guide?: string;
+}) {
   return (
-    <section className={`card min-w-0 ${wide ? 'lg:col-span-2' : ''}`}>
+    <section data-guide={guide} className={`card min-w-0 ${wide ? 'lg:col-span-2' : ''}`}>
       {(title || actions) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           {title && <h2 className="text-sm font-bold">{title}</h2>}
@@ -205,10 +224,10 @@ function Pill({ id }: { id: string }) {
 }
 
 /** Route tabs. Scrolls sideways on phones instead of wrapping. */
-export function RouteTabs({ items }: { items: TabItem[] }) {
+export function RouteTabs({ items, guide }: { items: TabItem[]; guide?: string }) {
   const id = useId();
   return (
-    <nav className={`${TRACK} mb-4`}>
+    <nav data-guide={guide} className={`${TRACK} mb-4`}>
       {items.map((t) => (
         <NavLink
           key={t.to}
@@ -235,16 +254,18 @@ export function Tabs<T extends string>({
   items,
   label,
   compact,
+  guide,
 }: {
   value: T;
   onChange: (v: T) => void;
   items: { value: T; label: string }[];
   label?: string;
   compact?: boolean;
+  guide?: string;
 }) {
   const id = useId();
   return (
-    <div role="tablist" aria-label={label} className={`${TRACK} ${compact ? '' : 'mb-4'}`}>
+    <div role="tablist" aria-label={label} data-guide={guide} className={`${TRACK} ${compact ? '' : 'mb-4'}`}>
       {items.map((t) => {
         const active = value === t.value;
         return (
@@ -310,14 +331,14 @@ export function KeyValues({ rows }: { rows: [string, ReactNode][] }) {
  * A page's filters: in a row on a laptop; on a phone folded behind one "Filters" button (with how
  * many are set), so the data is not pushed below the fold.
  */
-export function Filters({ active = 0, children }: { active?: number; children: ReactNode }) {
+export function Filters({ active = 0, children, guide }: { active?: number; children: ReactNode; guide?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="btn-outline h-8 sm:hidden" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" data-guide={guide} className="btn-outline h-8 sm:hidden" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <SlidersHorizontal className="size-4" /> Filters{active ? ` · ${active}` : ''}
       </button>
-      <div className={`${open ? 'flex' : 'hidden'} w-full flex-col gap-2 sm:flex sm:w-auto sm:flex-row sm:flex-wrap sm:items-center`}>{children}</div>
+      <div data-guide={guide} className={`${open ? 'flex' : 'hidden'} w-full flex-col gap-2 sm:flex sm:w-auto sm:flex-row sm:flex-wrap sm:items-center`}>{children}</div>
     </>
   );
 }

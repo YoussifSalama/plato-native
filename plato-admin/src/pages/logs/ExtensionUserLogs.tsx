@@ -21,6 +21,7 @@ export default function ExtensionUserLogs() {
 
   return (
     <Section
+      guide="ext-user-table"
       title={
         <span className="flex items-center gap-2">
           <Link to="/logs/extension?view=users" className="btn-ghost -ml-2 px-2" aria-label="Back to users">

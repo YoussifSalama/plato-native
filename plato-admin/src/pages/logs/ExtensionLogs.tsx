@@ -16,6 +16,7 @@ export default function ExtensionLogs() {
   const views = (
     <Tabs
       compact
+      guide="ext-view"
       label="View"
       value={s.view as 'all' | 'users'}
       onChange={(view) => set({ view, page: '1' })}
@@ -52,6 +53,7 @@ function AllErrors({ q, page, set, views }: { q: string; page: number; set: Set;
   const { data, error, loading, reload } = useApi<Paged<ExtensionLog>>('/admin/logs/extension/all', { q, from, to, page }, { refreshMs: 30_000 });
   return (
     <Section
+      guide="ext-table"
       actions={
         <Bar
           views={views}
@@ -107,6 +109,7 @@ export function ExtensionTable({
       onPage={onPage}
       loading={loading}
       rowKey={(r) => `${r.source}:${r.id}`}
+      guideRow="ext-row"
       onRowClick={(r) => setOpen(open === `${r.source}:${r.id}` ? null : `${r.source}:${r.id}`)}
       expanded={open}
       renderExpanded={(r) => <LogDetail log={r} />}
@@ -148,7 +151,7 @@ function ByUser({ q, page, set, views }: { q: string; page: number; set: Set; vi
   const { from, to } = useRange();
   const { data, error, loading, reload } = useApi<Paged<ExtensionUserRow>>('/admin/logs/extension/users', { q, from, to, page }, { refreshMs: 30_000 });
   return (
-    <Section actions={<Bar views={views} q={q} set={set} placeholder="Search email or name" />}>
+    <Section guide="ext-table" actions={<Bar views={views} q={q} set={set} placeholder="Search email or name" />}>
       <ErrorNote error={error} onRetry={reload} />
       <DataTable
         rows={data?.items}
@@ -157,6 +160,7 @@ function ByUser({ q, page, set, views }: { q: string; page: number; set: Set; vi
         onPage={(p) => set({ page: String(p) })}
         loading={loading}
         rowKey={(r) => r.userId}
+        guideRow="ext-user-row"
         onRowClick={(r) => nav(`/logs/extension/${r.userId}`)}
         empty="No user has extension errors in this range."
         renderCard={(r) => (

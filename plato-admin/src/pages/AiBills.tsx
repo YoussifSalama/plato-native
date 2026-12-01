@@ -155,6 +155,7 @@ export default function AiBills() {
         actions={<DateRange from={f} to={to} onChange={setRange} />}
       />
       <Tabs
+        guide="bill-provider"
         value={provider}
         onChange={setProvider}
         label="Provider"
@@ -170,16 +171,17 @@ export default function AiBills() {
         d && (
           <div className="flex flex-col gap-6">
             <Section
+              guide="bill-source"
               title="Bill source"
               actions={
                 isSuper && (
                   <div className="flex gap-2">
                     {status?.key && (
-                      <button type="button" className="btn-outline" disabled={pulling} onClick={() => void pull()}>
+                      <button type="button" data-guide="bill-pull" className="btn-outline" disabled={pulling} onClick={() => void pull()}>
                         {pulling ? <Spinner /> : <RefreshCw size={15} />} Pull now
                       </button>
                     )}
-                    <button type="button" className="btn-primary" onClick={() => setUploading(true)}>
+                    <button type="button" data-guide="bill-upload" className="btn-primary" onClick={() => setUploading(true)}>
                       <Upload size={15} /> Upload export
                     </button>
                   </div>
@@ -194,14 +196,14 @@ export default function AiBills() {
               </p>
             </Section>
 
-            <StatGrid>
+            <StatGrid guide="bill-totals">
               <Stat label="Billed" value={money(d.totals.billUsd)} hint={`${num(d.totals.daysCovered)} day(s) with a bill`} />
               <Stat label="We recorded" value={money(d.totals.oursUsd)} hint="Same days" />
-              <Stat label="Difference" value={`${money(d.totals.diffUsd)} (${pct(d.totals.diffPct)})`} hint="Positive = we recorded more than billed" />
-              <Stat label="Not billed yet" value={money(d.totals.oursNotYetBilledUsd)} hint="Our cost on days the bill does not have yet" />
+              <Stat guide="bill-diff" label="Difference" value={`${money(d.totals.diffUsd)} (${pct(d.totals.diffPct)})`} hint="Positive = we recorded more than billed" />
+              <Stat guide="bill-not-yet" label="Not billed yet" value={money(d.totals.oursNotYetBilledUsd)} hint="Our cost on days the bill does not have yet" />
             </StatGrid>
 
-            <Section title="By day and model" wide>
+            <Section title="By day and model" guide="bill-rows" wide>
               <p className="mb-2 text-xs text-text-tertiary">
                 Tokens are shown as ours / the bill's. Same tokens and different dollars means a wrong price in our table; different tokens means calls we did not record (or other projects on the same account).
               </p>
@@ -214,8 +216,8 @@ export default function AiBills() {
                   { key: 'm', header: 'Model', render: (r) => r.model || 'Not a model' },
                   { key: 'o', header: 'We recorded', align: 'right', render: (r) => money(r.oursUsd) },
                   { key: 'b', header: 'Billed', align: 'right', render: (r) => (r.billUsd === null ? '—' : money(r.billUsd)) },
-                  { key: 'x', header: 'Difference', align: 'right', render: (r) => <Diff r={r} /> },
-                  { key: 'i', header: 'Input tokens', align: 'right', hideOnMobile: true, render: (r) => <Pair a={r.ours.input} b={r.bill?.input} /> },
+                  { key: 'x', header: 'Difference', guide: 'bill-col-diff', align: 'right', render: (r) => <Diff r={r} /> },
+                  { key: 'i', header: 'Input tokens', guide: 'bill-col-tokens', align: 'right', hideOnMobile: true, render: (r) => <Pair a={r.ours.input} b={r.bill?.input} /> },
                   { key: 'c', header: 'Cached', align: 'right', hideOnMobile: true, render: (r) => <Pair a={r.ours.cached} b={r.bill?.cached} /> },
                   { key: 't', header: 'Output tokens', align: 'right', hideOnMobile: true, render: (r) => <Pair a={r.ours.output} b={r.bill?.output} /> },
                   { key: 's', header: 'From', hideOnMobile: true, render: (r) => r.source ?? '—' },

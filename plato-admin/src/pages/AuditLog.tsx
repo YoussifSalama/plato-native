@@ -57,6 +57,7 @@ export function AuditLog() {
   const { data, error, loading, reload } = useApi<Paged<AuditRow>>('/admin/audit', { q: s.q, page });
   return (
     <Section
+      guide="audit-table"
       actions={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <SearchInput value={s.q} onChange={(q) => set({ q })} placeholder="Search admin email or action" />
@@ -79,6 +80,7 @@ export function AuditLog() {
     >
       <ErrorNote error={error} onRetry={reload} />
       <DataTable
+        guideRow="audit-row"
         rows={data?.items}
         total={data?.total}
         page={page}

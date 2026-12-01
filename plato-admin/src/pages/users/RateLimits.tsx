@@ -45,12 +45,13 @@ export default function RateLimits() {
           </button>
         }
       />
-      <Section actions={<SearchInput value={s.q} onChange={(q) => set({ q })} placeholder="Filter by key, email or IP" />}>
+      <Section guide="limits-table" actions={<SearchInput value={s.q} onChange={(q) => set({ q })} placeholder="Filter by key, email or IP" />}>
         <ErrorNote error={error} onRetry={reload} />
         <DataTable
           rows={data}
           loading={loading}
           rowKey={(r) => `${r.limiter}|${r.key}`}
+          guideRow="limit-row"
           empty="No active limits."
           columns={[
             { key: 'limiter', header: 'Limiter', render: (r) => <span className="chip-neutral">{r.limiter}</span> },
@@ -62,7 +63,7 @@ export default function RateLimits() {
               header: '',
               align: 'right',
               render: (r) => (
-                <button type="button" className="btn-ghost h-8 px-2 text-xs" onClick={() => void clear(r)}>
+                <button type="button" data-guide="limit-clear" className="btn-ghost h-8 px-2 text-xs" onClick={() => void clear(r)}>
                   Clear
                 </button>
               ),

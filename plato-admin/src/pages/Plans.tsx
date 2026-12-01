@@ -74,6 +74,7 @@ export default function Plans() {
         {
           key: 'cost',
           header: 'Cost if fully used',
+          guide: 'plan-cost',
           align: 'right',
           hideOnMobile: true,
           render: (p) => (plans.data ? money(p.tokens * plans.data.usdPerToken) : '—'),
@@ -89,7 +90,7 @@ export default function Plans() {
           align: 'right',
           render: (p) => (
             <div className="flex justify-end gap-1">
-              <button type="button" className="btn-ghost h-8 px-2" onClick={() => open(p)} aria-label={`Edit ${p.label}`}>
+              <button type="button" data-guide="plan-edit" className="btn-ghost h-8 px-2" onClick={() => open(p)} aria-label={`Edit ${p.label}`}>
                 <Pencil className="size-4" />
               </button>
               {p.key !== 'free' && (
@@ -112,7 +113,7 @@ export default function Plans() {
         actions={
           <>
             <DateRange from={from} to={to} onChange={setRange} />
-            <button type="button" className="btn-primary" onClick={() => open()}>
+            <button type="button" data-guide="new-plan" className="btn-primary" onClick={() => open()}>
               <Plus className="size-4" /> New plan
             </button>
           </>
@@ -123,10 +124,10 @@ export default function Plans() {
         <Loading />
       ) : (
         <Grid2>
-          <Section title="Plans" wide>
+          <Section title="Plans" guide="plans-table" wide>
             {table('plan')}
           </Section>
-          <Section title="Top-ups" wide>
+          <Section title="Top-ups" guide="topups-table" wide>
             {table('topup')}
           </Section>
         </Grid2>

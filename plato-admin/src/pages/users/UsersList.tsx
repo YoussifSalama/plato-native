@@ -56,17 +56,18 @@ export default function UsersList() {
         actions={
           // the limiter list is the super admin's (it holds the panel's own sign-in limits too)
           me?.isSuper && (
-            <Link to="/users/rate-limits" className="btn-outline">
+            <Link to="/users/rate-limits" data-guide="rate-limits-link" className="btn-outline">
               <Gauge className="size-4" /> Rate limits
             </Link>
           )
         }
       />
       <Section
+        guide="users-table"
         actions={
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
-            <Tabs compact label="Status" value={s.status as UserStatus} onChange={(status) => set({ status })} items={STATUSES} />
-            <Filters active={active}>
+            <Tabs compact guide="users-status" label="Status" value={s.status as UserStatus} onChange={(status) => set({ status })} items={STATUSES} />
+            <Filters guide="users-filters" active={active}>
               <SimpleSelect
                 className="w-full sm:w-auto"
                 aria-label="Plan"
@@ -117,6 +118,7 @@ export default function UsersList() {
       >
         <ErrorNote error={error} onRetry={reload} />
         <DataTable
+          guideRow="user-row"
           rows={data?.items}
           total={data?.total}
           page={page}
@@ -142,7 +144,7 @@ export default function UsersList() {
             { key: 'status', header: 'Status', render: (r) => <UserStatusChip u={r} /> },
             { key: 'plan', header: 'Plan', hideOnMobile: true, render: (r) => <span className="chip-neutral">{r.plan}</span> },
             { key: 'balance', header: 'Balance', sort: 'balance', align: 'right', hideOnMobile: true, render: (r) => num1(r.balance) },
-            { key: 'cost', header: 'Our cost', sort: 'costUsd', align: 'right', hideOnMobile: true, render: (r) => money(r.costUsd) },
+            { key: 'cost', header: 'Our cost', guide: 'users-col-cost', sort: 'costUsd', align: 'right', hideOnMobile: true, render: (r) => money(r.costUsd) },
             { key: 'last', header: 'Last active', sort: 'lastActiveAt', hideOnMobile: true, render: (r) => date(r.lastActiveAt) },
             { key: 'created', header: 'Joined', sort: 'createdAt', render: (r) => date(r.createdAt) },
           ]}

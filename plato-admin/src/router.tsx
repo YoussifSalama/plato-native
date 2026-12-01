@@ -16,6 +16,9 @@ const UsageOverview = lazy(() => import('./pages/usage/UsageOverview'));
 const UsageProvider = lazy(() => import('./pages/usage/UsageProvider'));
 const UsageSearches = lazy(() => import('./pages/usage/UsageSearches'));
 const Plans = lazy(() => import('./pages/Plans'));
+const Platforms = lazy(() => import('./pages/Platforms'));
+const SystemCost = lazy(() => import('./pages/SystemCost'));
+const AiBills = lazy(() => import('./pages/AiBills'));
 const Credits = lazy(() => import('./pages/Credits'));
 const UsersList = lazy(() => import('./pages/users/UsersList'));
 const UserDetail = lazy(() => import('./pages/users/UserDetail'));
@@ -66,6 +69,14 @@ export const router = createBrowserRouter([
         ],
       },
       { element: <RequirePage page="plans" />, children: [{ path: 'plans', element: s(<Plans />) }] },
+      { element: <RequirePage page="platforms" />, children: [{ path: 'platforms', element: s(<Platforms />) }] },
+      {
+        element: <RequirePage page="costs" />,
+        children: [
+          { path: 'costs', element: s(<SystemCost />) },
+          { path: 'ai-bills', element: s(<AiBills />) },
+        ],
+      },
       { element: <RequirePage page="credits" />, children: [{ path: 'credits', element: s(<Credits />) }] },
       {
         element: <RequirePage page="users" />,

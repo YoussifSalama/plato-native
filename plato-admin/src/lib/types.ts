@@ -1,6 +1,6 @@
 // Types from API_CONTRACT.md. Keep in step with that file (and the backend).
 
-export type PageKey = 'dashboard' | 'usage' | 'plans' | 'credits' | 'users' | 'logs' | 'admin';
+export type PageKey = 'dashboard' | 'usage' | 'plans' | 'platforms' | 'costs' | 'credits' | 'users' | 'logs' | 'admin';
 
 export type Me = {
   id: string;
@@ -169,6 +169,8 @@ export type UsageOverview = {
   byProvider: { provider: string; costUsd: number; events: number }[];
   byFeature: FeatureCost[];
   byDay: { day: string; costUsd: number; byProvider: Record<string, number> }[];
+  /** How the range's Apify costs were settled: read from Apify's bill, or rebuilt from the price table. */
+  apifyCheck?: { fromBill: number; fromTable: number; recorded: number; unchecked: number };
 };
 export type ProviderUsage = {
   provider: string;
@@ -203,6 +205,8 @@ export type Plan = {
 export type PlansResponse = { items: Plan[]; usdPerToken: number };
 export type CalculatorData = {
   usdPerToken: number;
+  /** Monthly services' total (System cost page): where the fixed monthly cost starts. */
+  fixedMonthlyUsd?: number;
   plans: {
     key: string;
     users: number;
@@ -344,4 +348,103 @@ export type ExtensionUserLogs = {
   user: { id: string; email: string; name?: string | null } | null;
   items: ExtensionLog[];
   total: number;
+};
+
+// ---------- Platforms (search platforms: switches and prices) ----------
+export type PlatformPrice = { perRun: number; perResult: number };
+export type PlatformChange = {
+  at: string;
+  by: string;
+  reason: string;
+  before: { enabled: boolean; offCountries: string[]; perRun: number | null; perResult: number | null };
+  after: { enabled: boolean; offCountries: string[]; perRun: number | null; perResult: number | null };
+};
+export type SearchPlatform = {
+  key: string;
+  label: string;
+  paid: boolean;
+  actorId: string | null;
+  enabled: boolean;
+  offCountries: string[];
+  price: PlatformPrice | null;
+  apify: (PlatformPrice & { events: Record<string, number>; checkedAt: string | null }) | null;
+  apifyChanged: boolean;
+  billed30d: { calls: number; jobs: number; usd: number; perCall: number; per1000Jobs: number | null } | null;
+  found30d: { searches: number; jobs: number } | null;
+  fit30d: { matched: number; shortlisted: number } | null;
+  reason: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+  history: PlatformChange[];
+};
+export type PlatformsResponse = { items: SearchPlatform[]; tier: string };
+
+// ---------- System cost ----------
+export type Measured = { n: number; avgUsd: number | null; p50Usd: number | null; p90Usd: number | null; maxUsd: number | null; totalUsd: number };
+export type StepCost = { feature: string; n: number; avgUsd: number | null; totalUsd: number };
+export type ApifySources = { fromBill: number; fromTable: number; other: number };
+export type MonthlyService = { id: string; name: string; usdPerMonth: number; note: string | null; updatedAt: string };
+export type MonthlyServices = { items: MonthlyService[]; totalUsd: number };
+export type SystemCost = {
+  range: { from: string; to: string };
+  signup: { features: StepCost[]; perAccountUsd: number | null };
+  search: {
+    perSearch: Measured;
+    ai: StepCost[];
+    apifySources: ApifySources;
+    platforms: { actor: string; label: string; calls: number; jobs: number; usd: number; perCallUsd: number; per1000JobsUsd: number | null }[];
+  };
+  apply: {
+    perApplication: Measured;
+    stepsPerApplication: { n: number; avg: number | null; p90: number | null; max: number | null };
+    sent: number;
+    perSentUsd: number | null;
+    olderEngine: StepCost[];
+  };
+  resume: { features: StepCost[]; perResumeUsd: number | null };
+  following: { linkedin: Measured; apifySources: ApifySources };
+  monthly: MonthlyServices;
+};
+
+// ---------- AI bills (docs/pricing/05-ai-bill-check.md) ----------
+
+export type AiProvider = 'openai' | 'anthropic';
+
+export type AiBillRow = {
+  day: string;
+  model: string;
+  oursUsd: number;
+  /** null = the bill has nothing for this day yet */
+  billUsd: number | null;
+  diffUsd: number | null;
+  diffPct: number | null;
+  flagged: boolean;
+  source: 'api' | 'upload' | null;
+  ours: { input: number; output: number; cached: number };
+  bill: { input?: number; output?: number; cached?: number; cacheWrite?: number } | null;
+};
+
+export type AiBills = {
+  provider: AiProvider;
+  rows: AiBillRow[];
+  totals: {
+    oursUsd: number;
+    billUsd: number;
+    diffUsd: number;
+    diffPct: number | null;
+    daysCovered: number;
+    oursNotYetBilledUsd: number;
+  };
+  uploads: string[];
+  status: { key: boolean; last: { at: string; days?: number; error?: string } | null };
+};
+
+export type AiBillUpload = {
+  saved: boolean;
+  provider: AiProvider;
+  fileName: string;
+  rows: { day: string; model: string; usd: number; input_tokens?: number; output_tokens?: number; cached_input_tokens?: number }[];
+  columns: Record<string, string>;
+  warnings: string[];
+  totals: { rows: number; days: number; usd: number; from: string | null; to: string | null };
 };

@@ -322,7 +322,12 @@ function Calculator({
 }) {
   const withUsers = calc?.plans.filter((p) => p.users > 0).map((p) => p.key) ?? [];
   const [compare, setCompare] = useState<string>(withUsers.includes(planKey) ? planKey : '');
-  const [fixed, setFixed] = useState('');
+  // starts from the System cost page's monthly services total; can be overridden here
+  const [fixed, setFixed] = useState(calc?.fixedMonthlyUsd ? String(calc.fixedMonthlyUsd) : '');
+  const monthlyTotal = calc?.fixedMonthlyUsd;
+  useEffect(() => {
+    if (monthlyTotal) setFixed((f) => f || String(monthlyTotal));
+  }, [monthlyTotal]);
   const grants = useMemo(
     () => Object.fromEntries((plans?.items ?? []).filter((p) => p.kind === 'plan').map((p) => [p.key, p.tokens])),
     [plans],

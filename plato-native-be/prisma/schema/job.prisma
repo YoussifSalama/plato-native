@@ -162,6 +162,14 @@ model JobSeekerJobMatch {
   // Optional on purpose: older rows have no value.
   extension_queued Boolean?
 
+  // Re-rank of a search's top results by a small model (discovery/rerank.ts): fit 0-100 and one line on why.
+  // Unset on jobs it did not read; "best" order puts the re-ranked ones first.
+  ai_fit       Int?
+  ai_reason    String?
+  // The same job found again on another board (discovery/dedupe-semantic.ts): the job kept in
+  // its place. Set = off the shortlist; the kept job lists this one's board as "also on".
+  duplicate_of String?
+
   @@unique([job_seeker_id, job_id])
   @@index([job_seeker_id])
   @@index([job_seeker_id, shortlisted])
@@ -363,6 +371,9 @@ model ApplyBatchItem {
   // Which resume this application uploads ("profile" | "tailored"). Its own column: `detail` is read-modify-written
   // by every state transition, and a transition in flight used to overwrite the choice saved a moment earlier.
   resume_choice  String?
+  // The resume file actually uploaded: { career_resume_id?, storage_key, kind: "approved" | "saved" | "built" | "profile_fallback", reason? }.
+  // Its own column for the same reason as resume_choice; the application page opens this exact file.
+  resume_sent    Json?
   // The seeker chose to apply again to a job Plato already marked as sent (the AI can be wrong about a submit).
   reapply        Boolean?
   // Evidence/reason for the latest state (page marker, verify reason, failure_kind).

@@ -286,8 +286,16 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
       .sort((a, b) => b.avgCostUsdPerEvent - a.avgCostUsdPerEvent);
     const providers = sumBy(all, 'provider', (r) => r.provider);
     const total = providers.reduce((s, p) => s + p.costUsd, 0);
+    // the System cost page's monthly services: where the calculator's fixed monthly cost starts
+    const fixed = await this.prisma.monthlyService
+      .findMany({ select: { usd_per_month: true } })
+      .catch(() => [] as { usd_per_month: number }[]);
     return {
       usdPerToken: USD_PER_TOKEN,
+      fixedMonthlyUsd: round(
+        fixed.reduce((s, f) => s + f.usd_per_month, 0),
+        2,
+      ),
       plans,
       perFeature,
       providerCostShare: providers.map((p) => ({

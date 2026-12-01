@@ -8,6 +8,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import envConfig from './config/env/env.config';
 import { PrismaModule } from './modules/prisma/prisma.module';
+import { SemanticModule } from './modules/semantic/semantic.module';
 import { UserModule } from './modules/user/user.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DocumentsModule } from './modules/documents/documents.module';
@@ -21,6 +22,8 @@ import { DiscoveryModule } from './modules/discovery/discovery.module';
 import { ApplyModule } from './modules/apply/apply.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { UsageModule } from './modules/usage/usage.module';
+import { PlatformsModule } from './modules/platforms/platforms.module';
+import { CostsModule } from './modules/costs/costs.module';
 import { ExtensionModule } from './modules/extension/extension.module';
 import { CreditsModule } from './modules/credits/credits.module';
 import { MailModule } from './modules/mail/mail.module';
@@ -46,6 +49,7 @@ import { RateLimitStoreService } from './modules/extension/rate-limit-store.serv
       validate: validateEnv,
     }),
     PrismaModule,
+    SemanticModule,
     UserModule,
     AuthModule,
     DocumentsModule,
@@ -59,6 +63,8 @@ import { RateLimitStoreService } from './modules/extension/rate-limit-store.serv
     ApplyModule,
     NotificationsModule,
     UsageModule,
+    PlatformsModule,
+    CostsModule,
     ExtensionModule,
     CreditsModule,
     MailModule,

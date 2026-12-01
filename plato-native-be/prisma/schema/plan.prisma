@@ -15,3 +15,66 @@ model Plan {
 
   @@map("plans")
 }
+
+// A job platform the search can call (admin Platforms page). Filled at first boot from the code
+// price table and DISABLED_BOARDS; after that this table is the only switch and price source.
+model SearchPlatform {
+  id               String    @id @default(auto()) @map("_id") @db.ObjectId
+  // JobSource name: "LINKEDIN", "BAYT", "CAREER_SITE", "GREENHOUSE"...
+  key              String    @unique
+  enabled          Boolean   @default(true)
+  // ISO countries it is off in while on elsewhere (GOOGLE_JOBS off in EG)
+  off_countries    String[]
+  // What seekers pay for an Apify platform's run (USD). Null for free platforms.
+  per_run          Float?
+  per_result       Float?
+  // Apify's list price for our plan tier, read once a day; never applied by itself.
+  apify_per_run    Float?
+  apify_per_result Float?
+  apify_events     Json?
+  apify_checked_at DateTime?
+  // The list price when "Our price" was last approved: a change since then is flagged.
+  approved_apify   Json?
+  reason           String?
+  updated_by       String?
+  // the last 20 changes: who, when, before, after
+  history          Json?
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+
+  @@map("search_platforms")
+}
+
+// What OpenAI or Anthropic billed for one model on one day (UTC), pulled from their admin APIs or
+// uploaded from a dashboard export. Compared with our own usage events on the "AI bills" admin page.
+model ProviderBillDay {
+  id                  String   @id @default(auto()) @map("_id") @db.ObjectId
+  provider            String // "openai" | "anthropic"
+  day                 String // YYYY-MM-DD, UTC, as the bill reports it
+  model               String // as the bill names it, snapshot date removed ("" = not a model)
+  usd                 Float
+  input_tokens        Int?
+  output_tokens       Int?
+  cached_input_tokens Int?
+  cache_write_tokens  Int?
+  source              String // "api" | "upload"
+  file_name           String?
+  created_at          DateTime @default(now())
+  updated_at          DateTime @updatedAt
+
+  @@unique([provider, day, model, source])
+  @@index([provider, day])
+  @@map("provider_bill_days")
+}
+
+// A fixed monthly bill (hosting, email, domain), typed in by a super admin on the System cost page.
+model MonthlyService {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  name          String
+  usd_per_month Float
+  note          String?
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@map("monthly_services")
+}

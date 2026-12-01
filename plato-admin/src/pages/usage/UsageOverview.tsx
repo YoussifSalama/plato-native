@@ -31,6 +31,13 @@ export default function UsageOverview() {
               .sort((a, b) => b.costUsd - a.costUsd)
               .map((p) => ({ key: p.provider, label: providerLabel(p.provider), value: p.costUsd, sub: `${num(p.events)} ev.` }))}
           />
+          {data.apifyCheck && (
+            <p className="mt-3 text-xs text-text-tertiary">
+              Apify: {num(data.apifyCheck.fromBill)} costs read from Apify's bill, {num(data.apifyCheck.fromTable)} estimated from the price table (runs
+              Apify no longer keeps)
+              {data.apifyCheck.unchecked > 0 && `, ${num(data.apifyCheck.unchecked)} not checked yet`}.
+            </p>
+          )}
         </Section>
         <Section title="By feature">
           <BarList

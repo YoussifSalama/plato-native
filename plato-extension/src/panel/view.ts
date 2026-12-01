@@ -70,6 +70,7 @@ export interface PanelState {
   run: BatchRun | null; // the batch this panel is applying to (or the last finished one)
   rows: Row[]; // the batch's rows, from the server list and this panel's sessions
   eta?: { ms: number; basis: number } | 'first' | null; // the runner's estimate for the rows
+  inMotion?: string[]; // items this panel is driving right now (filling or pressing Submit): no buttons that would start a second run
   autoSubmitPreview?: boolean; // this build may press Submit (production); off: a test build where the person always does
   log?: { at: string; level: 'info' | 'warn' | 'error'; text: string }[];
   showLog?: boolean;

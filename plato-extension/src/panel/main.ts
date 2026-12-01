@@ -143,6 +143,7 @@ let drawTimer: ReturnType<typeof setTimeout> | undefined;
 const draw = () => {
   clearTimeout(drawTimer);
   drawTimer = undefined;
+  state.inMotion = [...v3Running, ...eaRunning];
   render(document, root, state, actions, registry);
 };
 // Background redraws (a loop's progress, the periodic refresh) are coalesced, and held while the person has the menu,
@@ -769,6 +770,7 @@ async function runAi(item: ApiItem) {
     await finishRun(item, s, { kind: 'needs-user', why: `Plato lost the page (${msg.slice(0, 120)}). Open the tab and try again.` });
   } finally {
     eaRunning.delete(item.id);
+    scheduleDraw();
     await trusted.detach(tabId); // the yellow "debugging" bar goes away between runs
   }
 }
@@ -1064,6 +1066,7 @@ async function runV3Item(item: ApiItem) {
   } finally {
     chrome.tabs.onUpdated.removeListener(onLoaded);
     v3Running.delete(item.id);
+    scheduleDraw(); // the card drawn while it still ran gets its buttons back
     await trusted.detach(tabId); // the yellow "debugging" bar goes away between runs
   }
 }

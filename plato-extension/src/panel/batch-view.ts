@@ -290,6 +290,11 @@ function row(doc: Document, r: Row, s: PanelState, a: Actions, registry: Registr
         note('This application asks for a resume. Which one should Plato upload?');
         act('Use my profile resume', () => a.batch.resumeChoice(item, 'profile'), 'btn primary sm');
         act('Make one for this job', () => a.batch.resumeChoice(item, 'tailored'));
+      } else if (item.state === 'AWAITING_SUBMIT' && s.inMotion?.includes(item.id)) {
+        // Plato is already submitting (the seeker approved, or Apply for me): its buttons would start a second run that
+        // does nothing (owner, 1 Dec: "Submit now does nothing"). Watch stays.
+        note('Plato is submitting this application now.');
+        act('Watch', () => a.batch.watch(item), 'btn ghost sm', 'ext');
       } else if (item.state === 'AWAITING_SUBMIT' && sess?.step === 'armed' && s.reviews?.[item.id]) {
         // stopped before Submit with the list of what was filled: the seeker fixes or approves
         el.append(renderReviewCard(doc, item.id, s.reviews[item.id]!, { busy: s.busy, onFix: (changes) => a.batch.fixReview(item, changes), onSubmit: () => a.batch.submitNow(item), onOpen: () => a.batch.watch(item) }));
@@ -356,6 +361,11 @@ function row(doc: Document, r: Row, s: PanelState, a: Actions, registry: Registr
     }
     case 'verify':
       if (!item) break;
+      if (s.inMotion?.includes(item.id)) {
+        note('Plato is still checking the page for a confirmation.');
+        act('Watch', () => a.batch.watch(item), 'btn ghost sm', 'ext');
+        break;
+      }
       note(`Plato cannot tell whether this was sent${item.verify_reason ? ` (${item.verify_reason.replace(/_/g, ' ')})` : ''}. Check the site or your email. Plato will not send it again by itself.`, 'warn');
       act('It was sent', () => a.batch.attest(item), 'btn primary sm');
       act('It was not', () => a.batch.notSubmitted(item));

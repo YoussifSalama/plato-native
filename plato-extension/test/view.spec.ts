@@ -191,6 +191,15 @@ describe('panel view', () => {
     expect([...armed.querySelectorAll('button')].map((x) => x.textContent!.trim())).toEqual(['Submit for me', 'Open the tab', 'Check the page', 'I submitted it', 'I am not sure']);
   });
 
+  it('batch view: while Plato itself is submitting a job, its card offers no Submit buttons that would do nothing', () => {
+    const items = [item('AWAITING_SUBMIT', { id: 'a' })];
+    const b = batch(items, { a: { step: 'armed' } }, { autoSubmit: false });
+    const { root } = draw({ ...b, items, inMotion: ['a'] });
+    const card = root.querySelector('[data-item="a"]')!;
+    expect(card.textContent).toContain('Plato is submitting this application now.');
+    expect([...card.querySelectorAll('button')].map((x) => x.textContent!.trim())).toEqual(['Watch']);
+  });
+
   it('the sheet asks how to submit: the saved choice is preselected, a press saves the other, the line says what it means', () => {
     const jobs = { ...base().jobs, known: { j1: job(1) }, picked: ['job:j1'] as PanelState['jobs']['picked'] };
     const review = draw({ jobs, sheet: true, autoSubmitPreview: true });

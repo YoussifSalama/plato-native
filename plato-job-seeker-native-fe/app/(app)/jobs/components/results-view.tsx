@@ -34,7 +34,7 @@ import { FilterChip, FilterSelect } from "@/components/filter-controls"
 import { SOURCE_LABEL, type JobSourceName, exportMatches, getFacets, getMatches,  setHidden, setSaved, attributionLabel, type DiscoveryRun, type Facets, type JobMatch, type JobTypeKey, type MatchFilters, type MatchLevel, type MatchSort, type MatchTab, type UiCommand } from "@/lib/jobs/api"
 import { fadeUpItem, staggerContainer } from "@/lib/motion-variants"
 import { CompanyAvatar } from "@/components/company-avatar"
-import { APPLICATION_STATUS, applicationHref, applicationReason, canApplyAgain } from "@/lib/jobs/application-status"
+import { APPLICATION_STATUS, OUTCOME_TAG, applicationHref, applicationReason, canApplyAgain } from "@/lib/jobs/application-status"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CARD, EmptyState, StatIcon } from "@/components/plato-ui"
 import { InfoTip } from "@/components/info-tip"
@@ -176,8 +176,8 @@ function JobItem({ match, selected, highlight, position, cards, onToggle, onSave
       disabled={locked}
       onCheckedChange={onToggle}
       aria-label={locked ? `${job.title} is already with Plato` : `Select ${job.title}`}
-      title={locked ? `Already ${app?.label.toLowerCase()} — can't be selected again` : match.application_status === "SUBMITTED" ? "Already applied: select it to apply again" : undefined}
-      className="size-[18px] shrink-0 rounded-[5px] border-[1.5px] border-[#D5DEE8] disabled:opacity-40"
+      title={locked ? (match.application_status === "SUBMITTED" ? "Already applied" : `Already ${app?.label.toLowerCase()} — can't be selected again`) : undefined}
+      className="size-[18px] shrink-0 rounded-[5px] border-[1.5px] border-[#D5DEE8] disabled:opacity-40 data-disabled:cursor-not-allowed data-disabled:opacity-40"
     />
   )
   const percent = <span className="shrink-0 rounded-full bg-success-soft px-2.5 py-0.5 text-[13px] font-bold whitespace-nowrap text-success-ink tabular-nums">{match.match_percent}%</span>
@@ -195,15 +195,23 @@ function JobItem({ match, selected, highlight, position, cards, onToggle, onSave
       <RowMenu match={match} onMock={mock} prepping={prepping} />
     </div>
   )
+  // Applied / Failed / Cancelled and how many rounds it was in: the same tags as the extension (owner, 1 Dec).
+  const done = match.apply_outcome && match.apply_outcome !== "in_progress" ? OUTCOME_TAG[match.apply_outcome] : null
+  const tag = done ?? app
+  const tries = match.apply_tries ? `Tried ${match.apply_tries}×` : null
   const status =
-    app &&
-    (match.application_id ? (
-      <Link data-tour="results-row-status" href={applicationHref(match.application_id)} title="Open the application" className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap hover:underline", app.tone)}>
-        {app.label}
-      </Link>
-    ) : (
-      <span data-tour="results-row-status" className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap", app.tone)}>{app.label}</span>
-    ))
+    tag && (
+      <>
+        {match.application_id ? (
+          <Link data-tour="results-row-status" href={applicationHref(match.application_id)} title="Open the application" className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap hover:underline", tag.tone)}>
+            {tag.label}
+          </Link>
+        ) : (
+          <span data-tour="results-row-status" className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap", tag.tone)}>{tag.label}</span>
+        )}
+        {tries && <span className="shrink-0 text-xs whitespace-nowrap text-text-tertiary">{tries}</span>}
+      </>
+    )
   const title = (
     <a href={job.url} data-ai={`results.job:${position}`} target="_blank" rel="noreferrer" className={cn("font-semibold text-foreground transition-colors duration-200 hover:text-primary", cards ? "line-clamp-2 text-[15px] leading-snug" : "truncate text-[15px]")}>
       {job.title}

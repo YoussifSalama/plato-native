@@ -1,21 +1,34 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { JobSource } from '@prisma/client';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { ExtensionPrincipal } from './extension.service';
 import { extensionProvider, policyFor } from './provider-policy';
+import { applyHistory } from './apply-history';
 import { toMatchPercent } from '../discovery/discovery-run.helpers';
 
 export const DISCOVERY_MATCHES = 'DISCOVERY_MATCHES';
 export interface MatchEngine {
   getMatches(
     jobSeekerId: string,
-    o: { skip?: number; take?: number; shortlistedOnly?: boolean; filters?: Record<string, unknown> },
+    o: {
+      skip?: number;
+      take?: number;
+      shortlistedOnly?: boolean;
+      filters?: Record<string, unknown>;
+    },
   ): Promise<{ total: number; items: any[] }>;
   referenceScore(jobSeekerId: string): Promise<number | null>;
   // the web sidebar's live count per search (thread): the panel shows the same number
-  openMatchCounts?(jobSeekerId: string, threadIds: string[]): Promise<Map<string, number>>;
+  openMatchCounts?(
+    jobSeekerId: string,
+    threadIds: string[],
+  ): Promise<Map<string, number>>;
 }
 
 const OBJECT_ID = /^[0-9a-f]{24}$/;
@@ -29,7 +42,9 @@ export const jobsQuerySchema = z.object({
   q: z.string().max(100).optional(),
   source: z.enum(JobSource).optional(),
   remoteType: z.enum(['REMOTE', 'HYBRID', 'ONSITE']).optional(),
-  jobType: z.enum(['full', 'part', 'contract', 'intern', 'temporary']).optional(),
+  jobType: z
+    .enum(['full', 'part', 'contract', 'intern', 'temporary'])
+    .optional(),
   level: z.enum(['junior', 'mid', 'senior']).optional(),
   location: z.string().max(100).optional(),
   salaryMin: z.coerce.number().int().min(0).optional(),
@@ -37,7 +52,10 @@ export const jobsQuerySchema = z.object({
   acceptsCountry: z.string().min(2).max(60).optional(),
   postedWithinDays: z.coerce.number().int().min(1).max(365).optional(),
   // ids to list first (the ones already ticked), comma-separated
-  first: z.string().max(50 * 25).optional(),
+  first: z
+    .string()
+    .max(50 * 25)
+    .optional(),
   // only the jobs the seeker added from the Plato web app
   fromPlato: bool.optional(),
 });
@@ -70,12 +88,26 @@ export class SearchesService {
         take: 200,
       }),
     ]);
-    const runs = allRuns.filter((r, i) => !r.thread_id || allRuns.findIndex((x) => x.thread_id === r.thread_id) === i);
-    const threadRuns = (r: (typeof allRuns)[number]) => (r.thread_id ? allRuns.filter((x) => x.thread_id === r.thread_id).map((x) => x.id) : [r.id]);
+    const runs = allRuns.filter(
+      (r, i) =>
+        !r.thread_id ||
+        allRuns.findIndex((x) => x.thread_id === r.thread_id) === i,
+    );
+    const threadRuns = (r: (typeof allRuns)[number]) =>
+      r.thread_id
+        ? allRuns.filter((x) => x.thread_id === r.thread_id).map((x) => x.id)
+        : [r.id];
     const queuedIn = (ids: string[]) =>
-      queued.filter((m) => ids.includes(m.discovery_run_id ?? '') || m.discovery_run_ids.some((id) => ids.includes(id))).length;
+      queued.filter(
+        (m) =>
+          ids.includes(m.discovery_run_id ?? '') ||
+          m.discovery_run_ids.some((id) => ids.includes(id)),
+      ).length;
     const threadIds = runs.flatMap((r) => (r.thread_id ? [r.thread_id] : []));
-    const live = (await this.discovery.openMatchCounts?.(jobSeekerId, threadIds).catch(() => null)) ?? new Map<string, number>();
+    const live =
+      (await this.discovery
+        .openMatchCounts?.(jobSeekerId, threadIds)
+        .catch(() => null)) ?? new Map<string, number>();
     return runs
       .map((r) => {
         const q = (r.query ?? {}) as {
@@ -88,7 +120,13 @@ export class SearchesService {
           id: r.id,
           thread_id: r.thread_id ?? null, // "Open in extension" on the web names the thread
           // the web's name for it: the thread's title, else every title asked for
-          title: (r.thread?.title?.replace(/ search$/i, '') || (q.requestedTitles?.length ? q.requestedTitles : q.titles ?? []).join(', ')) || 'Search',
+          title:
+            r.thread?.title?.replace(/ search$/i, '') ||
+            (q.requestedTitles?.length
+              ? q.requestedTitles
+              : (q.titles ?? [])
+            ).join(', ') ||
+            'Search',
           locations: (q.locations ?? []).slice(0, 3),
           remote: q.remoteTypes?.[0] ?? null,
           job_count: (r.thread_id && live.get(r.thread_id)) ?? r.matched,
@@ -113,42 +151,85 @@ export class SearchesService {
     if (!run) throw new NotFoundException('Search not found');
     // A search is the web's thread: its jobs come from every run in it, like the web's list.
     const runIds = run.thread_id
-      ? (await this.prisma.discoveryRun.findMany({ where: { job_seeker_id: jobSeekerId, thread_id: run.thread_id }, select: { id: true } })).map((r) => r.id)
+      ? (
+          await this.prisma.discoveryRun.findMany({
+            where: { job_seeker_id: jobSeekerId, thread_id: run.thread_id },
+            select: { id: true },
+          })
+        ).map((r) => r.id)
       : [runId];
     const { skip = 0, take = 8, first, fromPlato, ...filters } = query;
     // Jobs the seeker already ticked come first, on every page count, then the rest in the chosen order.
     // "From Plato": just the jobs added on the web, nothing else.
     const firstIds = fromPlato
       ? await this.queuedOf(jobSeekerId, runIds)
-      : (first ?? '').split(',').filter((x) => OBJECT_ID.test(x)).slice(0, 50);
+      : (first ?? '')
+          .split(',')
+          .filter((x) => OBJECT_ID.test(x))
+          .slice(0, 50);
     const pinnedAll = firstIds.length
       ? (
           await this.prisma.jobSeekerJobMatch.findMany({
             where: { job_seeker_id: jobSeekerId, job_id: { in: firstIds } },
-            include: { job: { include: { applications: { where: { job_seeker_id: jobSeekerId }, select: { status: true } } } } },
+            include: {
+              job: {
+                include: {
+                  applications: {
+                    where: { job_seeker_id: jobSeekerId },
+                    select: { status: true },
+                  },
+                },
+              },
+            },
           })
-        ).sort((a, b) => firstIds.indexOf(a.job_id) - firstIds.indexOf(b.job_id))
+        ).sort(
+          (a, b) => firstIds.indexOf(a.job_id) - firstIds.indexOf(b.job_id),
+        )
       : [];
+    // Sent ones never show here again (owner, 1 Dec); they stay on the website, tagged Applied.
+    const sent = (
+      await this.prisma.jobApplication.findMany({
+        where: { job_seeker_id: jobSeekerId, status: 'SUBMITTED' },
+        select: { job_id: true },
+      })
+    ).map((a) => a.job_id);
+    const pinnedOpen = pinnedAll.filter((p) => !sent.includes(p.job_id));
+    pinnedAll.splice(0, pinnedAll.length, ...pinnedOpen);
     const pinned = pinnedAll.slice(skip, skip + take);
     const [reference, rest] = await Promise.all([
       this.discovery.referenceScore(jobSeekerId), // same 0-100 scale as the web's cards
       fromPlato
         ? { total: 0, items: [] }
         : this.discovery.getMatches(jobSeekerId, {
-      skip: Math.max(0, skip - pinnedAll.length),
-      take: Math.max(0, take - pinned.length),
-      shortlistedOnly: true, // same slice the web shows for a search
-            filters: { ...filters, tab: 'discover', runIds, ...(firstIds.length && { excludeJobIds: firstIds }) },
+            skip: Math.max(0, skip - pinnedAll.length),
+            take: Math.max(0, take - pinned.length),
+            shortlistedOnly: true, // same slice the web shows for a search
+            filters: {
+              ...filters,
+              tab: 'discover',
+              runIds,
+              excludeJobIds: [...firstIds, ...sent],
+            },
           }),
     ]);
     const total = rest.total + pinnedAll.length;
     const items = [...pinned, ...(take - pinned.length > 0 ? rest.items : [])];
+    const history = await applyHistory(
+      this.prisma,
+      jobSeekerId,
+      items.map((m: any) => m.job.id),
+    );
     const rows = items.map((m: any) => {
       const job = m.job;
       const source = extensionProvider(job);
       // Plato is on it now = not pickable. Sent = pickable again, flagged (the seeker decides; owner, 2026-11-18).
-      const taken = (job.applications ?? []).some((a: any) => !['FAILED', 'SKIPPED', 'EXPIRED', 'SUBMITTED'].includes(a.status));
-      const applied = (job.applications ?? []).some((a: any) => a.status === 'SUBMITTED');
+      const taken = (job.applications ?? []).some(
+        (a: any) =>
+          !['FAILED', 'SKIPPED', 'EXPIRED', 'SUBMITTED'].includes(a.status),
+      );
+      const applied = (job.applications ?? []).some(
+        (a: any) => a.status === 'SUBMITTED',
+      );
       return {
         id: job.id,
         title: job.title,
@@ -161,13 +242,16 @@ export class SearchesService {
         // Only jobs whose site Plato may fill, and not in Plato's hands right now.
         applyable: !taken && !!source && policyFor(source) === 'FILL_ONLY',
         applied, // marked as sent before: picking it sends reapply
+        tries: history.get(job.id)?.tries ?? 0,
+        outcome: history.get(job.id)?.outcome ?? null,
       };
     });
     return {
       total,
       items: rows,
       // first page only: the source filter's options, and every job queued from the web (any page) to pre-tick
-      sources: skip === 0 ? await this.sourcesOf(jobSeekerId, runIds) : undefined,
+      sources:
+        skip === 0 ? await this.sourcesOf(jobSeekerId, runIds) : undefined,
       queued: skip === 0 ? await this.queuedOf(jobSeekerId, runIds) : undefined,
     };
   }
@@ -178,9 +262,14 @@ export class SearchesService {
       where: {
         job_seeker_id: jobSeekerId,
         extension_queued: true,
-        OR: [{ discovery_run_ids: { hasSome: runIds } }, { discovery_run_id: { in: runIds } }],
+        OR: [
+          { discovery_run_ids: { hasSome: runIds } },
+          { discovery_run_id: { in: runIds } },
+        ],
       },
-      select: { job: { select: { id: true, source: true, url: true, apply_url: true } } },
+      select: {
+        job: { select: { id: true, source: true, url: true, apply_url: true } },
+      },
       take: 50,
     });
     return rows
@@ -197,14 +286,20 @@ export class SearchesService {
       where: {
         job_seeker_id: jobSeekerId,
         shortlisted: true,
-        OR: [{ discovery_run_ids: { hasSome: runIds } }, { discovery_run_id: { in: runIds } }],
+        OR: [
+          { discovery_run_ids: { hasSome: runIds } },
+          { discovery_run_id: { in: runIds } },
+        ],
       },
       select: { job: { select: { source: true } } },
       take: 2000,
     });
     const counts = new Map<string, number>();
-    for (const r of rows) counts.set(r.job.source, (counts.get(r.job.source) ?? 0) + 1);
-    return [...counts].map(([value, count]) => ({ value, count })).sort((x, y) => y.count - x.count);
+    for (const r of rows)
+      counts.set(r.job.source, (counts.get(r.job.source) ?? 0) + 1);
+    return [...counts]
+      .map(([value, count]) => ({ value, count }))
+      .sort((x, y) => y.count - x.count);
   }
 
   async setFeatured(jobSeekerId: string, runId: string, featured: boolean) {
@@ -219,7 +314,12 @@ export class SearchesService {
 
   async recordConsent(
     p: ExtensionPrincipal,
-    c: { decision: 'allow' | 'decline'; reason?: string; jobs: number; tabs: number },
+    c: {
+      decision: 'allow' | 'decline';
+      reason?: string;
+      jobs: number;
+      tabs: number;
+    },
   ) {
     const seeker = await this.prisma.jobSeeker.findUnique({
       where: { id: p.jobSeekerId },

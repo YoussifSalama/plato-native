@@ -46,9 +46,15 @@ function useProgress(open: boolean) {
         .catch(() => undefined)
     load()
     const id = setInterval(load, open ? 4000 : 15000) // faster while it is on screen
+    // Linking (here or in the extension's panel) shows at once, not on the next tick: the pill said
+    // "not linked" next to a linked sidebar.
+    window.addEventListener("plato:extension-linked", load)
+    window.addEventListener("focus", load)
     return () => {
       alive = false
       clearInterval(id)
+      window.removeEventListener("plato:extension-linked", load)
+      window.removeEventListener("focus", load)
     }
   }, [open])
   return data

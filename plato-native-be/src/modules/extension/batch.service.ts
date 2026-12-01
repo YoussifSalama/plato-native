@@ -6,6 +6,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -86,6 +87,7 @@ const inMs = (ms: number) => new Date(Date.now() + ms);
 
 @Injectable()
 export class ExtensionBatchService {
+  private readonly logger = new Logger('ExtensionBatch');
   // ponytail: policy lookup is a field so tests can enable a fixture
   // provider; production always uses the real gate (provider-policy.ts).
   policy: (provider: string) => ProviderPolicy = policyFor;
@@ -117,7 +119,14 @@ export class ExtensionBatchService {
       throw new BadRequestException(`Send 1 to ${MAX_BATCH} valid job ids`);
     const jobs = await this.prisma.job.findMany({
       where: { id: { in: ids } },
-      select: { id: true, source: true, apply_url: true, url: true },
+      select: {
+        id: true,
+        source: true,
+        apply_url: true,
+        url: true,
+        title: true,
+        company: true,
+      },
     });
     const apps = await this.prisma.jobApplication.findMany({
       where: { job_seeker_id: jobSeekerId, job_id: { in: ids } },
@@ -189,6 +198,11 @@ export class ExtensionBatchService {
       accepted.length,
       ...accepted.filter((_, i) => !closed[i]),
     );
+    // Why picked jobs were left out, for support ("8 picked, 4 applied").
+    if (rejected.length)
+      this.logger.log(
+        `seeker ${jobSeekerId}: ${accepted.length} queued, left out ${rejected.map((r) => `${r.job_id}=${r.reason}`).join(' ')}`,
+      );
     if (!accepted.length) return { batch_id: null, items: [], rejected };
     // Name the batch after the search it came from (only the seeker's own search).
     const run =
@@ -224,7 +238,15 @@ export class ExtensionBatchService {
           },
         }),
       );
-    return { batch_id: batch.id, items: items.map(dto), rejected };
+    // With the job, like the list: the panel's round summary read "? Job" for every job it started.
+    return {
+      batch_id: batch.id,
+      items: items.map((i) => {
+        const j = jobs.find((x) => x.id === i.job_id);
+        return { ...dto(i), job: j && { title: j.title, company: j.company } };
+      }),
+      rejected,
+    };
   }
 
   // ---- token API ------------------------------------------------------

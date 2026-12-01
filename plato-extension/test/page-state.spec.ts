@@ -72,3 +72,13 @@ describe('pageState.sig: what counts as "the page changed" (loop check)', () => 
     expect(pageState(document).sig).not.toBe(before);
   });
 });
+
+describe('pageState: a human check the person solved', () => {
+  it('the reCAPTCHA / hCaptcha / Turnstile token in the page is the go-ahead; empty means still waiting', () => {
+    const tok = 'x'.repeat(40);
+    expect(page('<form><textarea name="g-recaptcha-response"></textarea></form>').captchaSolved).toBe(false);
+    expect(page(`<form><textarea name="g-recaptcha-response">${tok}</textarea></form>`).captchaSolved).toBe(true);
+    expect(page(`<form><textarea name="h-captcha-response">${tok}</textarea></form>`).captchaSolved).toBe(true);
+    expect(page(`<form><input name="cf-turnstile-response" value="${tok}"></form>`).captchaSolved).toBe(true);
+  });
+});

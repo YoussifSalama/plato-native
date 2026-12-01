@@ -75,10 +75,16 @@ export function applicationReason(app: { status: ApplicationStatus; error?: stri
 export const canRetry = (app: { status: ApplicationStatus; needs_input?: NeedsInput | null }) =>
   app.status === "FAILED" || app.status === "EXPIRED" || app.status === "SKIPPED" || (app.status === "NEEDS_INPUT" && app.needs_input?.reason === "ready")
 
-// Can the seeker pick this job for a new application? Not while Plato is on it (queued, applying, needs you, in the
-// browser). One marked as sent can be picked again (owner, 2026-11-18): the AI is sometimes wrong about a submit,
-// so the seeker decides, after a warning (ExtensionApplyModal).
-export const canApplyAgain = (status: ApplicationStatus | null | undefined) => !status || ["FAILED", "SKIPPED", "EXPIRED", "SUBMITTED"].includes(status)
+// Can the seeker pick this job for a new application? Not while Plato is on it, and not once it is sent (owner,
+// 1 Dec: applied jobs are not checkable again); failed or cancelled can be tried again.
+export const canApplyAgain = (status: ApplicationStatus | null | undefined) => !status || ["FAILED", "SKIPPED", "EXPIRED"].includes(status)
+
+// The tag every job row shows, in the extension and on the website alike.
+export const OUTCOME_TAG: Record<"applied" | "failed" | "cancelled", { label: string; tone: string }> = {
+  applied: { label: "Applied", tone: "bg-success-soft text-success" },
+  failed: { label: "Failed", tone: "bg-destructive/10 text-destructive" },
+  cancelled: { label: "Cancelled", tone: "bg-muted text-muted-foreground" },
+}
 
 export const retryLabel = (app: { status: ApplicationStatus; failure_kind?: string | null }) =>
   app.status === "SKIPPED" && app.failure_kind === "ineligible" ? "Apply anyway" : app.status === "NEEDS_INPUT" ? "Run again" : "Try again"

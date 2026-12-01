@@ -92,7 +92,9 @@ export interface SearchJob {
   match: number | null; // 0-100, same as the web's cards
   applyable: boolean; // false = Plato cannot fill this site yet
   queued?: boolean; // added from the Plato web app: pre-ticked in the wizard
-  applied?: boolean; // marked as sent before: pickable, flagged, the batch asks with reapply
+  applied?: boolean; // marked as sent before (the server leaves these out of the list now)
+  tries?: number; // how many rounds this job was in
+  outcome?: 'applied' | 'failed' | 'cancelled' | 'in_progress' | null; // how the last one ended; same tags as the website
 }
 export interface ConsentBody {
   decision: 'allow' | 'decline';

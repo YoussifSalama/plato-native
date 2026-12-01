@@ -137,6 +137,7 @@ export type ApplicationStatus = "QUEUED" | "IN_PROGRESS" | "NEEDS_INPUT" | "NEED
 // Why an application didn't go through, as a stable key.
 export type FailureKind = "human_check" | "unknown_fact" | "invalid_answer" | "ineligible" | "duplicate" | "closed" | "site_error" | "unsupported" | "dry_run" | "no_resume" | "blocked_by_site" | "not_submitted"
 
+export type ApplyOutcome = "applied" | "failed" | "cancelled" | "in_progress"
 export type JobMatch = {
   id: string
   match_percent: number
@@ -148,6 +149,9 @@ export type JobMatch = {
   application_status: ApplicationStatus | null
   application_id: string | null
   application_error: string | null
+  // How many rounds this job was in, and how the last one ended (same tags as the extension; newer servers).
+  apply_tries?: number
+  apply_outcome?: ApplyOutcome | null
   job: {
     id: string
     source: JobSourceName

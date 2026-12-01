@@ -47,6 +47,8 @@ describe('SearchesService', () => {
     const prisma: any = {
       discoveryRun: { findFirst: async () => ({ id: 'r' }) },
       jobSeekerJobMatch: { findMany: async (a: any) => (a.where.extension_queued ? [{ job: { id: 'jq', source: 'GREENHOUSE', url: 'https://x', apply_url: null } }] : [{ job: { source: 'LEVER' } }, { job: { source: 'LEVER' } }, { job: { source: 'GREENHOUSE' } }]) },
+      jobApplication: { findMany: async () => [] },
+      applyBatchItem: { findMany: async () => [] },
     };
     const discovery: any = {
       referenceScore: async () => 1,
@@ -71,6 +73,8 @@ describe('ticked jobs first', () => {
     const prisma: any = {
       discoveryRun: { findFirst: async () => ({ id: 'r' }) },
       jobSeekerJobMatch: { findMany: async (a: any) => (a.where.job_id ? [{ job_id: B, match_score: 1, job: job(B) }, { job_id: A, match_score: 1, job: job(A) }] : []) },
+      jobApplication: { findMany: async () => [] },
+      applyBatchItem: { findMany: async () => [] },
     };
     const discovery: any = { referenceScore: async () => 1, getMatches: async (_s: string, a: any) => ((restCall = a), { total: 10, items: Array.from({ length: a.take }, (_, i) => ({ match_score: 1, job: job(String(i).padStart(24, 'c')) })) }) };
     const svc = new SearchesService(prisma, discovery);
@@ -80,5 +84,24 @@ describe('ticked jobs first', () => {
     expect(restCall).toMatchObject({ skip: 0, take: 4, filters: { excludeJobIds: [A, B] } });
     await svc.jobs('s1', 'd'.repeat(24), { skip: 6, take: 6, first: `${A},${B}` });
     expect(restCall).toMatchObject({ skip: 4, take: 6 }); // page 2 continues the rest where page 1 stopped
+  });
+});
+
+describe('what happened to each job before', () => {
+  it('a sent job never shows; the others say how their last round ended and how many rounds', async () => {
+    const A = 'a'.repeat(24), B = 'b'.repeat(24);
+    const job = (id: string) => ({ id, title: id.slice(0, 1), company: 'C', location: null, source: 'LEVER', apply_url: null, url: 'https://x', applications: [] });
+    let restCall: any;
+    const prisma: any = {
+      discoveryRun: { findFirst: async () => ({ id: 'r' }) },
+      jobSeekerJobMatch: { findMany: async (a: any) => (a.where.job_id ? [{ job_id: A, match_score: 1, job: job(A) }, { job_id: B, match_score: 1, job: job(B) }] : []) },
+      jobApplication: { findMany: async (a: any) => (a.where.status === 'SUBMITTED' ? [{ job_id: B }] : [{ job_id: A, status: 'FAILED' }]) },
+      applyBatchItem: { findMany: async () => [{ job_id: A, state: 'CANCELLED' }, { job_id: A, state: 'FAILED' }] },
+    };
+    const discovery: any = { referenceScore: async () => 1, getMatches: async (_s: string, a: any) => ((restCall = a), { total: 0, items: [] }) };
+    const out = await new SearchesService(prisma, discovery).jobs('s1', 'd'.repeat(24), { skip: 0, take: 6, first: `${A},${B}` });
+    expect(out.items.map((j) => j.id)).toEqual([A]);
+    expect(out.items[0]).toMatchObject({ tries: 2, outcome: 'failed' });
+    expect(restCall.filters.excludeJobIds).toEqual(expect.arrayContaining([B]));
   });
 });

@@ -116,19 +116,20 @@ describe('panel view', () => {
     expect(buttons.filter((b) => /^(start|apply to \d)/i.test(b))).toEqual(['Apply to 3 jobs']);
   });
 
-  it('a job Plato marked as sent stays pickable, tagged "Applied before", and the sheet warns before Start', () => {
-    const search = { id: 's', title: 'Frontend', locations: [], remote: null, job_count: 1, featured: false, created_at: '2026-10-01' };
-    const sent = job(1, { applied: true });
-    const list = draw({ jobs: { ...base().jobs, searches: [search], searchId: 's', jobs: [sent], jobsTotal: 1 } });
+  it('a job tried before shows how it ended and how many rounds it was in; one Plato is on now says so', () => {
+    const search = { id: 's', title: 'Frontend', locations: [], remote: null, job_count: 2, featured: false, created_at: '2026-10-01' };
+    const failed = job(1, { outcome: 'failed', tries: 2 });
+    const busy = job(2, { outcome: 'in_progress', tries: 1, applyable: false });
+    const list = draw({ jobs: { ...base().jobs, searches: [search], searchId: 's', jobs: [failed, busy], jobsTotal: 2 } });
     const row = list.root.querySelector('.job[data-key="job:j1"]')!;
     expect(row.getAttribute('aria-disabled')).toBe('false');
-    expect(row.textContent).toContain('Applied before');
+    expect(row.textContent).toContain('Failed');
+    expect(row.textContent).toContain('Tried 2×');
     (row as HTMLElement).click();
     expect(list.a.jobs.toggle).toHaveBeenCalledWith('job:j1');
-    const sheet = draw({ jobs: { ...base().jobs, known: { j1: sent, j2: job(2) }, picked: ['job:j1', 'job:j2'] }, sheet: true });
-    expect(sheet.root.querySelector('#sheet')!.textContent).toContain('1 already marked as applied');
-    const none = draw({ jobs: { ...base().jobs, known: { j2: job(2) }, picked: ['job:j2'] }, sheet: true });
-    expect(none.root.querySelector('#sheet')!.textContent).not.toContain('already marked as applied');
+    const on = list.root.querySelector('.job[data-key="job:j2"]')!;
+    expect(on.getAttribute('aria-disabled')).toBe('true');
+    expect(on.textContent).toContain('Plato is applying to it now.');
   });
 
   it('a running batch locks the jobs view: rows are disabled, the dock shows progress, the nav badge counts', () => {
@@ -203,7 +204,10 @@ describe('panel view', () => {
     expect(auto.root.querySelector('#submit-mode [aria-checked="true"]')!.textContent).toBe('Apply for me');
     // a build that never presses Submit (fixtures, --submit=off) has no choice to offer
     const off = draw({ jobs, sheet: true, autoSubmitPreview: false });
-    expect(off.root.querySelector('#submit-mode')).toBeNull();
+    // a test build without auto-submit still shows the choice, with Apply for me off
+    const offAuto = [...off.root.querySelectorAll('#submit-mode button')].find((b) => b.textContent === 'Apply for me')!;
+    expect(offAuto.hasAttribute('disabled')).toBe(true);
+    expect(offAuto.getAttribute('aria-checked')).toBe('false');
     expect(off.root.textContent).toContain('you press Submit');
   });
 

@@ -62,6 +62,7 @@ import {
 import { MatchingService } from './matching.service';
 import { fantasticEnabled, loadFantastic } from './adapters/fantastic-jobs';
 import { textWhere, titleHas, titleWhere } from './match-text';
+import { applyHistory } from '../extension/apply-history';
 import { buildDiscoveryQuery } from './query-builder';
 import { DiscoveryQueryOverrides, mergeDiscoveryQuery } from './query-merge';
 import { RunProgressBus } from './run-progress.bus';
@@ -1366,9 +1367,14 @@ export class DiscoveryService implements OnModuleInit {
     }
 
     // Where the seeker lives or can work, for the eligibility line on each card.
-    const [countries, terms] = await Promise.all([
+    const [countries, terms, history] = await Promise.all([
       this.seekerCountryNames(jobSeekerId),
       seekerTerms(this.prisma, jobSeekerId),
+      applyHistory(
+        this.prisma,
+        jobSeekerId,
+        items.map((m) => m.job_id),
+      ),
     ]);
     return {
       total,
@@ -1399,6 +1405,9 @@ export class DiscoveryService implements OnModuleInit {
           // Enough for the row to say what happened and link to the details.
           application_id: applications[0]?.id ?? null,
           application_error: applications[0]?.error ?? null,
+          // Same tags as the extension: Applied / Failed / Cancelled, and how many rounds.
+          apply_tries: history.get(m.job_id)?.tries ?? 0,
+          apply_outcome: history.get(m.job_id)?.outcome ?? null,
         };
       }),
     };
@@ -1444,9 +1453,12 @@ export class DiscoveryService implements OnModuleInit {
     const names = [countryName(code).toLowerCase()];
     return {
       ...filters,
-      excludeJobIds: pool
-        .filter((m) => excludesCountry(m.job, names))
-        .map((m) => m.job.id),
+      excludeJobIds: [
+        ...(filters.excludeJobIds ?? []),
+        ...pool
+          .filter((m) => excludesCountry(m.job, names))
+          .map((m) => m.job.id),
+      ],
     };
   }
 

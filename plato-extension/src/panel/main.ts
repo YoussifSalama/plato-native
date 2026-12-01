@@ -1,4 +1,5 @@
 import { ApiError, createApi } from '../core/api';
+import { skippedText } from './skipped';
 import { createOrchestrator, OrchestratorError, type Session } from '../core/orchestrator';
 import { createOutbox } from '../core/outbox';
 import { captureProof, type ProofShot } from '../core/proof';
@@ -159,14 +160,14 @@ const log = (level: 'info' | 'warn' | 'error', text: string) => {
   state.log = [...(state.log ?? []), { at: new Date().toLocaleTimeString(), level, text: text.slice(0, 240) }].slice(-60);
 };
 let toastId = 0;
-const toast = (text: string, kind?: 'ok' | 'err') => {
+const toast = (text: string, kind?: 'ok' | 'err', ms = 3600) => {
   const t = { id: ++toastId, text, kind };
   state.toasts = [...state.toasts, t].slice(-3);
   scheduleDraw();
   setTimeout(() => {
     state.toasts = state.toasts.filter((x) => x !== t);
     scheduleDraw();
-  }, 3600);
+  }, ms);
 };
 const fail = (e: unknown) => {
   errorAt = Date.now();
@@ -217,7 +218,12 @@ const busyTabs = () => Object.entries(state.sessions).filter(([id, x]) => x.step
 // This build may press Submit at all: production yes (each job then follows the batch's mode and the backend's review);
 // a --submit=off live-test build never; the test build follows its fixture setting.
 const autoSubmitDefault = () => (__FLAVOR__ === 'fixtures' ? !!state.settings?.autoSubmit : __AUTO_SUBMIT__);
-const metaOf = (i: ApiItem): JobMeta => ({ jobId: i.job_id, title: i.job?.title ?? 'Job', company: i.job?.company ?? '', provider: i.provider });
+// A new batch's items come back without the job: the search row the seeker picked has its title and company
+// (the summary read "? Job" for every sent job).
+const metaOf = (i: ApiItem): JobMeta => {
+  const k = state.jobs.known[i.job_id];
+  return { jobId: i.job_id, title: i.job?.title ?? k?.title ?? 'Job', company: i.job?.company ?? k?.company ?? '', provider: i.provider };
+};
 
 let preselected = false;
 let finishedToasted: string | null = null;
@@ -403,6 +409,7 @@ async function finishRun(item: ApiItem, s: Session, result: EaResult | V3Result)
   }
   else {
     setStep(item, 'needs-user', result.why.includes(RESUME_ASK) ? 'resume' : 'questions', result.why, { code, ...('stop' in result && { stop: result.stop, ask: result.ask }) });
+    if ('stop' in result && result.stop === 'captcha') watchCaptcha(item);
     notify({ kind: 'needs-user', itemId: item.id, meta: { title: item.job?.title ?? 'A job', company: item.job?.company ?? '' }, note: result.why });
     const raw = 'raw' in result ? result.raw : undefined;
     const states = 'states' in result ? result.states : undefined;
@@ -1227,7 +1234,12 @@ async function startBatch() {
   state.sheet = false;
   state.view = 'batch';
   finishedToasted = null;
-  if (created?.rejected.length) toast(`${created.rejected.length} job${created.rejected.length === 1 ? '' : 's'} skipped: already queued, applied, or not available.`);
+  if (created?.rejected.length) {
+    // Name each skipped job and why (owner, 30 Nov: "8 selected, 4 applied, the other 4 weren't mentioned anywhere").
+    const text = skippedText(created.rejected, j.known);
+    toast(text, undefined, 12_000);
+    log('warn', text);
+  }
   await refresh();
   void runQueue();
 }
@@ -1434,6 +1446,23 @@ async function consultOrchestrator(message: string | null) {
 }
 
 // Run the steps again from where the job stopped (after the seeker fixed something on the page, or answered).
+// A human check the seeker solves goes on by itself (owner, 1 Dec: "I solved it, it doesn't continue"): the page is
+// read every 2 s while the job waits on the check; the token appearing is the go-ahead. The button stays as a fallback.
+// ponytail: polls the page; a content-script event on the token field would be push, if 2 s ever feels slow.
+function watchCaptcha(item: ApiItem) {
+  const started = Date.now();
+  const t = setInterval(async () => {
+    const s = orch.session(item.id);
+    if (!s || s.tabId === undefined || state.sessions[item.id]?.stop !== 'captcha' || Date.now() - started > 15 * 60_000) return clearInterval(t);
+    const st = await (chrome.tabs.sendMessage(s.tabId, { type: PAGE_STATE }) as Promise<{ captchaSolved?: boolean } | undefined>).catch(() => undefined);
+    if (!st?.captchaSolved) return;
+    clearInterval(t);
+    jot(item.id, 'The seeker solved the human check; Plato continues.');
+    toast(`Human check done. Plato continues “${item.job?.title ?? 'the job'}”.`, 'ok');
+    void guard(() => rerun(item));
+  }, 2000);
+}
+
 async function rerun(item: ApiItem) {
   const s = orch.session(item.id);
   if (!s) return toast('This job is not open in this panel. Release it and start it again.', 'err');

@@ -33,11 +33,16 @@ export const pickMeta = (key: PickKey, s: PanelState) => {
   return j ? { title: j.title, company: j.company, via: label(j.site ?? j.source) } : null;
 };
 
-function row(doc: Document, o: { key: PickKey; title: string; company: string; where: string; via: string; match?: number | null; fromPlato?: boolean; applied?: boolean; off?: string | null; on: boolean; locked: boolean; extra?: Node | null }, a: Actions, busy: boolean) {
+// Failed / Cancelled and how many rounds a job was in: the same tags as the website's results (owner, 1 Dec).
+const OUTCOME: Record<string, [string, string]> = { applied: ['Applied', 'tagp'], failed: ['Failed', 'tagp warn'], cancelled: ['Cancelled', 'tagp'] };
+function row(doc: Document, o: { key: PickKey; title: string; company: string; where: string; via: string; match?: number | null; fromPlato?: boolean; outcome?: string | null; tries?: number; off?: string | null; on: boolean; locked: boolean; extra?: Node | null }, a: Actions, busy: boolean) {
   const el = h(doc, 'div', { class: `job${o.on ? ' sel' : ''}${o.off || o.locked ? ' off' : ''}`, attrs: { role: 'checkbox', 'aria-checked': String(o.on), 'aria-disabled': String(!!(o.off || o.locked)), tabindex: '0', 'data-key': o.key } });
   const t = h(doc, 'span', { class: 't' }, h(doc, 'strong', { text: o.title }), h(doc, 'span', { text: [o.company, o.where].filter(Boolean).join(' · ') }));
   if (o.off) t.append(h(doc, 'span', { class: 'why', text: o.off }));
-  else t.append(h(doc, 'span', {}, `via ${o.via}`, o.fromPlato ? h(doc, 'span', { class: 'tagp', text: 'From Plato' }) : null, o.applied ? h(doc, 'span', { class: 'tagp warn', text: 'Applied before', attrs: { title: 'Plato marked this as sent. Pick it to apply again.' } }) : null));
+  else {
+    const tag = o.outcome ? OUTCOME[o.outcome] : undefined;
+    t.append(h(doc, 'span', {}, `via ${o.via}`, o.fromPlato ? h(doc, 'span', { class: 'tagp', text: 'From Plato' }) : null, tag ? h(doc, 'span', { class: tag[1], text: tag[0] }) : null, o.tries ? h(doc, 'span', { class: 'tagp', text: `Tried ${o.tries}×`, attrs: { title: `In ${o.tries} round${o.tries === 1 ? '' : 's'} before` } }) : null));
+  }
   el.append(h(doc, 'span', { class: 'ck' }, icon(doc, 'check')), avatar(doc, o.company), t);
   if (o.match) el.append(h(doc, 'span', { class: `match num${o.match >= 85 ? ' hi' : ''}`, text: `${Math.round(o.match)}%`, attrs: { title: 'Your match on Plato' } }));
   else if (o.extra) el.append(o.extra);
@@ -132,7 +137,7 @@ export function renderJobs(doc: Document, s: PanelState, a: Actions, registry: R
 function jobRow(doc: Document, x: SearchJob, s: PanelState, a: Actions, running: boolean) {
   const key: PickKey = `job:${x.id}`;
   const site = x.site && x.site.toUpperCase() !== x.source.toUpperCase() ? `${label(x.source)} → ${label(x.site)}` : label(x.source);
-  return row(doc, { key, title: x.title, company: x.company, where: x.location ?? '', via: site, match: x.match, fromPlato: !!x.queued, applied: !!x.applied, off: x.queued && queuedItems(s).some((i) => i.job_id === x.id) ? 'Queued on Plato already (above).' : x.applyable ? null : 'Plato can’t fill this site yet, or it is working on it already.', on: s.jobs.picked.includes(key), locked: running }, a, !!s.busy);
+  return row(doc, { key, title: x.title, company: x.company, where: x.location ?? '', via: site, match: x.match, fromPlato: !!x.queued, outcome: x.outcome, tries: x.tries, off: x.queued && queuedItems(s).some((i) => i.job_id === x.id) ? 'Queued on Plato already (above).' : x.applyable ? null : x.outcome === 'in_progress' ? 'Plato is applying to it now.' : 'Plato can’t fill this site yet.', on: s.jobs.picked.includes(key), locked: running }, a, !!s.busy);
 }
 
 /** The dock: the selection against the cap, or the running batch's progress. Always in view. */
@@ -173,8 +178,10 @@ export function renderSheet(doc: Document, s: PanelState, a: Actions): Node[] {
     h(doc, 'button', { type: 'button', text, onclick: () => a.jobs.resumeMode(mode), attrs: { role: 'radio', 'aria-checked': String(s.jobs.resumeMode === mode) } });
   const resume = h(doc, 'div', { class: 'seg seg-in', id: 'resume-mode', attrs: { role: 'radiogroup', 'aria-label': 'Resume to upload' } }, choice('profile', 'My profile resume'), choice('tailored', 'One built per job'));
   const mode = s.jobs.submitMode;
+  // A test build that never presses Submit still shows the choice (owner asked where it is), with Apply for me off.
+  const off = (m: typeof mode) => m === 'auto' && !s.autoSubmitPreview;
   const modeBtn = (m: typeof mode, text: string) =>
-    h(doc, 'button', { type: 'button', text, onclick: () => a.jobs.submitMode(m), attrs: { role: 'radio', 'aria-checked': String(mode === m) } });
+    h(doc, 'button', { type: 'button', text, onclick: () => !off(m) && a.jobs.submitMode(m), attrs: { role: 'radio', 'aria-checked': String(mode === m && !off(m)), ...(off(m) && { disabled: '', title: 'This test build never presses Submit' }) } });
   const submitMode = h(doc, 'div', { class: 'seg seg-in', id: 'submit-mode', attrs: { role: 'radiogroup', 'aria-label': 'Before Submit' } }, modeBtn('auto', 'Apply for me'), modeBtn('review', 'Check with me before each Submit'));
   // what the choice means; a test build that never presses Submit says so instead
   const submitFact = !s.autoSubmitPreview ? fact('sparkle', 'Plato fills the form.', 'It stops when the form is complete; you press Submit.')
@@ -193,7 +200,7 @@ export function renderSheet(doc: Document, s: PanelState, a: Actions): Node[] {
         s.capacity ? fact('clock', 'Paced for this computer.', `${s.capacity.why} It waits for a tab to finish when memory runs low.`) : null,
         submitFact,
         fact('hand', 'You step in only when asked.', 'A sign-in, a human check, or a fact only you know.')),
-      s.autoSubmitPreview ? h(doc, 'div', { class: 'setrow stack' }, h(doc, 'div', { class: 'hd' }, icon(doc, 'check'), h(doc, 'span', { class: 'l' }, 'Before Submit', h(doc, 'small', { text: 'Plato remembers your choice.' }))), submitMode) : null,
+      h(doc, 'div', { class: 'setrow stack' }, h(doc, 'div', { class: 'hd' }, icon(doc, 'check'), h(doc, 'span', { class: 'l' }, 'Before Submit', h(doc, 'small', { text: s.autoSubmitPreview ? 'Plato remembers your choice.' : 'This test build never presses Submit: you do.' }))), submitMode),
       h(doc, 'div', { class: 'setrow stack' }, h(doc, 'div', { class: 'hd' }, icon(doc, 'file'), h(doc, 'span', { class: 'l' }, 'Resume to upload', h(doc, 'small', { text: 'Uploaded first on every form.' }))), resume)),
     h(doc, 'div', { class: 'sf' },
       btn(doc, `Apply to ${n} job${n === 1 ? '' : 's'}`, a.jobs.start, 'btn primary block', { disabled: !n || s.busy, id: 'start-batch' }),

@@ -8,6 +8,8 @@ export interface PageState {
   href: string;
   formPresent: boolean;
   captcha: boolean;
+  // A human check the person finished: reCAPTCHA / hCaptcha / Turnstile wrote its token into the page.
+  captchaSolved: boolean;
   closed: boolean;
   confirmed: string | null; // the marker text/URL that proves a submission, if any
   kind: PageKind; // what this page is, from its structure alone (the brain gets it as a hint; its own reading wins)
@@ -46,6 +48,7 @@ export function pageState(doc: Document): PageState {
   const formPresent = !confirmed && !!doc.querySelector('form') && fields.length >= 2;
   const frames = Array.from(doc.querySelectorAll<HTMLIFrameElement>('iframe')).filter((f) => /hcaptcha|challenges\.cloudflare|turnstile|recaptcha\/(api2|enterprise)\/bframe/i.test(f.src) && isVisible(f, doc));
   const captcha = frames.length > 0 || HUMAN_TEXT.test(text);
+  const captchaSolved = Array.from(doc.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('textarea[name="g-recaptcha-response"],textarea[name="h-captcha-response"],input[name="cf-turnstile-response"]')).some((t) => t.value.trim().length > 20);
   const pw = fields.filter((f) => f.type === 'password').length;
   const otp = fields.some((f) => f.getAttribute('autocomplete') === 'one-time-code' || OTP_NAME.test(`${f.name} ${f.id}`)) || fields.filter((f) => f.getAttribute('maxlength') === '1').length >= 4;
   const path = url?.pathname ?? '';
@@ -63,5 +66,5 @@ export function pageState(doc: Document): PageState {
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
   const sig = [kind, url ? url.origin + url.pathname + url.search : href, `text:${h}`, ...fields.slice(0, 80).map((f) => `${f.name || f.id}=${value(f)}`)].join('\n');
-  return { href, formPresent, captcha, closed: !formPresent && !confirmed && CLOSED_TEXT.test(text), confirmed, kind, fields: fields.length, sig };
+  return { href, formPresent, captcha, captchaSolved, closed: !formPresent && !confirmed && CLOSED_TEXT.test(text), confirmed, kind, fields: fields.length, sig };
 }

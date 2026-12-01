@@ -7,7 +7,7 @@ import { CAPTCHA_WHY, LOOP_WHY, NO_SOLVE, SITE_WHY, TOO_MANY_WHY, newCode, onPag
 // executes the calls through a fake executor and must post the results in order.
 type Step = Partial<TurnResponse> & ({ calls: BrowserCall[]; submit_allowed?: boolean } | { outcome: NonNullable<Extract<TurnResponse, { outcome: unknown }>['outcome']> });
 // A page as the classifier reports it; the signature is kind + URL + fields (here: the URL alone).
-const form = (href: string, kind: PageState['kind'] = 'APPLICATION_FORM'): PageState => ({ href, formPresent: true, captcha: false, closed: false, confirmed: null, kind, fields: 4, sig: `${kind}\n${href}` });
+const form = (href: string, kind: PageState['kind'] = 'APPLICATION_FORM'): PageState => ({ href, formPresent: true, captcha: false, captchaSolved: false, closed: false, confirmed: null, kind, fields: 4, sig: `${kind}\n${href}` });
 const call = (name: string, input: Record<string, unknown> = {}, id = `${name}-${Math.random().toString(36).slice(2, 6)}`): BrowserCall => ({ call_id: id, name, input });
 
 function harness(script: Step[], o: { autoSubmit?: boolean; fail?: (c: BrowserCall) => boolean; pageText?: string; pages?: Partial<PageState>[]; createAccounts?: boolean } = {}) {

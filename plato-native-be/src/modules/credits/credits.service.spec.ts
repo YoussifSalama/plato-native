@@ -34,14 +34,14 @@ describe('tokensFor (1,000 Plato tokens = $1 of cost)', () => {
       });
     expect(run('cirkit~talent-com-jobs-scraper', 40)).toBe(28);
     expect(run('automation-lab~indeed-scraper', 40)).toBe(125);
-    expect(run('automation-lab~glassdoor-jobs-scraper', 40)).toBe(210);
+    expect(run('automation-lab~glassdoor-jobs-scraper', 40)).toBe(190);
   });
 
   it('a board without a fixed price pays what Apify reported; an empty or failed run is free', () => {
     expect(
       tokensFor({
         feature: 'discovery.apify',
-        model: 'goat255~bayt-scraper',
+        model: 'someone~unlisted-board',
         apify_usd: 0.05,
         meta: { results: 12 },
       }),
@@ -356,7 +356,7 @@ describe('CreditsService.hold / release', () => {
 describe('a search never spends more than the balance', () => {
   // Each Apify run reserves its worst case before it starts and is skipped when that
   // does not fit; its charge then settles the reservation to the real cost.
-  const board = 'automation-lab~glassdoor-jobs-scraper'; // 0.01 start + 0.005 a result
+  const board = 'automation-lab~glassdoor-jobs-scraper'; // 0.01 start + 0.0045 a result
   const runOnce = async (results: number) => {
     const id = await svc.hold(
       'u1',
@@ -378,22 +378,22 @@ describe('a search never spends more than the balance', () => {
     const { accounts } = fakeDb();
     await svc.account('u1');
     accounts.u1.balance = 228;
-    expect(runCeiling(board, 40)).toBe(210);
+    expect(runCeiling(board, 40)).toBe(190);
     // two searches x 8 runs, all at once, each run finding its full 40 results
     const ran = await Promise.all(
       Array.from({ length: 16 }, () => runOnce(40)),
     );
     expect(ran.filter(Boolean)).toHaveLength(1);
-    expect(accounts.u1.balance).toBe(18);
+    expect(accounts.u1.balance).toBe(38);
   });
 
   it('a run is charged its real results, never more than it reserved; the reservation nets out of the ledger', async () => {
     const { accounts, ledger } = fakeDb();
     await svc.account('u1');
-    await runOnce(4); // 10 + 4 x 5 = 30 tokens
-    expect(accounts.u1.balance).toBe(970);
-    await runOnce(400); // an actor that ignores its limit: capped at the 210 reserved
-    expect(accounts.u1.balance).toBe(760);
+    await runOnce(4); // 10 + 4 x 4.5 = 28 tokens
+    expect(accounts.u1.balance).toBe(972);
+    await runOnce(400); // an actor that ignores its limit: capped at the 190 reserved
+    expect(accounts.u1.balance).toBe(782);
     expect(ledger.map((l) => l.kind)).toEqual([
       'grant',
       'hold',
@@ -404,7 +404,7 @@ describe('a search never spends more than the balance', () => {
       'consume',
     ]);
     const sum = ledger.reduce((n, l) => n + (l.amount as number), 0);
-    expect(sum).toBe(760);
+    expect(sum).toBe(782);
   });
 
   it('a run that failed (no results) gives its whole reservation back', async () => {
@@ -576,8 +576,8 @@ describe('CreditsService.overview', () => {
 
 describe('affordableResults (deep search never outspends the balance)', () => {
   it('a full balance keeps the wanted budget; a small one shrinks it; none skips the paid boards', () => {
-    expect(affordableResults(5000, 300)).toBe(300);
-    expect(affordableResults(1000, 300)).toBe(190); // (1000 - 50 reserve) / 5 tokens for the dearest result
+    expect(affordableResults(5000, 300)).toBe(215); // (5000 - 50) / 22.9 tokens for the dearest result (Arc.dev)
+    expect(affordableResults(1000, 300)).toBe(41); // (1000 - 50 reserve) / 22.9 tokens for the dearest result
     expect(affordableResults(40, 300)).toBe(0);
     expect(affordableResults(-3, 300)).toBe(0);
   });

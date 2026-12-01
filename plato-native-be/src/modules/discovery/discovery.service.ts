@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Optional,
   Logger,
   NotFoundException,
   OnModuleInit,
@@ -59,9 +60,12 @@ import {
   residenceOf,
   type JobSeekerSnapshot,
 } from './job-seeker-snapshot';
-import { MatchingService } from './matching.service';
+import { MatchingService, seekerText } from './matching.service';
 import { fantasticEnabled, loadFantastic } from './adapters/fantastic-jobs';
 import { textWhere, titleHas, titleWhere } from './match-text';
+import { rerankRun } from './rerank';
+import { dedupeRun } from './dedupe-semantic';
+import { SemanticService } from '../semantic/semantic.service';
 import { applyHistory } from '../extension/apply-history';
 import { buildDiscoveryQuery } from './query-builder';
 import { DiscoveryQueryOverrides, mergeDiscoveryQuery } from './query-merge';
@@ -145,7 +149,12 @@ export function sortOrder(
     case 'company':
       return [{ job: { company: 'asc' } }, { match_score: 'desc' }];
     default:
-      return [{ match_score: 'desc' }, { discovered_at: 'desc' }];
+      // Re-ranked jobs first, by the model's fit; the rest by keyword + meaning score.
+      return [
+        { ai_fit: 'desc' },
+        { match_score: 'desc' },
+        { discovered_at: 'desc' },
+      ];
   }
 }
 
@@ -234,6 +243,7 @@ export class DiscoveryService implements OnModuleInit {
     private readonly publicBoards: PublicBoardsAdapter,
     private readonly notifications: NotificationsBus,
     private readonly credits: CreditsService,
+    @Optional() private readonly semantic?: SemanticService,
   ) {}
 
   // ponytail: read straight from env — DiscoveryService has no ConfigService today.
@@ -660,6 +670,21 @@ export class DiscoveryService implements OnModuleInit {
       }
 
       await publish({ stage: 'merging' });
+      // A board that returns its location as a list or an object must not crash the whole
+      // search (1 Dec 2026: "job.location?.trim is not a function"): it is read as text.
+      for (const j of jobs) {
+        const loc: unknown = j.location;
+        if (loc == null || typeof loc === 'string') continue;
+        this.logger.warn(
+          `Run ${runId}: ${j.source} sent a location that is not text`,
+        );
+        const parts = Array.isArray(loc) ? loc : Object.values(loc as object);
+        j.location =
+          parts
+            .map((p) => (typeof p === 'string' ? p : ''))
+            .filter(Boolean)
+            .join(', ') || null;
+      }
       // Freshness cap: adapters are asked for recent postings, but reposts
       // and undated items slip through — drop them here, before persisting.
       const fresh = jobs.filter((j) => isFresh(j));
@@ -687,7 +712,10 @@ export class DiscoveryService implements OnModuleInit {
         where: { discovery_run_ids: { has: runId }, shortlisted: true },
       });
       await publish({ stage: 'ranking', filtered });
-      // ponytail: ranking == BM25 order for now; AI re-rank of the shortlist plugs in here.
+      // The same job from several boards shows once (docs/rag/02-dedupe.md), before the re-rank reads the top.
+      await dedupeRun(this.prisma, this.semantic, jobSeekerId, runId);
+      // Re-rank RAG: a small model orders the run's top jobs and says why each fits (docs/rag/01-rerank.md).
+      await rerankRun(this.prisma, jobSeekerId, runId, seekerText(snapshot));
       await this.prisma.discoveryRun.update({
         where: { id: runId },
         data: {
@@ -1367,6 +1395,19 @@ export class DiscoveryService implements OnModuleInit {
     }
 
     // Where the seeker lives or can work, for the eligibility line on each card.
+    // Boards a kept job was also found on ("Also on LinkedIn, Bayt"): its merged copies' sources.
+    const repeats = await this.prisma.jobSeekerJobMatch.findMany({
+      where: {
+        job_seeker_id: jobSeekerId,
+        duplicate_of: { in: items.map((m) => m.job_id) },
+      },
+      select: { duplicate_of: true, job: { select: { source: true } } },
+    });
+    const alsoOn = new Map<string, string[]>();
+    for (const r of repeats)
+      alsoOn.set(r.duplicate_of!, [
+        ...new Set([...(alsoOn.get(r.duplicate_of!) ?? []), r.job.source]),
+      ]);
     const [countries, terms, history] = await Promise.all([
       this.seekerCountryNames(jobSeekerId),
       seekerTerms(this.prisma, jobSeekerId),
@@ -1406,6 +1447,7 @@ export class DiscoveryService implements OnModuleInit {
           application_id: applications[0]?.id ?? null,
           application_error: applications[0]?.error ?? null,
           // Same tags as the extension: Applied / Failed / Cancelled, and how many rounds.
+          also_on: alsoOn.get(m.job_id) ?? [],
           apply_tries: history.get(m.job_id)?.tries ?? 0,
           apply_outcome: history.get(m.job_id)?.outcome ?? null,
         };

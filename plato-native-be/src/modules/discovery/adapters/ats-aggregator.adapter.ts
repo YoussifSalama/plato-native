@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { platformOff } from '../platform-switches';
 import { JobRemoteType, JobSource, Prisma } from '@prisma/client';
 import { detectAtsHost } from '../../apply/ats-detect';
 import { ApifyService } from '../apify.service';
@@ -14,8 +15,10 @@ import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
 // `timeRange: 7d` is too thin for smaller markets, and titles are phrase
 // matched — so we backfill all active jobs and search title prefixes.
 const ACTOR_ID = 'fantastic-jobs~career-site-job-listing-api';
-const MAX_RESULTS = 200;
-const MAX_REMOTE_RESULTS = 100;
+// $0.012 a job (the dearest board we keep): 50 per call. In the measured search (1 Dec 2026)
+// 134 jobs from here gave 8 shortlisted; the best come first, so 50 keeps most of them.
+const MAX_RESULTS = 50;
+const MAX_REMOTE_RESULTS = 50;
 
 const EMPLOYMENT_TYPE_MAP: Record<string, string> = {
   full_time: 'FULL_TIME',
@@ -88,6 +91,7 @@ export class AtsAggregatorAdapter implements DiscoveryAdapter {
   async discover(query: DiscoveryQuery): Promise<NormalizedJob[]> {
     // ponytail: env read directly; move to ConfigService if this grows.
     if (process.env.DISCOVERY_APIFY_ATS === 'false') return [];
+    if (platformOff('CAREER_SITE')) return []; // admin Platforms page
     const base: Record<string, unknown> = {
       titleSearch: [...new Set(query.titles.flatMap(expandTitle))],
       timeRange: '6m',

@@ -7,14 +7,17 @@ jest.mock('../usage/usage', () => ({
 }));
 jest.mock('apify-client', () => ({ ApifyClient: jest.fn() }));
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
+process.env.APIFY_SETTLE_MS = '0';
+const settle = () => new Promise((r) => setTimeout(r, 5));
 
 const fakeClient = (onCall = async () => {}) => ({
   actor: () => ({
     call: async () => {
       await onCall();
-      return { defaultDatasetId: 'd', usageTotalUsd: 0 };
+      return { id: 'run1', defaultDatasetId: 'd', usageTotalUsd: 0.005 };
     },
   }),
+  run: () => ({ get: () => Promise.resolve({ usageTotalUsd: 0.025 }) }),
   dataset: () => ({ listItems: () => Promise.resolve({ items: [1] }) }),
 });
 const service = (credits?: unknown) => {
@@ -44,7 +47,7 @@ it('never runs more than 5 Apify actors at once', async () => {
 });
 
 describe('a paid run reserves its worst case first', () => {
-  const board = 'automation-lab~glassdoor-jobs-scraper'; // 0.01 start + 0.005 a result
+  const board = 'automation-lab~glassdoor-jobs-scraper'; // 0.01 start + 0.0045 a result
   it('reserves start fee + price x the limit it asks for, and names its search on the charge', async () => {
     (meteredUser as jest.Mock).mockReturnValue('u1');
     const credits = { hold: jest.fn().mockResolvedValue('h1') };
@@ -59,20 +62,24 @@ describe('a paid run reserves its worst case first', () => {
     await searchRun.run(ctx, () =>
       svc.runActor(board, { maxResults: 40, maxPages: 3 }),
     );
+    await settle();
     expect(credits.hold).toHaveBeenCalledWith(
       'u1',
-      210,
+      190,
       'discovery.apify',
       { actor: board, run: 'r1' },
       expect.any(Number),
     );
     expect(recordUsage).toHaveBeenCalledWith(
       expect.objectContaining({
+        apify_usd: 0.025, // the settled cost, not the $0.005 call() returned
         meta: {
           results: 1,
           hold: 'h1',
           run: 'r1',
           thread: 'Data analyst search',
+          apify_run: 'run1',
+          cost_source: 'apify',
         },
       }),
     );

@@ -46,7 +46,7 @@ describe('buildEstimates', () => {
       upTo: 100,
     });
     const search = all.find((e) => e.action === 'deep_search')!;
-    expect(search.upTo).toBe(1500);
+    expect(search.upTo).toBe(8000); // 300 jobs x $0.0229 (Arc.dev, the dearest board)
     expect(search.about).toBeLessThan(search.upTo);
     expect(search.note).toMatch(/already has matching jobs/);
   });

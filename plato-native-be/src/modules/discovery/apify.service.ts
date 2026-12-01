@@ -69,13 +69,15 @@ export class ApifyService {
     this.client = new ApifyClient({ token });
   }
 
+  // `tag` names a run that belongs to no search (e.g. "company-follow"), for the admin System cost page.
   async runActor<T>(
     actorId: string,
     input: Record<string, unknown>,
+    tag?: string,
   ): Promise<T[]> {
     await this.slot();
     try {
-      return await this.runNow<T>(actorId, input);
+      return await this.runNow<T>(actorId, input, tag);
     } finally {
       this.release();
     }
@@ -107,6 +109,7 @@ export class ApifyService {
   private async runNow<T>(
     actorId: string,
     input: Record<string, unknown>,
+    tag?: string,
   ): Promise<T[]> {
     const search = searchRun.getStore();
     const { ok, hold, userId } = await this.reserve(actorId, input);
@@ -123,6 +126,7 @@ export class ApifyService {
       ...(results !== null && { results }),
       ...(hold && { hold }),
       ...(search && { run: search.runId, thread: search.label }),
+      ...(tag && { tag }),
     });
     const run = await this.client
       .actor(actorId)
@@ -141,12 +145,36 @@ export class ApifyService {
     } finally {
       // recorded either way (Apify charged us); the seeker pays per result read,
       // so a run whose results could not be read costs the seeker nothing
-      recordUsage({
-        feature: 'discovery.apify',
-        model: actorId,
-        apify_usd: run.usageTotalUsd ?? 0,
-        meta: meta(),
-      });
+      // the run id lets the Apify cost check (usage/apify-cost-check.service.ts) find this run
+      // again; a cost read after the charges settled needs no check
+      void this.settledCost(run).then(({ usd, settled }) =>
+        recordUsage({
+          feature: 'discovery.apify',
+          model: actorId,
+          apify_usd: usd,
+          meta: {
+            ...meta(),
+            apify_run: run.id,
+            ...(settled && { cost_source: 'apify' }),
+          },
+        }),
+      );
     }
+  }
+
+  // Pay-per-event charges land after call() returns: right then a LinkedIn run reads $0.005 of
+  // its $0.025. The cost is read again once they settle, without holding up the search.
+  private async settledCost(run: { id: string; usageTotalUsd?: number }) {
+    await new Promise((r) =>
+      setTimeout(r, Number(process.env.APIFY_SETTLE_MS ?? 60_000)),
+    );
+    const later = await this.client
+      .run(run.id)
+      .get()
+      .catch(() => undefined);
+    return {
+      usd: Math.max(later?.usageTotalUsd ?? 0, run.usageTotalUsd ?? 0),
+      settled: later?.usageTotalUsd !== undefined,
+    };
   }
 }

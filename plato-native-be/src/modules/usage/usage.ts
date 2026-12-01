@@ -24,25 +24,35 @@ export const meteredUser = () => als.getStore();
 // LLM call and board fetch it makes (however deep) is tagged with the run: the admin panel
 // prices each search from these, exactly.
 const runScope = new AsyncLocalStorage<string>();
-export const withDiscoveryRun = <T>(runId: string, fn: () => T): T => runScope.run(runId, fn);
+export const withDiscoveryRun = <T>(runId: string, fn: () => T): T =>
+  runScope.run(runId, fn);
 
 export function recordUsage(row: {
   feature: string;
   model?: string;
   input_tokens?: number;
   output_tokens?: number;
+  // of input_tokens, how many OpenAI read from its prompt cache (billed cheaper); kept in meta
+  cached_input_tokens?: number;
   apify_usd?: number;
   cost_usd?: number | null;
   meta?: Prisma.InputJsonValue;
 }) {
   const db = PrismaService.instance;
   if (!db) return;
+  const { cached_input_tokens: cached, ...rest } = row;
   const data = {
-    ...row,
+    ...rest,
+    ...(cached && {
+      meta: {
+        ...((row.meta ?? {}) as Prisma.InputJsonObject),
+        cached_input_tokens: cached,
+      },
+    }),
     cost_usd:
       row.cost_usd ??
       row.apify_usd ??
-      llmCost(row.model, row.input_tokens, row.output_tokens),
+      llmCost(row.model, row.input_tokens, row.output_tokens, cached),
     user_id: als.getStore() ?? null,
     discovery_run_id: runScope.getStore() ?? null,
   };
@@ -59,24 +69,42 @@ export function recordUsage(row: {
     .catch((e: Error) => logger.warn(`usage not recorded: ${e.message}`));
 }
 
+// The Agents SDK reports cached input as { cached_tokens } per request, or a list of them.
+const cachedOf = (d: unknown): number =>
+  Array.isArray(d)
+    ? d.reduce((n: number, x) => n + cachedOf(x), 0)
+    : d && typeof d === 'object'
+      ? Number((d as { cached_tokens?: unknown }).cached_tokens) || 0
+      : 0;
+
 // Wrap a finished Agents SDK run: `metered('onboarding.extract', model, await run(...))`.
 export function metered<
   R extends {
-    rawResponses: { usage: { inputTokens: number; outputTokens: number } }[];
+    rawResponses: {
+      usage: {
+        inputTokens: number;
+        outputTokens: number;
+        inputTokensDetails?: unknown;
+      };
+    }[];
   },
->(
-  feature: string,
-  model: string,
-  result: R,
-  meta?: Prisma.InputJsonObject,
-): R {
+>(feature: string, model: string, result: R, meta?: Prisma.InputJsonObject): R {
   let input_tokens = 0;
   let output_tokens = 0;
+  let cached_input_tokens = 0;
   for (const r of result.rawResponses) {
     input_tokens += r.usage.inputTokens;
     output_tokens += r.usage.outputTokens;
+    cached_input_tokens += cachedOf(r.usage.inputTokensDetails);
   }
-  recordUsage({ feature, model, input_tokens, output_tokens, meta });
+  recordUsage({
+    feature,
+    model,
+    input_tokens,
+    output_tokens,
+    cached_input_tokens,
+    meta,
+  });
   return result;
 }
 

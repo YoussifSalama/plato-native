@@ -1,5 +1,5 @@
 import { RUN_TARGET } from '../discovery/discovery-run.helpers';
-import { APIFY_PRICES, toTokens, VOICE_USD_PER_MINUTE } from './credit-prices';
+import { dearestResult, toTokens, VOICE_USD_PER_MINUTE } from './credit-prices';
 
 // What an action is likely to cost, in Plato tokens, for the seeker and for the
 // assistants. This is the only view of pricing that leaves the server, so it is
@@ -133,9 +133,7 @@ export function buildEstimates(avg: Map<string, number>): Estimate[] {
     };
   });
   // A search reads Plato's own index first (free); the paid boards only fill what it lacks.
-  const dearest = Math.max(
-    ...Object.values(APIFY_PRICES).map((p) => p.perResult),
-  );
+  const dearest = dearestResult(); // switched-on platforms only
   out.push({
     action: 'deep_search',
     label: 'A new job search',

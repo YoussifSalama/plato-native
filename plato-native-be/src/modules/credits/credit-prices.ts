@@ -116,8 +116,11 @@ export const allTopups = () => catalog.topups;
 export const activePlans = () =>
   Object.fromEntries(Object.entries(catalog.plans).filter(([, p]) => p.active));
 export const activeTopups = () =>
-  Object.fromEntries(Object.entries(catalog.topups).filter(([, t]) => t.active));
-export const planOf = (plan: string) => catalog.plans[plan] ?? catalog.plans.free;
+  Object.fromEntries(
+    Object.entries(catalog.topups).filter(([, t]) => t.active),
+  );
+export const planOf = (plan: string) =>
+  catalog.plans[plan] ?? catalog.plans.free;
 export const topupOf = (pack: string): TopupInfo | undefined =>
   catalog.topups[pack];
 
@@ -141,73 +144,125 @@ const FREE = new Set([
   'quiz.summary',
 ]);
 
-// Apify boards: a fixed price per platform, so the cost of a search is known
-// before it runs. USD per result + per run start (the actors' own pay-per-result
-// pricing, free tier; DISCOVERY_COST_REPORT.md). A board not listed here is
-// charged what Apify reported for the run.
+// Apify boards: what Apify bills us, so the seeker pays what the platform costs.
+// USD per run start + per result, from each actor's pay-per-event price on our plan
+// (BRONZE tier), checked against every billed run 14 Nov – 1 Dec 2026: 21 of 23 exact;
+// a few count the start fee several times (NoDesk, Jobillico) or bill search pages
+// (Google Jobs: 2 a run), folded into perRun. Re-check when Apify prices change.
 export const APIFY_PRICES: Record<
   string,
   { label: string; perResult: number; perRun: number }
 > = {
-  'cirkit~talent-com-jobs-scraper': {
-    label: 'Talent.com',
-    perResult: 0.0007,
-    perRun: 0,
+  'fantastic-jobs~career-site-job-listing-api': {
+    label: 'Company career sites',
+    perRun: 0.0001,
+    perResult: 0.012,
   },
-  'parsebird~jobbank-canada-scraper': {
-    label: 'Job Bank',
-    perResult: 0.00079,
+  'parseforge~arc-dev-jobs-scraper': {
+    label: 'Arc.dev',
     perRun: 0,
+    perResult: 0.022917,
   },
-  'parsebird~dice-jobs-scraper': {
-    label: 'Dice',
-    perResult: 0.00099,
-    perRun: 0,
-  },
-  'memo23~handshake-jobs-scraper': {
-    label: 'Handshake',
-    perResult: 0.001,
-    perRun: 0,
-  },
-  'curious_coder~linkedin-jobs-scraper': {
-    label: 'LinkedIn',
-    perResult: 0.001,
-    perRun: 0,
-  },
-  'automation-lab~wuzzuf-jobs-scraper': {
-    label: 'Wuzzuf',
-    perResult: 0.00092,
-    perRun: 0.005,
-  },
-  'scrapesage~google-jobs-scraper': {
-    label: 'Google Jobs',
-    perResult: 0.0022,
-    perRun: 0,
+  'parseforge~nodesk-remote-jobs-scraper': {
+    label: 'NoDesk',
+    perRun: 0.01924,
+    perResult: 0.02033,
   },
   'jobsapi~jobillico-jobs-search-scraper': {
     label: 'Jobillico',
-    perResult: 0.00299,
-    perRun: 0,
+    perRun: 0.011,
+    perResult: 0.01,
   },
-  'benthepythondev~builtin-jobs-scraper': {
-    label: 'Built In',
-    perResult: 0.003,
-    perRun: 0,
-  },
-  'automation-lab~indeed-scraper': {
-    label: 'Indeed',
-    perResult: 0.003,
-    perRun: 0.005,
-  },
-  'agentx~ziprecruiter-jobs-scraper': {
-    label: 'ZipRecruiter',
-    perResult: 0.0041,
-    perRun: 0.01,
+  'bovi~naukrigulf-jobs-scraper': {
+    label: 'NaukriGulf',
+    perRun: 4.95e-5,
+    perResult: 0.00891,
   },
   'automation-lab~glassdoor-jobs-scraper': {
     label: 'Glassdoor',
-    perResult: 0.005,
     perRun: 0.01,
+    perResult: 0.0045,
+  },
+  'agentx~ziprecruiter-jobs-scraper': {
+    label: 'ZipRecruiter',
+    perRun: 0.01,
+    perResult: 0.00369,
+  },
+  'scrapesage~google-jobs-scraper': {
+    label: 'Google Jobs',
+    perRun: 0.017,
+    perResult: 0.0034,
+  },
+  'automation-lab~indeed-scraper': {
+    label: 'Indeed',
+    perRun: 0.005,
+    perResult: 0.003,
+  },
+  'benthepythondev~builtin-jobs-scraper': {
+    label: 'Built In',
+    perRun: 4.5e-5,
+    perResult: 0.0027,
+  },
+  'benthepythondev~workingnomads-jobs-scraper': {
+    label: 'Working Nomads',
+    perRun: 4.5e-5,
+    perResult: 0.0027,
+  },
+  'rl1987~dynamitejobs-scraper': {
+    label: 'Dynamite Jobs',
+    perRun: 0,
+    perResult: 0.0025,
+  },
+  'goat255~bayt-scraper': { label: 'Bayt', perRun: 0.0011, perResult: 0.00187 },
+  'memo23~handshake-jobs-scraper': {
+    label: 'Handshake',
+    perRun: 0.0001,
+    perResult: 0.001,
+  },
+  'curious_coder~linkedin-jobs-scraper': {
+    label: 'LinkedIn',
+    perRun: 5e-5,
+    perResult: 0.001,
+  },
+  'parsebird~dice-jobs-scraper': {
+    label: 'Dice',
+    perRun: 0.005,
+    perResult: 0.00099,
+  },
+  'bovi~weworkremotely-scraper': {
+    label: 'We Work Remotely',
+    perRun: 4.95e-5,
+    perResult: 0.00099,
+  },
+  'shahidirfan~GulfTalent-Job-Scraper': {
+    label: 'GulfTalent',
+    perRun: 0.005,
+    perResult: 0.00093,
+  },
+  'automation-lab~wuzzuf-jobs-scraper': {
+    label: 'Wuzzuf',
+    perRun: 0.005,
+    perResult: 0.0008,
+  },
+  'cirkit~talent-com-jobs-scraper': {
+    label: 'Talent.com',
+    perRun: 0,
+    perResult: 0.0007,
+  },
+  'parsebird~jobbank-canada-scraper': {
+    label: 'Job Bank',
+    perRun: 5e-5,
+    perResult: 0.00069,
+  },
+  'igolaizola~wellfound-jobs-scraper': {
+    label: 'Wellfound',
+    perRun: 0.0005,
+    perResult: 0.0005,
+  },
+  'automation-lab~jobgether-remote-jobs-scraper': {
+    label: 'Jobgether',
+    perRun: 0.005,
+    perResult: 7.22e-5,
   },
 };
 
@@ -217,13 +272,31 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 // allows, after a reserve for the boards' start fees: a small balance gets a
 // smaller search, not a refusal. The guarantee is per run (ApifyService): each one
 // reserves its worst case first and is skipped when that does not fit.
-const DEAREST_RESULT = Math.max(
-  ...Object.values(APIFY_PRICES).map((p) => p.perResult),
-);
+// The live prices: the admin Platforms page's approved prices and switches (PlatformsService
+// fills these at boot and every minute). Until then, the table above with every actor on.
+type ApifyPrice = (typeof APIFY_PRICES)[string];
+let livePrices: Record<string, ApifyPrice> | null = null;
+let offActors = new Set<string>();
+export function setLivePlatforms(
+  prices: Record<string, ApifyPrice>,
+  off: Iterable<string>,
+) {
+  livePrices = prices;
+  offActors = new Set(off);
+}
+/** The price a seeker pays for one Apify actor's run: approved on the Platforms page, else the table. */
+export const apifyPrice = (actorId: string): ApifyPrice | undefined =>
+  livePrices?.[actorId] ?? APIFY_PRICES[actorId];
+/** The dearest price per job among the actors that are switched on: what estimates plan with. */
+export function dearestResult() {
+  const prices = { ...APIFY_PRICES, ...(livePrices ?? {}) };
+  const on = Object.entries(prices).filter(([id]) => !offActors.has(id));
+  return Math.max(...on.map(([, p]) => p.perResult), 0);
+}
 const RUN_FEE_RESERVE = 50; // tokens
 export function affordableResults(balance: number, wanted: number): number {
   const n = Math.floor(
-    (balance - RUN_FEE_RESERVE) / (DEAREST_RESULT / USD_PER_TOKEN),
+    (balance - RUN_FEE_RESERVE) / (dearestResult() / USD_PER_TOKEN),
   );
   return Math.max(0, Math.min(wanted, n));
 }
@@ -231,10 +304,10 @@ export const toTokens = (usd: number) => round(usd / USD_PER_TOKEN);
 
 /** The most one run of an actor can cost in tokens, asking for `limit` results. */
 export function runCeiling(actorId: string, limit: number) {
-  const p = APIFY_PRICES[actorId];
+  const p = apifyPrice(actorId);
   // an actor without a fixed price is charged what Apify reports: reserve the dearest board's rate
   return toTokens(
-    p ? p.perRun + p.perResult * limit : 0.01 + DEAREST_RESULT * limit,
+    p ? p.perRun + p.perResult * limit : 0.01 + dearestResult() * limit,
   );
 }
 
@@ -253,7 +326,7 @@ export function tokensFor(r: MeteredRow): number {
     const results = (r.meta as { results?: unknown } | null)?.results;
     // a failed run (no results read) or an empty one costs the seeker nothing; we still paid Apify (usage_events)
     if (typeof results !== 'number' || results <= 0) return 0;
-    const price = r.model ? APIFY_PRICES[r.model] : undefined;
+    const price = r.model ? apifyPrice(r.model) : undefined;
     return toTokens(
       price
         ? price.perRun + price.perResult * results

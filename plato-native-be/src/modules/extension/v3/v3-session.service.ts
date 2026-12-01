@@ -1,4 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { SemanticService } from '../../semantic/semantic.service';
+import { normalizeLabel } from '../../apply/answer-mapper';
 import { createHash } from 'crypto';
 import {
   compactCv,
@@ -10,7 +12,12 @@ import {
   type CvJson,
 } from './cv-facts';
 import { errorCode, resultContent } from './v3-results';
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { searchCvOfBatch } from '../../discovery/search-cv-of-batch';
 import { recordUsage } from '../../usage/usage';
@@ -56,7 +63,7 @@ const PRICE: Record<
   string,
   { in: number; out: number; cacheRead: number; cacheWrite: number }
 > = {
-  'claude-sonnet-5-5': { in: 2, out: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cacheRead: 0.1, cacheWrite: 2.5 }, // cache reads $0.10 since Sonnet 5.5 (Anthropic models page)
   'claude-opus-5-5': { in: 4, out: 20, cacheRead: 0.2, cacheWrite: 5 },
   'claude-haiku-5-5': { in: 0.1, out: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 };
@@ -191,7 +198,107 @@ export class V3SessionService {
     private readonly prisma: PrismaService,
     private readonly batches: ExtensionBatchService,
     private readonly candidates: CandidateService,
+    @Optional() private readonly semantic?: SemanticService,
   ) {}
+
+  // Seekers whose saved answers are in the vector store in this process (embedded once, then on each remember).
+  private readonly answersSynced = new Set<string>();
+
+  private async syncAnswers(seekerId: string) {
+    if (!this.semantic?.enabled || this.answersSynced.has(seekerId)) return;
+    const seeker = await this.prisma.jobSeeker.findUnique({
+      where: { id: seekerId },
+      select: { apply_answers: true },
+    });
+    const bank = (seeker?.apply_answers ?? {}) as Record<string, unknown>;
+    await this.semantic.rememberAnswers(
+      seekerId,
+      Object.entries(bank).map(([question, value]) => ({
+        question,
+        value: typeof value === 'string' ? value : JSON.stringify(value ?? ''),
+      })),
+    );
+    this.answersSynced.add(seekerId);
+  }
+
+  /**
+   * Which saved answers Claude reads (the profile shows the last 40 of the bank): the 20 newest,
+   * as before, and the 20 closest in meaning to this job. Fixed for the application, so the
+   * prompt cache holds. Plan: docs/rag/03-apply-answers.md.
+   */
+  private async answersForJob<T>(
+    seekerId: string,
+    bank: Record<string, T>,
+    jobText: string,
+  ): Promise<Record<string, T>> {
+    const entries = Object.entries(bank);
+    if (entries.length <= 40 || !this.semantic?.enabled) return bank;
+    try {
+      await this.syncAnswers(seekerId);
+      const newest = entries.slice(-20);
+      const taken = new Set(newest.map(([k]) => k));
+      const near = await this.semantic.similarAnswers(seekerId, jobText, 80, 0);
+      const relevant: [string, T][] = [];
+      for (const r of near) {
+        const k = normalizeLabel(r.question);
+        if (k in bank && !taken.has(k)) {
+          taken.add(k);
+          relevant.push([k, bank[k]]);
+        }
+        if (relevant.length === 20) break;
+      }
+      // Relevant first, newest last: the profile keeps the last 40, so all of these.
+      return Object.fromEntries([...relevant, ...newest]);
+    } catch (e) {
+      this.log.warn(`answer pick failed: ${(e as Error).message}`);
+      return bank;
+    }
+  }
+
+  /**
+   * A question Plato must ask may already have an answer under other words ("Notice period?" vs
+   * "When can you start?"): the closest saved answer is offered pre-filled, never sent by itself.
+   */
+  private async withSuggestions(
+    seekerId: string,
+    ask: Extract<Outcome, { kind: 'ask' }>,
+  ): Promise<Outcome> {
+    if (!this.semantic?.enabled) return ask;
+    try {
+      await this.syncAnswers(seekerId);
+      const questions = await Promise.all(
+        ask.questions.map(async (q) => {
+          const [hit] = await this.semantic!.similarAnswers(
+            seekerId,
+            q.label,
+            1,
+            Number(process.env.SEMANTIC_ANSWER_MIN_SIM ?? 0.8),
+          );
+          if (!hit) return q;
+          // A pick must be one of the form's own options; else the old answer is only shown as text.
+          const pick =
+            q.type === 'boolean'
+              ? /^(yes|no)$/i.test(hit.value)
+                ? hit.value.toLowerCase() === 'yes'
+                  ? 'Yes'
+                  : 'No'
+                : undefined
+              : q.type === 'choice' || q.type === 'multi'
+                ? q.options?.find(
+                    (o) => o.toLowerCase() === hit.value.toLowerCase(),
+                  )
+                : hit.value;
+          return pick
+            ? { ...q, suggested: pick, suggestedFrom: hit.question }
+            : q;
+        }),
+      );
+      return { ...ask, questions };
+    } catch (e) {
+      this.log.warn(`answer suggestions failed: ${(e as Error).message}`);
+      return ask;
+    }
+  }
 
   async turn(
     p: ExtensionPrincipal,
@@ -387,7 +494,11 @@ export class V3SessionService {
           }
           s.listAsked = false;
           outcome = { ...parsed, review: await this.review(s, list) };
-        } else outcome = parsed;
+        } else
+          outcome =
+            parsed.kind === 'ask'
+              ? await this.withSuggestions(s.jobSeekerId, parsed)
+              : parsed;
         this.log.log(
           `item ${s.itemId} turn ${s.turns} [${s.page ?? '-'}]: ${outcome.kind}${outcome.kind === 'site' ? ` ${outcome.page}` : ''}`,
         );
@@ -708,6 +819,11 @@ export class V3SessionService {
     const c = cvJson?.contact;
     const seeker = {
       ...candidate,
+      answerBank: await this.answersForJob(
+        p.jobSeekerId,
+        candidate.answerBank ?? {},
+        `${job.title} at ${job.company}. ${(job.description ?? '').slice(0, 1500)}`,
+      ),
       ...(c?.emails?.[0] && { email: c.emails[0] }),
       ...(c?.phones?.[0] && { phone: c.phones[0] }),
       ...(n?.full && {
@@ -825,6 +941,9 @@ ${profile}`;
         item: s.itemId,
         turn: s.turns,
         cache_read: u.cache_read_input_tokens ?? 0,
+        cache_write: u.cache_creation_input_tokens ?? 0,
+        // the cache-read price this cost used: rows without it were priced at $0.20 (AI bill check fixes them)
+        cache_read_price: p.cacheRead,
       },
     });
   }

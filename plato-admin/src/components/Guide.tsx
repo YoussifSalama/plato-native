@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router';
 import { BookOpen, X } from 'lucide-react';
 import { guideFor } from '../lib/guide';
@@ -22,7 +23,8 @@ export function GuideButton() {
         <BookOpen className="size-4" />
         <span className="hidden sm:inline">شرح الصفحة</span>
       </button>
-      {open && (
+      {/* Portal: the top bar's backdrop blur makes `fixed` children size to the bar, not the screen. */}
+      {open && createPortal(
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="guide-title">
           <button type="button" aria-label="إغلاق" className="fade-in absolute inset-0 bg-foreground/40" onClick={() => setOpen(false)} />
           <aside
@@ -65,7 +67,8 @@ export function GuideButton() {
               )}
             </div>
           </aside>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

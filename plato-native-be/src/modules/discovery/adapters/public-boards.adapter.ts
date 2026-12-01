@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { platformOff } from '../platform-switches';
 import { JobRemoteType, JobSource } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { isFresh } from '../discovery-run.helpers';
@@ -290,7 +291,7 @@ export class PublicBoardsAdapter implements DiscoveryAdapter {
   async discover(query: DiscoveryQuery): Promise<NormalizedJob[]> {
     if (!query.titles.length) return [];
     const [workable, boards] = await Promise.all([
-      this.searchWorkable(query),
+      platformOff('WORKABLE') ? [] : this.searchWorkable(query),
       this.pollBoards(query),
     ]);
     const seen = new Set<string>();
@@ -367,7 +368,10 @@ export class PublicBoardsAdapter implements DiscoveryAdapter {
   }
 
   private async pollBoards(query: DiscoveryQuery) {
-    const boards = await this.knownBoards();
+    // a source switched off on the admin Platforms page is not polled
+    const boards = (await this.knownBoards()).filter(
+      (b) => !platformOff(b.source),
+    );
     const batches = await inBatches(boards, CONCURRENCY, (b) =>
       this.fetchBoard(b),
     );

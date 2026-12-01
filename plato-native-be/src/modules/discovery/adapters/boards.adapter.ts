@@ -32,18 +32,13 @@ import { nodesk } from './boards/nodesk';
 import { matchesQuery } from './open-feeds.adapter';
 import { ziprecruiter } from './boards/ziprecruiter';
 import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
+import { platformsOff } from '../platform-switches';
 
 // Add a board = add its def here. Order is irrelevant; runs are parallel.
-// DISABLED_BOARDS=WELLFOUND,WEWORKREMOTELY switches boards off without a deploy of code;
+// Boards are switched off on the admin Platforms page (DISABLED_BOARDS until it has loaded);
 // BOARD:COUNTRY (GOOGLE_JOBS:EG) switches one board off in one market only.
-// Read at plan time, so a test (or a changed env) sees its own value.
-const offList = () =>
-  new Set(
-    (process.env.DISABLED_BOARDS ?? '')
-      .split(',')
-      .map((s) => s.replace(/\s+/g, '').toUpperCase())
-      .filter(Boolean),
-  );
+// Read at plan time, so a switch applies to the next search.
+const offList = platformsOff;
 
 export const BOARDS: BoardDef[] = [
   indeed,

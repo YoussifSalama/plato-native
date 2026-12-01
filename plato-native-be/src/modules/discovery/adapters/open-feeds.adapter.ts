@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { platformOff } from '../platform-switches';
 import { JobRemoteType, JobSource } from '@prisma/client';
 import { excludesCountry } from '../../apply/eligibility';
 import { countryName, primaryPlaces } from '../countries';
@@ -503,13 +504,15 @@ export class OpenFeedsAdapter {
 
   // The feeds that will run for this search (their progress cards).
   sourcesFor(query: DiscoveryQuery): JobSource[] {
-    return FEEDS.filter((f) => f.enabled() && f.relevant(query)).map(
-      (f) => f.source,
-    );
+    return FEEDS.filter(
+      (f) => f.enabled() && !platformOff(f.source) && f.relevant(query),
+    ).map((f) => f.source);
   }
 
   async discoverDetailed(query: DiscoveryQuery): Promise<FeedsOutcome> {
-    const active = FEEDS.filter((f) => f.enabled() && f.relevant(query));
+    const active = FEEDS.filter(
+      (f) => f.enabled() && !platformOff(f.source) && f.relevant(query),
+    );
     const settled = await Promise.allSettled(active.map((f) => f.load(query)));
     const jobs: NormalizedJob[] = [];
     const failed: FeedsOutcome['failed'] = {};

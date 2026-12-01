@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { platformOff } from '../platform-switches';
 import { JobRemoteType, JobSource, Prisma } from '@prisma/client';
 import { ApifyService } from '../apify.service';
 import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
 import { MAX_POSTING_AGE_DAYS } from '../discovery-run.helpers';
 import { marketScale, primaryPlaces } from '../countries';
+import { normalizeCompany } from '../company';
 
 // Apify actor: curious_coder/linkedin-jobs-scraper — replays LinkedIn's own
 // job-search URL. Every job, Easy Apply or not: large employers mostly post
@@ -125,7 +127,8 @@ export class LinkedInAdapter implements DiscoveryAdapter {
       onRunDone?: (index: number, count: number) => void;
     },
   ): Promise<NormalizedJob[]> {
-    if (!query.titles.length) return [];
+    // switched off on the admin Platforms page: the search skips it (company follows still use it)
+    if (!query.titles.length || platformOff('LINKEDIN')) return [];
 
     // One place per country the seeker works in; none = no location filter.
     const places: (string | undefined)[] = primaryPlaces(query, MAX_PLACES);
@@ -185,6 +188,36 @@ export class LinkedInAdapter implements DiscoveryAdapter {
         return true;
       })
       .map((item) => this.normalize(item));
+  }
+
+  /**
+   * One company's open jobs in one place, for the company crawler (docs/rag/05-company-jobs.md): LinkedIn searched
+   * by the company's name, then only the postings that company itself published (its name starts with it, so
+   * "Orange" keeps "Orange Egypt" and "Orange Business", and drops jobs that only mention Orange).
+   * ≈ $0.001 a job (Apify pay-per-result).
+   */
+  async companyJobs(
+    company: string,
+    companyKey: string,
+    place: string | null,
+    limit = 25,
+  ): Promise<NormalizedJob[]> {
+    const items = await this.apify.runActor<LinkedInJobItem>(
+      ACTOR_ID,
+      {
+        keywords: company,
+        ...(place && { location: place }),
+        limitPerSource: limit,
+        datePosted: LINKEDIN_WINDOW,
+        scrapeCompany: false,
+      },
+      'company-follow',
+    );
+    return items
+      .filter((i) =>
+        normalizeCompany(i.companyName ?? '').key.startsWith(companyKey),
+      )
+      .map((i) => this.normalize(i));
   }
 
   private normalize(item: LinkedInJobItem): NormalizedJob {

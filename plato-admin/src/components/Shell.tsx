@@ -7,6 +7,7 @@ import { spring } from '../lib/motion';
 import { canSee, NAV } from '../lib/nav';
 import { CardFx } from './CardFx';
 import { CommandPalette } from './CommandPalette';
+import { GuideButton } from './Guide';
 import { NotFoundState } from './RouteError';
 import { Loading } from './ui';
 
@@ -138,6 +139,7 @@ export function Shell() {
               <p className="truncate text-sm font-semibold">{me.email}</p>
               <p className="truncate text-xs text-text-tertiary">{me.isSuper ? 'Super admin' : (me.role?.name ?? 'No role')}</p>
             </div>
+            <GuideButton />
             <button type="button" className="btn-outline px-2.5" onClick={() => void logout()} aria-label="Log out" title="Log out">
               <LogOut className="size-4" />
               <span className="hidden sm:inline">Log out</span>

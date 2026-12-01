@@ -329,11 +329,17 @@ dialog[open]::backdrop {
 @keyframes drawer-in {
   from { translate: -100% 0; }
 }
+@keyframes drawer-in-end {
+  from { translate: 100% 0; }
+}
 @keyframes fade-in {
   from { opacity: 0; }
 }
 @utility drawer-in {
   animation: drawer-in 0.3s var(--ease-out) both;
+}
+@utility drawer-in-end {
+  animation: drawer-in-end 0.3s var(--ease-out) both;
 }
 @utility fade-in {
   animation: fade-in 0.2s ease-out both;

@@ -22,6 +22,10 @@ import {
   TERMINAL,
 } from './batch-state';
 import { limiter } from './extension-auth.guard';
+import {
+  PROBE_PROVIDERS,
+  probeListing,
+} from '../discovery/job-freshness.service';
 import { roleKey } from '../apply/eligibility';
 import { ExtensionPrincipal } from './extension.service';
 import {
@@ -165,6 +169,26 @@ export class ExtensionBatchService {
       where: { job_seeker_id: jobSeekerId, job_id: { in: ids } },
       data: { extension_queued: false },
     });
+    // A posting taken down ("Sorry, we couldn't find anything here") never reaches the queue: look once, close it in
+    // the index so no search shows it again, and tell the caller (owner, 30 Nov). Only pages that answer honestly.
+    const closed = await Promise.all(
+      accepted.map(async (a) => {
+        if (!PROBE_PROVIDERS.has(a.provider)) return false;
+        const job = jobs.find((j) => j.id === a.job_id)!;
+        if (!(await probeListing(job.apply_url || job.url))) return false;
+        await this.prisma.job.update({
+          where: { id: a.job_id },
+          data: { expired_at: new Date(), checked_at: new Date() },
+        });
+        rejected.push({ job_id: a.job_id, reason: 'closed' });
+        return true;
+      }),
+    );
+    accepted.splice(
+      0,
+      accepted.length,
+      ...accepted.filter((_, i) => !closed[i]),
+    );
     if (!accepted.length) return { batch_id: null, items: [], rejected };
     // Name the batch after the search it came from (only the seeker's own search).
     const run =

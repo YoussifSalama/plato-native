@@ -225,20 +225,24 @@ function fakeDb(state: {
   const digests: Record<string, unknown>[] = [];
   const settings = state.settings ?? [];
   let cursor: Date | null = null;
+  // Prisma on Mongo: `null` matches a null value only; a field never written needs isSet: false.
   const hit = (
     row: Record<string, unknown>,
     where: Record<string, unknown> = {},
-  ) =>
+  ): boolean =>
     Object.entries(where).every(([k, v]) => {
+      if (k === 'OR')
+        return (v as Record<string, unknown>[]).some((w) => hit(row, w));
       const val = row[k];
       if (v && typeof v === 'object' && !(v instanceof Date)) {
         const o = v as Record<string, unknown>;
+        if ('isSet' in o) return (val !== undefined) === o.isSet;
         if ('in' in o) return (o.in as unknown[]).includes(val);
         if ('gt' in o) return (val as Date) > (o.gt as Date);
         if ('gte' in o) return (val as Date) >= (o.gte as Date);
         if ('not' in o) return val !== o.not;
       }
-      return (val ?? null) === v;
+      return v === null ? val === null : val === v;
     });
   const db = {
     insightsCursor: {
@@ -375,6 +379,8 @@ describe('AlertMatcherService', () => {
         company_key: 'stripe',
       }),
     ];
+    // Most jobs in the index never had expired_at written: they still count.
+    delete (jobs[1] as { expired_at?: unknown }).expired_at;
     const { db, matches } = fakeDb({ jobs, alerts });
     const svc = new AlertMatcherService(db as never);
     await svc.scan(NOW);
@@ -611,6 +617,12 @@ describe('InsightsService.overview', () => {
       job: {
         count: jobCount,
         findFirst: async () => ({ location: 'Cairo, Egypt' }),
+        // The index spells it three ways; one is another employer.
+        findMany: async () => [
+          { company: 'PwC' },
+          { company: 'PWC Ltd' },
+          { company: 'PwC Middle East' },
+        ],
       },
       jobSeekerJobMatch: { count: matchCount },
     };
@@ -629,6 +641,10 @@ describe('InsightsService.overview', () => {
       new_week: 0,
     });
     expect(o.alerts[1]).not.toHaveProperty('open');
+    // Every spelling of the followed company counts, not only the exact name.
+    expect(jobCount.mock.calls[0]).toMatchObject([
+      { where: { company: { in: ['PwC', 'PWC Ltd'] } } },
+    ]);
     expect(matchCount.mock.calls[0]).toMatchObject([
       { where: { job_seeker_id: 's1', hidden: false } },
     ]);
@@ -662,5 +678,32 @@ describe('InsightsService.suggested', () => {
     const s = await svc.suggested('u1');
     expect(s.map((c) => c.name)).toEqual(['Deloitte', 'KPMG']);
     expect(s[0]).toMatchObject({ jobs: 3, example: 'SAP Consultant' });
+  });
+
+  it('a new seeker with no matches gets the companies hiring most, minus the ones followed', async () => {
+    const db = {
+      jobSeekerJobMatch: { findMany: async () => [] },
+      jobAlert: {
+        findMany: async () => [{ company_key: normalizeCompany('PwC').key }],
+      },
+      job: {
+        findMany: async () => [
+          { company: 'Amazon' },
+          { company: 'Amazon' },
+          { company: 'PwC' },
+          { company: 'Careem' },
+        ],
+      },
+    };
+    const svc = new InsightsService(
+      db as never,
+      { getByUserId: async () => ({ id: 's1' }) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const s = await svc.suggested('u1');
+    expect(s.map((c) => c.name)).toEqual(['Amazon', 'Careem']);
+    expect(s[0]).toMatchObject({ jobs: 2, example: null });
   });
 });

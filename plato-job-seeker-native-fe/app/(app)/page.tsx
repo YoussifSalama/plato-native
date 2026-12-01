@@ -22,7 +22,6 @@ import { needsAttention, statusView } from "@/lib/jobs/application-status"
 import { timeAgo } from "@/lib/jobs/links"
 import { BRAND_GLASS, BRAND_PANEL } from "@/lib/brand"
 import { openPlato } from "@/components/app-shell"
-import { getResumeScore, type ResumeScore } from "@/lib/career/api"
 import { listInterviews, type InterviewSummary } from "@/lib/interviews/api"
 import { staggerContainer, fadeUpItem } from "@/lib/motion-variants"
 
@@ -87,7 +86,6 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [apply, setApply] = useState<string[] | null>(null)
-  const [cv, setCv] = useState<ResumeScore | null>(null)
   const [practice, setPractice] = useState<InterviewSummary[]>([])
 
   useEffect(() => {
@@ -117,9 +115,6 @@ export default function Home() {
     getDigests(1)
       .then((d) => setDigest(d[0] ?? null))
       .catch(() => setDigest(null))
-    getResumeScore()
-      .then(setCv)
-      .catch(() => setCv(null))
     listInterviews()
       .then(setPractice)
       .catch(() => setPractice([]))
@@ -416,7 +411,7 @@ export default function Home() {
           </section>
         </div>
 
-        {/* The rail: the interview coming up, the CV's score, companies you follow that are hiring. */}
+        {/* The rail: the interview coming up, companies you follow that are hiring. */}
         <aside className="flex flex-col gap-6">
           {interview && (
             <section className={cn(CARD, "overflow-hidden")}>
@@ -448,19 +443,6 @@ export default function Home() {
                 >
                   <Mic className="size-4" />
                   Practise with questions from the post
-                </Link>
-              </div>
-            </section>
-          )}
-          {cv && (
-            <section className={cn(CARD, "flex items-center gap-4 p-5")}>
-              <MatchRing value={cv.score} size={64} stroke={5} label={<span className="text-base font-extrabold text-primary tabular-nums">{cv.score}</span>} />
-              <div className="min-w-0 flex-1">
-                <p className="font-bold text-foreground">Your CV scores {cv.score}</p>
-                {cv.topFixes[0] && <p className="line-clamp-2 text-sm text-text-secondary">{cv.topFixes[0]}</p>}
-                <Link href="/career" data-ai="home.cv-score" className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:text-primary-hover">
-                  Improve it with Plato
-                  <ArrowRight className="size-3.5" />
                 </Link>
               </div>
             </section>

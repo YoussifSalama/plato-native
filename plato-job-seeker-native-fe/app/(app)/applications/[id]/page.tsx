@@ -3,6 +3,7 @@
 import { liveSource } from "@/lib/live-source"
 import { PAGE } from "@/components/page-header"
 import { useCallback, useEffect, useState } from "react"
+import { ExtensionApplyModal } from "@/components/extension-apply-modal"
 import Link from "next/link"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { ChevronRight, ExternalLink, Loader2, RotateCcw, Trash2 } from "lucide-react"
@@ -52,6 +53,8 @@ export default function ApplicationPage() {
   const [app, setApp] = useState<ApplicationDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<"retry" | "withdraw" | null>(null)
+  // The extension tried it: Try again runs it through the extension again, not the server's worker.
+  const [again, setAgain] = useState(false)
   const [confirmWithdraw, setConfirmWithdraw] = useState(false)
 
   const load = useCallback(
@@ -90,6 +93,7 @@ export default function ApplicationPage() {
   const listHref = from ? `/applications?${from}` : app?.thread_id ? `/applications?thread=${app.thread_id}` : "/applications"
 
   async function act(kind: "retry" | "withdraw") {
+    if (kind === "retry" && app?.engine === "EXTENSION") return setAgain(true)
     setBusy(kind)
     setError(null)
     try {
@@ -179,6 +183,7 @@ export default function ApplicationPage() {
 
   return (
     <div data-tour-state={`application.${screen}`} className={PAGE}>
+      <ExtensionApplyModal open={again} count={1} req={{ jobIds: [app.job.id] }} onClose={() => (setAgain(false), void load())} />
       <Back href={listHref} current={app.job.title} />
 
       {/* a. Where it stands, and the one thing to do next. */}

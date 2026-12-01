@@ -378,7 +378,25 @@ export class InsightsService {
     const marks = await this.marks(companies);
     await Promise.all(
       [...new Set(companies)].map(async (name) => {
-        const company = { equals: name, mode: 'insensitive' as const };
+        // Every spelling the index holds for this employer ("Blackstone", "BlackStone Inc."), by the
+        // same key alerts match on. An exact-name count showed "0 open" (owner, 30 Nov).
+        const key = normalizeCompany(name).key;
+        const spellings = (
+          await this.prisma.job.findMany({
+            where: {
+              company: {
+                startsWith: name.trim().split(/\s+/)[0] ?? name,
+                mode: 'insensitive',
+              },
+            },
+            distinct: ['company'],
+            select: { company: true },
+            take: 200,
+          })
+        )
+          .map((j) => j.company)
+          .filter((c) => normalizeCompany(c).key === key);
+        const company = { in: spellings.length ? spellings : [name] };
         const live = {
           OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
         };
@@ -451,6 +469,12 @@ export class InsightsService {
       hit.titles.set(job.title, (hit.titles.get(job.title) ?? 0) + 1);
       by.set(c.key, hit);
     }
+    // A new seeker has no matches yet: suggest the companies hiring most on Plato now (owner, 30 Nov).
+    if (!by.size)
+      return (await this.companies(''))
+        .filter((c) => !followed.has(c.key))
+        .slice(0, 5)
+        .map((c) => ({ ...c, example: null }));
     const top = [...by.values()].sort((a, b) => b.jobs - a.jobs).slice(0, 5);
     const marks = await this.marks(top.map((c) => c.name));
     return top.map(({ titles, ...c }) => ({
@@ -466,7 +490,8 @@ export class InsightsService {
     const rows = await this.prisma.job.findMany({
       where: {
         ...(term && { company: { contains: term, mode: 'insensitive' } }),
-        expired_at: null,
+        // Mongo: a job never checked has no expired_at at all, and `null` alone misses it.
+        OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
         // A pasted link's "company" is just its host name: never shown to others.
         source: { not: 'MANUAL' },
       },
@@ -492,7 +517,10 @@ export class InsightsService {
         jobs: seen.get(c.key)?.jobs ?? 0,
       })),
       ...fromIndex.filter((c) => !listed.some((l) => l.key === c.key)),
-    ].slice(0, 8);
+    ]
+      // Nothing typed: the ones hiring most now first; catalogue names with no roles yet only fill the rest.
+      .sort((a, b) => (term ? 0 : b.jobs - a.jobs))
+      .slice(0, 8);
     const marks = await this.marks(top.map((c) => c.name));
     return top.map((c) => ({ ...c, ...this.markOf(marks, c.name) }));
   }

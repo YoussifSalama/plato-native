@@ -273,7 +273,7 @@ export const PAGES: Record<string, PageEntry> = {
   applications: {
     path: '/applications',
     purpose:
-      "Every application: tiles (sent in 30 days, sent this week, went through, need you), tabs All / In progress / Sent / Didn't go through, a table (job, status, date, resume used, an action per row: See what was sent, Retry, Watch live) with 20 per page, and on the right 'Needs you': what Plato paused on, each card with one button (applications.need:<id>) that opens the answer form in place. With no applications yet it shows 'No applications yet' and a Find jobs link. A warning card on top says when Plato still needs your details before it can apply. Paths: ?tab=active|applied|problems|needs, ?thread=<searchId>.",
+      "Every application: tiles (sent in 30 days, sent this week, went through, need you), tabs All / Needs you / In progress / Sent / Didn't go through, a table (job, status, date, resume used, an action per row: See what was sent, Retry, Watch live) with 20 per page. A paused application's answer form is on its own page (/applications/<id>). With no applications yet it shows 'No applications yet' and a Find jobs link. A warning card on top says when Plato still needs your details before it can apply. Paths: ?tab=active|applied|problems|needs, ?thread=<searchId>.",
     controls: [
       {
         id: 'applications.tab.<tab>',
@@ -292,13 +292,6 @@ export const PAGES: Record<string, PageEntry> = {
         label: 'Retry',
         does: 'Puts a failed application back in the queue',
         tpl: 'applications.retry:',
-      },
-      {
-        id: 'applications.need:<applicationId>',
-        tpl: 'applications.need:',
-        label:
-          'Answer | Check skills | Add details | Open (on a Needs you card)',
-        does: 'Opens the answer form for that paused application, in place on the Needs you card',
       },
     ],
   },

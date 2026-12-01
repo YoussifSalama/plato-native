@@ -44,6 +44,7 @@ function PlatoDock({
   defaultOpen = false,
   title = "Plato AI",
   launcherHint = "Ask anything",
+  launcher = true,
   width = PANEL_W,
   headerActions,
   children,
@@ -63,6 +64,8 @@ function PlatoDock({
   // preview, adds header buttons and brings its own conversation + composer as `children`.
   title?: string
   launcherHint?: string
+  /** false when the page has its own Plato AI button (the app top bar). */
+  launcher?: boolean
   width?: number
   headerActions?: ReactNode
   children?: ReactNode
@@ -300,7 +303,7 @@ function PlatoDock({
         )}
       </AnimatePresence>
 
-      {!open && (
+      {!open && launcher && (
         <motion.button
           data-ai-skip
           data-tour="plato-ai"

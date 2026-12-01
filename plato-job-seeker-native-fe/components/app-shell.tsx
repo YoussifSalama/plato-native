@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Briefcase, Building2, Coins, GraduationCap, Home, LogOut, PanelLeftClose, PanelLeftOpen, Puzzle, Search, Send, Settings, Sparkles, User, type LucideIcon } from "lucide-react"
+import { Briefcase, Building2, Coins, Home, LogOut, PanelLeftClose, PanelLeftOpen, Search, Send, Settings, Sparkles, User, type LucideIcon } from "lucide-react"
 import { cn } from "cn"
 import { AxiosError } from "axios"
 import { toLogin } from "@/lib/api-client"
@@ -32,17 +32,17 @@ const NAV: NavItem[] = [
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/applications", label: "Applications", icon: Send },
   { href: "/following", label: "Following", icon: Building2 },
-  { href: "/career", label: "Career", icon: GraduationCap },
+  // ponytail: Career hidden for now (owner, 30 Nov); the route still works.
 ]
 const ACCOUNT: NavItem[] = [
   { href: "/profile", label: "Profile", icon: User },
   { href: "/tokens", label: "Plan & credits", icon: Coins },
-  { href: "/extension", label: "Extension", icon: Puzzle },
+  // ponytail: Extension hidden for now (owner, 30 Nov); linking prompts still go to /extension.
   { href: "/settings", label: "Settings", icon: Settings },
 ]
 
 // The phone bar: four tabs around the raised New search; Following and the account pages are in the avatar menu.
-const TABS: NavItem[] = [NAV[0]!, NAV[1]!, { ...NAV[2]!, label: "Applied" }, NAV[4]!]
+const TABS: NavItem[] = [NAV[0]!, NAV[1]!, { ...NAV[2]!, label: "Applied" }, NAV[3]!]
 
 // What the command bar suggests on each page, so the seeker sees Plato can act right here.
 const PROMPTS: [string, string][] = [
@@ -279,6 +279,11 @@ function Frame({ children }: { children: ReactNode }) {
             <kbd className="ml-auto hidden h-5 shrink-0 items-center rounded border bg-muted/60 px-1.5 font-sans text-[11px] font-medium whitespace-nowrap text-text-tertiary md:flex">Ctrl K</kbd>
           </button>
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            {/* Plato AI lives up here (owner, 30 Nov): the old floating button covered page content. */}
+            <button type="button" data-ai="nav.plato-ai" onClick={() => openPlato()} aria-label="Open Plato AI" className="surface-panel flex h-10 shrink-0 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-foreground transition-colors hover:border-primary-line sm:pr-3">
+              <PlatoMark size={28} />
+              <span className="hidden sm:inline">Plato AI</span>
+            </button>
             <PlatoStatusPill />
             <span className="hidden md:block lg:hidden">
               <TokensChip />
@@ -373,7 +378,7 @@ function AccountMenu({ user }: { user: AuthUser | null }) {
               <p className="truncate text-xs text-text-secondary">{user.email}</p>
             </div>
           )}
-          {[{ ...NAV[3]!, phone: true }, ...ACCOUNT].map((it) => (
+          {ACCOUNT.map((it) => (
             <Link key={it.href} role="menuitem" href={it.href} onClick={() => setOpen(false)} className={cn(item, "phone" in it && "lg:hidden")}>
               <it.icon className="size-4 text-text-tertiary" />
               {it.label}

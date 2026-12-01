@@ -73,7 +73,8 @@ export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
         const jobs = await this.prisma.job.findMany({
           where: {
             created_at: { gt: since },
-            expired_at: null,
+            // Mongo: `null` alone misses jobs whose expired_at was never written (most of them).
+            OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
             source: SHARED,
           },
           orderBy: { created_at: 'asc' },
@@ -102,7 +103,7 @@ export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
     const jobs = await this.prisma.job.findMany({
       where: {
         created_at: { gte: new Date(now.getTime() - SEED_DAYS * 86_400_000) },
-        expired_at: null,
+        OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
         source: SHARED,
       },
       orderBy: { created_at: 'desc' },

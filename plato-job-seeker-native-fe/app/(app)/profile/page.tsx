@@ -136,14 +136,18 @@ function ProfileContent() {
   const gap = gaps?.[0]
   const suggestions: { title: string; body: ReactNode; action: ReactNode }[] = [
     ...(weak?.count
-      ? [{ title: `Add numbers to ${weak.count} bullet${weak.count === 1 ? "" : "s"}`, body: weak.examples[0] ? <>&ldquo;{quote(weak.examples[0])}&rdquo; becomes stronger with how many sites, users or how much time saved.</> : "A number (sites, users, time saved) makes a bullet stronger.", action: <Link href={career("Help me add numbers to my resume bullets that have none, one at a time")}>Fix with Plato</Link> }]
+      ? [{ title: `Add numbers to ${weak.count} bullet${weak.count === 1 ? "" : "s"}`, body: weak.examples[0] ? <>&ldquo;{quote(weak.examples[0])}&rdquo; becomes stronger with how many sites, users or how much time saved.</> : "A number (sites, users, time saved) makes a bullet stronger.", action: <Link href={career(`Help me add numbers to my resume bullets that have none, one at a time. Start with these:\n${weak.examples.map((b) => `- ${b}`).join("\n")}`)}>Fix with Plato</Link> }]
       : []),
     ...(gap
       ? [{ title: `Add “${gap.skill}” to your resume`, body: `It appears in ${gap.missingIn} of your matches. Only if you have done it.`, action: <Link href={career(`I have experience with ${gap.skill}. Help me show it on my resume`)}>Preview change</Link> }]
       : []),
     ...(prefs && !prefs.portfolio_url ? [{ title: "Add your portfolio link", body: hasPortfolio ? "You uploaded a portfolio file. A link lets Plato paste it into forms that only accept URLs." : "A link lets Plato paste it into forms that only accept URLs.", action: <Link href={EDIT_LINKS}>Add link</Link> }] : []),
     ...(readiness?.missing ?? []).map((m) => ({ title: `Add ${m.label.toLowerCase()}`, body: m.why, action: <Link href={FIX[m.key] ?? editPrefs("answers")}>Add it</Link> })),
-    ...(readiness?.recommended ?? []).slice(0, 2).map((r) => ({ title: r.question, body: "Answer once, never again: Plato puts it on every form that asks.", action: <Link href={editPrefs("answers")}>Answer</Link> })),
+    // A link question opens the Links form (preferences has no link fields); the portfolio one is already asked above.
+    ...(readiness?.recommended ?? [])
+      .filter((r) => r.key !== "portfolio_url")
+      .slice(0, 2)
+      .map((r) => ({ title: r.question, body: "Answer once, never again: Plato puts it on every form that asks.", action: <Link href={r.key.endsWith("_url") ? EDIT_LINKS : editPrefs("answers")}>{r.key.endsWith("_url") ? "Add link" : "Answer"}</Link> })),
   ].slice(0, 3)
   // Wait for the checks that feed the suggestions before counting them.
   const suggesting = checked && gaps !== null

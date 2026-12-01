@@ -456,7 +456,7 @@ function Answers({ app }: { app: ApplicationDetail }) {
         <EmptyState
           icon={MessageSquareText}
           title={app.evidence?.manual ? "You submitted this one yourself" : "No answers recorded"}
-          hint={isExtension(app) ? "The extension fills the form in your browser from your profile and saved answers. Those live on your profile, not per application." : app.status === "QUEUED" ? "Plato prepares the answers when it applies." : "Plato didn't get as far as preparing answers."}
+          hint={isExtension(app) ? (app.status === "SUBMITTED" ? "Sent before Plato kept a copy of each form. Applications from now on show every answer it typed and where it came from." : "Plato keeps a copy of the answers once it fills the form.") : app.status === "QUEUED" ? "Plato prepares the answers when it applies." : "Plato didn't get as far as preparing answers."}
         />
       ) : (
         <>

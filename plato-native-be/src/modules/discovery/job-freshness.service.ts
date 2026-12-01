@@ -12,7 +12,7 @@ import { MAX_POSTING_AGE_DAYS, postedCutoff } from './discovery-run.helpers';
 // so in words is closed; anything else (blocked, error, timeout) is "don't know"
 // and the job stays. Returns null for "don't know".
 const CLOSED_WORDS =
-  /(no longer (available|accepting|open)|position (has been|is) (filled|closed)|job (is )?(closed|expired|no longer)|this (job|posting|position|role) (has )?(expired|closed|been (filled|removed))|not accepting applications|vacancy (has been|is) (filled|closed)|the job you are looking for)/i;
+  /(no longer (available|accepting|open)|position (has been|is) (filled|closed)|job (is )?(closed|expired|no longer)|this (job|posting|position|role) (has )?(expired|closed|been (filled|removed))|not accepting applications|vacancy (has been|is) (filled|closed)|the job you are looking for|we couldn['’]?t find anything here)/i;
 
 export function listingGone(status: number, body: string): boolean | null {
   if (status === 404 || status === 410) return true;
@@ -39,6 +39,9 @@ const EVERY_MS = 6 * 3_600_000;
 const UA = 'Plato/1.0 (checking whether a posting is still open)';
 
 // One look at a listing page: true closed, false open, null don't know.
+// Providers whose listing pages answer plain requests honestly (see CHECKABLE).
+export const PROBE_PROVIDERS = new Set(['greenhouse', 'lever', 'workable']);
+
 export async function probeListing(url: string): Promise<boolean | null> {
   try {
     const res = await fetch(url, {
@@ -77,11 +80,17 @@ export class JobFreshnessService implements OnModuleInit, OnModuleDestroy {
     const jobs = await this.prisma.job.findMany({
       where: {
         source: { in: CHECKABLE },
-        expired_at: null,
         posted_at: { gte: postedCutoff(MAX_POSTING_AGE_DAYS) },
-        OR: [
-          { checked_at: null },
-          { checked_at: { lt: new Date(Date.now() - RECHECK_MS) } },
+        // Mongo: `null` alone misses fields never written, so each also asks isSet: false.
+        AND: [
+          { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },
+          {
+            OR: [
+              { checked_at: null },
+              { checked_at: { isSet: false } },
+              { checked_at: { lt: new Date(Date.now() - RECHECK_MS) } },
+            ],
+          },
         ],
       },
       orderBy: { checked_at: 'asc' },

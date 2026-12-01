@@ -162,11 +162,11 @@ function FollowingContent() {
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_446px]">
         <section className="flex min-w-0 flex-col gap-6">
-          {/* Companies you follow: a card each, 4 to a row. */}
+          {/* Companies you follow: a card each, as many to a row as fit at 200px (the column, not the screen, sets it). */}
           <div data-tour="following-companies" className="flex flex-col gap-3">
             <Head title="Companies you follow" aside={data && <span className="shrink-0 text-[13px] text-text-secondary">{data.used.company} of {data.limits.company} on {plan}</span>} />
             {!data && (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
                 {Array.from({ length: 4 }, (_, i) => (
                   <Skeleton key={i} className="h-[212px] rounded-2xl" />
                 ))}
@@ -174,7 +174,7 @@ function FollowingContent() {
             )}
             {data && companies.length === 0 && <EmptyState icon={Building2} title="You don't follow any company yet" hint="Search on the right and Plato tells you when they post a role that fits." className={cn(CARD, "border-solid")} />}
             {companies.length > 0 && (
-              <ul className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-4">
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
                 {companies.map((c) => {
                   const n = newAt(c.company)
                   return (
@@ -318,7 +318,7 @@ function FollowingContent() {
           <div data-tour="following-search" className="flex flex-col gap-3">
             <div>
               <h2 className="text-[19px] font-bold tracking-tight text-foreground">More companies to follow</h2>
-              <p className="mt-0.5 text-[13px] text-text-secondary">Picked by Plato from your titles, level and locations</p>
+              <p className="mt-0.5 text-[13px] text-text-secondary">{toFollow.length && !toFollow.some((s) => s.example) ? "Hiring the most on Plato right now" : "Picked by Plato from your titles, level and locations"}</p>
             </div>
             <div className="relative">
               <InputGroup className="h-12 rounded-xl bg-card">

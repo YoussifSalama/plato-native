@@ -61,7 +61,7 @@ import {
 } from './job-seeker-snapshot';
 import { MatchingService } from './matching.service';
 import { fantasticEnabled, loadFantastic } from './adapters/fantastic-jobs';
-import { textWhere } from './match-text';
+import { textWhere, titleHas, titleWhere } from './match-text';
 import { buildDiscoveryQuery } from './query-builder';
 import { DiscoveryQueryOverrides, mergeDiscoveryQuery } from './query-merge';
 import { RunProgressBus } from './run-progress.bus';
@@ -113,6 +113,8 @@ export interface MatchFilters {
   tab?: MatchTab;
   sort?: MatchSort;
   q?: string;
+  // One of the search's titles: only the jobs that title found (the stacked title buttons).
+  title?: string;
   remoteType?: JobRemoteType;
   jobType?: JobTypeKey;
   source?: JobSource;
@@ -891,9 +893,13 @@ export class DiscoveryService implements OnModuleInit {
       : await this.prisma.job.findFirst({
           where: {
             dedupe_key: job.dedupe_key,
-            expired_at: null,
+            // Mongo: `null` alone misses fields never written.
+            AND: [
+              { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },
+            ],
             OR: [
               { posted_at: null },
+              { posted_at: { isSet: false } },
               {
                 posted_at: {
                   gte: new Date(
@@ -1512,6 +1518,7 @@ export class DiscoveryService implements OnModuleInit {
     if (filters.jobType) and.push(jobTypeWhere(filters.jobType));
     if (filters.location) and.push(locationWhere(filters.location));
     and.push(...textWhere(filters.q));
+    and.push(...titleWhere(filters.title));
     if (and.length) job.AND = and;
 
     // Results belong to the conversation: any of its runs, old or new
@@ -1564,7 +1571,8 @@ export class DiscoveryService implements OnModuleInit {
     filters: Omit<MatchFilters, 'runIds' | 'tab'> = {},
   ) {
     const reference = await this.referenceScore(jobSeekerId);
-    const { q, acceptsCountry, salaryCurrency, sort, ...dropdowns } = filters;
+    const { q, acceptsCountry, salaryCurrency, sort, title, ...dropdowns } =
+      filters;
     const base = await this.withCountryFilter(
       jobSeekerId,
       { runIds, tab, q, acceptsCountry, salaryCurrency },
@@ -1588,10 +1596,46 @@ export class DiscoveryService implements OnModuleInit {
       },
       take: 3000,
     });
-    return crossFacets(
-      rows.map((r) => r.job),
-      { ...dropdowns, hasSalary: dropdowns.hasSalary || sort === 'salary' },
-    );
+    // The titles this search (or, for All jobs, the latest searches) looked for, each with how many it found.
+    const runs = await this.prisma.discoveryRun.findMany({
+      where: runIds?.length
+        ? { id: { in: runIds }, job_seeker_id: jobSeekerId }
+        : { job_seeker_id: jobSeekerId },
+      select: { query: true },
+      orderBy: { started_at: 'desc' },
+      take: 20,
+    });
+    const searched = new Map<string, string>();
+    for (const r of runs) {
+      const q = (r.query ?? {}) as {
+        requestedTitles?: string[];
+        titles?: string[];
+      };
+      for (const t of q.requestedTitles ?? q.titles ?? []) {
+        // "Full Stack" and "Fullstack" are one button; the spaced spelling finds both.
+        const key = (t ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const seen = searched.get(key);
+        if (
+          key &&
+          (!seen || t.trim().split(/\s+/).length > seen.split(/\s+/).length)
+        )
+          searched.set(key, t.trim());
+      }
+    }
+    const titles = [...searched.values()]
+      .slice(0, 8)
+      .map((value) => ({
+        value,
+        count: rows.filter((r) => titleHas(value, r.job.title)).length,
+      }))
+      .filter((t) => t.count > 0 || t.value === title);
+    return {
+      ...crossFacets(
+        rows.map((r) => r.job),
+        { ...dropdowns, hasSalary: dropdowns.hasSalary || sort === 'salary' },
+      ),
+      titles,
+    };
   }
 
   private async requireMatch(jobSeekerId: string, jobId: string) {
@@ -1694,10 +1738,19 @@ export class DiscoveryService implements OnModuleInit {
     });
     // Which ATS is actually handling this job: may differ from job.source
     // (a Dice-discovered Greenhouse job, say).
-    return rows.map((row) => ({
-      ...row,
-      job: { ...row.job, effective_ats_source: effectiveApplySource(row.job) },
-    }));
+    // The employer's logo on every row (owner, 30 Nov), as on the match cards.
+    return rows.map((row) => {
+      const mark = companyMark(row.job);
+      return {
+        ...row,
+        job: {
+          ...row.job,
+          effective_ats_source: effectiveApplySource(row.job),
+          company_domain: mark.domain,
+          company_logo: mark.logo,
+        },
+      };
+    });
   }
 
   // Top jobs for "Apply to top N": best matches not already with Plato

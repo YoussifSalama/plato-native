@@ -184,6 +184,7 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
   }
   const [queued, setQueued] = useState<number | null>(null)
   const [unsupported, setUnsupported] = useState(0) // jobs on sites the extension cannot apply on
+  const [closed, setClosed] = useState(0) // postings taken down since Plato found them
   const [code, setCode] = useState<PairingCode | null>(null)
   const [left, setLeft] = useState(0)
   const [connected, setConnected] = useState(false)
@@ -231,7 +232,9 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
         if (!alive) return
         const sent = b?.rejected.filter((x) => x.reason === "applied").map((x) => x.job_id) ?? []
         setSentBefore(sent)
-        setJobIds((r.jobIds ?? []).filter((id) => !sent.includes(id)))
+        const gone = b?.rejected.filter((x) => x.reason === "closed").map((x) => x.job_id) ?? []
+        setClosed(gone.length)
+        setJobIds((r.jobIds ?? []).filter((id) => !sent.includes(id) && !gone.includes(id)))
         const already = b?.rejected.filter((x) => x.reason === "duplicate").length ?? 0
         setQueued((b?.items.length ?? 0) + already)
         setUnsupported(b ? b.rejected.filter((x) => x.reason === "no_provider" || x.reason === "provider_blocked").length : 0)
@@ -387,6 +390,7 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
                   ) : sentBefore.length ? null : (
                     <p className="text-text-secondary">None of these jobs can be applied by the extension.</p>
                   )}
+                  {closed > 0 && <p className="text-sm text-text-secondary">{closed} job{closed === 1 ? " was" : "s were"} taken down by the company since Plato found {closed === 1 ? "it" : "them"}, so Plato skipped {closed === 1 ? "it" : "them"} and removed {closed === 1 ? "it" : "them"} from your results.</p>}
                   {unsupported > 0 && <p className="text-sm text-warning">{unsupported} job{unsupported === 1 ? " is" : "s are"} on a site the extension can&apos;t apply on yet (for example listings from Himalayas or Remotive without a company apply form). Apply on the posting itself.</p>}
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" onClick={() => (setConnected(false), void newCode())}>Link another browser</Button>

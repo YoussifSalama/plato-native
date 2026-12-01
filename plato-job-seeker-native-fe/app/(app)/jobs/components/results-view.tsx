@@ -263,7 +263,7 @@ function JobItem({ match, selected, highlight, position, cards, onToggle, onSave
     )
 
   return (
-    <motion.li id={`job-row-${position}`} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: match.hidden ? 0.55 : 1, y: 0 }} exit={{ opacity: 0, height: 0 }} className={cn("-mx-4 flex items-center gap-3.5 border-b border-divider px-4 py-3.5 transition-colors duration-200 last:border-b-0 hover:bg-primary-tint", highlight && "bg-primary-tint ring-2 ring-primary/40", selected && "bg-primary-tint")}>
+    <motion.li id={`job-row-${position}`} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: match.hidden ? 0.55 : 1, y: 0 }} exit={{ opacity: 0, height: 0 }} className={cn("-mx-4 flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-divider px-4 py-3.5 transition-colors duration-200 last:border-b-0 hover:bg-primary-tint sm:flex-nowrap", highlight && "bg-primary-tint ring-2 ring-primary/40", selected && "bg-primary-tint")}>
       {check}
       <CompanyAvatar name={job.company} domain={job.company_domain} logo={job.company_logo} size={40} />
       <div className="min-w-0 flex-1">
@@ -274,10 +274,13 @@ function JobItem({ match, selected, highlight, position, cards, onToggle, onSave
         <p className="mt-0.5 truncate text-[13px] text-text-secondary">{facts}</p>
         {extra}
       </div>
-      <span className="hidden flex-col items-end gap-0.5 sm:flex" title={match.match_label}>
-        {percent}
-      </span>
-      {actions}
+      {/* Phones: match and actions on their own line under the job, so the title keeps the width. */}
+      <div className="flex w-full items-center justify-between pl-[72px] sm:contents">
+        <span className="flex flex-col items-end gap-0.5" title={match.match_label}>
+          {percent}
+        </span>
+        {actions}
+      </div>
     </motion.li>
   )
 }
@@ -502,6 +505,7 @@ function ResultsView({ run, threadId, tab, q: typed, command, onState, tabs }: {
   }
 
   const pages = Math.max(1, Math.ceil(stats.total / PAGE_SIZE))
+  const titles = facets?.titles ?? []
   const selectedIds = [...selected.keys()]
   const selectedList = [...selected.values()]
   const from = stats.total ? page * PAGE_SIZE + 1 : 0
@@ -516,7 +520,7 @@ function ResultsView({ run, threadId, tab, q: typed, command, onState, tabs }: {
       {/* 1. What this is and the one thing to do with it. */}
       <motion.div data-tour="results-summary" variants={fadeUpItem} className={cn(CARD, "flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4")}>
         <StatIcon icon={Sparkles} accent="azure" className="size-10 rounded-xl [&_svg]:size-5" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[220px] flex-1">
           <p className="flex items-center gap-1.5 font-bold text-foreground">
             {heroTitle}
             <InfoTip text={`${run ? `Plato read ${run.fetched.toLocaleString()} postings for this search` : "Jobs from all your searches"} and kept the ones that fit your profile. The % on each job is how well its title and description match your roles, skills and experience. Listings link to the original posting; Plato is not the employer.`} label="How these were picked" />
@@ -608,37 +612,53 @@ function ResultsView({ run, threadId, tab, q: typed, command, onState, tabs }: {
         )}
       </motion.div>
 
-      {/* 4. The jobs. */}
-      <motion.div data-tour="results-list" variants={fadeUpItem} className="flex flex-col gap-2">
-        <p className="px-1 text-[13px] text-text-tertiary">
-          {loading && !data ? "Loading…" : `${stats.total} job${stats.total === 1 ? "" : "s"}`}
-          {hiddenElsewhere > 0 && (
-            <>
-              {` · ${hiddenElsewhere} hidden: they don't take applicants from ${filters.acceptsCountry}. `}
-              <button type="button" onClick={() => setFilter("acceptsCountry", undefined)} className="font-semibold text-primary hover:underline">
-                Show them
-              </button>
-            </>
-          )}
-        </p>
-        {loading && !data ? (
-          <div aria-busy="true" className={cn(cards ? "grid gap-3 sm:grid-cols-2 2xl:grid-cols-3" : cn(CARD, "flex flex-col px-4"))}>
-            {Array.from({ length: cards ? 6 : 5 }, (_, i) => (
-              <Skeleton key={i} className={cards ? "h-40 rounded-2xl" : "my-3 h-12 rounded-lg"} />
-            ))}
-          </div>
-        ) : data?.items.length ? (
-          <ul className={cn("transition-opacity", loading && "opacity-60", cards ? "grid gap-3 sm:grid-cols-2 2xl:grid-cols-3" : cn(CARD, "px-4"))}>
-            <AnimatePresence initial={false}>
-              {data.items.map((m, i) => (
-                <JobItem key={m.id} match={m} cards={cards} position={i + 1} highlight={focusPos === i + 1} selected={selected.has(m.job.id)} onToggle={() => toggleSelected(m)} onSave={() => toggleSaved(m)} onHide={() => toggleHidden(m)} />
-              ))}
-            </AnimatePresence>
-          </ul>
-        ) : (
-          <EmptyState icon={Inbox} title={TAB_EMPTY[tab]} className={cn(CARD, "py-10")} />
+      {/* 4. The jobs. With several titles searched, one bold button per title on the left, each holding only
+          the jobs that title found (owner, 30 Nov); All jobs keeps everything. */}
+      <div className={cn(titles.length > 1 && "lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start lg:gap-4")}>
+        {titles.length > 1 && (
+          <nav aria-label="Job titles" className="scroll-thin mb-3 flex gap-2 overflow-x-auto pb-1 lg:sticky lg:top-20 lg:mb-0 lg:flex-col lg:overflow-visible lg:pb-0">
+            {[{ value: undefined, label: "All jobs", count: facets?.total }, ...titles.map((t) => ({ value: t.value, label: t.value, count: t.count }))].map((t) => {
+              const on = filters.title === t.value
+              return (
+                <button key={t.label} type="button" data-ai="results.title" aria-pressed={on} onClick={() => setFilter("title", t.value)} className={cn("flex shrink-0 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left text-[15px] font-bold transition-colors duration-200", on ? "border-primary bg-primary text-primary-foreground" : "bg-card text-foreground hover:border-primary-line hover:text-primary")}>
+                  <span className="truncate">{t.label}</span>
+                  {t.count !== undefined && <span className={cn("text-[13px] font-semibold tabular-nums", on ? "text-primary-foreground/80" : "text-text-tertiary")}>{t.count}</span>}
+                </button>
+              )
+            })}
+          </nav>
         )}
-      </motion.div>
+        <motion.div data-tour="results-list" variants={fadeUpItem} className="flex flex-col gap-2">
+          <p className="px-1 text-[13px] text-text-tertiary">
+            {loading && !data ? "Loading…" : `${stats.total} job${stats.total === 1 ? "" : "s"}`}
+            {hiddenElsewhere > 0 && (
+              <>
+                {` · ${hiddenElsewhere} hidden: they don't take applicants from ${filters.acceptsCountry}. `}
+                <button type="button" onClick={() => setFilter("acceptsCountry", undefined)} className="font-semibold text-primary hover:underline">
+                  Show them
+                </button>
+              </>
+            )}
+          </p>
+          {loading && !data ? (
+            <div aria-busy="true" className={cn(cards ? "grid gap-3 sm:grid-cols-2 2xl:grid-cols-3" : cn(CARD, "flex flex-col px-4"))}>
+              {Array.from({ length: cards ? 6 : 5 }, (_, i) => (
+                <Skeleton key={i} className={cards ? "h-40 rounded-2xl" : "my-3 h-12 rounded-lg"} />
+              ))}
+            </div>
+          ) : data?.items.length ? (
+            <ul className={cn("transition-opacity", loading && "opacity-60", cards ? "grid gap-3 sm:grid-cols-2 2xl:grid-cols-3" : cn(CARD, "px-4"))}>
+              <AnimatePresence initial={false}>
+                {data.items.map((m, i) => (
+                  <JobItem key={m.id} match={m} cards={cards} position={i + 1} highlight={focusPos === i + 1} selected={selected.has(m.job.id)} onToggle={() => toggleSelected(m)} onSave={() => toggleSaved(m)} onHide={() => toggleHidden(m)} />
+                ))}
+              </AnimatePresence>
+            </ul>
+          ) : (
+            <EmptyState icon={Inbox} title={TAB_EMPTY[tab]} className={cn(CARD, "py-10")} />
+          )}
+        </motion.div>
+      </div>
 
       {/* What is ticked, always in reach while scrolling the list. */}
       <AnimatePresence>

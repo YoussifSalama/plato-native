@@ -129,6 +129,7 @@ const matchesQuerySchema = z.object({
     .optional(),
   sort: z.enum(['best', 'newest', 'salary', 'company']).optional(),
   q: z.string().optional(),
+  title: z.string().trim().min(1).max(120).optional(),
   remoteType: z.enum(JobRemoteType).optional(),
   jobType: z
     .enum(['full', 'part', 'contract', 'intern', 'temporary'])

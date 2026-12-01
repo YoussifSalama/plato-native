@@ -3,6 +3,13 @@ import { ExtensionBatchService, HISTORY_CAP, withHistory } from './batch.service
 import { limiter } from './extension-auth.guard';
 import { PROVIDER_POLICY } from './provider-policy';
 import { fakePrisma } from './testing/fake-prisma';
+import { probeListing } from '../discovery/job-freshness.service';
+
+// No network in tests: every posting answers "don't know" unless a test says otherwise.
+jest.mock('../discovery/job-freshness.service', () => ({
+  ...jest.requireActual('../discovery/job-freshness.service'),
+  probeListing: jest.fn(async () => null),
+}));
 
 const A = { deviceId: 'dev-A', jobSeekerId: 'seeker1', scopes: [] };
 const B = { deviceId: 'dev-B', jobSeekerId: 'seeker1', scopes: [] };
@@ -512,4 +519,16 @@ describe('createBatch: resume choices from the web review screen', () => {
     expect(choice(a.id)).toBe('tailored');
     expect(choice(b.id)).toBe('profile');
   });
+});
+
+it('a posting the company took down never reaches the queue and leaves the index', async () => {
+  const { prisma, svc } = setup();
+  const open = await addJob(prisma, 1);
+  const gone = await addJob(prisma, 2);
+  (probeListing as jest.Mock).mockImplementation(async (url: string) => url.endsWith('/2'));
+  const r = await svc.createBatch('seeker1', [open.id, gone.id]);
+  expect(r.items.map((i: any) => i.job_id)).toEqual([open.id]);
+  expect(r.rejected).toEqual([{ job_id: gone.id, reason: 'closed' }]);
+  expect(prisma.job.rows.find((j: any) => j.id === gone.id)?.expired_at).toBeInstanceOf(Date);
+  (probeListing as jest.Mock).mockImplementation(async () => null);
 });

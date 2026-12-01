@@ -12,7 +12,7 @@ import { inCountries, countryNames } from '../countries';
 export const INDEX_FRESHNESS_DAYS = 7;
 const MAX_LOCAL = 300;
 
-const ROLE_SUFFIX =
+export const ROLE_SUFFIX =
   /\s+(developer|engineer|programmer|specialist|lead|manager|analyst|designer|architect|consultant)$/i;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

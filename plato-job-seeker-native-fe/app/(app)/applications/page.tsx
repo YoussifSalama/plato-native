@@ -26,13 +26,13 @@ import {
 } from "@/lib/jobs/api"
 import { JOBS_HOME, threadHref } from "@/lib/jobs/links"
 import { applicationHref, applicationReason, canRetry, isVerifySubmission, needsAttention, retryLabel, roughly, statusView } from "@/lib/jobs/application-status"
-import { EmptyState, MonoTile, PlatoNote, SectionHeader, StatTile, StatusPill } from "@/components/plato-ui"
+import { EmptyState, SectionHeader, StatTile } from "@/components/plato-ui"
+import { CompanyAvatar } from "@/components/company-avatar"
 import { PillTabs } from "@/components/pill-tabs"
 import { Skeleton } from "@/components/ui/skeleton"
-import { buttonVariants } from "@/components/ui/button"
 import { OUTCOME_LABEL, OUTCOME_TONE } from "@/components/outcome-picker"
-import { ApplicationReview } from "./application-review"
 import { InfoTip } from "@/components/info-tip"
+import { ExtensionApplyModal } from "@/components/extension-apply-modal"
 
 const PAGE_SIZE = 20
 const TABS = [
@@ -48,24 +48,6 @@ type TabKey = (typeof TABS)[number]["key"]
 const changed = () => window.dispatchEvent(new Event("plato:applications-changed"))
 const inLastDays =(iso: string, days: number) => Date.now() - new Date(iso).getTime() < days * 864e5
 const inLastWeek = (iso: string) => inLastDays(iso, 7)
-// The owner's tags on a "Needs you" card: what kind of help Plato is waiting for.
-const needTag = (a: JobApplication) => {
-  if (isVerifySubmission(a)) return "Please check"
-  if (a.status === "NEEDS_USER_VERIFICATION" || a.needs_input?.reason === "captcha") return "Human check"
-  const r = a.needs_input?.reason
-  if (r === "questions") return a.needs_input?.questions.some((q) => /cover letter/i.test(q.label)) ? "Cover letter" : "Question"
-  return r === "resume" ? "Skills check" : r === "ready" ? "Submit" : r === "unsupported" ? "Apply yourself" : r === "profile" ? "Your details" : "Needs you"
-}
-
-// The one sentence on a needs-you card, in the owner's words: what the form wants.
-const needLine = (a: JobApplication) => {
-  const qs = a.needs_input?.questions ?? []
-  if (qs.some((q) => /cover letter/i.test(q.label))) return "They require a cover letter. Plato wrote one."
-  if (qs.length === 1) return qs[0].label.replace(/\s*\*$/, "")
-  if (qs.length > 1) return `They ask ${qs.length} questions Plato can't answer from your profile.`
-  return applicationReason(a)
-}
-
 function ApplicationsContent() {
   const router = useRouter()
   const params = useSearchParams()
@@ -89,6 +71,8 @@ function ApplicationsContent() {
   // The detail page's "Applications" crumb comes back to this tab and filter.
   const detailHref = (id: string) => (params.toString() ? `${applicationHref(id)}?from=${encodeURIComponent(params.toString())}` : applicationHref(id))
   const [retrying, setRetrying] = useState<string | null>(null)
+  // A job the extension tried: Try again runs it through the extension again (owner, 30 Nov), not the server's worker.
+  const [again, setAgain] = useState<string | null>(null)
   // Every worker step seen this session, per application: the live timeline.
   const [timeline, setTimeline] = useState<Record<string, ApplyEvent[]>>({})
 
@@ -175,6 +159,7 @@ function ApplicationsContent() {
   const pageRows = shown.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
 
   async function retry(a: JobApplication) {
+    if (a.engine === "EXTENSION") return setAgain(a.job.id)
     setRetrying(a.id)
     try {
       await retryApplication(a.id)
@@ -205,7 +190,8 @@ function ApplicationsContent() {
 
   return (
     // Screen 09: the list on the left; "Needs you" on the right from the top of the page.
-    <div data-tour-state={apps === null ? undefined : !scoped.length ? "applications.empty" : needs.length ? "applications.needs" : "applications.list"} className={cn(PAGE, "grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_356px]")}>
+    <div data-tour-state={apps === null ? undefined : !scoped.length ? "applications.empty" : needs.length ? "applications.needs" : "applications.list"} className={cn(PAGE, "flex flex-col gap-6")}>
+      <ExtensionApplyModal open={!!again} count={again ? 1 : 0} req={{ jobIds: again ? [again] : [] }} onClose={() => (setAgain(null), void load().then(changed))} />
       <section className="flex min-w-0 flex-col gap-4 xl:self-stretch">
         <PageHeader
           crumbs={threadId ? [{ label: "Jobs", href: JOBS_HOME }, { label: "Search", href: threadHref(threadId) }] : undefined}
@@ -278,7 +264,7 @@ function ApplicationsContent() {
         <div className="z-20 -mx-1 flex flex-col gap-3 bg-background px-1 pt-2 lg:sticky lg:top-16">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SectionHeader title="All applications" icon={ListChecks} accent="amber" />
-          <PillTabs id="applications-tabs" label="Applications" dataAi="applications.tab" value={tab} onChange={(k) => setQuery({ tab: k })} tabs={TABS.filter((t) => t.key !== "needs").map((t) => ({ key: t.key, label: t.label, count: apps ? scoped.filter((a) => inTab(t.key, a)).length : undefined }))} />
+          <PillTabs id="applications-tabs" label="Applications" dataAi="applications.tab" value={tab} onChange={(k) => setQuery({ tab: k })} tabs={TABS.map((t) => ({ key: t.key, label: t.label, count: apps ? scoped.filter((a) => inTab(t.key, a)).length : undefined }))} />
         </div>
         {(threadId || (worker?.enabled && inLine > 0)) && (
           <div className="-mt-1 flex flex-wrap items-center gap-2 text-[13px] text-text-secondary">
@@ -351,7 +337,7 @@ function ApplicationsContent() {
               return (
                 <li key={a.id} ref={a.id === focus ? focusRef : undefined} className={cn("grid items-center gap-x-2.5 gap-y-1 border-b border-divider px-3.5 py-2 transition-colors duration-200 last:border-b-0 grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_136px_60px_80px_118px]", a.id === focus ? "bg-primary-tint" : "hover:bg-primary-tint/60")}>
                   <div className="flex min-w-0 items-center gap-3">
-                    <MonoTile name={a.job.company} size="sm" />
+                    <CompanyAvatar name={a.job.company} domain={a.job.company_domain} logo={a.job.company_logo} size={32} className="rounded-lg" />
                     <div className="min-w-0">
                       <Link href={detailHref(a.id)} data-ai={`applications.row:${a.id}`} title={a.job.title} className="block truncate text-[14.5px] font-semibold text-foreground transition-colors duration-200 hover:text-primary">
                         {a.job.title}
@@ -419,70 +405,6 @@ function ApplicationsContent() {
         </div>
       </section>
 
-      {/* Needs you: Plato Apply paused these until the seeker helps (screen 09). */}
-      <aside data-tour="applications-needs" className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1 pt-1">
-          <SectionHeader
-            title={
-              <span className="flex items-center gap-1.5">
-                Needs you
-                <InfoTip label="What needs you means" text="Applications Plato paused because only you can give what's missing: answers, a skills check, a human check on the site, or confirming it was sent. They wait here until you act." />
-              </span>
-            }
-            icon={Hand}
-            accent="amber"
-          />
-          <span className="pl-[42px] text-[13px] text-text-secondary">Plato Apply paused these until you help</span>
-        </div>
-        {apps === null && !error && Array.from({ length: 2 }, (_, i) => <Skeleton key={i} className="h-[132px] rounded-2xl" />)}
-        {apps !== null && needs.length === 0 && (
-          <div className="rounded-2xl border bg-card p-4 shadow-card animate-in fade-in-0 duration-300">
-            <PlatoNote variant="inline">Nothing needs you. Plato is applying on its own.</PlatoNote>
-          </div>
-        )}
-        {needs.map((a, i) => (
-          <NeedCard key={a.id} app={a} tag={needTag(a)} index={i} onDone={() => void load().then(changed)} />
-        ))}
-      </aside>
-    </div>
-  )
-}
-
-// One paused application, as in the owner's card: what it is, the one thing needed,
-// and the way to give it. The full answer form opens in place.
-// Repeated card actions use the soft primary; the page's one solid CTA is elsewhere.
-const SOFT_CTA = "w-fit border-transparent bg-primary-soft text-primary shadow-none transition-colors duration-200 hover:bg-primary hover:text-primary-foreground"
-function NeedCard({ app: a, tag, index = 0, onDone }: { app: JobApplication; tag: string; index?: number; onDone: () => void }) {
-  const [open, setOpen] = useState(false)
-  const verify = isVerifySubmission(a) || a.status === "NEEDS_USER_VERIFICATION"
-  return (
-    <div id={`need-${a.id}`} data-tour="need-card" style={{ animationDelay: `${Math.min(index, 6) * 70}ms` }} className="relative flex flex-col gap-2.5 overflow-hidden rounded-2xl border bg-card p-4 pl-5 shadow-card transition-[border-color,box-shadow] duration-200 animate-in fade-in-0 slide-in-from-bottom-2 fill-mode-both hover:border-primary-line hover:shadow-[var(--shadow-lift)]">
-      <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-warning" />
-      <div className="flex items-center gap-3">
-        <MonoTile name={a.job.company} size="sm" />
-        <div className="min-w-0 flex-1">
-          <Link href={applicationHref(a.id)} className="block truncate text-[15px] font-semibold transition-colors duration-200 hover:text-primary">
-            {a.job.title}
-          </Link>
-          <p className="truncate text-xs text-text-secondary">{a.job.company}</p>
-        </div>
-        <StatusPill tone="warning">{tag}</StatusPill>
-      </div>
-      <p className="text-sm leading-snug text-text-secondary">{needLine(a)}</p>
-      {verify ? (
-        <>
-          <a href={a.job.apply_url ?? a.job.url} target="_blank" rel="noreferrer" data-tour="need-action" className={cn(buttonVariants({ variant: "outline", size: "sm" }), SOFT_CTA)}>
-            Open in Chrome
-          </a>
-          <p className="text-xs text-text-secondary">Everything else is already filled in.</p>
-        </>
-      ) : open ? (
-        <ApplicationReview app={a} onDone={onDone} />
-      ) : (
-        <button type="button" data-ai={`applications.need:${a.id}`} data-tour="need-action" onClick={() => setOpen(true)} className={cn(buttonVariants({ variant: "outline", size: "sm" }), SOFT_CTA)}>
-          {a.needs_input?.reason === "questions" ? "Answer" : a.needs_input?.reason === "resume" ? "Check skills" : a.needs_input?.reason === "profile" ? "Add details" : "Open"}
-        </button>
-      )}
     </div>
   )
 }

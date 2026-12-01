@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { ROLE_SUFFIX } from './adapters/local-index.adapter';
 
 // The results search box: every word must appear somewhere in the job (title,
 // company, place or description), in any order and any case. "react cairo"
@@ -12,3 +13,27 @@ export function textWhere(q: string | undefined): Prisma.JobWhereInput[] {
     OR: FIELDS.map((f) => ({ [f]: { contains: w, mode: 'insensitive' } })),
   }));
 }
+
+// One searched title as the words a job title must hold, the stem the search itself uses ("Frontend Engineer" ->
+// frontend; "Data Scientist" -> data, scientist), so a title's group holds what that title found (owner, 30 Nov).
+export function titleWords(title: string): string[] {
+  const t = title.trim();
+  const stem = t.replace(ROLE_SUFFIX, '').trim() || t;
+  return stem
+    .toLowerCase()
+    .split(/[\s-]+/)
+    .filter(Boolean)
+    .slice(0, 6);
+}
+export const titleWhere = (
+  title: string | undefined,
+): Prisma.JobWhereInput[] =>
+  title
+    ? titleWords(title).map((w) => ({
+        title: { contains: w, mode: 'insensitive' },
+      }))
+    : [];
+export const titleHas = (title: string, jobTitle: string) => {
+  const j = jobTitle.toLowerCase();
+  return titleWords(title).every((w) => j.includes(w));
+};

@@ -379,6 +379,7 @@ function GlobalAssistant() {
       <PlatoDock
         key={openKey}
         defaultOpen={openKey > 0}
+        launcher={false}
         messages={[]}
         onSend={() => undefined}
         busy={busy}

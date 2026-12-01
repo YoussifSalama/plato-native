@@ -62,7 +62,8 @@ export function buildPageMap(): PageMap {
     if (!p || !t || p.closest(`${SKIP},aside,nav`) || !isVisible(p) || p.getBoundingClientRect().top > vh * 2) continue
     text += `${t} `
   }
-  return { url: location.pathname + location.search, title: document.title || undefined, headings, text: text.slice(0, 1800), elements: elements as MapElement[] }
+  // The server takes 200 chars; a ?prompt= link can carry a whole message.
+  return { url: (location.pathname + location.search).slice(0, 200), title: document.title || undefined, headings, text: text.slice(0, 1800), elements: elements as MapElement[] }
 }
 
 // A named control works even if it was not in the last map (e.g. found through describe_page).

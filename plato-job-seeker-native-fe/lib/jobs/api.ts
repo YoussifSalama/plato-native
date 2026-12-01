@@ -187,6 +187,8 @@ export type MatchFilters = {
   tab?: MatchTab
   sort?: MatchSort
   q?: string
+  // One of the search's titles: only the jobs that title found.
+  title?: string
   remoteType?: "REMOTE" | "HYBRID" | "ONSITE"
   jobType?: JobTypeKey
   source?: JobMatch["job"]["source"]
@@ -221,6 +223,8 @@ export type ApplicationOutcome = "VIEWED" | "INTERVIEW" | "OFFER" | "REJECTED"
 export type JobApplication = {
   id: string
   status: ApplicationStatus
+  // Who applies: the browser extension or the server worker (older rows: null = server).
+  engine?: "EXTENSION" | "LEGACY" | null
   error: string | null
   failure_kind: FailureKind | null
   attempts: number
@@ -378,6 +382,8 @@ export type Facets = {
   levels: { value: MatchLevel; label: string; count: number }[]
   remote: number
   salary: { hasSalary: number; atLeast: { value: number; count: number }[] }
+  // The titles the search looked for, each with how many jobs it found (newer servers).
+  titles?: { value: string; count: number }[]
   posted: { value: number; count: number }[]
   sources: { value: JobSourceName; count: number }[]
 }

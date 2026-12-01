@@ -410,3 +410,11 @@ describe('batch view: the owner design (sent count, three tabs, applying now, sh
     expect(jobs.a.batch.tab).toHaveBeenCalledWith('summary');
   });
 });
+
+it('the summary above the questions counts what the form asks, not what the AI counted', async () => {
+  const { withCount } = await import('../src/panel/batch-view');
+  expect(withCount('Seven required questions on this form can’t be answered from your CV.', 6)).toBe('Six required questions on this form can’t be answered from your CV.');
+  expect(withCount('It asks 3 questions Plato cannot answer.', 2)).toBe('It asks 2 questions Plato cannot answer.');
+  expect(withCount('Plato could not answer two questions.', 1)).toBe('Plato could not answer one question.');
+  expect(withCount('Name, email and phone are filled.', 4)).toBe('Name, email and phone are filled.');
+});

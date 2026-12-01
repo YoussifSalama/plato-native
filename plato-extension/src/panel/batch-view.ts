@@ -325,7 +325,7 @@ function row(doc: Document, r: Row, s: PanelState, a: Actions, registry: Registr
             // the questions, as a form: pills, lists and boxes by type; a stepper when there are several
             const questions = sess?.ask ?? askFallback(why);
             el.append(h(doc, 'div', { class: 'qcard ask' }, h(doc, 'p', { class: 'qt', text: questions.length > 1 ? `Plato needs ${questions.length} answers from you` : 'Plato needs one answer from you' }),
-              sess?.ask ? h(doc, 'p', { class: 'q', text: why }, h(doc, 'small', { text: 'Plato will not guess these. Your answers go into this application and are kept for the next ones.' })) : null,
+              sess?.ask ? h(doc, 'p', { class: 'q', text: withCount(why, questions.length) }, h(doc, 'small', { text: 'Plato will not guess these. Your answers go into this application and are kept for the next ones.' })) : null,
               renderAskForm(doc, item.id, questions, { busy: s.busy, onSubmit: (text, answers) => a.batch.answerJob(item, text, answers) })));
             act('Ask Plato', () => a.batch.ticket(item), 'btn ghost sm', 'chat');
             act('Open the tab', () => a.batch.watch(item), 'btn ghost sm', 'ext');
@@ -391,3 +391,16 @@ function row(doc: Document, r: Row, s: PanelState, a: Actions, registry: Registr
   return el;
 }
 export type { ApiItem };
+
+// The AI's summary counts the questions itself ("Seven required questions…") and can disagree with the form it asks
+// (6): every count of questions in it becomes the real one (owner, 1 Dec).
+const NUM = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\\d+';
+const WORD = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+export function withCount(why: string, n: number) {
+  return why.replace(new RegExp(`\\b(${NUM})(\\s+(?:required|more|open|other|remaining)?\\s*questions?\\b)`, 'gi'), (_m, num: string, rest: string) => {
+    const word = n <= 12 ? WORD[n]! : String(n);
+    const shown = /^\d/.test(num) ? String(n) : num[0] === num[0]!.toUpperCase() ? word : word.toLowerCase();
+    return `${shown}${n === 1 ? rest.replace(/questions\b/i, 'question') : rest.replace(/question\b/i, 'questions')}`;
+  });
+}
+

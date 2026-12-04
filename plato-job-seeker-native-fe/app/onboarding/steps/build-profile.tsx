@@ -186,11 +186,13 @@ function BuildProfileStep({ onContinue }: { onContinue: () => void }) {
             <PlatoMark size={30} />
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold tracking-[0.04em] text-primary uppercase">Plato read your CV</p>
-              {reading || !summary ? (
+              {reading || (!summary && !error) ? (
                 <p className="mt-1 flex items-center gap-2 text-text-secondary">
                   <Loader2 className="size-4 animate-spin" />
                   Reading your experience…
                 </p>
+              ) : !summary ? (
+                <p className="mt-1 text-text-secondary">Plato couldn&apos;t read it this time. Press Continue to try again.</p>
               ) : (
                 <p className="mt-1 text-[16px] leading-relaxed">
                   {summary.lead && <b>{summary.lead}</b>}

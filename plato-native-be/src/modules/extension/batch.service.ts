@@ -511,6 +511,8 @@ export class ExtensionBatchService {
       });
       throw new ConflictException('This job already has an application');
     }
+    // The open Applications page moves the row to "In your browser" now, not on its next poll.
+    await this.announce(item, 'CLAIMED', {});
     return dto(await this.item(p, itemId));
   }
 
@@ -605,6 +607,14 @@ export class ExtensionBatchService {
       throw new BadRequestException('VERIFY needs a reason');
 
     const prev = (item.detail ?? {}) as Detail;
+    if (
+      state === 'AWAITING_SUBMIT' &&
+      t.to === 'CANCELLED' &&
+      d.reason !== 'stopped_before_submit'
+    )
+      throw new BadRequestException(
+        'Armed: only Stop before Submit was pressed may cancel it',
+      );
     const at = new Date().toISOString();
     const next: Detail = {
       ...prev,

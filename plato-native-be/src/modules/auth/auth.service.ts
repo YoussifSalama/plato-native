@@ -43,9 +43,15 @@ function toSafeUser(user: User) {
   const {
     password_hash: _password_hash,
     sessions_valid_after: _sessions_valid_after,
+    avatar_key: _avatar_key,
     ...safeUser
   } = user;
-  return { ...safeUser, email_verified: !!user.email_verified_at };
+  return {
+    ...safeUser,
+    email_verified: !!user.email_verified_at,
+    has_photo: !!user.avatar_key,
+    language: user.language ?? 'en',
+  };
 }
 
 // The forms a number was stored in before normalizePhone: without the "+", or with "00".

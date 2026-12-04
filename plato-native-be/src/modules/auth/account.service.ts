@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { AuthTokenKind } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { actionEmail } from '../mail/action-email';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -20,6 +20,7 @@ import {
   STORAGE_PREFIXES,
 } from '../user/account-data';
 import { forgetSessions } from './jwt-auth.guard';
+import { imageType } from './image-type';
 
 const RESET_TTL_MS = 60 * 60_000;
 const CHANGE_EMAIL_TTL_MS = 86_400_000;
@@ -157,6 +158,7 @@ export class AccountService {
     );
     await this.endSessions(userId, {
       password_hash: await bcrypt.hash(password, SALT_ROUNDS),
+      password_changed_at: new Date(),
       // Opening a link sent to the address proves it, too.
       email_verified_at: new Date(),
     });
@@ -175,8 +177,57 @@ export class AccountService {
     await this.checkPassword(userId, current);
     await this.endSessions(userId, {
       password_hash: await bcrypt.hash(next, SALT_ROUNDS),
+      password_changed_at: new Date(),
     });
     return { ok: true };
+  }
+
+  /** Settings → Account: a new profile photo replaces the old one (deleted from storage after). */
+  async setPhoto(userId: string, data: Buffer) {
+    const type = imageType(data);
+    if (!type)
+      throw new BadRequestException('Upload a JPG, PNG or WebP image.');
+    const before = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { avatar_key: true },
+    });
+    const key = await this.storage.putBuffer(
+      `avatars/${userId}/${randomUUID()}.${type.ext}`,
+      data,
+      type.mime,
+    );
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { avatar_key: key },
+    });
+    if (before.avatar_key)
+      await this.storage.delete(before.avatar_key).catch(() => undefined); // an orphan file, never a broken photo
+    return { ok: true };
+  }
+
+  async removePhoto(userId: string) {
+    const { avatar_key } = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { avatar_key: true },
+    });
+    if (!avatar_key) return { ok: true };
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { avatar_key: null },
+    });
+    await this.storage.delete(avatar_key).catch(() => undefined);
+    return { ok: true };
+  }
+
+  /** The photo's bytes and type, or null when there is none. */
+  async photo(userId: string) {
+    const { avatar_key } = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { avatar_key: true },
+    });
+    if (!avatar_key) return null;
+    const data = await this.storage.getObjectBuffer(avatar_key);
+    return { data, mime: imageType(data)?.mime ?? 'application/octet-stream' };
   }
 
   /** "Sign out everywhere": every session, this one included, and every linked browser. */
@@ -287,6 +338,11 @@ export class AccountService {
           })
         ).map((d) => d.storage_key)
       : [];
+    const { avatar_key } = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { avatar_key: true },
+    });
+    if (avatar_key) keys.push(avatar_key);
     try {
       // A CV brought from the guest search keeps its guests/ key; the rest sit under the seeker's folders.
       for (const key of keys) await this.storage.delete(key);

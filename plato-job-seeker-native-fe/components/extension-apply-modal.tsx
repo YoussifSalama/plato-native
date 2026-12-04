@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { FormSelect } from "@/app/onboarding/steps/preferences"
 import { InfoTip } from "@/components/info-tip"
-import { getExtensionProgress, startPairing, type PairingCode } from "@/lib/extension/api"
+import { getExtensionProgress, getExtensionSettings, saveResumeMode, startPairing, type PairingCode, type ResumeMode } from "@/lib/extension/api"
+import { cn } from "cn"
 import { getIntake, queueForExtension, saveIntake, type IntakeItem } from "@/lib/jobs/api"
 import { createApplyBatch } from "@/lib/extension/api"
 import { askExtension } from "@/components/extension-auto-link"
@@ -21,7 +22,7 @@ import { askExtension } from "@/components/extension-auto-link"
 // Nothing is applied from the web; the extension does the applying. Not linked yet: the same 3 connect steps.
 // `resumes`: per job, chosen on the review screen (their own CV, or the approved tailored one).
 // `reapply`: how many of these Plato already marked as sent; picking them again is the seeker's call.
-type Req = { top?: number; jobIds?: string[]; threadId?: string; resumes?: Record<string, "profile" | "tailored">; reapply?: number }
+type Req = { top?: number; jobIds?: string[]; threadId?: string; resumes?: Record<string, "profile" | "tailored">; resume?: ResumeMode; reapply?: number }
 type Mode = "now" | "mark"
 
 const STEPS = ["Open extension", "Enter code", "Start applying"]
@@ -44,11 +45,13 @@ export function ExtensionApplyModal({ open, count, req, onClose }: { open: boole
 // Mounted only while open, so every opening starts from fresh state.
 function Content({ count, req, onClose }: { count: number; req: Req; onClose: () => void }) {
   const [mode, setMode] = useState<Mode | null>(null)
+  const [resume, setResume] = useState<ResumeMode | null>(null)
   const [prefsDone, setPrefsDone] = useState(prefsSeen)
   const prefsFinished = useCallback(() => (markPrefsSeen(), setPrefsDone(true)), [])
   if (!prefsDone) return <ApplyPrefs onDone={prefsFinished} onClose={onClose} />
-  if (!mode) return <Choose count={count} reapply={req.reapply ?? 0} onPick={setMode} onClose={onClose} />
-  return <Connect count={count} req={req} mode={mode} onClose={onClose} />
+  // Resumes chosen per job already (Tailor & apply review): no question here.
+  if (!mode) return <Choose count={count} reapply={req.reapply ?? 0} askResume={!req.resumes} onPick={(m, r) => (setResume(r), setMode(m))} onClose={onClose} />
+  return <Connect count={count} req={resume ? { ...req, resume } : req} mode={mode} onClose={onClose} />
 }
 
 // "Apply preferences" (owner, 2026-11-21): the first Apply asks, once and optionally, the answers forms keep asking
@@ -135,8 +138,23 @@ function ApplyPrefs({ onDone, onClose }: { onDone: () => void; onClose: () => vo
   )
 }
 
-function Choose({ count, reapply, onPick, onClose }: { count: number; reapply: number; onPick: (m: Mode) => void; onClose: () => void }) {
+function Choose({ count, reapply, askResume, onPick, onClose }: { count: number; reapply: number; askResume: boolean; onPick: (m: Mode, r: ResumeMode | null) => void; onClose: () => void }) {
   const jobs = `${count} job${count === 1 ? "" : "s"}`
+  // Asked on every Apply from the site (owner, 4 Dec), the last answer preselected, like the extension's own sheet.
+  const [resume, setResume] = useState<ResumeMode>("profile")
+  useEffect(() => {
+    if (askResume) getExtensionSettings().then((s) => s.resumeMode && setResume(s.resumeMode)).catch(() => undefined)
+  }, [askResume])
+  const pick = (m: Mode) => {
+    if (askResume) void saveResumeMode(resume).catch(() => undefined) // the extension's default from now on; the batch carries it anyway
+    onPick(m, askResume ? resume : null)
+  }
+  const option = (value: ResumeMode, title: string, body: string) => (
+    <button type="button" role="radio" aria-checked={resume === value} onClick={() => setResume(value)} className={cn("flex flex-1 flex-col items-start gap-0.5 rounded-xl border p-3.5 text-left transition-colors duration-200", resume === value ? "border-primary bg-primary-tint ring-1 ring-primary" : "bg-card hover:border-primary-line")}>
+      <span className="font-semibold text-foreground">{title}</span>
+      <span className="text-[13px] text-text-secondary">{body}</span>
+    </button>
+  )
   return (
     <div className="flex flex-col gap-5 p-7">
       <div className="flex items-start justify-between gap-4">
@@ -154,9 +172,18 @@ function Choose({ count, reapply, onPick, onClose }: { count: number; reapply: n
           {reapply === 1 ? "1 of these jobs is" : `${reapply} of these jobs are`} already marked as applied. Plato sends a new application if you go on: check the site or your email first if you are not sure.
         </p>
       )}
+      {askResume && (
+        <div className="flex flex-col gap-2">
+          <span className="text-sm font-semibold text-foreground">Resume to send</span>
+          <div role="radiogroup" aria-label="Resume to send" className="flex flex-col gap-2 sm:flex-row">
+            {option("profile", "My profile resume", "The CV on your profile, as it is.")}
+            {option("tailored", "One built per job", "Plato tailors your CV to each job before applying.")}
+          </div>
+        </div>
+      )}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" size="lg" onClick={() => onPick("mark")}>Mark to apply via extension</Button>
-        <Button type="button" size="lg" onClick={() => onPick("now")}>Apply now</Button>
+        <Button type="button" variant="outline" size="lg" onClick={() => pick("mark")}>Mark to apply via extension</Button>
+        <Button type="button" size="lg" onClick={() => pick("now")}>Apply now</Button>
       </div>
     </div>
   )
@@ -172,7 +199,7 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
   const applyAgain = async () => {
     setAgainBusy(true)
     try {
-      const b = await createApplyBatch(sentBefore, req.resumes, true)
+      const b = await createApplyBatch(sentBefore, req.resumes ?? (req.resume && Object.fromEntries(sentBefore.map((id) => [id, req.resume!]))) ?? undefined, true)
       setQueued((q) => (q ?? 0) + b.items.length)
       setJobIds((ids) => [...ids, ...b.items.map((i) => i.job_id)])
       setSentBefore([])
@@ -224,11 +251,13 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
     let alive = true
     ;(async () => {
       try {
-        const { resumes, reapply, ...queueReq } = JSON.parse(reqKey) as Req
+        const { resumes: chosen, resume, reapply, ...queueReq } = JSON.parse(reqKey) as Req
         const r = await queueForExtension(queueReq)
         if (!alive) return
+        // the modal's "Resume to send" for every job (top N is known only now)
+        const resumes = chosen ?? (resume && Object.fromEntries((r.jobIds ?? []).map((id) => [id, resume])))
         // straight into the extension's queue: they show up in the panel as waiting jobs
-        const b = r.jobIds?.length ? await createApplyBatch(r.jobIds, resumes, !!reapply).catch(() => null) : null
+        const b = r.jobIds?.length ? await createApplyBatch(r.jobIds, resumes || undefined, !!reapply).catch(() => null) : null
         if (!alive) return
         const sent = b?.rejected.filter((x) => x.reason === "applied").map((x) => x.job_id) ?? []
         setSentBefore(sent)
@@ -391,7 +420,7 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
                     <p className="text-text-secondary">None of these jobs can be applied by the extension.</p>
                   )}
                   {closed > 0 && <p className="text-sm text-text-secondary">{closed} job{closed === 1 ? " was" : "s were"} taken down by the company since Plato found {closed === 1 ? "it" : "them"}, so Plato skipped {closed === 1 ? "it" : "them"} and removed {closed === 1 ? "it" : "them"} from your results.</p>}
-                  {unsupported > 0 && <p className="text-sm text-warning">{unsupported} job{unsupported === 1 ? " is" : "s are"} on a site the extension can&apos;t apply on yet (for example listings from Himalayas or Remotive without a company apply form). Apply on the posting itself.</p>}
+                  {unsupported > 0 && <p className="text-sm text-warning">{unsupported} job{unsupported === 1 ? " has" : "s have"} no web page Plato can open to apply on. Apply on the posting itself.</p>}
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" onClick={() => (setConnected(false), void newCode())}>Link another browser</Button>
                     <Button type="button" variant="ghost" onClick={() => router.push("/extension")}>Manage linked browsers</Button>

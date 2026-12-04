@@ -8,7 +8,8 @@ import { Briefcase, Building2, Coins, Home, LogOut, PanelLeftClose, PanelLeftOpe
 import { cn } from "cn"
 import { AxiosError } from "axios"
 import { toLogin } from "@/lib/api-client"
-import { getMe, logout, type AuthUser } from "@/lib/auth/api"
+import { getMe, logout, USER_CHANGED_EVENT, type AuthUser } from "@/lib/auth/api"
+import { UserAvatar } from "@/components/user-avatar"
 import { getApplyReadiness, getDiscoveryStats } from "@/lib/jobs/api"
 import { getExtensionProgress } from "@/lib/extension/api"
 import { getInsights } from "@/lib/insights/api"
@@ -68,14 +69,6 @@ function RailTip({ label }: { label: string }) {
 
 const isActive = (href: string, path: string) => (href === "/" ? path === "/" : path.startsWith(href) || (href === "/following" && path.startsWith("/insights")))
 
-function initials(fullName: string) {
-  return fullName
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 1) // one letter, as in the owner's top bar
-    .map((p) => p[0]?.toUpperCase())
-    .join("")
-}
 // The command bar opens the native Plato chat on this page. Pages with their own
 // assistant (a search thread) do not take "plato:ask", so the palette opens instead.
 export function openPlato(text = "") {
@@ -134,6 +127,9 @@ function Frame({ children }: { children: ReactNode }) {
     getMe()
       .then(setUser)
       .catch((e) => e instanceof AxiosError && e.response?.status === 401 && toLogin())
+    const changed = (e: Event) => setUser((e as CustomEvent<AuthUser>).detail)
+    window.addEventListener(USER_CHANGED_EVENT, changed)
+    return () => window.removeEventListener(USER_CHANGED_EVENT, changed)
   }, [])
 
   // Collapsed = icon rail. Remembered per browser (a personal layout choice, not account data).
@@ -240,7 +236,7 @@ function Frame({ children }: { children: ReactNode }) {
                 {tokens && (
                   <>
                     <span className="flex items-center justify-between text-xs text-text-secondary">
-                      Tokens <b className="text-foreground tabular-nums">{formatTokens(tokens.balance)}{tokens.monthly ? ` / ${formatTokens(tokens.monthly)}` : ""}</b>
+                      Tokens <b className="text-foreground tabular-nums">{formatTokens(tokens.balance)}{tokens.monthly && tokens.balance <= tokens.monthly ? ` / ${formatTokens(tokens.monthly)}` : ""}</b>
                     </span>
                     <Meter pct={tokens.monthly ? Math.min(100, (tokens.balance / tokens.monthly) * 100) : 100} />
                   </>
@@ -368,7 +364,7 @@ function AccountMenu({ user }: { user: AuthUser | null }) {
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Your account" title={user ? user.full_name : "Your account"} className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-sm font-semibold text-white ring-2 ring-background transition-shadow hover:ring-primary-line">
-        {user ? initials(user.full_name) : <User className="size-4" />}
+        {user ? <UserAvatar user={user} className="size-full text-sm" /> : <User className="size-4" />}
       </button>
       {open && (
         <div role="menu" className="absolute top-full right-0 z-50 mt-2 flex w-60 flex-col gap-0.5 rounded-xl border bg-card p-1.5 shadow-float animate-in fade-in-0 zoom-in-95 duration-150">

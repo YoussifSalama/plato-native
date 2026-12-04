@@ -534,6 +534,8 @@ const journalOf = async (itemId: string) => {
 
 // Jobs the seeker explicitly asked Plato to submit (chat "submit", or the button): overrides the run setting for that job.
 const submitOverride = new Set<string>();
+// Per job: did Plato press Submit in its run (executor.submitPressed). Stop reads it to cancel an armed job that was never sent.
+const pressedBy = new Map<string, () => boolean>();
 // What the seeker said about a job ("apply anyway", a salary, the answer to Plato's question): sent with its next decision, never asked again.
 const notes = new Map<string, string[]>();
 const note = (itemId: string, text: string) => {
@@ -988,6 +990,7 @@ async function runV3Item(item: ApiItem) {
         return r.password;
       },
     });
+    pressedBy.set(item.id, executor.submitPressed);
     const next = v3Next.get(item.id);
     v3Next.delete(item.id);
     const answers = v3Answers.get(item.id);
@@ -1260,8 +1263,12 @@ async function stopBatch() {
   let failed = 0;
   for (const r of state.rows) {
     const s = orch.session(r.itemId);
-    if (!s || s.item.state === 'AWAITING_SUBMIT') continue; // armed: no way back; the person settles it
-    if (!(await cancelSession(s, 'Stopped before Submit. Nothing was sent.'))) failed++;
+    if (!s) continue;
+    // Armed (review mode arms before the review list): cancel only when Plato never pressed Submit and the filled form
+    // is still on the page. Pressed, sent, or unknown (panel restarted): the person settles it.
+    const armed = s.item.state === 'AWAITING_SUBMIT';
+    if (armed && (pressedBy.get(r.itemId)?.() !== false || (await probeFor(s.item)).kind !== 'form-present')) continue;
+    if (!(await cancelSession(s, 'Stopped before Submit. Nothing was sent.', armed ? 'stopped_before_submit' : undefined))) failed++;
   }
   if (failed) toast(`${failed} job${failed === 1 ? '' : 's'} could not be cancelled on the server; the tab was closed. Refresh to see the truth.`, 'err');
   // A job another browser is working on can't be stopped from here; it leaves this batch so the batch can end.
@@ -1271,11 +1278,11 @@ async function stopBatch() {
 // Cancel one open job: the server records CANCELLED, the tab closes so nothing keeps running on it. A cancel the
 // server refuses (the loop moved the item meanwhile) still closes the tab and drops the session; the next refresh
 // shows what the server has. Returns whether the server accepted it.
-async function cancelSession(s: Session, why: string) {
+async function cancelSession(s: Session, why: string, reason?: string) {
   const tabId = s.tabId;
   let ok = true;
   try {
-    await orch.cancel(s);
+    await orch.cancel(s, reason);
   } catch (e) {
     ok = false;
     log('warn', `Cancel refused by the server: ${e instanceof Error ? e.message : String(e)}`);

@@ -195,8 +195,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
       await send(s, 'FAILED', { failure_kind: 'not_submitted' });
       forget(s.item.id);
     },
-    async cancel(s: Session) {
-      await send(s, 'CANCELLED');
+    async cancel(s: Session, reason?: string) {
+      await send(s, 'CANCELLED', reason ? { reason } : undefined);
       forget(s.item.id);
     },
 
@@ -248,6 +248,8 @@ export function createOrchestrator(d: OrchestratorDeps) {
     /** Pre-armed items we don't hold anymore: give the job back. */
     async release(item: ApiItem) {
       if (!item.attempt_id) throw new OrchestratorError('bad_state', 'Nothing to release');
+      // armed: only Stop, with the run's own proof that Submit was never pressed, may cancel it (cancel + stopped_before_submit)
+      if (item.state === 'AWAITING_SUBMIT') throw new OrchestratorError('bad_state', 'Armed: the person settles it');
       const s: Session = { item, attemptId: item.attempt_id, seq: item.seq, adapter: undefined as unknown as ProviderAdapter };
       await send(s, 'CANCELLED');
       forget(item.id);

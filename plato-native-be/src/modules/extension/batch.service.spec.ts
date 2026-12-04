@@ -297,12 +297,23 @@ describe('transitions', () => {
     expect(app(prisma)).toMatchObject({ status: 'FAILED', failure_kind: 'blocked_by_site', error: 'CAPTCHA wall' });
   });
 
-  it('once armed, nothing can cancel, fail or skip it', async () => {
+  it('once armed, nothing can fail or skip it, and only Stop before Submit can cancel it', async () => {
     const { prisma, svc } = setup();
     const c = await svc.claim(A, (await item(prisma, svc)).id);
     await drive(svc, A, c, armed);
-    for (const to of ['CANCELLED', 'FAILED', 'SKIPPED', 'REVIEW', 'FILLING'])
+    for (const to of ['FAILED', 'SKIPPED', 'REVIEW', 'FILLING'])
       await expect(svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 5, to } as any)).rejects.toThrow('Cannot move');
+    await expect(svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 5, to: 'CANCELLED' })).rejects.toThrow('only Stop before Submit');
+  });
+
+  it('Stop on an armed job never pressed: cancelled, the application row released, the job can be applied to again', async () => {
+    const { prisma, svc } = setup();
+    const c = await svc.claim(A, (await item(prisma, svc)).id);
+    await drive(svc, A, c, armed);
+    await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 5, to: 'CANCELLED', detail: { reason: 'stopped_before_submit' } });
+    expect(app(prisma)).toBeUndefined(); // created by this attempt -> deleted, so it no longer shows "In your browser"
+    const again = await svc.createBatch('seeker1', [jobId(1)]);
+    expect(again.items).toHaveLength(1);
   });
 });
 

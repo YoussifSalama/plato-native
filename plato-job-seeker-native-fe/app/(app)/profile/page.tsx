@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, useEffect, useState, type ReactNode } from "react"
+import { Suspense, useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ArrowRight, Compass, FileText, Loader2, MessageSquareText, RefreshCw, Upload, UserPen } from "lucide-react"
@@ -14,11 +14,10 @@ import { fadeUpItem, staggerContainer } from "@/lib/motion-variants"
 import { useProfileStrength } from "@/components/app-shell"
 import { getMe, type AuthUser } from "@/lib/auth/api"
 import { getCareerResume, getResumeScore, listCareerResumes, type ResumeScore } from "@/lib/career/api"
-import { getSkillGap, type SkillGap } from "@/lib/skills/api"
-import { analyzeProfile, getDocumentsStatus, getProfile, listDocuments } from "@/lib/documents/api"
+import { analyzeProfile, deleteDocument, getDocumentsStatus, getProfile, listDocuments } from "@/lib/documents/api"
 import type { JobSeekerDocument, JobSeekerProfile } from "@/lib/documents/schema"
 import { getExtensionProgress } from "@/lib/extension/api"
-import { getApplyReadiness, getIntake, type ApplyReadiness, type IntakeItem } from "@/lib/jobs/api"
+import { getIntake, type IntakeItem } from "@/lib/jobs/api"
 import { getPreferences } from "@/lib/preferences/api"
 import type { Preferences } from "@/lib/preferences/schema"
 import { formatPreferenceSummary } from "@/lib/preference-format"
@@ -49,12 +48,11 @@ const initials = (s: string) =>
     .map((p) => p[0]?.toUpperCase())
     .join("")
 // Repeated row actions: the soft primary. The one main action per view stays solid.
+const QUIET = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-text-secondary transition-colors duration-200 hover:bg-danger-soft hover:text-destructive disabled:opacity-50"
 const SOFT = "inline-flex items-center gap-1.5 rounded-lg bg-primary-soft px-3 py-1.5 text-[13px] font-semibold text-primary transition-colors duration-200 hover:bg-primary hover:text-primary-foreground"
 // Where each fix lives: the card on this page, Settings, or the preferences form (back here after).
-const EDIT_LOCATION = "/profile?tab=experience&edit=location"
 const EDIT_LINKS = "/profile?tab=experience&edit=links"
 const editPrefs = (tab: Tab) => `/onboarding?step=2&return=${encodeURIComponent(`/profile?tab=${tab}`)}`
-const FIX: Record<string, string> = { resume: "/profile?tab=documents", phone: "/settings", location: EDIT_LOCATION }
 
 function ProfileContent() {
   const router = useRouter()
@@ -63,13 +61,8 @@ function ProfileContent() {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [profile, setProfile] = useState<JobSeekerProfile | null | undefined>(undefined)
   const [prefs, setPrefs] = useState<Preferences | null>(null)
-  const [readiness, setReadiness] = useState<ApplyReadiness | null>(null)
   const [linked, setLinked] = useState<boolean | null>(null)
   const strength = useProfileStrength()
-  const [score, setScore] = useState<ResumeScore | null>(null)
-  const [gaps, setGaps] = useState<SkillGap[] | null>(null)
-  const [hasPortfolio, setHasPortfolio] = useState(false)
-  const [checked, setChecked] = useState(false)
   // Documents added or replaced since Plato last read the profile (the server decides).
   const [stale, setStale] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -95,17 +88,10 @@ function ProfileContent() {
 
   useEffect(() => {
     getMe().then(setUser).catch(() => undefined)
-    getResumeScore().then(setScore).catch(() => undefined)
-    getSkillGap()
-      .then((g) => setGaps(g.skills))
-      .catch(() => setGaps([]))
-    listDocuments()
-      .then((d) => setHasPortfolio(d.some((x) => x.type === "PORTFOLIO" || /portfolio/i.test(x.name ?? ""))))
-      .catch(() => undefined)
     getProfile()
       .then(setProfile)
       .catch(() => setProfile(null))
-    void Promise.allSettled([getPreferences().then(setPrefs), getApplyReadiness().then(setReadiness)]).then(() => setChecked(true))
+    getPreferences().then(setPrefs).catch(() => undefined)
     getExtensionProgress()
       .then((p) => setLinked(p.linked))
       .catch(() => setLinked(null))
@@ -123,34 +109,6 @@ function ProfileContent() {
     ["Portfolio", prefs?.portfolio_url],
   ].filter(([, u]) => u) as [string, string][]
 
-  // What would get more interviews, from the server's own readiness check.
-  // Plato suggests (screen 12): specific, from the seeker's own data. Bullets without a
-  // number (quoted), a skill their matches keep asking for, the portfolio link, then
-  // anything the apply check still misses.
-  const career = (prompt: string) => `/career?prompt=${encodeURIComponent(prompt)}`
-  const weak = score?.bulletsWithoutNumbers
-  const quote = (t: string) => {
-    const w = t.replace(/[.;]$/, "").split(/\s+/)
-    return w.length > 6 ? `${w.slice(0, 6).join(" ")}…` : w.join(" ")
-  }
-  const gap = gaps?.[0]
-  const suggestions: { title: string; body: ReactNode; action: ReactNode }[] = [
-    ...(weak?.count
-      ? [{ title: `Add numbers to ${weak.count} bullet${weak.count === 1 ? "" : "s"}`, body: weak.examples[0] ? <>&ldquo;{quote(weak.examples[0])}&rdquo; becomes stronger with how many sites, users or how much time saved.</> : "A number (sites, users, time saved) makes a bullet stronger.", action: <Link href={career(`Help me add numbers to my resume bullets that have none, one at a time. Start with these:\n${weak.examples.map((b) => `- ${b}`).join("\n")}`)}>Fix with Plato</Link> }]
-      : []),
-    ...(gap
-      ? [{ title: `Add “${gap.skill}” to your resume`, body: `It appears in ${gap.missingIn} of your matches. Only if you have done it.`, action: <Link href={career(`I have experience with ${gap.skill}. Help me show it on my resume`)}>Preview change</Link> }]
-      : []),
-    ...(prefs && !prefs.portfolio_url ? [{ title: "Add your portfolio link", body: hasPortfolio ? "You uploaded a portfolio file. A link lets Plato paste it into forms that only accept URLs." : "A link lets Plato paste it into forms that only accept URLs.", action: <Link href={EDIT_LINKS}>Add link</Link> }] : []),
-    ...(readiness?.missing ?? []).map((m) => ({ title: `Add ${m.label.toLowerCase()}`, body: m.why, action: <Link href={FIX[m.key] ?? editPrefs("answers")}>Add it</Link> })),
-    // A link question opens the Links form (preferences has no link fields); the portfolio one is already asked above.
-    ...(readiness?.recommended ?? [])
-      .filter((r) => r.key !== "portfolio_url")
-      .slice(0, 2)
-      .map((r) => ({ title: r.question, body: "Answer once, never again: Plato puts it on every form that asks.", action: <Link href={r.key.endsWith("_url") ? EDIT_LINKS : editPrefs("answers")}>{r.key.endsWith("_url") ? "Add link" : "Answer"}</Link> })),
-  ].slice(0, 3)
-  // Wait for the checks that feed the suggestions before counting them.
-  const suggesting = checked && gaps !== null
 
   return (
     <div className={PAGE}>
@@ -229,7 +187,7 @@ function ProfileContent() {
         </div>
       </section>
 
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 items-start gap-6">
         <section data-tour-state={`profile.${tab}`} className="flex min-w-0 flex-col gap-4">
           {/* On a phone the strip scrolls sideways; the fading edge says there is more. */}
           <PillTabs id="profile-tabs" tabs={TABS} value={tab} onChange={(k) => router.replace(k === "resumes" ? "/profile" : `/profile?tab=${k}`, { scroll: false })} label="Profile" dataAi="profile.tab" className="[mask-image:linear-gradient(to_right,black_80%,transparent)] md:[mask-image:none]" />
@@ -261,22 +219,6 @@ function ProfileContent() {
           {tab === "documents" && <DocumentsTab linked={linked} onChanged={refreshStatus} />}
         </section>
 
-        <aside data-tour="profile-suggests" className="flex flex-col gap-3 rounded-2xl border border-primary-line bg-primary-tint/80 p-4">
-          <PlatoNote variant="headline">
-            <span className="block text-xs font-bold tracking-[0.04em] text-primary uppercase">Plato suggests</span>
-            <b className="flex items-center gap-1.5 text-base text-foreground">
-              {!suggesting ? "Looking for changes…" : suggestions.length ? `${suggestions.length} change${suggestions.length === 1 ? "" : "s"} for more interviews` : "Nothing to change right now"}
-              <InfoTip text="Up to three changes picked from your own data: resume bullets with no number, a skill your matches keep asking for, a missing portfolio link and answers application forms need." label="How Plato picks suggestions" />
-            </b>
-          </PlatoNote>
-          {suggestions.map((s, i) => (
-            <div key={`${i}-${s.title}`} className="flex flex-col items-start gap-1.5 rounded-xl border bg-card p-3.5 shadow-card transition-[border-color,box-shadow] duration-200 animate-in fade-in-0 slide-in-from-bottom-2 fill-mode-both hover:border-primary-line" style={{ animationDelay: `${i * 70}ms` }}>
-              <b className="type-card-title">{s.title}</b>
-              <p className="text-[13.5px] leading-snug text-text-secondary">{s.body}</p>
-              <span className="mt-0.5 flex [&>*]:inline-flex [&>*]:rounded-lg [&>*]:bg-primary-soft [&>*]:px-3 [&>*]:py-1.5 [&>*]:text-[13px] [&>*]:font-semibold [&>*]:text-primary [&>*]:transition-colors [&>*]:duration-200 [&>*:hover]:bg-primary [&>*:hover]:text-primary-foreground">{s.action}</span>
-            </div>
-          ))}
-        </aside>
       </div>
     </div>
   )
@@ -301,6 +243,22 @@ function ResumesTab({ role }: { role: string | null }) {
       .catch(() => setCv(null))
   }, [])
   const [fileError, setFileError] = useState<string | null>(null)
+  // Owner, 2 Dec: people can remove their resume from here too (same delete as Documents & browser).
+  const [removing, setRemoving] = useState<"ask" | "busy" | null>(null)
+  async function removeCv() {
+    if (!cv) return
+    setRemoving("busy")
+    setFileError(null)
+    try {
+      await deleteDocument(cv.id)
+      setCv(null)
+      setScore(null)
+    } catch {
+      setFileError("Could not remove your CV. Try again.")
+    } finally {
+      setRemoving(null)
+    }
+  }
   async function open(get: () => Promise<Blob>, download?: string) {
     setFileError(null)
     let blob: Blob
@@ -344,6 +302,10 @@ function ResumesTab({ role }: { role: string | null }) {
             </button>
             <button type="button" onClick={() => void openFile(cv.id, cv.name ?? "CV").catch(() => setFileError("Could not download your CV. Try again."))} className={SOFT}>
               Download
+            </button>
+            <button type="button" data-ai="profile.remove-cv" disabled={removing === "busy"} onClick={() => setRemoving("ask")} className={QUIET}>
+              {removing === "busy" && <Loader2 className="size-3.5 animate-spin" />}
+              Remove
             </button>
           </span>
         </div>
@@ -395,6 +357,9 @@ function ResumesTab({ role }: { role: string | null }) {
           )}
         </>
       )}
+      <ConfirmDialog open={removing === "ask"} title="Remove your CV?" confirmLabel="Remove" onCancel={() => setRemoving(null)} onConfirm={() => void removeCv()}>
+        Plato stops using this CV on applications, and no older CV takes its place. Your profile stays as it is until you add a new CV.
+      </ConfirmDialog>
     </Card>
   )
 }

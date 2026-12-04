@@ -177,11 +177,6 @@ function ApplicationsContent() {
   const appliedWeek = scoped.filter((a) => a.status === "SUBMITTED" && inLastWeek(a.submitted_at ?? a.updated_at)).length
   const settled = scoped.filter((a) => ["SUBMITTED", "FAILED", "EXPIRED", "SKIPPED"].includes(a.status))
   const wentThrough = settled.length ? Math.round((settled.filter((a) => a.status === "SUBMITTED").length / settled.length) * 100) : null
-  const focusNeed = (id: string) => {
-    const el = document.getElementById(`need-${id}`)
-    el?.scrollIntoView({ behavior: "smooth", block: "center" })
-    el?.animate([{ boxShadow: "0 0 0 4px rgb(217 119 6 / 0.35)" }, { boxShadow: "0 0 0 0 transparent" }], { duration: 1200 })
-  }
   const dateOf = (a: JobApplication) => {
     if (a.status === "QUEUED") return "In queue"
     const d = new Date(a.submitted_at ?? a.updated_at)
@@ -358,9 +353,9 @@ function ApplicationsContent() {
                   </span>
                   <span className="col-span-2 flex items-center justify-end md:col-span-1">
                     {waitingOnYou ? (
-                      <button type="button" onClick={() => focusNeed(a.id)} className="text-sm font-semibold text-primary hover:underline">
+                      <Link href={detailHref(a.id)} className="text-sm font-semibold text-primary hover:underline">
                         Open
-                      </button>
+                      </Link>
                     ) : a.status === "SUBMITTED" ? (
                       <Link href={detailHref(a.id)} className="group/cta inline-flex items-center gap-1 text-sm font-semibold whitespace-nowrap text-primary transition-colors duration-200 hover:text-primary-hover">
                         See what was sent
@@ -376,7 +371,7 @@ function ApplicationsContent() {
                         Watch live
                       </button>
                     ) : canRetry(a) ? (
-                      <button type="button" data-ai={`applications.retry:${a.id}`} disabled={retrying === a.id} onClick={() => void retry(a)} title="Put it back in the queue" className="flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap text-primary hover:underline disabled:opacity-50">
+                      <button type="button" data-ai={`applications.retry:${a.id}`} disabled={retrying === a.id} onClick={() => void retry(a)} title="Put it back in the queue" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary-soft px-3 text-[13px] font-semibold whitespace-nowrap text-primary transition-colors duration-200 hover:bg-primary hover:text-primary-foreground disabled:opacity-50">
                         <RotateCcw className={cn("size-3.5", retrying === a.id && "animate-spin")} />
                         {retryLabel(a)}
                       </button>

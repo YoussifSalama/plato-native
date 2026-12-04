@@ -60,10 +60,15 @@ export const loginSchema = z.object({
 });
 
 // Settings → Account. Email has its own flow (a link to the new address).
+// language: English only until the app is translated.
 export const updateMeSchema = z
-  .object({ full_name: fullNameSchema, phone: phoneSchema })
+  .object({
+    full_name: fullNameSchema,
+    phone: phoneSchema,
+    language: z.enum(['en']),
+  })
   .partial()
-  .refine((v) => v.full_name !== undefined || v.phone !== undefined, {
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
     message: 'Nothing to change',
   });
 

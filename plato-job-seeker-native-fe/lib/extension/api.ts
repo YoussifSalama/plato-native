@@ -8,7 +8,10 @@ export const startPairing = async () => (await apiClient.post<PairingCode>("/ext
 // Job-site accounts (2026-11-21): the extension may make an applicant account on a career site. The password is made and
 // kept encrypted in that browser only; Plato stores where the account is, never the password.
 export type SiteAccount = { id: string; host: string; browser: string; device: string | null; device_linked: boolean; created_at: string }
-export const getExtensionSettings = async () => (await apiClient.get<{ createAccounts: boolean }>("/extension/settings")).data
+export type ResumeMode = "profile" | "tailored"
+export const getExtensionSettings = async () => (await apiClient.get<{ createAccounts: boolean; resumeMode: ResumeMode }>("/extension/settings")).data
+// The same saved choice as the extension's "Resume to upload" (its default for every job without its own)
+export const saveResumeMode = async (resumeMode: ResumeMode) => (await apiClient.post("/extension/settings", { resumeMode })).data
 export const setCreateAccounts = async (createAccounts: boolean) => (await apiClient.post<{ createAccounts: boolean }>("/extension/settings", { createAccounts })).data
 export const listSiteAccounts = async () => (await apiClient.get<SiteAccount[]>("/extension/site-accounts")).data
 export const listDevices = async () => (await apiClient.get<ExtensionDevice[]>("/extension/devices")).data

@@ -10,8 +10,12 @@ import {
   Post,
   Req,
   Res,
+  StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 import type { ZodType } from 'zod';
@@ -178,6 +182,43 @@ export class AuthController {
   @Patch('me')
   updateMe(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.authService.updateMe(req.userId, parse(updateMeSchema, body));
+  }
+
+  /** Settings → Account: profile photo, JPG / PNG / WebP up to 5 MB (checked by its bytes). */
+  @UseGuards(JwtAuthGuard)
+  @Post('me/photo')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }),
+  )
+  async setPhoto(
+    @Req() req: AuthenticatedRequest,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    await allow(`photo:${req.userId}`, 20, 60 * MINUTE);
+    if (!file) throw new BadRequestException('No file provided');
+    await this.account.setPhoto(req.userId, file.buffer);
+    return this.authService.me(req.userId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('me/photo')
+  async removePhoto(@Req() req: AuthenticatedRequest) {
+    await this.account.removePhoto(req.userId);
+    return this.authService.me(req.userId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('me/photo')
+  async photo(
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const p = await this.account.photo(req.userId);
+    if (!p) throw new HttpException('No photo', HttpStatus.NOT_FOUND);
+    res.setHeader('Content-Type', p.mime);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return new StreamableFile(p.data);
   }
 
   /** Sends a link to the new address; the email changes when it is opened (POST /auth/verify-email). */

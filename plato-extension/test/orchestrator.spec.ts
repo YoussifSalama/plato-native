@@ -293,7 +293,7 @@ describe('reconcile after a restart (nothing is ever re-sent)', () => {
     await a.orch.release(a.be.item);
     expect(a.be.item.state).toBe('CANCELLED');
     const b = setup({ initial: armed('AWAITING_SUBMIT') });
-    await expect(b.orch.release(b.be.item)).rejects.toMatchObject({ code: 'lost' });
+    await expect(b.orch.release(b.be.item)).rejects.toMatchObject({ code: 'bad_state' });
     expect(b.be.item.state).toBe('AWAITING_SUBMIT');
   });
 });

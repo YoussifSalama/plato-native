@@ -50,7 +50,7 @@ export function SearchesSidebar({ activeId, onThreads }: { activeId: string | nu
   useEffect(() => {
     listThreads()
       .then((t) => {
-        setThreads(t)
+        setThreads(t.filter((x) => x.discovery_runs.length)) // job searches only: chats ("Build my resume") stay out (owner, 2 Dec)
         onThreads?.(t)
       })
       .catch(() => setThreads([]))

@@ -17,9 +17,10 @@ describe('state-machine contract with the backend (extension side)', () => {
   });
 
   it('safety properties we rely on hold in the contract', () => {
-    // once armed there is no way to cancel, fail or skip without a person settling it
-    expect(TRANSITIONS.AWAITING_SUBMIT).toEqual(['SUBMITTED_CONFIRMED', 'SUBMITTED_ATTESTED', 'VERIFY']);
-    expect(canMove('AWAITING_SUBMIT', 'CANCELLED')).toBe(false);
+    // once armed there is no way to fail or skip without a person settling it; CANCELLED only for Stop before
+    // Submit was pressed (the backend demands reason stopped_before_submit, batch.service.ts; owner, 4 Dec 2026)
+    expect(TRANSITIONS.AWAITING_SUBMIT).toEqual(['SUBMITTED_CONFIRMED', 'SUBMITTED_ATTESTED', 'VERIFY', 'CANCELLED']);
+    expect(canMove('AWAITING_SUBMIT', 'FAILED')).toBe(false);
     expect(canMove('VERIFY', 'AWAITING_SUBMIT')).toBe(false);
     for (const s of TERMINAL) expect(TRANSITIONS[s]).toEqual([]);
     // only /claim creates PENDING -> CLAIMED; nothing can move into either

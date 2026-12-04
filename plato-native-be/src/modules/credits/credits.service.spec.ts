@@ -495,23 +495,22 @@ describe('an unreported voice call (the tab was closed)', () => {
   });
 });
 
-describe('the free grant waits for a confirmed email', () => {
-  it('an unverified account gets no grant and a 402 email_unverified; once confirmed, the next read grants it once', async () => {
-    const { accounts, ledger, users } = fakeDb(false);
-    expect((await svc.account('u1')).balance).toBe(0);
-    const err = (await svc.require('u1').catch((e: unknown) => e)) as {
-      getResponse(): unknown;
-    };
-    expect(err).toBeInstanceOf(InsufficientTokensException);
-    expect(err.getResponse()).toMatchObject({
-      code: 'email_unverified',
-      message: 'Confirm your email to get your 1,000 free tokens',
-    });
-    users.u1.email_verified_at = new Date();
+describe('the free grant lands at sign-up, email confirmed or not', () => {
+  it('a new unverified account gets the grant at once', async () => {
+    const { ledger } = fakeDb(false);
+    expect((await svc.account('u1')).balance).toBe(1000);
+    expect(ledger.filter((l) => l.kind === 'grant')).toHaveLength(1);
+    await expect(svc.require('u1')).resolves.toBeTruthy();
+  });
+
+  it('an account made before, still waiting for its email, gets the grant once on its next read', async () => {
+    const { accounts, ledger } = fakeDb(false);
+    await svc.account('u1');
+    Object.assign(accounts.u1, { balance: 0, unverified: true });
+    ledger.length = 0;
     await Promise.all([svc.account('u1'), svc.account('u1')]);
     expect(accounts.u1).toMatchObject({ balance: 1000, unverified: false });
     expect(ledger.filter((l) => l.kind === 'grant')).toHaveLength(1);
-    await expect(svc.require('u1')).resolves.toBeTruthy();
   });
 });
 

@@ -58,8 +58,10 @@ export const TRANSITIONS: Record<ItemState, ItemState[]> = {
   FILLING: ['NEEDS_USER', 'REVIEW', 'FAILED', 'CANCELLED'],
   REVIEW: ['FILLING', 'AWAITING_SUBMIT', 'FAILED', 'SKIPPED', 'CANCELLED'],
   // Once armed there is no way back to "nothing happened": only evidence or
-  // the person settles it. No CANCELLED / FAILED / SKIPPED from here.
-  AWAITING_SUBMIT: ['SUBMITTED_CONFIRMED', 'SUBMITTED_ATTESTED', 'VERIFY'],
+  // the person settles it. No FAILED / SKIPPED from here. CANCELLED only for the
+  // seeker's Stop when Plato never pressed Submit and the form is still on the
+  // page (batch.service.ts: reason stopped_before_submit; owner, 4 Dec 2026).
+  AWAITING_SUBMIT: ['SUBMITTED_CONFIRMED', 'SUBMITTED_ATTESTED', 'VERIFY', 'CANCELLED'],
   VERIFY: ['SUBMITTED_CONFIRMED', 'SUBMITTED_ATTESTED', 'FAILED'],
   SUBMITTED_CONFIRMED: [],
   SUBMITTED_ATTESTED: [],

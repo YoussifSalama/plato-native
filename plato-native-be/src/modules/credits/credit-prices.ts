@@ -140,6 +140,7 @@ const EXEMPT = /^(extension|apply)\./;
 const FREE = new Set([
   'discovery.sentence',
   'discovery.titles',
+  'onboarding.extract', // reading the CV (onboarding, Replace CV): free, owner 4 Dec 2026
   'onboarding.preferences',
   'quiz.summary',
 ]);

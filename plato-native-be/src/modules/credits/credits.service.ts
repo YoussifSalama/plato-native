@@ -76,18 +76,10 @@ export class CreditsService implements OnModuleInit {
     }
   }
 
-  private async emailConfirmed(userId: string) {
-    const u = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { email_verified_at: true },
-    });
-    return !!u?.email_verified_at;
-  }
-
   /**
    * The seeker's account, created on first use and reset to the plan's grant when
    * its period has ended (no cron: the next read or charge does it). The free
-   * grant waits for a confirmed email. Unused monthly tokens do not roll over;
+   * grant lands when the account is made, confirmed email or not (owner, 4 Dec 2026). Unused monthly tokens do not roll over;
    * bought ones do. Reservations past their time are given back here.
    */
   async account(userId: string, now = new Date()) {
@@ -95,8 +87,7 @@ export class CreditsService implements OnModuleInit {
       where: { user_id: userId },
     });
     if (!acc) {
-      const confirmed = await this.emailConfirmed(userId);
-      const grant = confirmed ? planOf('free').monthly : 0;
+      const grant = planOf('free').monthly;
       try {
         acc = await this.prisma.creditAccount.create({
           data: {
@@ -105,7 +96,6 @@ export class CreditsService implements OnModuleInit {
             balance: grant,
             period_start: now,
             period_end: addMonth(now),
-            ...(!confirmed && { unverified: true }),
           },
         });
         if (grant)
@@ -130,8 +120,8 @@ export class CreditsService implements OnModuleInit {
         });
       }
     }
-    if (acc.unverified && (await this.emailConfirmed(userId))) {
-      // confirmed since: the plan's grant now, with a month from today; conditional, so it lands once
+    if (acc.unverified) {
+      // made before 4 Dec 2026, still waiting for its email: the plan's grant now, with a month from today; conditional, so it lands once
       const grant = planOf(acc.plan).monthly;
       await this.tx(async (t) => {
         const won = await t.creditAccount.updateMany({

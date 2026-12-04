@@ -4,9 +4,11 @@ import { useCallback, useEffect, useState } from "react"
 import { PAGE, PageHeader } from "@/components/page-header"
 import { useEstimates, useTokens } from "@/components/plato-tokens"
 import { getTokenPrices, getTokens, type TokenMove, type TokenPrices } from "@/lib/credits/api"
-import { History, SpendingBreakdown } from "./activity"
-import { BalanceHero } from "./balance-hero"
-import { TokensFaq } from "./faq"
+import { cn } from "cn"
+import { Button } from "@/components/ui/button"
+import { CARD } from "@/components/plato-ui"
+import { RecentActivity } from "./activity"
+import { TokensOverview } from "./balance-hero"
 import { Plans, PlansSkeleton, TopUps } from "./plans"
 
 export default function TokensPage() {
@@ -30,24 +32,30 @@ export default function TokensPage() {
     setHistory((h) => [...(h ?? []), ...a.history])
     setNext(a.nextBefore)
   }, [next])
-  useEffect(() => {
+  const loadPrices = useCallback(() => {
     getTokenPrices()
       .then(setPrices)
       .catch(() => setPrices(null))
   }, [])
+  useEffect(loadPrices, [loadPrices])
 
-  const pro = prices?.plans.pro
+  // Where you stand, then what you can change: plans, top-ups, and the record last.
   return (
     <div className={PAGE}>
-      <PageHeader section="Account" title="Plan & credits" description="Your plan and your Plato tokens: one balance for the searches Plato runs, the resumes it writes and the interviews you practise. Applying is always free." />
-
-      <BalanceHero acc={acc} estimates={estimates} />
-      <SpendingBreakdown spent={acc?.spent ?? null} />
+      <PageHeader title="Plans and tokens" description="One balance for job searches and tailored resumes. Applying to jobs is always free." />
+      <TokensOverview acc={acc} />
       {prices === undefined && <PlansSkeleton />}
-      {prices && <Plans plans={prices.plans} current={acc?.plan ?? null} estimates={estimates} />}
-      {prices?.topups && <TopUps packs={prices.topups} monthlyPricePer1k={pro ? (pro.priceUsd / pro.monthly) * 1000 : null} />}
-      <History history={history} onMore={next ? more : null} />
-      <TokensFaq />
+      {prices === null && (
+        <div className={cn(CARD, "flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-text-secondary")}>
+          Plans and prices could not load.
+          <Button variant="outline" size="sm" onClick={() => (setPrices(undefined), loadPrices())}>
+            Try again
+          </Button>
+        </div>
+      )}
+      {prices && <Plans plans={prices.plans} current={acc?.plan ?? null} estimates={estimates} usage={acc ? acc.spent.total : null} />}
+      {prices?.topups && <TopUps packs={prices.topups} />}
+      <RecentActivity history={history} onMore={next ? more : null} />
     </div>
   )
 }

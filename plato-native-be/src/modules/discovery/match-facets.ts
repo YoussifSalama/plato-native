@@ -19,7 +19,8 @@ const JOB_TYPE_RX: Record<JobTypeKey, RegExp> = {
   full: /full/i,
   part: /part/i,
   contract: /contract/i,
-  intern: /intern/i,
+  // whole word: "Internal Auditor", "International Sales" are not internships
+  intern: /\bintern(ship)?s?\b/i,
   temporary: /temp/i,
 };
 
@@ -59,11 +60,19 @@ export interface FacetJob {
 export function jobTypeOf(
   j: Pick<FacetJob, 'job_type' | 'title'>,
 ): JobTypeKey | null {
+  return jobTypesOf(j)[0] ?? null;
+}
+
+// Every kind a posting states ("Full-time, Part-time" is both), most specific first.
+export function jobTypesOf(
+  j: Pick<FacetJob, 'job_type' | 'title'>,
+): JobTypeKey[] {
   const text = `${j.job_type ?? ''}`;
-  if (JOB_TYPE_RX.intern.test(text) || /intern/i.test(j.title)) return 'intern';
-  for (const k of ['contract', 'part', 'temporary', 'full'] as JobTypeKey[])
-    if (JOB_TYPE_RX[k].test(text)) return k;
-  return null;
+  if (JOB_TYPE_RX.intern.test(text) || JOB_TYPE_RX.intern.test(j.title))
+    return ['intern'];
+  return (['contract', 'part', 'temporary', 'full'] as JobTypeKey[]).filter(
+    (k) => JOB_TYPE_RX[k].test(text),
+  );
 }
 
 export function levelOf(title: string): LevelKey {

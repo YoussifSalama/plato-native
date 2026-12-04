@@ -257,10 +257,19 @@ const REGIONS: Region[] = [
 
 // "Who may apply" cues, relative to a region mention in the same sentence.
 const LOCATED =
-  /\b(based|located|locat(ed|ion)|resid(e|es|ing|ents?|ency)|liv(e|es|ing)|domiciled|work(ing)? from)\b/i;
+  /\b(based|located|locat(ed|ion)|resid(e|es|ing|ents?|ency)|liv(e|es|ing)|domiciled|work(ing)? from)\b|\b(be|are|is)\s+(from|in|within)\b/i;
 const ONLY = /\bonly\b|\bexclusively\b|\brestricted to\b|\blimited to\b/i;
-const OPEN_TO =
-  /\b(open|available|eligible)\b[^.]{0,40}\b(to|for)\b|\bmust\b|\brequired?\b|\bneed(s)? to\b|\bshould\b/i;
+// "Open to candidates in ..." gates who may apply; a bare must/should/required does not ("Candidates must know
+// US GAAP"), unless the sentence is about work authorization (WORK_AUTH).
+const OPEN_TO = /\b(open|available|eligible)\b[^.]{0,40}\b(to|for)\b/i;
+const WORK_AUTH =
+  /\b(authori[sz](ed|ation)|work permit|right to work|citizens?(hip)?|nationals?|green card|security clearance)\b/i;
+// The region names a standard, a schedule or a market, not where applicants must be.
+const REGION_AS_THING = (alias: string) =>
+  new RegExp(
+    `(${alias})\\s+(gaap|ifrs|hours|business hours|time\\s*zones?|timezones?|standards?|regulations?|laws?|tax(es|ation)?|markets?|clients?|customers?|holidays|accounts?|payroll|compliance)\\b|\\b(clients?|customers?|accounts?|markets?|stakeholders?|teams?)\\s+(in|across|from|throughout)\\s+(the\\s+)?(${alias})`,
+    'i',
+  );
 const PEOPLE =
   /\b(you|candidates?|applicants?|engineers?|developers?|professionals?|talent|individuals?|people|someone|contractors?|freelancers?)\b/i;
 // The sentence is about the company, not about who may apply.
@@ -283,8 +292,16 @@ export function regionRestrictions(text: string): Region[] {
       const tag = REMOTE_TAG(region.alias.source).test(sentence);
       const strong = ONLY.test(sentence) || tag;
       const located = LOCATED.test(sentence);
-      const gated = OPEN_TO.test(sentence) && PEOPLE.test(sentence);
+      const gated =
+        (OPEN_TO.test(sentence) || WORK_AUTH.test(sentence)) &&
+        PEOPLE.test(sentence);
       if (!strong && !located && !gated) continue;
+      if (
+        !strong &&
+        !WORK_AUTH.test(sentence) &&
+        REGION_AS_THING(region.alias.source).test(sentence)
+      )
+        continue;
       // "We have offices in Latin America" names the region without
       // restricting anyone. An explicit "only"/tag still wins.
       if (!strong && ABOUT_COMPANY.test(sentence) && !PEOPLE.test(sentence))

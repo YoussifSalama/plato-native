@@ -3,9 +3,10 @@ import { platformOff } from '../platform-switches';
 import { JobRemoteType, JobSource } from '@prisma/client';
 import { excludesCountry } from '../../apply/eligibility';
 import { countryName, primaryPlaces } from '../countries';
-import { titlePattern } from './local-index.adapter';
+import { titleHas } from '../match-text';
 import { DiscoveryQuery, NormalizedJob } from './types';
 import type { FeedsOutcome } from '../discovery-run.helpers';
+import { settledFlat } from '../discovery-run.helpers';
 
 // Free, official job feeds (no scraping). Each provider's terms were read in
 // SOURCES_LEGAL.md: all ask for a visible link back to the original posting
@@ -351,8 +352,8 @@ export function matchesQuery(
   job: NormalizedJob,
   query: DiscoveryQuery,
 ): boolean {
-  const patterns = query.titles.map((t) => new RegExp(titlePattern(t), 'i'));
-  if (patterns.length && !patterns.some((p) => p.test(job.title))) return false;
+  if (query.titles.length && !query.titles.some((t) => titleHas(t, job.title)))
+    return false;
   // Remote feeds: drop postings that only take applicants from elsewhere.
   const names = query.countries.map((c) => countryName(c).toLowerCase());
   if (names.length && job.remote_type === JobRemoteType.REMOTE)
@@ -459,7 +460,7 @@ const FEEDS: Feed[] = [
       const calls = places.flatMap((place) =>
         q.titles.slice(0, 2).map((keywords) => ({ keywords, location: place })),
       );
-      const rows = await Promise.all(
+      const rows = await settledFlat(
         calls.map((body) =>
           getJson<{ jobs?: JoobleJob[] }>(`https://jooble.org/api/${key}`, {
             method: 'POST',
@@ -468,10 +469,7 @@ const FEEDS: Feed[] = [
           }).then((r) => r.jobs ?? []),
         ),
       );
-      return rows
-        .flat()
-        .map(fromJooble)
-        .filter((j): j is NormalizedJob => !!j);
+      return rows.map(fromJooble).filter((j): j is NormalizedJob => !!j);
     },
   },
   {
@@ -486,14 +484,14 @@ const FEEDS: Feed[] = [
       const calls = ccs.flatMap((cc) =>
         q.titles.slice(0, 2).map((what) => ({ cc, what })),
       );
-      const rows = await Promise.all(
+      const rows = await settledFlat(
         calls.map(({ cc, what }) =>
           getJson<{ results?: AdzunaJob[] }>(
             `https://api.adzuna.com/v1/api/jobs/${cc}/search/1?app_id=${process.env.ADZUNA_APP_ID}&app_key=${process.env.ADZUNA_APP_KEY}&results_per_page=50&max_days_old=30&what=${encodeURIComponent(what)}`,
           ).then((r) => (r.results ?? []).map((j) => fromAdzuna(j, cc))),
         ),
       );
-      return rows.flat().filter((j): j is NormalizedJob => !!j);
+      return rows.filter((j): j is NormalizedJob => !!j);
     },
   },
 ];

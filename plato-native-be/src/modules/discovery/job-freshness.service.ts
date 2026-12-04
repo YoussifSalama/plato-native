@@ -12,7 +12,7 @@ import { MAX_POSTING_AGE_DAYS, postedCutoff } from './discovery-run.helpers';
 // so in words is closed; anything else (blocked, error, timeout) is "don't know"
 // and the job stays. Returns null for "don't know".
 const CLOSED_WORDS =
-  /(no longer (available|accepting|open)|position (has been|is) (filled|closed)|job (is )?(closed|expired|no longer)|this (job|posting|position|role) (has )?(expired|closed|been (filled|removed))|not accepting applications|vacancy (has been|is) (filled|closed)|the job you are looking for|we couldn['’]?t find anything here)/i;
+  /(no longer (available|accepting|open)|position (has been|is) (filled|closed)|job (is )?(closed|expired|no longer)|this (job|posting|position|role) (has )?(expired|closed|been (filled|removed))|not accepting (new )?applications(?! from)|vacancy (has been|is) (filled|closed)|the job you are looking for (is|has|no longer|could not|cannot|can't)|we couldn['’]?t find anything here)/i;
 
 export function listingGone(status: number, body: string): boolean | null {
   if (status === 404 || status === 410) return true;
@@ -80,7 +80,7 @@ export class JobFreshnessService implements OnModuleInit, OnModuleDestroy {
     const jobs = await this.prisma.job.findMany({
       where: {
         source: { in: CHECKABLE },
-        posted_at: { gte: postedCutoff(MAX_POSTING_AGE_DAYS) },
+        updated_at: { gte: postedCutoff(MAX_POSTING_AGE_DAYS) },
         // Mongo: `null` alone misses fields never written, so each also asks isSet: false.
         AND: [
           { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },

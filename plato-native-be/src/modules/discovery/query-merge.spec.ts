@@ -18,13 +18,22 @@ const base: DiscoveryQuery = {
 describe('mergeDiscoveryQuery: the profile\'s "avoid" lists', () => {
   it('a search that says nothing (chat, alerts) keeps them', () => {
     const q = mergeDiscoveryQuery(base, {});
-    expect([q.excludeCompanies, q.excludeKeywords]).toEqual([['My Employer'], ['php']]);
+    expect([q.excludeCompanies, q.excludeKeywords]).toEqual([
+      ['My Employer'],
+      ['php'],
+    ]);
   });
 
   it('New search (exact) shows them prefilled, so an empty field there means none', () => {
     const q = mergeDiscoveryQuery(base, { exact: true });
-    expect([q.excludeCompanies, q.excludeKeywords]).toEqual([undefined, undefined]);
-    const asked = mergeDiscoveryQuery(base, { exact: true, excludeCompanies: ['Acme'] });
+    expect([q.excludeCompanies, q.excludeKeywords]).toEqual([
+      undefined,
+      undefined,
+    ]);
+    const asked = mergeDiscoveryQuery(base, {
+      exact: true,
+      excludeCompanies: ['Acme'],
+    });
     expect(asked.excludeCompanies).toEqual(['Acme']);
   });
 });

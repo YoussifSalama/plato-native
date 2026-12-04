@@ -7,7 +7,8 @@ import { recordUsage } from '../usage/usage';
 // explains: it cannot add or drop a job. Plan: docs/rag/01-rerank.md.
 const MODEL = 'gpt-4.1-mini';
 const TOP = 40;
-const TIMEOUT_MS = 8_000;
+// 8s timed out on real runs (2026-12-04), leaving a new search's jobs unscored below older ones.
+const TIMEOUT_MS = 25_000;
 const logger = new Logger('Rerank');
 
 export const rerankOn = () => process.env.RERANK !== 'off';

@@ -2,9 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { platformOff } from '../platform-switches';
 import { JobRemoteType, JobSource } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { isFresh } from '../discovery-run.helpers';
 import { inCountries, searchPlaces } from '../countries';
-import { titlePattern } from './local-index.adapter';
+import { titleHas } from '../match-text';
 import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
 
 // Jobs straight from the ATSs' own public endpoints: free, no Apify.
@@ -259,10 +258,7 @@ export function fromAshby(j: AshbyJob, board: Board): NormalizedJob {
 // Same rules as the other adapters: a searched title, somewhere the seeker
 // can work, posted recently.
 export function matchesQuery(job: NormalizedJob, query: DiscoveryQuery) {
-  if (!isFresh(job)) return false;
-  const titled = query.titles.some((t) =>
-    new RegExp(titlePattern(t), 'i').test(job.title),
-  );
+  const titled = query.titles.some((t) => titleHas(t, job.title));
   if (!titled) return false;
   if (
     job.remote_type === JobRemoteType.REMOTE &&
@@ -271,7 +267,14 @@ export function matchesQuery(job: NormalizedJob, query: DiscoveryQuery) {
     return true;
   // Country is a hard control, relocating or not.
   if (!inCountries(job.location, query.countries)) return false;
-  if (!query.locations.length || query.willingToRelocate) return true;
+  // Countries chosen (New search) = the rule; the profile's home city would drop Dubai for a Cairo seeker
+  // searching Egypt + UAE. The city check stays only for searches with no countries.
+  if (
+    !query.locations.length ||
+    query.willingToRelocate ||
+    query.countries.length
+  )
+    return true;
   const where = (job.location ?? '').toLowerCase();
   return query.locations.some((l) =>
     l

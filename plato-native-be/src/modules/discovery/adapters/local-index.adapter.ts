@@ -2,7 +2,6 @@ import { Injectable, Optional } from '@nestjs/common';
 import { JobRemoteType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
-import { postedCutoff } from '../discovery-run.helpers';
 import { inCountries, countryNames } from '../countries';
 import { SemanticService } from '../../semantic/semantic.service';
 
@@ -14,7 +13,7 @@ export const INDEX_FRESHNESS_DAYS = 7;
 const MAX_LOCAL = 300;
 
 export const ROLE_SUFFIX =
-  /\s+(developer|engineer|programmer|specialist|lead|manager|analyst|designer|architect|consultant)$/i;
+  /\s+(developer|engineer|programmer|specialist|lead|manager|analyst|designer|architect|consultant|representative|agent|associate|officer|coordinator|executive|assistant|administrator|clerk)$/i;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -42,7 +41,6 @@ export function indexFilter(query: IndexQuery): Record<string, unknown> {
   // Prisma's `contains` is a literal substring; regex needs the raw driver.
   const filter: Record<string, unknown> = {
     updated_at: { $gte: { $date: since.toISOString() } },
-    posted_at: { $gte: { $date: postedCutoff().toISOString() } },
     // Found closed by the freshness check: not part of the index.
     expired_at: null,
     // Fantastic.jobs is trialled as a separate discovery (USE_FANTASTIC_JOBS):

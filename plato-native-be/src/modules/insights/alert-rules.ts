@@ -1,5 +1,6 @@
 import { AlertCadence, JobRemoteType, JobSource } from '@prisma/client';
-import { titlePattern } from '../discovery/adapters/local-index.adapter';
+import { cityOf, resolveCountry } from '../discovery/countries';
+import { titleHas } from '../discovery/match-text';
 import { normalizeCompany } from '../discovery/company';
 import { CHECKABLE } from '../discovery/job-freshness.service';
 
@@ -81,16 +82,24 @@ export function matchesAlert(
       normalizeCompany(job.company).key === alert.company_key
     );
   if (!alert.title?.trim()) return false;
-  if (
-    !titleByMeaning &&
-    !new RegExp(titlePattern(alert.title), 'i').test(job.title)
-  )
-    return false;
+  if (!titleByMeaning && !titleHas(alert.title, job.title)) return false;
   const remote = job.remote_type === JobRemoteType.REMOTE;
   if (alert.remote_only) return remote;
-  if (!alert.location?.trim() || remote) return true;
+  if (!alert.location?.trim()) return true;
+  // A part that names a country ("Egypt", "UAE") matches any place in it ("Cairo, EG"); a city stays a city.
+  const parts = words(alert.location);
+  const countries = parts
+    .filter((p) => !cityOf(p))
+    .map(resolveCountry)
+    .filter(Boolean);
+  const at = job.location ? resolveCountry(job.location) : null;
+  // A remote job placed in another country is not for this alert; unplaced remote still goes.
+  if (remote) return !at || !countries.length || countries.includes(at);
   const where = (job.location ?? '').toLowerCase();
-  return words(alert.location).some((part) => where.includes(part));
+  return (
+    parts.some((part) => where.includes(part)) ||
+    (!!at && countries.includes(at))
+  );
 }
 
 // Seekers over their plan's limit (after a downgrade) keep their oldest alerts working.

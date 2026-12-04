@@ -3,7 +3,7 @@ import { platformOff } from '../platform-switches';
 import { JobRemoteType, JobSource, Prisma } from '@prisma/client';
 import { ApifyService } from '../apify.service';
 import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
-import { MAX_POSTING_AGE_DAYS } from '../discovery-run.helpers';
+import { MAX_POSTING_AGE_DAYS, settledFlat } from '../discovery-run.helpers';
 import { marketScale, primaryPlaces } from '../countries';
 import { normalizeCompany } from '../company';
 
@@ -94,6 +94,16 @@ export function isEasyApply(
   }
 }
 
+// LinkedIn's job-type codes: F full-time, P part-time, C contract, T temporary, I internship.
+const JOB_TYPE: Record<string, string[]> = {
+  full_time: ['F'],
+  part_time: ['P'],
+  contract: ['C', 'T'],
+  freelance: ['C'],
+  internship: ['I'],
+  temporary: ['T'],
+};
+
 function buildSearchUrl(
   title: string,
   query: DiscoveryQuery,
@@ -109,6 +119,12 @@ function buildSearchUrl(
     params.set('f_WT', WORKPLACE.remote); // the place-free run is remote only
   else if (modes.length && modes.length < 3)
     params.set('f_WT', modes.join(','));
+  // Contract kinds asked for (f_JT): LinkedIn then returns only those, the gate would drop the rest anyway.
+  const kinds = [
+    ...new Set((query.jobTypes ?? []).flatMap((t) => JOB_TYPE[t] ?? [])),
+  ];
+  // all five codes = no filter
+  if (kinds.length && kinds.length < 5) params.set('f_JT', kinds.join(','));
   return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
 }
 
@@ -140,9 +156,18 @@ export class LinkedInAdapter implements DiscoveryAdapter {
     )
       places.push(undefined);
     const maxRuns = Math.round(MAX_RUNS * marketScale(query));
+    // Every title the seeker asked for runs (up to MAX_TITLES), even when many places shrink the share;
+    // suggested titles only fill what is left.
     const titles = query.titles.slice(
       0,
-      Math.min(MAX_TITLES, Math.max(1, Math.floor(maxRuns / places.length))),
+      Math.min(
+        MAX_TITLES,
+        Math.max(
+          1,
+          query.requestedTitles?.length ?? 0,
+          Math.floor(maxRuns / places.length),
+        ),
+      ),
     );
     // A third of the remaining budget comes from LinkedIn (boards and the ATS actor take the others), split across the runs.
     const perUrl =
@@ -177,7 +202,7 @@ export class LinkedInAdapter implements DiscoveryAdapter {
           return items;
         }),
     );
-    const items = (await Promise.all(runs)).flat();
+    const items = await settledFlat(runs);
 
     const seen = new Set<string>();
     return items

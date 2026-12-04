@@ -1,3 +1,4 @@
+import { resolveCountry } from './countries';
 import { steady } from '../ai/steady';
 import { Agent, run } from '@openai/agents';
 import { z } from 'zod';
@@ -34,8 +35,13 @@ export interface PlannedTitle {
   reason: string;
 }
 
+// "Lead Generation", "Staff Accountant", "Associate Director" name the job, not a level: kept.
 const SENIORITY =
-  /^(senior|sr\.?|junior|jr\.?|mid[- ]?level|mid|lead|principal|staff|associate|intern|trainee)\s+/i;
+  /^(senior|sr\.?|junior|jr\.?|mid[- ]?level|mid|lead(?!\s+gen)|principal|staff(?!\s+(accountant|nurse|auditor|writer))|associate(?!\s+(director|professor|attorney))|intern|trainee)\s+(?=\S+\s+\S)/i;
+// What follows " - " is cut only when it is a place, a work mode or a contract kind ("Engineer - Remote");
+// "Senior Manager - Finance" keeps "Finance".
+const NOT_TITLE =
+  /^(remote|hybrid|on-?site|onsite|contract|full[- ]?time|part[- ]?time|temporary|freelance|\d+|[a-z ]+,\s*[a-z ]+)$/i;
 
 // "Sr. Full-Stack  Developer (Remote)" -> "Full-Stack Developer". Seniority is
 // dropped on purpose: ranking against the profile handles level, and a
@@ -43,7 +49,10 @@ const SENIORITY =
 export function cleanTitle(raw: string): string {
   return raw
     .replace(/\(.*?\)|\[.*?\]/g, ' ')
-    .replace(/\s+[-–|@,]\s+.*$/, '')
+    .replace(/\s+[|@,]\s+.*$/, '')
+    .replace(/\s+[-–]\s+(.*)$/, (_, rest: string) =>
+      NOT_TITLE.test(rest.trim()) || resolveCountry(rest) ? '' : ` ${rest}`,
+    )
     .replace(/\s+/g, ' ')
     .trim()
     .replace(SENIORITY, '')
@@ -118,8 +127,8 @@ Rules:
 - Titles must be what EMPLOYERS WRITE ON JOB POSTINGS ("Backend Developer", "Data Engineer"), never skills ("React"), never sentences.
 - Always include every requested title, first.
 - Cover every distinct role family their history shows (someone who worked as backend dev AND database administrator gets both).
-- Add adjacent titles their skills clearly support even if they never held them: a full stack developer with React + Node evidence -> Frontend Developer, Backend Developer; heavy LLM/AI integration work -> AI Engineer; React Native work -> Mobile Developer.
-- After the role families, fill up with technology-specific titles employers really post when one technology dominates their work ("Node.js Developer", "React Developer", "NestJS Developer").
+- Add adjacent titles their skills clearly support even if they never held them: a full stack developer with React + Node evidence -> Frontend Developer, Backend Developer; heavy LLM/AI integration work -> AI Engineer; React Native work -> Mobile Developer. The same holds outside tech: an accountant with payables and payroll work -> Accounts Payable Accountant, Payroll Accountant, General Accountant; a sales rep -> Sales Executive, Account Manager, Business Development Representative; a recruiter -> Talent Acquisition Specialist, HR Generalist; a nurse -> Registered Nurse, Staff Nurse.
+- After the role families, fill up with the specialised titles employers really post when one tool or area dominates their work ("Node.js Developer", "React Developer"; "SAP Accountant", "Tax Accountant"; "Google Ads Specialist").
 - Include common wording variants only when they are really different searches ("Software Engineer" vs "Full Stack Developer"); not trivial respellings ("Fullstack" vs "Full Stack").
 - No seniority words (Senior, Junior, Lead). No locations. No company names.
 - Only titles the evidence supports. No management, data science, DevOps or design titles unless the history or skills show real work in them.

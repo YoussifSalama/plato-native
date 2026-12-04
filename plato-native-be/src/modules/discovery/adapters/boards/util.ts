@@ -14,6 +14,29 @@ export function normalizeJobType(raw: string | undefined | null) {
   return JOB_TYPES.find(([re]) => re.test(raw))?.[1] ?? null;
 }
 
+// The seeker's contract choice as the one job-type value a board's own filter takes, so it never
+// returns (and we never pay for) postings the search gate then drops. Boards take one value only:
+// null when the choice spans several (e.g. full-time + contract), or the board has no such value.
+const BOARD_JOB_TYPE: Record<string, string> = {
+  full_time: 'fulltime',
+  part_time: 'parttime',
+  contract: 'contract',
+  freelance: 'contract',
+  internship: 'internship',
+  temporary: 'temporary',
+};
+// Older saved searches and other paths may carry no jobTypes at all.
+export function boardJobType(
+  jobTypes: string[] | undefined,
+  accepts: string[],
+) {
+  const wanted = new Set(
+    (jobTypes ?? []).map((t) => BOARD_JOB_TYPE[t]).filter(Boolean),
+  );
+  const [only] = wanted;
+  return wanted.size === 1 && accepts.includes(only) ? only : null;
+}
+
 export function remoteTypeOf(
   isRemote: boolean | undefined,
   ...hints: string[]
@@ -40,19 +63,33 @@ export function toDate(
 ) {
   if (raw === undefined || raw === null || raw === '') return null;
   if (typeof raw === 'string') {
-    // "3 days ago", "30+ days ago", "5 day(s)"
+    // "3 days ago", "30+ days ago", "5 day(s)", "a day ago", "an hour ago"
     const rel = raw.match(
-      /(\d+)\+?\s*(minute|hour|day|week|month)(?:\(s\)|s)?(?:\s+ago)?/i,
+      /(\d+|\ban?\b)\+?\s*(minute|hour|day|week|month)(?:\(s\)|s)?(?:\s+ago)?/i,
     );
     if (rel)
       return new Date(
-        now.getTime() - Number(rel[1]) * UNIT_MS[rel[2].toLowerCase()],
+        now.getTime() - (Number(rel[1]) || 1) * UNIT_MS[rel[2].toLowerCase()],
       );
+    // "3d", "24h", "2w", "30d+", "1mo"
+    const short = raw.trim().match(/^(\d+)\s*(mo|m|h|d|w)\+?$/i);
+    if (short) {
+      const unit = { m: 'minute', h: 'hour', d: 'day', w: 'week', mo: 'month' }[
+        short[2].toLowerCase() as 'm'
+      ];
+      return new Date(now.getTime() - Number(short[1]) * UNIT_MS[unit]);
+    }
     if (/just posted|today|new/i.test(raw)) return now;
     if (/yesterday/i.test(raw)) return new Date(now.getTime() - UNIT_MS.day);
   }
   const d = new Date(raw);
-  return Number.isNaN(d.getTime()) ? null : d;
+  if (Number.isNaN(d.getTime())) return null;
+  // "November 28" has no year and parses as 2001: the latest past date it can be.
+  if (typeof raw === 'string' && !/\d{4}/.test(raw)) {
+    d.setFullYear(now.getFullYear());
+    if (d > now) d.setFullYear(now.getFullYear() - 1);
+  }
+  return d;
 }
 
 const PERIOD_FACTOR: Record<string, number> = {

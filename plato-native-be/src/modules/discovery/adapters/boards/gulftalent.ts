@@ -49,7 +49,8 @@ export const gulftalent = defineBoard<GulfTalentItem>({
       description: item.description_text ?? null,
       salary_min: item.salaryMin || null,
       salary_max: item.salaryMax || null,
-      salary_currency: item.salaryMin ? (item.salaryCurrency ?? null) : null,
+      salary_currency:
+        item.salaryMin || item.salaryMax ? (item.salaryCurrency ?? null) : null,
       posted_at: toDate(item.date_posted),
       raw: item as unknown as Prisma.InputJsonValue,
     };

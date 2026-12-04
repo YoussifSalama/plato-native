@@ -30,6 +30,9 @@ export class MatchingService {
     shortlistSize = DEFAULT_SHORTLIST_SIZE,
     // Only these matches (a different-CV search ranks its own jobs against its CV). Default: all of them.
     only: Prisma.JobSeekerJobMatchWhereInput = {},
+    // Titles the seeker asked for in this search: a job with one in its title is never cut for being far
+    // from the profile (a search for a role next to the profile's lost its jobs, audit 2026-12-04).
+    requested: string[] = [],
   ) {
     const matches = await this.prisma.jobSeekerJobMatch.findMany({
       where: { ...only, job_seeker_id: jobSeekerId },
@@ -56,6 +59,9 @@ export class MatchingService {
       matches.map((m) => m.job),
     );
     const top = Math.max(0, ...scores);
+    const wanted = requested.map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const asked = (title: string) =>
+      wanted.some((t) => title.toLowerCase().includes(t));
     const ranked = matches
       .map((match, index) => {
         const sim = fit.get(match.job_id);
@@ -66,7 +72,7 @@ export class MatchingService {
           match,
           // Same scale as BM25, so match percentages stay comparable.
           score: scores[index] * (0.5 + s) + top * 0.25 * s,
-          off: sim < minSimilarity(),
+          off: sim < minSimilarity() && !asked(match.job.title),
         };
       })
       .sort((a, b) => Number(a.off) - Number(b.off) || b.score - a.score);
@@ -74,23 +80,27 @@ export class MatchingService {
     // Plain concurrent updates, not $transaction — this can be thousands of
     // rows and each write is independent, so there's no need to pay for
     // transactional atomicity (or risk hitting a transaction time limit).
+    // The cap counts per search (the run that last found the job), not across all of the seeker's searches:
+    // after 4-5 searches a global top-1000 left a new search's jobs off the list (audit 2026-12-04).
+    const perRun = new Map<string, number>();
+    let shortlisted = 0;
     await Promise.all(
-      ranked.map(({ match, score, off }, index) =>
-        this.prisma.jobSeekerJobMatch.update({
+      ranked.map(({ match, score, off }) => {
+        const run = match.discovery_run_id ?? '';
+        const n = perRun.get(run) ?? 0;
+        const short = !off && n < shortlistSize;
+        if (short) {
+          perRun.set(run, n + 1);
+          shortlisted++;
+        }
+        return this.prisma.jobSeekerJobMatch.update({
           where: { id: match.id },
-          data: {
-            match_score: score,
-            shortlisted: !off && index < shortlistSize,
-          },
-        }),
-      ),
+          data: { match_score: score, shortlisted: short },
+        });
+      }),
     );
 
-    const kept = ranked.filter((r) => !r.off).length;
-    return {
-      ranked: ranked.length,
-      shortlisted: Math.min(shortlistSize, kept),
-    };
+    return { ranked: ranked.length, shortlisted };
   }
 
   // Cosine of each job to the seeker (CV roles, skills, recent work). Empty when the store is off.

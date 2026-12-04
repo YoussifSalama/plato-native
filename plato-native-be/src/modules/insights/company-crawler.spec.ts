@@ -46,25 +46,23 @@ describe('company crawler (FOLLOWING.md 2.2)', () => {
   });
 
   it('jobs carry the catalogue company name (so they match its followers); HTTP errors surface', async () => {
-    jest
-      .spyOn(global, 'fetch')
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            jobs: [
-              {
-                id: 1,
-                title: 'Data Engineer',
-                absolute_url: 'https://boards.greenhouse.io/careem/jobs/1',
-                location: { name: 'Dubai' },
-                updated_at: '2026-11-12T00:00:00Z',
-                content: '',
-              },
-            ],
-          }),
-          { status: 200 },
-        ),
-      );
+    jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jobs: [
+            {
+              id: 1,
+              title: 'Data Engineer',
+              absolute_url: 'https://boards.greenhouse.io/careem/jobs/1',
+              location: { name: 'Dubai' },
+              updated_at: '2026-11-12T00:00:00Z',
+              content: '',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
     const jobs = await fetchSource(
       { type: 'greenhouse', ref: 'careem' },
       'Careem',

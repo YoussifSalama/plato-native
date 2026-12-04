@@ -68,7 +68,8 @@ function timeAgo(iso: string | null) {
   return days === 0 ? "Posted today" : `Posted ${days} day${days === 1 ? "" : "s"} ago`
 }
 function remoteLabel(t: JobMatch["job"]["remote_type"]) {
-  return t === "UNKNOWN" ? null : t === "ONSITE" ? "On-site" : t[0] + t.slice(1).toLowerCase()
+  // Kept in any search, remote-only included: say so instead of guessing.
+  return t === "UNKNOWN" ? "Work setup unclear" : t === "ONSITE" ? "On-site" : t[0] + t.slice(1).toLowerCase()
 }
 function jobTypeLabel(t: string | null) {
   if (!t) return null

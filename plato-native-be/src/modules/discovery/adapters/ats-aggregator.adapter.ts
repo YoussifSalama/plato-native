@@ -4,7 +4,7 @@ import { JobRemoteType, JobSource, Prisma } from '@prisma/client';
 import { detectAtsHost } from '../../apply/ats-detect';
 import { ApifyService } from '../apify.service';
 import { expandTitle } from './title-expansion';
-import { postedCutoff } from '../discovery-run.helpers';
+import { settledFlat } from '../discovery-run.helpers';
 import { searchPlaces } from '../countries';
 import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
 
@@ -34,16 +34,6 @@ const WORK_ARRANGEMENT_MAP: Record<'onsite' | 'hybrid' | 'remote', string[]> = {
   onsite: ['On-site'],
   hybrid: ['Hybrid'],
   remote: ['Remote OK', 'Remote Solely'],
-};
-
-// Our onboarding buckets (0-1, 1-3, 3-5, 5-10, 10+) don't line up 1:1 with
-// the actor's (0-2, 2-5, 5-10, 10+) — nearest-fit approximation.
-const EXPERIENCE_LEVEL_MAP: Record<string, string> = {
-  '0-1': '0-2',
-  '1-3': '2-5',
-  '3-5': '2-5',
-  '5-10': '5-10',
-  '10+': '10+',
 };
 
 interface AtsJobItem {
@@ -95,20 +85,16 @@ export class AtsAggregatorAdapter implements DiscoveryAdapter {
     const base: Record<string, unknown> = {
       titleSearch: [...new Set(query.titles.flatMap(expandTitle))],
       timeRange: '6m',
-      // Backfill everything active, but only postings inside the freshness window.
-      datePostedAfter: postedCutoff().toISOString().slice(0, 10),
+      // Everything still active, however old the post (owner 2026-12-04: an open job shows whatever its age).
       descriptionType: 'text',
     };
     const employmentTypes = query.jobTypes
       .map((t) => EMPLOYMENT_TYPE_MAP[t])
       .filter((t): t is string => Boolean(t));
     if (employmentTypes.length) base.aiEmploymentTypeFilter = employmentTypes;
-    if (query.yearsExperience && EXPERIENCE_LEVEL_MAP[query.yearsExperience]) {
-      base.aiExperienceLevelFilter = [
-        EXPERIENCE_LEVEL_MAP[query.yearsExperience],
-      ];
-    }
-    if (query.visaSponsorshipRequired) base.aiVisaSponsorshipFilter = true;
+    // No aiExperienceLevelFilter / aiVisaSponsorshipFilter (audit 2026-12-04): postings the actor's AI did not
+    // label were left out (a 10+ years seeker got only "10+" roles; a visa seeker only explicit sponsors). Our
+    // gate (searchMiss: level, NO_SPONSOR) judges those from the posting itself.
 
     const workArrangements = new Set<string>();
     for (const type of query.remoteTypes) {
@@ -145,7 +131,7 @@ export class AtsAggregatorAdapter implements DiscoveryAdapter {
       );
     }
 
-    const items = (await Promise.all(calls)).flat();
+    const items = await settledFlat(calls);
     const seen = new Set<string>();
     return items
       .filter((item) => {

@@ -1,6 +1,7 @@
 import { JobSource, Prisma } from '@prisma/client';
 import { defineBoard } from './types';
 import {
+  boardJobType,
   annual,
   idFromUrl,
   locationText,
@@ -39,6 +40,9 @@ export const ziprecruiter = defineBoard<ZipItem>({
   input: ({ title, location, country, limit, query }) => ({
     max_results: limit,
     keyword: title,
+    job_type:
+      boardJobType(query.jobTypes, ['fulltime', 'parttime', 'contract']) ??
+      'all',
     country: country === 'CA' ? 'Canada' : 'United States',
     location,
     remote_only:

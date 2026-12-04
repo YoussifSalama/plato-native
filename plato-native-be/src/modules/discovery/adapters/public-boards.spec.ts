@@ -88,7 +88,7 @@ describe('public boards', () => {
     expect(j.remote_type).toBe(JobRemoteType.REMOTE);
   });
 
-  it('keeps only recent, on-title jobs the seeker can work', () => {
+  it('keeps on-title jobs the seeker can work, however old (a public board lists open jobs only)', () => {
     const base = {
       source: JobSource.LEVER,
       external_id: '1',
@@ -121,6 +121,6 @@ describe('public boards', () => {
         at({ posted_at: new Date(Date.now() - 90 * 86_400_000) }),
         query,
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 });

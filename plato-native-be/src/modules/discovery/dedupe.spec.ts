@@ -25,7 +25,7 @@ it('one posting from many boards gets one key and one survivor', () => {
     description: 'a longer description of the role',
   });
   // "Cairo" alone resolves to no country; same company+title+place needs the country
-  expect(dedupeKey(a)).toBe('microsoft|backendengineer|EG');
+  expect(dedupeKey(a)).toBe('microsoft|backendengineer|EG/cairo');
   const b2 = { ...b, location: 'Cairo, Egypt' };
   expect(dedupeKey(b2)).toBe(dedupeKey(a));
   const out = dedupeJobs([a, b2]);

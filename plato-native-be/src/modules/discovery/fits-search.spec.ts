@@ -39,9 +39,12 @@ describe('fitsSearch', () => {
     expect(fitsSearch(job(loc), remoteGulf)).toBe(true);
   });
 
-  it('remote-only drops hybrid, on-site and unstated work mode', () => {
-    for (const t of ['HYBRID', 'ONSITE', 'UNKNOWN'])
+  it('remote-only drops hybrid and on-site, keeps unstated work mode (unclear)', () => {
+    for (const t of ['HYBRID', 'ONSITE'])
       expect(fitsSearch(job('Dubai, UAE', t), remoteGulf)).toBe(false);
+    expect(fitsSearch(job('Dubai, UAE', 'UNKNOWN'), remoteGulf)).toBe(true);
+    // still held to the countries
+    expect(fitsSearch(job('Cairo, Egypt', 'UNKNOWN'), remoteGulf)).toBe(false);
   });
 
   it('on-site searches keep unstated work mode and unknown cities', () => {

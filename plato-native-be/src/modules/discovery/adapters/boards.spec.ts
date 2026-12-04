@@ -5,7 +5,7 @@ jest.mock('../apify.service', () => ({ ApifyService: class {} }));
 
 import { builtin } from './boards/builtin';
 import { dice } from './boards/dice';
-import { BoardsAdapter } from './boards.adapter';
+import { BoardsAdapter, broadFirst } from './boards.adapter';
 import { glassdoor } from './boards/glassdoor';
 import { googleJobs } from './boards/google-jobs';
 import { handshake } from './boards/handshake';
@@ -14,7 +14,7 @@ import { jobbank } from './boards/jobbank';
 import { jobillico } from './boards/jobillico';
 import { talent } from './boards/talent';
 import { wuzzuf } from './boards/wuzzuf';
-import { annual, locationText, toDate } from './boards/util';
+import { annual, boardJobType, locationText, toDate } from './boards/util';
 import { ziprecruiter } from './boards/ziprecruiter';
 
 // @prisma/client loads the local .env: pin the board switches these tests rely on.
@@ -438,5 +438,45 @@ describe('Wuzzuf board', () => {
       job_type: 'FULL_TIME',
       remote_type: JobRemoteType.HYBRID,
     });
+  });
+});
+
+// 2026-12-04: boards searched only "Infor M3 Senior Supply Chain Consultant" and found nothing.
+describe('broadFirst', () => {
+  it("puts the seeker's broadest title first, suggested titles after", () => {
+    expect(
+      broadFirst({
+        titles: [
+          'Infor M3 Senior Supply Chain Consultant',
+          'ERP Consultant',
+          'Supply Chain Consultant',
+          'Software Engineer',
+        ],
+        requestedTitles: [
+          'Infor M3 Senior Supply Chain Consultant',
+          'ERP Consultant',
+          'Supply Chain Consultant',
+        ],
+      }),
+    ).toEqual([
+      'ERP Consultant',
+      'Supply Chain Consultant',
+      'Infor M3 Senior Supply Chain Consultant',
+      'Software Engineer',
+    ]);
+  });
+});
+
+// 2026-12-04: a contract/freelance search fetched 218 full-time postings, then the gate dropped them.
+describe('boardJobType', () => {
+  const all = ['fulltime', 'parttime', 'contract', 'temporary', 'internship'];
+  it('sends the one board value the choice means', () => {
+    expect(boardJobType(['contract', 'freelance'], all)).toBe('contract');
+    expect(boardJobType(['full_time'], all)).toBe('fulltime');
+  });
+  it('sends nothing for a mixed choice, no choice, or a value the board lacks', () => {
+    expect(boardJobType(['full_time', 'contract'], all)).toBeNull();
+    expect(boardJobType([], all)).toBeNull();
+    expect(boardJobType(['temporary'], ['fulltime', 'contract'])).toBeNull();
   });
 });

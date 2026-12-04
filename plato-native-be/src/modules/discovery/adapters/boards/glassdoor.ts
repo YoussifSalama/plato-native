@@ -1,7 +1,7 @@
 import { JobSource, Prisma } from '@prisma/client';
 import { MAX_POSTING_AGE_DAYS } from '../../discovery-run.helpers';
 import { defineBoard } from './types';
-import { annual, idFromUrl, remoteTypeOf, toDate } from './util';
+import { boardJobType, annual, idFromUrl, remoteTypeOf, toDate } from './util';
 
 // Apify actor: automation-lab/glassdoor-jobs-scraper. No country input:
 // the market comes from the location string. `datePosted` is 1/3/7/14/30.
@@ -39,6 +39,14 @@ export const glassdoor = defineBoard<GlassdoorItem>({
     location,
     maxResults: limit,
     datePosted: DATE_POSTED,
+    jobType:
+      boardJobType(query.jobTypes, [
+        'fulltime',
+        'parttime',
+        'contract',
+        'internship',
+        'temporary',
+      ]) ?? '',
     remote:
       query.remoteTypes.length > 0 &&
       query.remoteTypes.every((t) => t === 'remote')

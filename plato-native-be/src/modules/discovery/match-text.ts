@@ -33,7 +33,9 @@ export const titleWhere = (
         title: { contains: w, mode: 'insensitive' },
       }))
     : [];
+// Any order, and "frontend" finds "Front End" (2026-12-04 audit: board titles were matched in exact word order).
 export const titleHas = (title: string, jobTitle: string) => {
   const j = jobTitle.toLowerCase();
-  return titleWords(title).every((w) => j.includes(w));
+  const joined = j.replace(/[\s-]+/g, '');
+  return titleWords(title).every((w) => j.includes(w) || joined.includes(w));
 };

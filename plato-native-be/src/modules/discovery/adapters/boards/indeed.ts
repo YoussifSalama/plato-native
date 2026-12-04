@@ -2,6 +2,7 @@ import { JobSource, Prisma } from '@prisma/client';
 import { defineBoard } from './types';
 import { MAX_POSTING_AGE_DAYS } from '../../discovery-run.helpers';
 import {
+  boardJobType,
   annual,
   idFromUrl,
   normalizeJobType,
@@ -42,8 +43,16 @@ export const indeed = defineBoard<IndeedItem>({
   source: JobSource.INDEED,
   countries: ['CA', 'US'],
   actorId: 'automation-lab~indeed-scraper',
-  input: ({ title, location, country, limit }) => ({
+  input: ({ title, location, country, limit, query }) => ({
     query: title,
+    jobType:
+      boardJobType(query.jobTypes, [
+        'fulltime',
+        'parttime',
+        'contract',
+        'temporary',
+        'internship',
+      ]) ?? '',
     location,
     country,
     maxItems: limit,

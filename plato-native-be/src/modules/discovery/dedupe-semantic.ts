@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SemanticService } from '../semantic/semantic.service';
 import { normalizeCompany } from './company';
-import { resolveCountry } from './countries';
+import { resolveCountry, cityOf } from './countries';
 
 // The same job posted on several boards under other words ("Senior Backend Engineer (Node.js)"
 // on LinkedIn, "Sr. Backend Developer – Node" on Bayt) shows once. Only jobs of one company in one
@@ -16,6 +16,7 @@ type Row = {
   job_id: string;
   saved: boolean;
   job: {
+    title: string;
     company: string;
     location: string | null;
     remote_type: string;
@@ -34,8 +35,34 @@ const keep = (r: Row) =>
   (r.job.description?.length ?? 0);
 
 const place = (j: Row['job']) =>
-  (j.location && resolveCountry(j.location)) ||
-  (j.remote_type === 'REMOTE' ? 'remote' : (j.location ?? '').toLowerCase());
+  [
+    (j.location && resolveCountry(j.location)) ||
+      (j.remote_type === 'REMOTE'
+        ? 'remote'
+        : (j.location ?? '').toLowerCase()),
+    cityOf(j.location) ?? '',
+  ].join('/');
+
+// Same role: the title words (level and work-mode words aside) mostly overlap. "Frontend Engineer" and
+// "Backend Engineer" at one company read alike in embeddings (shared boilerplate) but are two jobs.
+const ROLE_NOISE =
+  /\b(senior|sr|junior|jr|lead|principal|staff|mid|level|remote|hybrid|onsite|on|site|full|part|time|contract|i{1,3}|iv|the|a|an|of|and|for|in|at|to)\b/g;
+const roleWords = (t: string) =>
+  new Set(
+    t
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]+/g, ' ')
+      .replace(ROLE_NOISE, ' ')
+      .split(/\s+/)
+      .filter(Boolean),
+  );
+export function sameRole(a: string, b: string) {
+  const x = roleWords(a);
+  const y = roleWords(b);
+  const both = [...x].filter((w) => y.has(w)).length;
+  const either = new Set([...x, ...y]).size;
+  return either > 0 && both / either >= 0.6;
+}
 
 /** Marks the run's repeated jobs `duplicate_of` the copy kept, off the shortlist. Never throws. */
 export async function dedupeRun(
@@ -54,6 +81,7 @@ export async function dedupeRun(
         saved: true,
         job: {
           select: {
+            title: true,
             company: true,
             location: true,
             remote_type: true,
@@ -90,7 +118,10 @@ export async function dedupeRun(
       const root = new Map(group.map((r) => [r.job_id, r.job_id]));
       const find = (x: string): string =>
         root.get(x) === x ? x : find(root.get(x)!);
-      for (const { a, b } of pairs) root.set(find(a), find(b));
+      const title = new Map(group.map((r) => [r.job_id, r.job.title]));
+      for (const { a, b } of pairs)
+        if (sameRole(title.get(a) ?? '', title.get(b) ?? ''))
+          root.set(find(a), find(b));
       const clusters = new Map<string, Row[]>();
       for (const r of group) {
         const c = find(r.job_id);

@@ -85,6 +85,16 @@ describe('matchesAlert', () => {
     ).toBe(true);
   });
 
+  it('a country alert matches any place in it; a remote job placed elsewhere does not', () => {
+    const egypt = field({ location: 'Egypt' });
+    expect(matchesAlert(egypt, job({ location: 'Nasr City' }))).toBe(true);
+    expect(matchesAlert(egypt, job({ location: 'Giza, EG' }))).toBe(true);
+    const remoteIn = (location: string) =>
+      job({ location, remote_type: JobRemoteType.REMOTE });
+    expect(matchesAlert(egypt, remoteIn('Berlin, Germany'))).toBe(false);
+    expect(matchesAlert(egypt, remoteIn('Anywhere'))).toBe(true);
+  });
+
   it('following a company matches every spelling of it, and paused alerts match nothing', () => {
     const c = field({
       kind: 'COMPANY',

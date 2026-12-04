@@ -33,6 +33,26 @@ const USD_PER: Record<string, number> = {
   JPY: 0.0067,
   KRW: 0.00073,
   IDR: 0.000063,
+  BHD: 2.65,
+  OMR: 2.6,
+  MAD: 0.1,
+  TND: 0.32,
+  ILS: 0.27,
+  SEK: 0.095,
+  NOK: 0.093,
+  DKK: 0.145,
+  CZK: 0.043,
+  HUF: 0.0027,
+  RON: 0.22,
+  HKD: 0.128,
+  NZD: 0.6,
+  CNY: 0.14,
+  PHP: 0.017,
+  MYR: 0.22,
+  THB: 0.028,
+  VND: 0.00004,
+  CLP: 0.00105,
+  COP: 0.00025,
 };
 
 type Tier = 'HIGH' | 'MID' | 'LOW';
@@ -122,18 +142,20 @@ export function monthlyUsd(
     : null;
 }
 
-// ponytail: the index stores no pay period; >= 20k reads as yearly. A big monthly figure in a weak currency (EGP) is
-// misread as yearly (reads as lower pay); store the period at ingest if that matters.
+// ponytail: the index stores no pay period; a figure worth >= $20k reads as yearly, so EGP 30,000 or AED 25,000 a month
+// stay monthly. A yearly figure under $20k reads as monthly (higher pay, so the job is kept, never wrongly dropped);
+// store the period at ingest if that matters.
 /** A posting's top pay as monthly USD, or null when it states none we can convert. */
 export function jobMonthlyUsd(j: {
   salary_max?: number | null;
   salary_currency?: string | null;
 }) {
-  return j.salary_max && j.salary_currency
+  const fx = USD_PER[j.salary_currency?.toUpperCase() ?? ''];
+  return j.salary_max && fx
     ? monthlyUsd(
         j.salary_max,
-        j.salary_currency,
-        j.salary_max >= 20_000 ? 'YEARLY' : 'MONTHLY',
+        j.salary_currency!,
+        j.salary_max * fx >= 20_000 ? 'YEARLY' : 'MONTHLY',
       )
     : null;
 }

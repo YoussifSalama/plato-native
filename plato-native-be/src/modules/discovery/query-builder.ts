@@ -54,6 +54,8 @@ export function buildDiscoveryQuery(
     ...(snapshot.avoidCompanies?.length && {
       excludeCompanies: snapshot.avoidCompanies,
     }),
-    ...(snapshot.avoidWords?.length && { excludeKeywords: snapshot.avoidWords }),
+    ...(snapshot.avoidWords?.length && {
+      excludeKeywords: snapshot.avoidWords,
+    }),
   };
 }

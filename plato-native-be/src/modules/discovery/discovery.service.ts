@@ -28,6 +28,7 @@ import { LinkedInAdapter } from './adapters/linkedin.adapter';
 import { BoardsAdapter } from './adapters/boards.adapter';
 import { OpenFeedsAdapter } from './adapters/open-feeds.adapter';
 import { DiscoveryQuery, NormalizedJob } from './adapters/types';
+import { workModeOf } from './work-mode';
 import {
   allSourcesFailed,
   applyAtsResult,
@@ -37,11 +38,10 @@ import {
   applyLinkedInResult,
   fantasticProgress,
   fitsSearch,
+  searchMiss,
   initialProgress,
-  isFresh,
   markTokenSkips,
   matchLabel,
-  MAX_POSTING_AGE_DAYS,
   postedCutoff,
   remainingBudget,
   RUN_TARGET,
@@ -133,8 +133,7 @@ export interface MatchFilters {
   salaryCurrency?: string;
   // Filled in by getMatches from acceptsCountry; never set by callers.
   excludeJobIds?: string[];
-  // Only postings newer than N days; discover/recommended always cap at
-  // MAX_POSTING_AGE_DAYS even when unset.
+  // Only postings newer than N days (the seeker's choice). Without it, any still-open posting shows.
   postedWithinDays?: number;
 }
 
@@ -534,8 +533,31 @@ export class DiscoveryService implements OnModuleInit {
         await publish(applyIndexResult(progress, indexResult));
         const indexJobs =
           indexResult.status === 'fulfilled' ? indexResult.value : [];
+        // Jobs the seeker already applied to or hid never show, so they don't count toward the target.
+        const gone = indexJobs.length
+          ? await this.prisma.job.count({
+              where: {
+                url: { in: indexJobs.map((j) => j.url) },
+                OR: [
+                  {
+                    matches: {
+                      some: { job_seeker_id: jobSeekerId, hidden: true },
+                    },
+                  },
+                  {
+                    applications: {
+                      some: {
+                        job_seeker_id: jobSeekerId,
+                        status: { not: 'FAILED' },
+                      },
+                    },
+                  },
+                ],
+              },
+            })
+          : 0;
         const wanted = remainingBudget(
-          indexJobs.length,
+          indexJobs.length - gone,
           Math.round(RUN_TARGET * marketScale(query)),
         );
         const budget = await this.affordableBudget(
@@ -685,18 +707,32 @@ export class DiscoveryService implements OnModuleInit {
             .filter(Boolean)
             .join(', ') || null;
       }
-      // Freshness cap: adapters are asked for recent postings, but reposts
-      // and undated items slip through — drop them here, before persisting.
-      const fresh = jobs.filter((j) => isFresh(j));
-      if (fresh.length !== jobs.length)
-        this.logger.log(
-          `Run ${runId}: dropped ${jobs.length - fresh.length} posting(s) older than ${MAX_POSTING_AGE_DAYS}d`,
-        );
+      // Work mode from the description where the source's fields left it unknown: kept on the
+      // job, so the gate below, the stored row and the list all agree.
+      for (const j of jobs) j.remote_type = workModeOf(j);
+      // No age cap (owner, 2026-12-04): a posting a source lists now is open now, however old or
+      // undated. Only the seeker's own "posted within" (searchMiss) and expired_at hide a job.
+      const fresh = jobs;
       // Work mode and countries are hard rules of the search, whatever the source returned.
-      const fitting = fresh.filter((j) => fitsSearch(j, query));
+      // Counted per rule, so a log says which one emptied a search. place:<mode> splits work mode
+      // (UNKNOWN = the posting never said) from country (REMOTE = remote but not open to these countries).
+      const misses: Record<string, number> = {};
+      const fitting = fresh.filter((j) => {
+        const miss = searchMiss(j, query);
+        if (miss) {
+          const k = miss === 'place' ? `place:${j.remote_type}` : miss;
+          misses[k] = (misses[k] ?? 0) + 1;
+        }
+        return !miss;
+      });
       if (fitting.length !== fresh.length)
         this.logger.log(
-          `Run ${runId}: dropped ${fresh.length - fitting.length} posting(s) outside [${query.remoteTypes.join(',')}] in [${query.countries.join(',')}]`,
+          `Run ${runId}: dropped ${fresh.length - fitting.length} posting(s) by search rules [${query.remoteTypes.join(',')}] in [${query.countries.join(',')}]: ${Object.entries(
+            misses,
+          )
+            .sort((a, b) => b[1] - a[1])
+            .map(([k, n]) => `${k}=${n}`)
+            .join(' ')}`,
         );
       const matched = await this.persistJobs(jobSeekerId, runId, fitting);
       await publish({ stage: 'filtering', merged: matched });
@@ -707,6 +743,7 @@ export class DiscoveryService implements OnModuleInit {
         snapshot,
         undefined,
         await this.rankScope(jobSeekerId, runId, query.cvId),
+        query.requestedTitles ?? query.titles.slice(0, 3),
       );
       const filtered = await this.prisma.jobSeekerJobMatch.count({
         where: { discovery_run_ids: { has: runId }, shortlisted: true },
@@ -944,11 +981,16 @@ export class DiscoveryService implements OnModuleInit {
           select: { id: true },
         });
     const row = twin
-      ? twin
+      ? // seen again on another board: still open, and the list's "seen recently" rule counts it
+        await this.prisma.job.update({
+          where: { id: twin.id },
+          data: { updated_at: new Date() },
+          select: { id: true },
+        })
       : sameUrl
         ? await this.prisma.job.update({
             where: { id: sameUrl.id },
-            data: { ...job, external_id: undefined },
+            data: { ...job, external_id: undefined, expired_at: null },
           })
         : await this.prisma.job.upsert({
             where: {
@@ -958,7 +1000,8 @@ export class DiscoveryService implements OnModuleInit {
               },
             },
             create: job,
-            update: job,
+            // Listed again by a source: open, whatever an earlier check said.
+            update: { ...job, expired_at: null },
           });
     return row;
   }
@@ -1536,19 +1579,13 @@ export class DiscoveryService implements OnModuleInit {
       ...(filters.hasSalary || filters.sort === 'salary'
         ? { salary_max: { not: null } }
         : {}),
-      ...(filters.postedWithinDays ||
-      tab === 'discover' ||
-      tab === 'recommended'
-        ? {
-            posted_at: {
-              gte: postedCutoff(
-                Math.min(
-                  filters.postedWithinDays ?? MAX_POSTING_AGE_DAYS,
-                  MAX_POSTING_AGE_DAYS,
-                ),
-              ),
-            },
-          }
+      // The seeker's own "posted within" filter only. Still open = not expired and seen by a source
+      // (a search, the crawler or the freshness check) within MAX_POSTING_AGE_DAYS, however old the post.
+      ...(filters.postedWithinDays
+        ? { posted_at: { gte: postedCutoff(filters.postedWithinDays) } }
+        : {}),
+      ...(tab === 'discover' || tab === 'recommended'
+        ? { updated_at: { gte: postedCutoff() } }
         : {}),
       ...(tab === 'applied'
         ? { applications: { some: { job_seeker_id: jobSeekerId } } }

@@ -77,6 +77,24 @@ const MIN_PER_RUN = 10;
 const maxRuns = () =>
   Math.max(1, Math.floor(Number(process.env.BOARD_MAX_RUNS) || 16));
 const DEFAULT_BUDGET = 200;
+
+// The first title gets every market; later ones only the runs left. A narrow first title
+// ("Infor M3 Senior Supply Chain Consultant") came back empty on Indeed/Glassdoor/Google
+// (2026-12-04), so: the seeker's own titles before suggested ones, the broadest (fewest words) first.
+// ponytail: word count as "broad", a board-yield signal if it misorders.
+export function broadFirst(
+  query: Pick<DiscoveryQuery, 'titles' | 'requestedTitles'>,
+) {
+  const asked = new Set(
+    (query.requestedTitles ?? []).map((t) => t.trim().toLowerCase()),
+  );
+  const words = (t: string) => t.split(/\s+/).length;
+  return [...new Set(query.titles.map((t) => t.trim()).filter(Boolean))].sort(
+    (a, b) =>
+      Number(!asked.has(a.toLowerCase())) -
+        Number(!asked.has(b.toLowerCase())) || words(a) - words(b),
+  );
+}
 const REMOTE_MARKETS: Country[] = ['US', 'CA'];
 // Marker country for boards that are not tied to one.
 const ANYWHERE = 'ANY';
@@ -126,10 +144,7 @@ export class BoardsAdapter implements DiscoveryAdapter {
   // - remote-work boards are one more market in that rotation.
   plan(query: DiscoveryQuery): BoardRun[] {
     const off = offList();
-    const titles = query.titles
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .slice(0, MAX_TITLES);
+    const titles = broadFirst(query).slice(0, MAX_TITLES);
     const usable = BOARDS.filter((b) => !off.has(b.source));
     const lanes: { board: BoardDef; country: Country }[][] = this.marketsFor(
       query,

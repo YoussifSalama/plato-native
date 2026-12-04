@@ -30,7 +30,7 @@ import { JobSeekerProfileService } from '../user/job-seeker-profile.service';
 import { LinkedInAdapter } from '../discovery/adapters/linkedin.adapter';
 import { DiscoveryQuery } from '../discovery/adapters/types';
 import { countryName, resolveCountry } from '../discovery/countries';
-import { fitsSearch, isFresh } from '../discovery/discovery-run.helpers';
+import { fitsSearch } from '../discovery/discovery-run.helpers';
 import { companyMark } from '../discovery/company';
 import { DiscoveryService } from '../discovery/discovery.service';
 import {
@@ -437,7 +437,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
       progress.phase = 'filtering';
       progress.found = found.length;
       await save();
-      const kept = found.filter((j) => isFresh(j) && fitsSearch(j, query));
+      const kept = found.filter((j) => fitsSearch(j, query));
       progress.phase = 'ranking';
       progress.kept = kept.length;
       await save();

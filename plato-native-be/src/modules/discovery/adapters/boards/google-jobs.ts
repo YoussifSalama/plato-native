@@ -1,7 +1,13 @@
 import { JobSource, Prisma } from '@prisma/client';
 import { MAX_POSTING_AGE_DAYS } from '../../discovery-run.helpers';
 import { defineBoard } from './types';
-import { idFromUrl, normalizeJobType, remoteTypeOf, toDate } from './util';
+import {
+  boardJobType,
+  idFromUrl,
+  normalizeJobType,
+  remoteTypeOf,
+  toDate,
+} from './util';
 
 // Apify actor: scrapesage/google-jobs-scraper — Google's job panel, which
 // itself aggregates LinkedIn/Indeed/ZipRecruiter/career pages. Each search
@@ -23,6 +29,7 @@ interface GoogleJobItem {
   employmentType?: string;
   postedDate?: string;
   description?: string;
+  isRemote?: boolean;
   applyUrl?: string;
   googleJobsUrl?: string;
 }
@@ -54,6 +61,13 @@ export const googleJobs = defineBoard<GoogleJobItem>({
       query.remoteTypes.length > 0 &&
       query.remoteTypes.every((t) => t === 'remote'),
     maxResults: limit,
+    employmentType:
+      boardJobType(query.jobTypes, [
+        'fulltime',
+        'parttime',
+        'contract',
+        'internship',
+      ]) ?? 'any',
   }),
   map: (item) => {
     const url = item.googleJobsUrl ?? item.applyUrl;
@@ -64,7 +78,7 @@ export const googleJobs = defineBoard<GoogleJobItem>({
       title: item.title,
       company: item.company,
       location: item.location ?? null,
-      remote_type: remoteTypeOf(false, item.title, item.location ?? ''),
+      remote_type: remoteTypeOf(item.isRemote, item.title, item.location ?? ''),
       job_type: normalizeJobType(item.employmentType),
       easy_apply: false,
       url,

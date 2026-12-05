@@ -13,6 +13,10 @@ model User {
   // Blocked by an admin: no login, and every session and extension token is refused (403 BLOCKED).
   blocked_at     DateTime?
   blocked_reason String?
+  // Settings → Account (owner's design, 4 Dec 2026). Null password_changed_at: never changed since sign-up.
+  password_changed_at DateTime?
+  avatar_key          String? // the profile photo in storage (avatars/<user id>/...), served by GET /auth/me/photo
+  language            String? // the app's language; "en" when unset (the only one so far)
 
   job_seeker JobSeeker?
 

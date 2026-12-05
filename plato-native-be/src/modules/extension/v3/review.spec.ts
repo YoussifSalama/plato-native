@@ -223,11 +223,16 @@ describe('sensitive categories come from the label', () => {
     ['Do you have a disability?', 'demographic'],
     ['Veteran status', 'demographic'],
     ['الجنس', 'demographic'],
+    ['Last name', 'identity'],
+    ['First Name *', 'identity'],
+    ['Full name', 'identity'],
+    ['Surname', 'identity'],
+    ['اسم العائلة', 'identity'],
   ])('%s -> %s', (label, cat) => {
     expect(sensitivity(label)).toBe(cat);
     expect(checkField(f(label, 'x', 'guess'), ctx())).toMatchObject({ sensitive: true, category: cat });
   });
-  it.each(['Full name', 'Rate your English (1-5)', 'Do you authorize us to contact your references?', 'Upload your portfolio', 'الإجراءات التي اتبعتها', 'Email'])('%s is not sensitive', (label) => {
+  it.each(['Company name', 'Rate your English (1-5)', 'Do you authorize us to contact your references?', 'Upload your portfolio', 'الإجراءات التي اتبعتها', 'Email'])('%s is not sensitive', (label) => {
     expect(sensitivity(label)).toBeUndefined();
     expect(checkField(f(label, 'x', 'guess'), ctx())).toMatchObject({ sensitive: false });
     expect(checkField(f(label, 'x', 'guess'), ctx()).category).toBeUndefined();
@@ -253,6 +258,9 @@ describe('hold', () => {
   });
   it('auto mode: a sensitive guess or an unverified sensitive field holds', () => {
     expect(buildReview([ok, salaryGuess], ctx(), 'auto')).toMatchObject({ hold: true, holdReason: 'sensitive' });
+    // a made-up last name (the CV gives one name) and a resume the page never took stop before Submit
+    expect(buildReview([ok, f('Last name', 'Doe', 'guess')], ctx(), 'auto')).toMatchObject({ hold: true, holdReason: 'sensitive' });
+    expect(buildReview([ok, f('Resume', 'cv.pdf', 'cv')], ctx({ resumeUploaded: false }), 'auto')).toMatchObject({ hold: true, holdReason: 'sensitive' });
     expect(buildReview([ok, salaryWrong], ctx(), 'auto')).toMatchObject({ hold: true, holdReason: 'sensitive' });
   });
   it('a missing list: nothing is known, so it holds in both modes', () => {

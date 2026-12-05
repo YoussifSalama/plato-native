@@ -165,6 +165,8 @@ const SENSITIVE: [SensitiveCategory, RegExp][] = [
   ['work_auth', /authori[sz]\w*\b.*\bwork\b|work authori[sz]|eligib\w* to work|right to work|work permit|legally (able|permitted|allowed) to work|تصريح (عمل|العمل)|مصرح|يحق لك العمل|اذن عمل/],
   ['sponsorship', /\bvisas?\b|sponsor|تاشيره|كفاله|كفيل/],
   ['legal', /criminal|convict|felon|misdemeanou?r|background check|non-?compete|جنائي|ادانه|سوابق|صحيفه الحاله الجنائيه|عدم المنافسه|التحقق من الخلفيه/],
+  // The seeker's own name: a made-up or copied part ("Doe", "N/A", the first name again) is never sent unchecked.
+  ['identity', /\b(first|last|middle|family|given|full|legal|preferred)[\s-]*name\b|\bsurname\b|^(your )?name\W*$|الاسم (الاول|الاخير|الكامل|بالكامل)|اسم العائله|^الاسم\W*$/],
   ['demographic', /gender|\bsex\b|\brace\b|racial|ethnic|disabilit|disabled|veteran|pronoun|الجنس|النوع الاجتماعي|العرق|عرقي|اعاقه|الاعاقه|محارب|المحاربين القدامي/],
 ];
 export function sensitivity(label: string): SensitiveCategory | undefined {
@@ -173,6 +175,8 @@ export function sensitivity(label: string): SensitiveCategory | undefined {
 }
 
 const FILE = /\.(pdf|docx?|rtf|odt|txt)$/i;
+// The resume claimed as attached: not on the page = never auto-submitted.
+const isResume = (f: { source: string; value: string }) => f.source === 'cv' && FILE.test(f.value.trim());
 
 /** The value itself is in the claimed source. */
 function valueOk(f: ClaimedField, c: ReviewContext): boolean {
@@ -246,7 +250,7 @@ export function buildReview(fields: ClaimedField[] | null, c: ReviewContext, mod
   const checked = (fields ?? []).map((f) => checkField(f, c));
   const complete = fields !== null;
   const holdReason: Review['holdReason'] =
-    mode === 'review' ? 'review_mode' : !complete ? 'no_list' : checked.some((f) => f.sensitive && f.status !== 'ok') ? 'sensitive' : undefined;
+    mode === 'review' ? 'review_mode' : !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f)) && f.status !== 'ok') ? 'sensitive' : undefined;
   return { fields: checked, complete, hold: !!holdReason, ...(holdReason && { holdReason }) };
 }
 

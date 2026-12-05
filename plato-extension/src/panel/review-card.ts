@@ -7,7 +7,7 @@ import { icon } from './icons';
 import { h } from './view';
 
 export const SOURCE: Record<ReviewField['source'], string> = { cv: 'From your CV', answer: 'Saved answer', profile: 'Profile', job: 'From the job', rule: 'Plato’s rule', guess: 'Guessed' };
-const CATEGORY: Record<NonNullable<ReviewField['category']>, string> = { pay: 'Pay', work_auth: 'Work permit', sponsorship: 'Visa', legal: 'Legal', demographic: 'Personal' };
+const CATEGORY: Record<NonNullable<ReviewField['category']>, string> = { pay: 'Pay', work_auth: 'Work permit', sponsorship: 'Visa', legal: 'Legal', identity: 'Your name', demographic: 'Personal' };
 const why = (f: ReviewField) => (f.status === 'guess' ? 'Plato guessed this. Nothing in your CV, answers or profile says it.' : f.status === 'unverified' ? `Plato said “${SOURCE[f.source]}”, but the value is not there.` : '');
 
 const drafts = new Map<string, Record<number, string>>(); // item id -> field index -> the seeker's value

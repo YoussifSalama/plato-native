@@ -29,6 +29,8 @@ export interface Overlay {
   hide(): void;
   /** Auto-submit gave up: say so on the page and stay visible until the person acts. */
   needsYou(text?: string): void;
+  /** Plato acts on the page again (after the person pressed Fix this or Continue): drop the amber "needs you". */
+  working(): void;
   /** Glide the cursor over these elements one after another (visual only, never blocks). */
   tour(els: Element[]): void;
   /** The cursor moves to this field right before it is filled (the person sees the form being filled). */
@@ -108,6 +110,12 @@ export function createOverlay(doc: Document, onStop: () => void): Overlay {
       clearTimeout(idle); // stay until the person acts
       q('label').textContent = text.slice(0, 80);
       q('wrap').classList.add('alert');
+    },
+    working() {
+      api.show();
+      if (!q('wrap').classList.contains('alert')) return;
+      q('wrap').classList.remove('alert');
+      q('label').textContent = 'Plato is working on this tab';
     },
     hide() {
       tourId++;

@@ -286,6 +286,17 @@ export function createExecutor(d: ExecDeps) {
           await d.sleep(1000); // the rest of the parse lands
           filled = await filledBy();
         }
+        // The input taking the file is not the site taking it: some (SmartRecruiters) keep their own list and show
+        // nothing. Count it as uploaded only when the page shows the file's name (the review trusts this).
+        const key = (s: string) => s.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, '').replace(/[^\p{L}\p{N}]+/gu, '');
+        const shown = async () => key((await d.send<string>({ op: 'page_text' }).catch(() => '')) ?? '').includes(key(file.name));
+        let seen = await shown();
+        for (let i = 0; !seen && i < (d.quick ? 0 : 6); i++) {
+          await d.sleep(500);
+          seen = await shown();
+        }
+        if (!seen)
+          return { ok: false, error: `The file input took ${file.name}, but the page does not show it, so the site did not take it. Try file_upload once on the upload area or its Upload button instead; if the page still does not show ${file.name}, stop with NEEDS_USER and ask the seeker to attach their resume.` };
         const note = filled.length ? `. The page then filled from it: ${filled.map((f) => `${f.label} = "${f.value}"`).join('; ')}. Do not type into those; read the page again.` : '';
         return { ok: true, text: r.message + note, state: await state() };
       }

@@ -17,6 +17,8 @@ import { handle as v3 } from './v3-reader';
 const overlay = createOverlay(document, () => void chrome.runtime.sendMessage({ type: 'plato:stop' }));
 
 const settle = createSettleWatcher(document); // watches the page from the moment the script runs
+const V3_WRITES = new Set(['form_input', 'set_file', 'ready']);
+
 chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse: (r: unknown) => void) => {
   if (sender.id !== chrome.runtime.id) return false;
   if (isPing(msg)) {
@@ -24,7 +26,9 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse: (r: un
     return false;
   }
   if (isV3Message(msg)) {
-    overlay.show();
+    // an op that changes the page means Plato is working again: the amber "needs you" goes (reads leave it)
+    if (V3_WRITES.has(msg.op)) overlay.working();
+    else overlay.show();
     try {
       const r = v3(document, msg);
       if (!(r instanceof Promise)) return void sendResponse(r), false;
@@ -61,6 +65,7 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse: (r: un
     overlay.show();
     const reply = (p: Promise<unknown> | unknown) => void Promise.resolve(p).then((r) => sendResponse(r), () => sendResponse(null));
     if (msg.type === DOM_POINT) {
+      overlay.working(); // a real press is about to land: Plato is acting again
       // find the point, then let the page cursor glide there before the real press lands
       const found = msg.what === 'ref' ? refPoint(document, msg.ref) : msg.what === 'field' ? fieldPoint(document, msg.formId, msg.fieldId, msg.fp).then((r) => r) : optionPoint(document, msg.formId, msg.fieldId, msg.text);
       reply(

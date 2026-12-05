@@ -58,7 +58,7 @@ export interface ReviewField {
   verified: boolean; // the backend found the value in the claimed source
   status: 'ok' | 'unverified' | 'guess';
   sensitive: boolean;
-  category?: 'pay' | 'work_auth' | 'sponsorship' | 'legal' | 'demographic';
+  category?: 'pay' | 'work_auth' | 'sponsorship' | 'legal' | 'identity' | 'demographic';
 }
 export interface Review {
   fields: ReviewField[];

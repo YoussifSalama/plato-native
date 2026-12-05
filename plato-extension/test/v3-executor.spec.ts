@@ -3,7 +3,7 @@ import { REFUSE_PASSWORD, type Changed, type FocusInfo, type V3Op } from '../src
 import { createExecutor, NEW_PASSWORD, REFUSE_PLACEHOLDER, SAVED_PASSWORD, REFUSE_AGAIN, REFUSE_ARMED, REFUSE_ENTER, REFUSE_FILLED, REFUSE_ONE_KEY, REFUSE_SUBMIT, MAX_SIDE, type ExecDeps } from '../src/v3/executor';
 
 // A fake tab: the content script answers refs by a small table; chrome.debugger calls are recorded.
-function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[] } = {}) {
+function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string } = {}) {
   const cdp: { method: string; params: Record<string, unknown> }[] = [];
   const ops: V3Op[] = [];
   const nav: string[] = [];
@@ -18,7 +18,7 @@ function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean;
         case 'describe': return (msg.ref === o.submitRef ? { tag: 'BUTTON', type: 'submit', text: 'Submit application', role: '', isSubmit: true } : msg.ref === 'ref_gone' ? null : msg.ref === 'ref_step' ? { tag: 'BUTTON', type: 'submit', text: 'Save & continue', role: '', isSubmit: false, isStep: true } : { tag: 'BUTTON', type: 'button', text: 'Next', role: '', isSubmit: false }) as T;
         case 'read_page': return 'textbox "Name" required [ref_1]\nbutton "Next" [ref_2]' as T;
         case 'find': return `button "Next" [ref_2]` as T;
-        case 'page_text': return 'Apply here' as T;
+        case 'page_text': return (o.pageText ?? 'Apply here · CV.pdf uploaded') as T;
         case 'form_input': return (o.formInput ?? { ok: true, message: 'Set to "x"' }) as T;
         case 'set_file': return { ok: true, message: `Uploaded ${msg.name}` } as T;
         case 'changed': return (o.changed ?? { active: null, password: false, fields: [] }) as T;
@@ -275,6 +275,11 @@ describe('a value the page filled since the last read is never typed over (Lever
     const t = tab({ changed: { active: null, password: false, fields: filled.fields } });
     expect((await t.run('file_upload', { ...ref('ref_6'), document_ids: ['resume'] })).text).toBe('Uploaded cv.pdf. The page then filled from it: Full name * = "Test Seeker". Do not type into those; read the page again.');
     expect(await tab().run('file_upload', { ...ref('ref_6'), document_ids: ['resume'] })).toMatchObject({ ok: true, text: 'Uploaded cv.pdf' });
+  });
+  it('file_upload fails when the page never shows the file (the input took it, the site did not)', async () => {
+    const r = await tab({ pageText: 'Resume · Choose a file or drop it here' }).run('file_upload', { ...ref('ref_6'), document_ids: ['resume'] });
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/page does not show it.*NEEDS_USER/);
   });
 });
 

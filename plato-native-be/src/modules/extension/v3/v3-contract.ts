@@ -137,7 +137,7 @@ export const REVIEW_SOURCES = [
 ] as const;
 export type ReviewSource = (typeof REVIEW_SOURCES)[number];
 export type SensitiveCategory =
-  'pay' | 'work_auth' | 'sponsorship' | 'legal' | 'demographic';
+  'pay' | 'work_auth' | 'sponsorship' | 'legal' | 'identity' | 'demographic';
 /** One field the model filled, as the backend checked it (review.ts): the model's label alone is never trusted. */
 export interface ReviewField {
   label: string;

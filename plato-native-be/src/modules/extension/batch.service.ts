@@ -35,6 +35,7 @@ import {
   ProviderPolicy,
 } from './provider-policy';
 import type { StoredReview } from './v3/v3-contract';
+import { requireApplyTokens } from './apply-tokens';
 
 const OBJECT_ID = /^[0-9a-f]{24}$/;
 const MAX_BATCH = 50;
@@ -117,6 +118,7 @@ export class ExtensionBatchService {
       ids.some((i) => !OBJECT_ID.test(i))
     )
       throw new BadRequestException(`Send 1 to ${MAX_BATCH} valid job ids`);
+    await requireApplyTokens(jobSeekerId);
     const jobs = await this.prisma.job.findMany({
       where: { id: { in: ids } },
       select: {
@@ -607,6 +609,13 @@ export class ExtensionBatchService {
       throw new BadRequestException('VERIFY needs a reason');
 
     const prev = (item.detail ?? {}) as Detail;
+    // Back from VERIFY to Submit: only "Check the page" finding the form still filled and unsent, and only once,
+    // so an application that may have gone can never be sent over and over.
+    const recheck = state === 'VERIFY' && t.to === 'AWAITING_SUBMIT';
+    if (recheck && d.reason !== 'recheck_page')
+      throw new BadRequestException(
+        'Only Check the page may take it back to Submit',
+      );
     if (
       state === 'AWAITING_SUBMIT' &&
       t.to === 'CANCELLED' &&
@@ -615,6 +624,8 @@ export class ExtensionBatchService {
       throw new BadRequestException(
         'Armed: only Stop before Submit was pressed may cancel it',
       );
+    if (recheck && prev.rechecked)
+      throw new ConflictException('Already checked once: settle it by hand');
     const at = new Date().toISOString();
     const next: Detail = {
       ...prev,
@@ -632,6 +643,7 @@ export class ExtensionBatchService {
         armed: true,
         armed_at: new Date().toISOString(),
       }),
+      ...(recheck && { rechecked: true }),
     };
     const done = (TERMINAL as string[]).includes(t.to);
     const r = await this.prisma.applyBatchItem.updateMany({

@@ -48,6 +48,10 @@ export const PAGE_STATE = 'plato:page:state'; // read-only page facts for provid
 export const SNAP_TAKE = 'plato:snap:take'; // AI planner: read the page (controls, text), never values
 export const SNAP_PRESS = 'plato:snap:press'; // AI planner: press one control from the latest snapshot
 export const NEEDS_YOU = 'plato:needs-you'; // overlay text only
+export const PAGE_LOCK = 'plato:page:lock'; // the page lock (content/overlay.ts): on/off, or let one press through
+export type PageLockMessage = { type: typeof PAGE_LOCK; on?: boolean; pass?: boolean };
+export const isPageLock = (m: unknown): m is PageLockMessage =>
+  !!m && typeof m === 'object' && (m as { type?: unknown }).type === PAGE_LOCK && ['undefined', 'boolean'].includes(typeof (m as { on?: unknown }).on) && ['undefined', 'boolean'].includes(typeof (m as { pass?: unknown }).pass);
 
 export type PingMessage = { type: typeof PING };
 export type PingReply = { ok: true; href: string };

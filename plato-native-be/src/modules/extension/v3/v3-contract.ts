@@ -21,7 +21,9 @@ export const PAGE_KINDS = [
 export const applyPageOf = (job: {
   apply_url?: string | null;
   url: string;
-}): string => job.apply_url || job.url;
+}): string =>
+  // the first link a browser can open: a mailto: or junk apply_url falls back to the posting
+  [job.apply_url, job.url].find((u) => !!u && URL.canParse(u) && /^https?:$/.test(new URL(u).protocol)) ?? job.url;
 
 export const callResultSchema = z.object({
   call_id: z.string().min(1).max(64),

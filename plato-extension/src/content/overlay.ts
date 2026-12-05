@@ -1,7 +1,10 @@
 // Visible "Plato is working here" layer, like an assistant cursor: a soft glow around the
 // tab, a labelled pill with a Stop button, and a cursor that glides to each field Plato
-// filled. Pure UX so the person can see what is happening. It never blocks the page
-// (only the pill takes clicks), changes no timing of the real fill, and reads nothing.
+// filled. It changes no timing of the real fill and reads nothing.
+// The lock (lock(true), 2 Dec 2026): while Plato works the page takes no clicks or keys from
+// the person (a transparent shield + a keyboard guard), so a click mid-form (opening the CV
+// preview) cannot pull the page from under Plato. Plato's own presses are real input events
+// too: each runs inside pass(true) .. pass(false). Stop, a "needs you", and the end unlock.
 // Styles use a constructable stylesheet so a page's CSP cannot strip them.
 const CSS = `
 :host { all: initial; }
@@ -14,6 +17,9 @@ const CSS = `
 .cursor { position: fixed; left: 0; top: 0; z-index: 2147483647; pointer-events: none; opacity: 0; transition: transform .7s cubic-bezier(.25,.8,.25,1), opacity .25s; }
 .cursor svg { display: block; filter: drop-shadow(0 2px 4px rgba(0,0,0,.35)); }
 .cursor span { position: absolute; left: 18px; top: 16px; padding: 2px 7px; font: 600 11px/1.3 system-ui, sans-serif; color: #fff; background: linear-gradient(135deg, #005ba7, #0a7fd0 55%, #00a1e2); border-radius: 6px; white-space: nowrap; }
+.shield { position: fixed; inset: 0; z-index: 2147483644; background: transparent; pointer-events: auto; cursor: not-allowed; display: none; }
+.locked .shield { display: block; }
+.passing .shield { display: none; }
 .ring { position: fixed; z-index: 2147483645; pointer-events: none; border: 2px solid #00a1e2; border-radius: 6px; background: rgba(0,91,167,.1); opacity: 0; transition: opacity .25s, left .5s ease, top .5s ease, width .5s ease, height .5s ease; }
 /* needs you: amber so it reads as a request, not progress */
 .alert .pill { background: #d97706; }
@@ -37,13 +43,28 @@ export interface Overlay {
   focus(el: Element): Promise<void>;
   /** The cursor glides to a point (a real press is about to land there). */
   pointAt(x: number, y: number): Promise<void>;
+  /** Block the person's clicks and keys on the page (true) or give the page back (false). */
+  lock(on: boolean): void;
+  /** Let Plato's own press or key through the lock (true), then close it again (false). */
+  pass(on: boolean): void;
 }
+
+export const LOCK_TEXT = 'Plato is filling this form. Press Stop to take over.';
+const GUARDED = ['keydown', 'keyup', 'keypress', 'paste', 'drop', 'mousedown', 'mouseup', 'click', 'pointerdown', 'pointerup', 'auxclick', 'contextmenu'];
 
 export function createOverlay(doc: Document, onStop: () => void): Overlay {
   let host: HTMLElement | undefined;
   let root: ShadowRoot | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let tourId = 0;
+  let locked = false;
+  let passing = false;
+  // The keyboard (and any element stacked above the shield): blocked at the window, first, unless it is the pill's Stop.
+  const guard = (e: Event) => {
+    if (!locked || passing || (host && e.composedPath().includes(host))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
 
   const build = () => {
     host = doc.createElement('div');
@@ -66,6 +87,7 @@ export function createOverlay(doc: Document, onStop: () => void): Overlay {
     stop.className = 'stop';
     stop.textContent = 'Stop';
     stop.addEventListener('click', () => {
+      api.lock(false); // Stop gives the page back at once
       api.hide();
       onStop();
     });
@@ -87,7 +109,9 @@ export function createOverlay(doc: Document, onStop: () => void): Overlay {
     cursor.append(svg, tag);
     const ring = doc.createElement('div');
     ring.className = 'ring';
-    wrap.append(frame, ring, cursor, pill);
+    const shield = doc.createElement('div');
+    shield.className = 'shield';
+    wrap.append(shield, frame, ring, cursor, pill);
     root.append(wrap);
     doc.documentElement.append(host);
   };
@@ -95,10 +119,28 @@ export function createOverlay(doc: Document, onStop: () => void): Overlay {
   const q = (c: string) => root!.querySelector<HTMLElement>(`.${c}`)!;
   const bump = () => {
     clearTimeout(idle);
-    idle = setTimeout(() => api.hide(), 6000); // quiet for 6s: get out of the way
+    idle = setTimeout(() => !locked && api.hide(), 6000); // quiet for 6s: get out of the way (a locked page keeps its pill)
   };
 
   const api: Overlay = {
+    lock(on) {
+      if (on === locked) return;
+      locked = on;
+      passing = false;
+      const win = doc.defaultView;
+      for (const t of GUARDED) (on ? win?.addEventListener : win?.removeEventListener)?.call(win, t, guard, true);
+      if (on) {
+        api.working();
+        clearTimeout(idle);
+        q('label').textContent = LOCK_TEXT;
+      } else if (root) q('label').textContent = 'Plato is working on this tab';
+      if (root) q('wrap').classList.toggle('locked', on);
+      if (root) q('wrap').classList.remove('passing');
+    },
+    pass(on) {
+      passing = on && locked;
+      if (root) q('wrap').classList.toggle('passing', passing);
+    },
     show() {
       if (!host) build();
       if (!host!.isConnected) doc.documentElement.append(host!);
@@ -106,6 +148,7 @@ export function createOverlay(doc: Document, onStop: () => void): Overlay {
       bump();
     },
     needsYou(text = 'Plato needs you here') {
+      api.lock(false); // the person has to act on the page now
       api.show();
       clearTimeout(idle); // stay until the person acts
       q('label').textContent = text.slice(0, 80);
@@ -115,7 +158,7 @@ export function createOverlay(doc: Document, onStop: () => void): Overlay {
       api.show();
       if (!q('wrap').classList.contains('alert')) return;
       q('wrap').classList.remove('alert');
-      q('label').textContent = 'Plato is working on this tab';
+      q('label').textContent = locked ? LOCK_TEXT : 'Plato is working on this tab';
     },
     hide() {
       tourId++;

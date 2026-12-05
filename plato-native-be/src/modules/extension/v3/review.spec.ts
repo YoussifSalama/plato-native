@@ -119,6 +119,16 @@ describe('verifying each source', () => {
     expect(check('Cover letter', 'Dear hiring team, …', 'rule', { coverLetter: false }).verified).toBe(false);
     expect(check('Expected salary', '3000', 'rule').verified).toBe(false); // salary is no rule fill
   });
+  it('rule: a written answer is short and states only numbers its sources state', () => {
+    const letter = 'Dear hiring team, I am a Senior Software Engineer at Acme Corp, where I led a team of 6 engineers on AWS since 2019. I would welcome the chance to help Initech build payment systems.';
+    expect(check('Cover letter', letter, 'rule').verified).toBe(true);
+    expect(check('Cover letter', letter.replace('6 engineers', '12 engineers'), 'rule').verified).toBe(false); // 12 is in no source
+    expect(check('Cover letter', 'Expert. '.repeat(451), 'rule').verified).toBe(false); // over 450 words
+    expect(check('Why do you want to join Initech?', 'I built cloud systems for enterprise clients and want to build payment systems.', 'rule').verified).toBe(true);
+    expect(check('Message to the hiring team', 'I cut costs by 40% at Acme.', 'rule').verified).toBe(false); // an invented result
+    expect(check('Tell us about yourself', 'Engineer with 3,000 USD salary expectations.', 'rule').verified).toBe(true); // 3,000 is in the CV
+    expect(check('Cover letter / message', letter, 'rule', { coverLetter: false }).verified).toBe(false); // the setting still rules
+  });
   it('guess: never verified, status guess', () => {
     expect(check('Full name', 'Youssif Salama', 'guess')).toMatchObject({ verified: false, status: 'guess' });
   });

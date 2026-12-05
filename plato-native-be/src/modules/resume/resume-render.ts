@@ -8,7 +8,14 @@ const esc = (s: string) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-const month = (d: string | null) => (d ? d.slice(0, 7) : '');
+// One date format everywhere, the one ATS parsers read best: "Mar 2019" (a bare year stays a year).
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const month = (d: string | null) => {
+  const m = /^(\d{4})(?:-(\d{2}))?/.exec(d ?? '');
+  if (!m) return d ?? '';
+  const mm = m[2] ? MONTHS[Number(m[2]) - 1] : undefined;
+  return mm ? `${mm} ${m[1]}` : m[1];
+};
 
 // Both templates are parser-safe by construction: one column, real text,
 // standard headings, no tables, images or header/footer content. They differ
@@ -16,7 +23,7 @@ const month = (d: string | null) => (d ? d.slice(0, 7) : '');
 const STYLE = {
   classic: { font: 'Arial,Helvetica,sans-serif', accent: '#111', rule: '#999' },
   modern: {
-    font: '"Segoe UI",Calibri,Arial,sans-serif',
+    font: 'Calibri,Carlito,Arial,Helvetica,sans-serif', // standard fonts an ATS reads
     accent: '#1f3a8a',
     rule: '#1f3a8a',
   },
@@ -35,14 +42,14 @@ export function resumeHtml(d: ResumeDoc): string {
   const body: Record<(typeof d.sections)[number], string> = {
     summary: d.summary ? `<p>${esc(d.summary)}</p>` : '',
     skills:
-      (d.skills.length ? `<p>${d.skills.map(esc).join(' · ')}</p>` : '') +
+      (d.skills.length ? `<p>${d.skills.map(esc).join(', ')}</p>` : '') +
       (d.learning.length
         ? `<p>Currently learning: ${d.learning.map(esc).join(', ')}</p>`
         : ''),
     experience: d.experiences
       .map(
         (e) =>
-          `<div class="row"><span><b>${esc(e.title)}</b>, ${esc(e.company)}</span><span>${month(e.start)} – ${e.end ? month(e.end) : 'Present'}</span></div>${list(e.bullets)}`,
+          `<div class="row"><span><b>${esc(e.title)}</b>, ${esc(e.company)}</span><span>${e.start ? `${month(e.start)} – ` : ''}${e.end ? month(e.end) : 'Present'}</span></div>${list(e.bullets)}`,
       )
       .join(''),
     projects: d.projects
@@ -64,7 +71,7 @@ export function resumeHtml(d: ResumeDoc): string {
       )
       .join(''),
     languages: d.languages.length
-      ? `<p>${d.languages.map((l) => `${esc(l.language)}${l.proficiency ? ` (${esc(l.proficiency)})` : ''}`).join(' · ')}</p>`
+      ? `<p>${d.languages.map((l) => `${esc(l.language)}${l.proficiency ? ` (${esc(l.proficiency)})` : ''}`).join(', ')}</p>`
       : '',
   };
   const contact = [
@@ -79,7 +86,7 @@ h2{font-size:11pt;text-transform:uppercase;letter-spacing:.04em;color:${s.accent
 .h{font-size:12pt;font-weight:600;margin:2px 0}.c{color:#444;font-size:10pt}.row{display:flex;justify-content:space-between;gap:12px;margin-top:6px}
 ul{margin:4px 0 0 18px;padding:0}p{margin:0}
 </style></head><body>
-<h1>${esc(d.name)}</h1>${d.headline ? `<div class="h">${esc(d.headline)}</div>` : ''}<div class="c">${contact.map(esc).join(' · ')}</div>
+<h1>${esc(d.name)}</h1>${d.headline ? `<div class="h">${esc(d.headline)}</div>` : ''}<div class="c">${contact.map(esc).join(' | ')}</div>
 ${d.sections.map((k) => section(k, body[k])).join('')}
 </body></html>`;
 }
@@ -88,8 +95,14 @@ export async function resumePdf(
   d: ResumeDoc,
   browserChannel: string,
 ): Promise<Buffer> {
+  // In the API image (Alpine) Chrome cannot be installed: the distro's Chromium is, at CHROMIUM_PATH
+  // (Dockerfile). No sandbox there: the container runs as a non-root user without user namespaces.
+  // Locally: the Chrome channel, as before.
+  const path = process.env.CHROMIUM_PATH;
   const browser = await chromium.launch({
-    channel: browserChannel,
+    ...(path
+      ? { executablePath: path, args: ['--no-sandbox'] }
+      : { channel: browserChannel }),
     headless: true,
     handleSIGINT: false,
     handleSIGTERM: false,

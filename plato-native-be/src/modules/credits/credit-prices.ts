@@ -132,11 +132,17 @@ export const VOICE_USD_PER_MINUTE = Number(
   process.env.CREDITS_VOICE_USD_PER_MINUTE ?? 0.1,
 );
 
-// Auto apply is not charged in tokens (out of scope for this system). Nor are the
-// sub-token AI steps that keep a form working with an empty balance: reading the
-// search sentence, planning its titles, the first preference suggestion, a quiz
+// Applying through the extension (live engine v3: Claude's steps, reading the CV) is charged at
+// cost like everything else (decided 2 Dec 2026). The old engines (extension.* v1/v2, apply.*)
+// stay free. Nor are the sub-token AI steps that keep a form working with an empty balance:
+// reading the search sentence, planning its titles, the first preference suggestion, a quiz
 // attempt's summary (a 402 there would lose the form or the attempt).
-const EXEMPT = /^(extension|apply)\./;
+const EXEMPT = /^(apply\.|extension\.(?!v3\.))/;
+
+// What one application usually costs (measured 1 Dec 2026: $0.52 per application sent, Claude
+// steps + CV). An application starts only when the balance covers it, so it never stops mid-form.
+export const APPLY_TOKENS_NEEDED = () =>
+  toTokens(Number(process.env.APPLY_TYPICAL_USD ?? 0.6));
 const FREE = new Set([
   'discovery.sentence',
   'discovery.titles',
@@ -352,6 +358,8 @@ export const FEATURE_LABELS: Record<string, string> = {
   'career.voice': 'Voice interview',
   'career.voice.score': 'Voice interview scorecard',
   'resume.write': 'Writing a resume',
+  'extension.v3.turn': 'Applying to a job',
+  'extension.v3.cv': 'Reading your CV for applications',
   'resume.analyze': 'Checking a resume against a job',
   'interview.plan': 'Mock interview',
   'interview.followup': 'Mock interview',

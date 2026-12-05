@@ -62,7 +62,14 @@ export const TRANSITIONS: Record<ItemState, ItemState[]> = {
   // seeker's Stop when Plato never pressed Submit and the form is still on the
   // page (batch.service.ts: reason stopped_before_submit; owner, 4 Dec 2026).
   AWAITING_SUBMIT: ['SUBMITTED_CONFIRMED', 'SUBMITTED_ATTESTED', 'VERIFY', 'CANCELLED'],
-  VERIFY: ['SUBMITTED_CONFIRMED', 'SUBMITTED_ATTESTED', 'FAILED'],
+  // AWAITING_SUBMIT once, only for the seeker's "Check the page" that finds the filled form still there, unsent
+  // (batch.service.ts: reason recheck_page, once per item). Plato then reads it and presses Submit once.
+  VERIFY: [
+    'SUBMITTED_CONFIRMED',
+    'SUBMITTED_ATTESTED',
+    'FAILED',
+    'AWAITING_SUBMIT',
+  ],
   SUBMITTED_CONFIRMED: [],
   SUBMITTED_ATTESTED: [],
   FAILED: [],

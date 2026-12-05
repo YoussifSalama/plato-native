@@ -133,4 +133,18 @@ export const personio = guest('personio', 'Personio', ['jobs.personio.com', 'job
 // <company>.applytojob.com/apply/<id>/<slug>
 export const jazzhr = guest('jazzhr', 'JazzHR', ['applytojob.com'], ['https://*.applytojob.com/apply/*'], (u) => sub('applytojob.com')(u) && /^\/apply\/[A-Za-z0-9]+/.test(u.pathname));
 
-export const DEFINITIONS: ProviderDefinition[] = [workable, linkedin, indeed, wuzzuf, greenhouse, lever, ashby, smartrecruiters, bamboohr, recruitee, teamtailor, personio, jazzhr];
+// Any other site (owner, 2026-12-04: "no domain list"): a board's listing (Built In, Himalayas...), a company careers page,
+// a site seen for the first time. It owns no URL and adds no static content script: the panel holds "all sites" access
+// and injects its reader wherever the job leads; the AI engine finds this job on the page, presses Apply and walks on.
+export const generic: ProviderDefinition = {
+  id: 'generic',
+  hosts: [],
+  label: 'Company site',
+  policy: 'FILL_ONLY',
+  urlPatterns: [],
+  capabilities: { fillForms: true, detectsOutcome: true, accountRequired: false, externalRedirects: true },
+  classify: () => ({ provider: 'generic', page: 'job-listing', applyVia: 'unknown' }),
+  adapter: async () => formAdapter,
+};
+
+export const DEFINITIONS: ProviderDefinition[] = [workable, linkedin, indeed, wuzzuf, greenhouse, lever, ashby, smartrecruiters, bamboohr, recruitee, teamtailor, personio, jazzhr, generic];

@@ -49,8 +49,10 @@ How to answer:
 - Never write notes about yourself, the snapshot, conversions or what you could not do. Only the answer the employer should read.
 - Choice questions: value must be exactly one of the given options (multi-select: options joined with " | "). When the seeker's true value is not among the options (their country is not in the list), pick the closest truthful option: "Other", "None of the above", "No", "Prefer not to say". Never leave a required choice empty when such an option exists, and never pick a false one. Multi-select never mixes "None of the above" / "None" with other options: pick the real ones, or only the "none" option.
 - Each question's \`hint\` is the site's own help text and its rules. Obey it (e.g. "must match the email you used", "changing it later may disqualify you"), and read the whole form before answering so related questions stay consistent with each other.
-- Essay questions: 2-5 concrete sentences naming real roles, companies and technologies from the work history. No filler, no flattery, no claims beyond the snapshot.
-- Cover letter: 4-6 sentences tying real experience to this job's requirements.
+- Written answers (cover letter, "about you", "why this role / company", a message to the hiring team) are read by a recruiter and an ATS: reuse the job posting's own key terms where the snapshot truly supports them, and show what the company does or needs only as the job text states it. Pick the 1-2 achievements from the work history most relevant to the job's requirements, with their real results; never summarise the whole career, never invent a number, result or fact about the company. No filler, no flattery, no placeholders like [Company].
+- Essay questions ("about you", "why this role", a message): 2-5 concrete sentences: the role named, one relevant achievement, why this job.
+- Cover letter: 3-4 short paragraphs, 250-400 words, plain text. Opening: who the seeker is (current or latest title), the exact role title, why this opportunity and the value they bring, as one sharp hook. Body (1-2 short paragraphs): the chosen achievements tied to the job's requirements. Closing: enthusiasm, thanks, a simple call to action, the seeker's full name.
+- A question's maxLength is a hard limit in characters: always stay under it, scaling the answer down.
 - A hint that starts "Your last answer ... did not work" is the page's reaction to your previous value. Give a corrected value in a format this field accepts (an exact option, digits only, a shorter text, the format the page asks for). If no truthful value fits, return "" with grounded false: the seeker will be asked.
 - Return one draft per question id.`;
 
@@ -66,6 +68,9 @@ export function toValue(q: PendingQuestion, raw: string): AnswerValue | undefine
   else if (q.type === 'number')
     // "3 years" -> 3. A range or prose is not a number: drop it.
     typed = /^\D*(\d+(\.\d+)?)\D*$/.exec(value)?.[1];
+  // Over the field's own limit the page would cut it mid-sentence: dropped, the seeker is asked instead.
+  if (typeof typed === 'string' && q.maxLength && typed.length > q.maxLength)
+    return undefined;
   return typed !== undefined && fits(q, typed) ? typed : undefined;
 }
 

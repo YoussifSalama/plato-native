@@ -15,12 +15,21 @@ const SERVER_ALL_ON = { workable: 'FILL_ONLY', linkedin: 'FILL_ONLY', indeed: 'F
 
 describe('provider registrations', () => {
   it('ships every registered platform enabled, with an adapter (owner: allow all for now, 2026-10-17)', () => {
-    expect(DEFINITIONS.map((d) => d.id)).toEqual(['workable', 'linkedin', 'indeed', 'wuzzuf', 'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'bamboohr', 'recruitee', 'teamtailor', 'personio', 'jazzhr']);
+    expect(DEFINITIONS.map((d) => d.id)).toEqual(['workable', 'linkedin', 'indeed', 'wuzzuf', 'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'bamboohr', 'recruitee', 'teamtailor', 'personio', 'jazzhr', 'generic']);
     for (const d of DEFINITIONS) expect([d.id, d.policy, typeof d.adapter]).toEqual([d.id, 'FILL_ONLY', 'function']);
     // enabled needs the server too: a silent server means blocked
     const live = createRegistry(DEFINITIONS);
     for (const d of DEFINITIONS) expect(live.policyOf(d.id, {})).toBe('BLOCKED');
     expect(live.policyOf('greenhouse', { greenhouse: 'FILL_ONLY' })).toBe('FILL_ONLY');
+  });
+
+  it('generic: any other site (Built In, a careers page, a site never seen) is fillable, with no URL of its own', () => {
+    const live = createRegistry(DEFINITIONS);
+    expect(live.policyOf('generic', { generic: 'FILL_ONLY' })).toBe('FILL_ONLY');
+    expect(live.get('generic')?.capabilities.fillForms).toBe(true);
+    expect(live.get('generic')?.urlPatterns).toEqual([]); // no static content script: injected where the job leads
+    // it owns no URL: a known ATS page still routes to that ATS, a stranger stays a stranger for the URL router
+    expect(live.route('https://builtin.com/job/x/12071178', { generic: 'FILL_ONLY' })).toMatchObject({ reason: 'unknown_site' });
   });
 
   it('the gate: with every provider switched off nothing is enabled, even if the server says FILL_ONLY', () => {

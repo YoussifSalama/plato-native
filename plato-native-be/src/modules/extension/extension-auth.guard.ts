@@ -94,6 +94,10 @@ export class ExtensionAuthGuard implements CanActivate {
       throw new ForbiddenException('Missing scope');
 
     req.extension = principal;
+    // every cost recorded during this request (Claude steps, CV, tailored resume) is the seeker's (UsageContextInterceptor)
+    if (userId)
+      (req as ExtensionRequest & { meteredUserId?: string }).meteredUserId =
+        userId;
     return true;
   }
 }

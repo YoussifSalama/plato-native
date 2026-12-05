@@ -2,7 +2,7 @@
 // network requests, and never sees the extension token. It answers our own
 // panel with page facts and fills the form controls it is told to fill, after
 // re-checking each one. It never submits: see src/dom/fill.ts.
-import { isV3Message, COMBO_OPTIONS, DOM_POINT, GROUP_STATE, isTrustedMessage, FORM_FILE, FORM_FILL, FORM_INSPECT, FORM_LIST, FORM_OPTIONS, FORM_SUBMIT, FORM_VERIFY, isFormMessage, isNeedsYou, isSettleMessage, isSnapMessage, SNAP_TAKE, isPageState, isPing, type PingReply } from '../core/messages';
+import { isV3Message, COMBO_OPTIONS, DOM_POINT, GROUP_STATE, isTrustedMessage, FORM_FILE, FORM_FILL, FORM_INSPECT, FORM_LIST, FORM_OPTIONS, FORM_SUBMIT, FORM_VERIFY, isFormMessage, isNeedsYou, isSettleMessage, isSnapMessage, SNAP_TAKE, isPageState, isPageLock, isPing, type PingReply } from '../core/messages';
 import { fillFields, probeOptions, readBack, setFile } from '../dom/fill';
 import { pageState } from '../dom/page-state';
 import { pressRef, takeSnapshot } from '../dom/snapshot';
@@ -80,6 +80,12 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse: (r: un
     else if (msg.type === COMBO_OPTIONS) reply(comboOptions(document, msg.formId, msg.fieldId));
     else reply(comboVerify(document, msg.formId, msg.fieldId, msg.chosen));
     return true;
+  }
+  if (isPageLock(msg)) {
+    if (typeof msg.on === 'boolean') overlay.lock(msg.on);
+    if (typeof msg.pass === 'boolean') overlay.pass(msg.pass);
+    sendResponse({ ok: true });
+    return false;
   }
   if (isNeedsYou(msg)) {
     overlay.needsYou(typeof (msg as { text?: unknown }).text === 'string' ? (msg as { text: string }).text : undefined);

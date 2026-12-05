@@ -9,8 +9,10 @@ COPY . .
 RUN npm run build
 
 FROM node:22-alpine
-RUN apk add --no-cache openssl
+# chromium + fonts: tailored resumes are rendered to PDF by a headless browser (resume/resume-render.ts).
+RUN apk add --no-cache openssl chromium font-noto ttf-freefont
 ENV NODE_ENV=production
+ENV CHROMIUM_PATH=/usr/bin/chromium-browser
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist

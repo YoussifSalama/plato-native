@@ -63,8 +63,14 @@ describe('tokensFor (1,000 Plato tokens = $1 of cost)', () => {
     ).toBe(0);
   });
 
-  it('auto apply is not charged in tokens', () => {
-    expect(tokensFor({ feature: 'extension.v3.turn', cost_usd: 0.3 })).toBe(0);
+  it('applying through the extension (live engine v3) is charged at cost; the old engines stay free', () => {
+    expect(tokensFor({ feature: 'extension.v3.turn', cost_usd: 0.3 })).toBe(
+      300,
+    );
+    expect(tokensFor({ feature: 'extension.v3.cv', cost_usd: 0.03 })).toBe(30);
+    expect(
+      tokensFor({ feature: 'extension.page_decide', cost_usd: 0.01 }),
+    ).toBe(0);
     expect(tokensFor({ feature: 'apply.answers', cost_usd: 0.01 })).toBe(0);
     expect(toTokens(0.0011)).toBe(1.1);
   });
@@ -287,7 +293,7 @@ describe('CreditsService.charge', () => {
 
   it('free usage writes nothing; a database error never throws into the feature', async () => {
     const { ledger, db } = fakeDb();
-    await svc.charge('u1', { feature: 'extension.v3.turn', cost_usd: 0.3 });
+    await svc.charge('u1', { feature: 'apply.answers', cost_usd: 0.3 });
     expect(ledger).toHaveLength(0);
     db.creditAccount.findUnique.mockRejectedValueOnce(new Error('down'));
     await expect(
@@ -297,6 +303,20 @@ describe('CreditsService.charge', () => {
 });
 
 describe('CreditsService.require', () => {
+  it('a known amount the balance cannot cover says how much is needed', async () => {
+    const { accounts } = fakeDb();
+    await svc.account('u1');
+    accounts.u1.balance = 250;
+    const err = (await svc
+      .require('u1', 600)
+      .catch((e: unknown) => e)) as InsufficientTokensException;
+    expect(err.getResponse()).toMatchObject({
+      code: 'insufficient_tokens',
+      needed: 600,
+      message: 'This needs about 600 Plato tokens; you have 250.',
+    });
+  });
+
   it('lets a seeker with tokens through and refuses one with none, with 402 and the refill date', async () => {
     const { accounts } = fakeDb();
     await expect(svc.require('u1')).resolves.toMatchObject({ balance: 1000 });

@@ -1,4 +1,5 @@
 import { finishDecision, snapOption, type DecideField, type RawDecision } from './page-decide.agent';
+import { toValue } from './answer-draft.agent';
 import type { PlanInput } from './page-plan.guard';
 
 const page: PlanInput = {
@@ -107,5 +108,14 @@ describe('snapOption: an answer becomes the option it means', () => {
     expect(snapOption(opts, 'I have production backend experience')).toBeUndefined();
     expect(snapOption(opts, 'I like turtles')).toBeUndefined();
     expect(snapOption(['Yes', 'No'], 'yes')).toBe('Yes');
+  });
+});
+
+describe('toValue: a written answer fits the field', () => {
+  it('drops a text over the field maxLength (the page would cut it), keeps one under it', () => {
+    const q = { id: 'why', label: 'Why this role?', type: 'paragraph', required: true, maxLength: 20 } as const;
+    expect(toValue(q, 'Short and true.')).toBe('Short and true.');
+    expect(toValue(q, 'This answer is far longer than twenty characters.')).toBeUndefined();
+    expect(toValue({ ...q, maxLength: undefined }, 'This answer is far longer than twenty characters.')).toBeDefined();
   });
 });

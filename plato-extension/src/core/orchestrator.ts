@@ -191,6 +191,10 @@ export function createOrchestrator(d: OrchestratorDeps) {
     async notSure(s: Session, reason = 'user_unsure') {
       await send(s, 'VERIFY', { reason });
     },
+    /** "Check the page" found the filled form still there, unsent: back to Submit, once (the server allows it once). */
+    async recheck(s: Session) {
+      await send(s, 'AWAITING_SUBMIT', { reason: 'recheck_page' }, true);
+    },
     async notSubmitted(s: Session) {
       await send(s, 'FAILED', { failure_kind: 'not_submitted' });
       forget(s.item.id);

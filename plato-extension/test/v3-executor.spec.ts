@@ -306,3 +306,42 @@ describe('job-site passwords: the model types a placeholder, the password comes 
     expect((await tab({ changed: pwBox }).run('type', { text: NEW_PASSWORD })).error).toMatch(/has not allowed it/);
   });
 });
+
+describe('executor: the page lock lifts only for Plato\'s own presses', () => {
+  it('a click, a key and a scroll each run inside pass(); typing (insertText) needs no pass', async () => {
+    const log: string[] = [];
+    const cdp: string[] = [];
+    let inside = false;
+    const ex = createExecutor({
+      send: async <T,>(msg: V3Op): Promise<T> => (msg.op === 'ready' ? { ok: true, point: { x: 10, y: 10 } } : msg.op === 'describe' ? { tag: 'BUTTON', type: 'button', text: 'Next', role: '', isSubmit: false } : msg.op === 'changed' ? { active: null, password: false, fields: [] } : msg.op === 'info' ? { url: 'https://x.test', title: 'x', width: 1280, height: 900 } : { ok: true }) as T,
+      cdp: async (method, params = {}) => {
+        if (method.startsWith('Input.dispatch')) cdp.push(`${inside ? 'in' : 'OUT'}:${String(params.type)}`);
+        if (method === 'Input.insertText') cdp.push('insertText');
+        return method === 'Page.captureScreenshot' ? { data: '/9j/' } : {};
+      },
+      navigate: async () => undefined,
+      settle: async () => undefined,
+      activate: async () => undefined,
+      resume: async () => null,
+      sleep: async () => undefined,
+      quick: true,
+      pass: async (fn) => {
+        log.push('lift');
+        inside = true;
+        try {
+          return await fn();
+        } finally {
+          inside = false;
+          log.push('close');
+        }
+      },
+    });
+    await ex.exec({ call_id: 'a', name: 'left_click', input: ref('ref_1') }, false);
+    await ex.exec({ call_id: 'b', name: 'key', input: { text: 'Tab' } }, false);
+    await ex.exec({ call_id: 'c', name: 'scroll', input: { ...ref('ref_1'), scroll_direction: 'down' } }, false);
+    await ex.exec({ call_id: 'd', name: 'type', input: { text: 'hi' } }, false);
+    expect(cdp.filter((c) => c.startsWith('OUT'))).toEqual([]); // no real input event ever lands while the page is locked
+    expect(cdp).toEqual(expect.arrayContaining(['in:mouseMoved', 'in:mousePressed', 'in:mouseReleased', 'in:rawKeyDown', 'in:keyUp', 'in:mouseWheel', 'insertText']));
+    expect(log.filter((l) => l === 'lift').length).toBe(3); // one per press / key / scroll, not one per event
+  });
+});

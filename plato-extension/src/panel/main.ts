@@ -5,7 +5,7 @@ import { createOutbox } from '../core/outbox';
 import { captureProof, type ProofShot } from '../core/proof';
 import { BatchError, createBatchRunner, MAX_BATCH_JOBS, pickToggle, type BatchRun, type JobMeta, type Live } from '../core/batch-runner';
 import { blockingError, type FormReview } from '../core/form-review';
-import { NEEDS_YOU, PING, V3 } from '../core/messages';
+import { NEEDS_YOU, PAGE_LOCK, PING, V3, type PageLockMessage } from '../core/messages';
 import type { PageInfo, V3Op } from '../content/v3-reader';
 import { ANY_SITE, ensureReader, movedNote, NO_ACCESS, noReader, type ReaderDeps } from './handoff';
 import type { CallResult } from '../v3/contract';
@@ -854,6 +854,11 @@ const tabLoaded = (tabId: number, capMs: number) =>
     const cap = setTimeout(() => finish(false), capMs);
     void chrome.tabs.get(tabId).then((t) => t.status === 'complete' && finish(true), () => finish(false));
   });
+// The page lock (content/overlay.ts): the person's clicks and keys are blocked while Plato works on the job's tab.
+// A tab without Plato's page script (not loaded yet) just is not locked: nothing else depends on it.
+const pageLock = (tabId: number, m: Omit<PageLockMessage, 'type'>) =>
+  limit(chrome.tabs.sendMessage(tabId, { type: PAGE_LOCK, ...m }) as Promise<unknown>, 2000, 'page lock').catch(() => undefined);
+
 async function runV3Item(item: ApiItem) {
   if (v3Running.has(item.id)) return;
   v3Running.add(item.id);
@@ -871,7 +876,10 @@ async function runV3Item(item: ApiItem) {
       await sleep(300); // a known site's own script loads at idle, just after "complete"
       const r = await ensureReader(readerDeps, id);
       if (r === 'no-access') noAccess ??= new NeedsSiteAccess(NO_ACCESS(await tabUrl(id)));
-      else if (r === 'ready') jot(item.id, `Reading the new page: ${await tabUrl(id)}`);
+      else if (r === 'ready') {
+        jot(item.id, `Reading the new page: ${await tabUrl(id)}`);
+        if (v3Running.has(item.id)) await pageLock(id, { on: true }); // a new page lost the lock with its old script
+      }
       await pinTab(id);
     })();
   };
@@ -906,6 +914,7 @@ async function runV3Item(item: ApiItem) {
     debuggerLost.delete(tabId); // Try again: a fresh start on this tab
     if (!(await trusted.attach(tabId))) return await finishRun(item, s, { kind: 'needs-user', stop: 'blocked', why: 'Plato cannot press on this tab (another debugger holds it). Close DevTools on it, then press Try again.' });
     await pinTab(tabId);
+    await pageLock(tabId, { on: true });
     // After each action: did the job's tab open another one (its Apply button)? Then the application lives there now.
     const follow = async (r: CallResult): Promise<CallResult> => {
       const win = (await chrome.tabs.get(tabId).catch(() => undefined))?.windowId ?? -1;
@@ -923,6 +932,8 @@ async function runV3Item(item: ApiItem) {
       await trusted.detach(tabId).catch(() => undefined);
       if (!(await trusted.attach(child))) return add(`The application opened ${url} in a new tab, and Plato cannot press on it (another debugger holds it).`);
       await pinTab(child);
+      await pageLock(tabId, { on: false });
+      await pageLock(child, { on: true });
       tabId = child;
       s.tabId = child;
       ownTabs.add(child);
@@ -977,6 +988,16 @@ async function runV3Item(item: ApiItem) {
       },
       quick: __FLAVOR__ === 'fixtures',
       armed: () => s.item.state === 'AWAITING_SUBMIT',
+      // each of Plato's own presses and keys goes through the page lock, then it closes again
+      pass: async (fn) => {
+        const tab = tabId;
+        await pageLock(tab, { pass: true });
+        try {
+          return await fn();
+        } finally {
+          await pageLock(tab, { pass: false });
+        }
+      },
       // job-site accounts: only with the seeker's setting on; the password is made and kept in this browser (core/vault.ts)
       password: async (kind, host) => {
         if (!state.settings?.createAccounts) return null;
@@ -1069,6 +1090,7 @@ async function runV3Item(item: ApiItem) {
   } finally {
     chrome.tabs.onUpdated.removeListener(onLoaded);
     v3Running.delete(item.id);
+    await pageLock(tabId, { on: false }); // ended, stopped, or waiting for the person: the page is theirs again
     scheduleDraw(); // the card drawn while it still ran gets its buttons back
     await trusted.detach(tabId); // the yellow "debugging" bar goes away between runs
   }
@@ -1129,10 +1151,10 @@ function afterPrepare(item: ApiItem, s: Session, r: 'needs-user' | 'failed' | 's
 
 // One job of the batch: claim, open its tab (grouped), prepare, run.
 async function startItem(item: ApiItem) {
-  // The page that holds the form: the posting's own apply link when a supported provider owns it
-  // (aggregators like Google Jobs link to the real Greenhouse page there), else the listing.
-  const applyUrl = item.job?.apply_url;
-  const job = applyUrl && registry.route(applyUrl, policy).status === 'supported' ? applyUrl : item.job?.url;
+  // The page that holds the form: the posting's own apply link when it is a web page (aggregators like Google Jobs link
+  // to the company's real page there; any site, owner 4 Dec), else the listing. Same rule as the backend's applyPageOf.
+  const web = (u?: string | null) => !!u && URL.canParse(u) && /^https?:$/.test(new URL(u).protocol);
+  const job = web(item.job?.apply_url) ? item.job!.apply_url! : item.job?.url;
   if (!job) throw new OrchestratorError('bad_state', 'This item has no job page');
   // Policy, adapter and the server lock come first; only then the person's own tab opens.
   const s = await orch.claim(item);
@@ -1630,8 +1652,37 @@ const actions: Actions = {
         if (ev.kind === 'confirmed') {
           runner.record(item.id, 'submitted', `The page confirmed it: “${ev.marker}”.`);
           delete state.sessions[item.id];
+          toast('The page shows a confirmation. Recorded.');
+          return void (await refresh());
         }
-        toast(ev.kind === 'confirmed' ? 'The page shows a confirmation. Recorded.' : 'The page does not clearly show a confirmation yet.');
+        // No confirmation. The form may still be on the page, unsent (the page moved under Plato before Submit
+        // landed: live test 2 Dec 2026). Then Plato reads it as it is (filled fields are read, not retyped; empty
+        // ones are filled), presses Submit once and confirms as usual. A site that says "already applied" ends as sent.
+        const tabId = s ? (s.tabId ?? (await recallTab(item.id))) : undefined;
+        if (s && tabId !== undefined && item.state === 'VERIFY' && (await ensureReader(readerDeps, tabId)) === 'ready') {
+          const st = await (chrome.tabs.sendMessage(tabId, { type: PAGE_STATE }) as Promise<PageState | undefined>).catch(() => undefined);
+          if (st?.confirmed) {
+            await orch.confirm(s, `page:${st.confirmed}`);
+            runner.record(item.id, 'submitted', `The page confirmed it: “${st.confirmed}”.`);
+            delete state.sessions[item.id];
+            toast('The page shows a confirmation. Recorded.');
+            return void (await refresh());
+          }
+          if (st?.formPresent && st.fields > 0) {
+            try {
+              await orch.recheck(s);
+            } catch (e) {
+              return void toast(`Plato did not send it again: ${e instanceof Error ? e.message : String(e)}. Use It was sent / It was not.`, 'err');
+            }
+            s.tabId = tabId;
+            jot(item.id, 'Check the page: the form is still there and was not sent. Plato reads it and presses Submit once.');
+            toast('The form is still there, not sent. Plato checks it and sends it once.');
+            setStep(item, 'preparing');
+            void runAi(item).then(() => refresh()); // runs for a while: never inside the busy guard
+            return;
+          }
+        }
+        toast('The page does not clearly show a confirmation yet.');
         await refresh();
       }),
     attest: (item) =>

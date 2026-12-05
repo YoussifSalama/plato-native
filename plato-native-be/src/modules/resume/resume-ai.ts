@@ -70,7 +70,13 @@ Style:
 - summary: 2 to 3 sentences, plain, built from facts. Null if the facts do not support one.
 - For each entry listed in "experiences" and "projects", return bullets (at most "maxBullets"). If an entry has no usable facts beyond its title, return no bullets for it.
 - If "note" is present it is a style hint for this redo (shorter, more about one area). Follow it for wording only; the truth rules above still apply.
-- Write in English.`;
+- Write in English.
+
+ATS (an applicant tracking system reads this resume before a person does):
+- Use the posting's exact terms (target.job required, preferred and keywords) wherever a cited fact truly says the same thing: write "Node.js" when the posting says "Node.js" and the fact says "Node". Use each term naturally, once or twice across the resume; never a run of keywords inside a bullet, never a term no fact supports.
+- When target.role is set, aim the summary at it: the seeker's own title from the facts (target.role itself only when the facts show that work) and the 2-3 strongest facts that match its requirements.
+- In the summary and bullets, write an abbreviation the posting uses out in full once with the short form in brackets ("Search Engine Optimisation (SEO)") when its full form is certain; the short form after that. Skills stay as short names.
+- Plain text only: no emoji, symbols, markdown or bullet characters; standard spelling and capitalisation.`;
 
 export async function writeResume(
   model: string,

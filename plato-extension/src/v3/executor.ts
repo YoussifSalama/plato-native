@@ -33,6 +33,9 @@ export interface ExecDeps {
   password?(kind: 'new' | 'saved', host: string): Promise<string | null>; // core/vault.ts, only with the seeker's "create accounts" setting on; null = none
   quick?: boolean; // the test build moves fast; real builds at a human pace
   armed?: () => boolean; // the item is armed for Submit (AWAITING_SUBMIT): no step or submit-type press until allowed
+  // The page is locked while Plato works (content/overlay.ts: the seeker's clicks and keys are blocked). Plato's own
+  // presses are real input events that hit the same lock, so each one runs inside pass(): the lock lifts for it only.
+  pass?<T>(fn: () => Promise<T>): Promise<T>;
 }
 type Target = { type: 'ref'; ref: string } | { type: 'coordinate'; x: number; y: number };
 const TAB = 'tab_1';
@@ -88,17 +91,21 @@ export function createExecutor(d: ExecDeps) {
     return r.point;
   };
   const mouse = (type: string, p: Point, extra: Record<string, unknown> = {}) => d.cdp('Input.dispatchMouseEvent', { type, x: Math.round(p.x), y: Math.round(p.y), ...extra });
+  const through = <T>(fn: () => Promise<T>) => (d.pass ? d.pass(fn) : fn()); // lifts the page lock for one press, hover, scroll or key
   // A person's click: rest on the control (hover effects, menus open), press, hold, release, then let the page
   // react. The hover is capped: a background tab can hold a CDP mouse move until its next frame.
   const click = async (p: Point, count = 1) => {
-    await Promise.race([mouse('mouseMoved', p).catch(() => undefined), d.sleep(400)]);
-    await human(90, 220);
-    for (let i = 1; i <= count; i++) {
-      await mouse('mousePressed', p, { button: 'left', clickCount: i });
-      await human(55, 130);
-      await mouse('mouseReleased', p, { button: 'left', clickCount: i });
-      if (i < count) await human(60, 110);
-    }
+    // the whole hover-press-release under one pass: a release landing on the lock would lose the click
+    await through(async () => {
+      await Promise.race([mouse('mouseMoved', p).catch(() => undefined), d.sleep(400)]);
+      await human(90, 220);
+      for (let i = 1; i <= count; i++) {
+        await mouse('mousePressed', p, { button: 'left', clickCount: i });
+        await human(55, 130);
+        await mouse('mouseReleased', p, { button: 'left', clickCount: i });
+        if (i < count) await human(60, 110);
+      }
+    });
     await human(150, 300);
     await d.settle(); // the page answers a press (a menu opens, a step loads) before anything else happens
   };
@@ -111,8 +118,10 @@ export function createExecutor(d: ExecDeps) {
     if (!def) throw new Error(`key: unknown key ${name}`);
     const base = { key: def.key, code: def.code, windowsVirtualKeyCode: def.vk, nativeVirtualKeyCode: def.vk, modifiers };
     const printable = !!def.text && !modifiers;
-    await d.cdp('Input.dispatchKeyEvent', { type: printable ? 'keyDown' : 'rawKeyDown', ...base, ...(printable && { text: def.text, unmodifiedText: def.text }) });
-    await d.cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await through(async () => {
+      await d.cdp('Input.dispatchKeyEvent', { type: printable ? 'keyDown' : 'rawKeyDown', ...base, ...(printable && { text: def.text, unmodifiedText: def.text }) });
+      await d.cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    });
   };
   // Every image the model sees: the visible viewport only (never the full page), JPEG, longest side <= MAX_SIDE px
   // (the API's per-image limits). CDP clips in document CSS px and renders at clip.scale x devicePixelRatio, so the
@@ -174,10 +183,12 @@ export function createExecutor(d: ExecDeps) {
         await click(await point(t), count);
         return { ok: true, text: `Clicked${el?.text ? ` "${el.text.slice(0, 60)}"` : ''}${el?.isStep ? ' (next step)' : ''}`, state: await state() };
       }
-      case 'hover':
-        await Promise.race([mouse('mouseMoved', await point(t)).catch(() => undefined), d.sleep(400)]);
+      case 'hover': {
+        const at = await point(t);
+        await through(() => Promise.race([mouse('mouseMoved', at).catch(() => undefined), d.sleep(400)]));
         await human(250, 500);
         return { ok: true, text: 'Hovered', state: await state() };
+      }
       case 'type': {
         const text = String(input.text ?? '');
         // a person looks at the field first: a value the page put there since the last read is not typed over
@@ -239,7 +250,7 @@ export function createExecutor(d: ExecDeps) {
         const p = await point(t);
         const n = Number(input.scroll_amount ?? 3) * 100;
         const dir = String(input.scroll_direction ?? 'down');
-        await mouse('mouseWheel', p, { deltaX: dir === 'left' ? -n : dir === 'right' ? n : 0, deltaY: dir === 'up' ? -n : dir === 'down' ? n : 0 });
+        await through(() => mouse('mouseWheel', p, { deltaX: dir === 'left' ? -n : dir === 'right' ? n : 0, deltaY: dir === 'up' ? -n : dir === 'down' ? n : 0 }));
         await human(300, 600);
         await d.settle(); // content that loads as it comes into view
         return { ok: true, text: 'Scrolled', state: await state() };

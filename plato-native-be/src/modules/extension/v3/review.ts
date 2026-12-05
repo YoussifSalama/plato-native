@@ -148,11 +148,28 @@ function inEntries(label: string, value: string, entries: Entry[]): boolean {
 
 // ---- rules the RULES make the model fill itself -------------------------------
 
-const RULE_FILLS: { label: RegExp; ok: (v: string, c: ReviewContext) => boolean }[] = [
+// The other answers the model writes itself ("about you", "why this role", a message to the hiring team).
+const WRITTEN =
+  /about (you|yourself|me)\b|introduce yourself|tell us|\bwhy\b|message|hiring (team|manager)|anything else|additional (info|information|comments)|personal statement|نبذه|عرفنا|لماذا|رساله/;
+/** A written answer is kept short (a cover letter: 250-400 words) and states no number the CV, the job or the seeker's
+ * own answers do not: an invented "30% faster" is shown to the seeker as unverified. */
+export const WRITTEN_MAX_WORDS = 450;
+export function writtenOk(v: string, c: ReviewContext): boolean {
+  const words = v.trim().split(/\s+/).filter(Boolean).length;
+  if (!words || words > WRITTEN_MAX_WORDS) return false;
+  const stated = asciiDigits(v).replace(/(\d)[,٬](?=\d{3}(?!\d))/g, '$1').match(/\d+/g) ?? [];
+  if (!stated.length) return true;
+  const have = numbersIn([c.cv, c.job, lines(c.answers), lines(c.profile)].join('\n'));
+  return stated.every((n) => have.has(n));
+}
+
+const COVER = /cover letter|motivation|رساله (تغطيه|تحفيزيه)|خطاب (التقديم|تغطيه)/;
+const RULE_FILLS: { label: RegExp; ok: (v: string, c: ReviewContext, label: string) => boolean }[] = [
   { label: /postal|\bzip\b|post ?code|الرمز البريدي|رمز بريدي/, ok: (v) => /^[a-z0-9 -]{3,10}$/i.test(v.trim()) },
   { label: /availab|start date|start on|earliest start|when can you start|joining date|تاريخ (البدء|المباشره|الالتحاق)|متي يمكنك/, ok: (v, c) => dateKeys(v).has(c.today) },
   { label: /location|office|city|site|مكان|موقع|مدينه|فرع/, ok: (v, c) => foundIn(v, c.job) },
-  { label: /cover letter|motivation|رساله (تغطيه|تحفيزيه)|خطاب (التقديم|تغطيه)/, ok: (v, c) => c.coverLetter && v.trim().length > 0 },
+  { label: COVER, ok: (v, c) => c.coverLetter && writtenOk(v, c) },
+  { label: WRITTEN, ok: (v, c, l) => !COVER.test(l) && writtenOk(v, c) }, // a cover letter stays under its setting
 ];
 // lower case and Arabic letter variants only: the label regexes below need their spaces and hyphens
 const labelText = (label: string) =>
@@ -191,7 +208,7 @@ function valueOk(f: ClaimedField, c: ReviewContext): boolean {
       return foundIn(f.value, c.job);
     case 'rule': {
       const l = labelText(f.label);
-      return RULE_FILLS.some((r) => r.label.test(l) && r.ok(f.value, c));
+      return RULE_FILLS.some((r) => r.label.test(l) && r.ok(f.value, c, l));
     }
     case 'guess':
       return false;

@@ -70,16 +70,17 @@ describe('provider gate', () => {
     PROVIDER_POLICY.workable = 'FILL_ONLY';
   });
 
-  it('rejects unknown jobs, feed-only sources and duplicates at creation', async () => {
+  it('rejects unknown jobs, jobs with no web link and duplicates at creation; any site with a link is accepted', async () => {
     const { prisma, svc } = setup();
     const ok = await addJob(prisma, 1);
-    const gated = await addJob(prisma, 2, 'REMOTIVE'); // a feed source: its own listing page, no form of ours
+    const feed = await addJob(prisma, 4, 'REMOTIVE'); // a feed board's listing page: the engine walks it to the form
+    const gated = await prisma.job.create({ data: { source: 'BUILTIN', apply_url: null, url: 'not a link' } }).then((j: any) => (j.id = jobId(2), j));
     await prisma.jobApplication.create({
       data: { job_seeker_id: 'seeker1', job_id: jobId(3), status: 'SUBMITTED' },
     });
     const sub = await addJob(prisma, 3);
-    const r = await svc.createBatch('seeker1', [ok.id, gated.id, sub.id, jobId(9)]);
-    expect(r.items.map((i: any) => i.job_id)).toEqual([ok.id]);
+    const r = await svc.createBatch('seeker1', [ok.id, feed.id, gated.id, sub.id, jobId(9)]);
+    expect(r.items.map((i: any) => [i.job_id, i.provider])).toEqual([[ok.id, 'workable'], [feed.id, 'generic']]);
     expect(Object.fromEntries(r.rejected.map((x: any) => [x.job_id, x.reason]))).toEqual({
       [gated.id]: 'no_provider',
       [sub.id]: 'applied',
@@ -374,6 +375,19 @@ describe('lease, heartbeat and recovery', () => {
       await svc.transition(B, it.id, { attempt_id: c.attempt_id, seq: 5, to, detail } as any);
       expect(app(prisma).status).toBe(status);
     }
+  });
+
+  it('Check the page finds the form still filled: back to Submit once, only with that reason (live test 2 Dec 2026)', async () => {
+    const { prisma, svc } = setup();
+    const it = await item(prisma, svc);
+    const c = await svc.claim(A, it.id);
+    await drive(svc, A, c, armed);
+    await svc.transition(A, it.id, { attempt_id: c.attempt_id, seq: 5, to: 'VERIFY', detail: { reason: 'easy_apply_unconfirmed' } });
+    await expect(svc.transition(A, it.id, { attempt_id: c.attempt_id, seq: 6, to: 'AWAITING_SUBMIT' })).rejects.toThrow('Check the page');
+    const back = await svc.transition(A, it.id, { attempt_id: c.attempt_id, seq: 6, to: 'AWAITING_SUBMIT', detail: { reason: 'recheck_page' } });
+    expect(back).toMatchObject({ state: 'AWAITING_SUBMIT' });
+    await svc.transition(A, it.id, { attempt_id: c.attempt_id, seq: 7, to: 'VERIFY', detail: { reason: 'easy_apply_unconfirmed' } });
+    await expect(svc.transition(A, it.id, { attempt_id: c.attempt_id, seq: 8, to: 'AWAITING_SUBMIT', detail: { reason: 'recheck_page' } })).rejects.toThrow('Already checked once');
   });
 
   it('VERIFY cannot be cancelled, skipped or released from the web', async () => {

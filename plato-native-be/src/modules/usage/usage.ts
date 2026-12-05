@@ -111,7 +111,11 @@ export function metered<
 @Injectable()
 export class UsageContextInterceptor implements NestInterceptor {
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const userId = ctx.switchToHttp().getRequest<{ userId?: string }>().userId;
+    const req = ctx
+      .switchToHttp()
+      .getRequest<{ userId?: string; meteredUserId?: string }>();
+    // web: the session's user; extension (device token): the seeker's user, set by the extension's auth guard
+    const userId = req.userId ?? req.meteredUserId;
     if (!userId) return next.handle();
     return new Observable((sub) =>
       als.run(userId, () => next.handle().subscribe(sub)),

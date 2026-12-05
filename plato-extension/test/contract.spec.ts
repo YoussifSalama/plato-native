@@ -21,7 +21,9 @@ describe('state-machine contract with the backend (extension side)', () => {
     // Submit was pressed (the backend demands reason stopped_before_submit, batch.service.ts; owner, 4 Dec 2026)
     expect(TRANSITIONS.AWAITING_SUBMIT).toEqual(['SUBMITTED_CONFIRMED', 'SUBMITTED_ATTESTED', 'VERIFY', 'CANCELLED']);
     expect(canMove('AWAITING_SUBMIT', 'FAILED')).toBe(false);
-    expect(canMove('VERIFY', 'AWAITING_SUBMIT')).toBe(false);
+    // VERIFY -> AWAITING_SUBMIT exists only for "Check the page" finding the form still filled and unsent (2 Dec 2026);
+    // the backend allows it once per item and only with reason recheck_page (batch.service.ts), so nothing is resent twice
+    expect(TRANSITIONS.VERIFY).toEqual(['SUBMITTED_CONFIRMED', 'SUBMITTED_ATTESTED', 'FAILED', 'AWAITING_SUBMIT']);
     for (const s of TERMINAL) expect(TRANSITIONS[s]).toEqual([]);
     // only /claim creates PENDING -> CLAIMED; nothing can move into either
     for (const targets of Object.values(TRANSITIONS)) expect(targets).not.toContain('PENDING');

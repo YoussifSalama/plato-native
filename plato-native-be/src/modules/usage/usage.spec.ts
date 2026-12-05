@@ -1,5 +1,7 @@
 import { PrismaService } from '../prisma/prisma.service';
-import { metered } from './usage';
+import { ExecutionContext } from '@nestjs/common';
+import { of } from 'rxjs';
+import { metered, meteredUser, UsageContextInterceptor } from './usage';
 
 it('metered sums tokens across raw responses and records one row', () => {
   const create = jest.fn().mockReturnValue(Promise.resolve());
@@ -19,5 +21,24 @@ it('metered sums tokens across raw responses and records one row', () => {
       output_tokens: 15,
       user_id: null,
     }),
+  });
+});
+
+describe('UsageContextInterceptor', () => {
+  // Every cost recorded during a request is metered to its user: the web session's,
+  // or (extension, device token) the seeker's user that the extension guard sets.
+  const seen = (req: Record<string, unknown>) =>
+    new Promise<string | undefined>((resolve) => {
+      const ctx = {
+        switchToHttp: () => ({ getRequest: () => req }),
+      } as unknown as ExecutionContext;
+      new UsageContextInterceptor()
+        .intercept(ctx, { handle: () => of(meteredUser()) })
+        .subscribe((u) => resolve(u as string | undefined));
+    });
+  it('web session user, else the extension seeker, else nobody', async () => {
+    expect(await seen({ userId: 'web' })).toBe('web');
+    expect(await seen({ meteredUserId: 'seeker' })).toBe('seeker');
+    expect(await seen({})).toBeUndefined();
   });
 });

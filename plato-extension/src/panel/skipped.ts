@@ -3,7 +3,7 @@ const SKIP_WHY: Record<string, string> = {
   closed: 'taken down by the company',
   applied: 'already sent',
   duplicate: 'Plato is already on it',
-  no_provider: "on a site Plato can't fill yet",
+  no_provider: "with no web page Plato can open",
   provider_blocked: "on a site Plato can't fill yet",
   unknown_job: 'no longer in Plato',
 };

@@ -50,22 +50,12 @@ export default function UserDetail() {
     if (reason) await run('block', 'Blocked', { reason });
   };
   const navigate = useNavigate();
-  // Reset and Delete cannot be undone: the admin types the seeker's email to go ahead.
-  const typed = async (title: string, body: string, confirmLabel: string) => {
-    const t = await confirm({ title, body, confirmLabel, danger: true, input: { label: `Type ${u?.email} to confirm`, required: true } });
-    if (t === null) return false;
-    if (t.toLowerCase() !== u?.email.toLowerCase()) {
-      toast.error('The email does not match: nothing was changed');
-      return false;
-    }
-    return true;
-  };
   const reset = async () => {
-    if (await typed(`Reset ${u?.email}?`, 'Every bit of their data is deleted: profile, CVs, searches, applications, chats, tokens, linked browsers. The account stays with its email and password; at the next sign-in they start onboarding again.', 'Reset'))
+    if (await confirm({ title: `Reset ${u?.email}?`, body: 'Every bit of their data is deleted: profile, CVs, searches, applications, chats, tokens, linked browsers. The account stays with its email and password; at the next sign-in they start onboarding again.', confirmLabel: 'Reset', danger: true }))
       await run('reset', 'Account reset');
   };
   const remove = async () => {
-    if (!(await typed(`Delete ${u?.email}?`, 'The account and all its data and files are deleted for good, as if it never signed up. The email can sign up again.', 'Delete'))) return;
+    if (!(await confirm({ title: `Delete ${u?.email}?`, body: 'The account and all its data and files are deleted for good, as if it never signed up. The email can sign up again.', confirmLabel: 'Delete', danger: true }))) return;
     try {
       await api(`/admin/users/${id}`, { method: 'DELETE' });
       toast.success('Account deleted');

@@ -17,6 +17,8 @@ const ACTIONS: [RegExp, string][] = [
   [/^POST \/admin\/users\/:id\/verify-email$/, 'Marked a user’s email verified'],
   [/^POST \/admin\/users\/:id\/logout-all$/, 'Signed a user out everywhere'],
   [/^POST \/admin\/users\/:id\/clear-rate-limits$/, 'Cleared a user’s rate limits'],
+  [/^POST \/admin\/users\/:id\/reset$/, 'Reset a user’s account (all data deleted)'],
+  [/^DELETE \/admin\/users\/:id$/, 'Deleted a user and all their data'],
   [/^DELETE \/admin\/rate-limits$/, 'Cleared a rate limit'],
   [/^POST \/admin\/credits\/:\w+\/adjust$/, 'Adjusted a user’s tokens'],
   [/^POST \/admin\/credits\/:\w+\/plan$/, 'Changed a user’s plan'],

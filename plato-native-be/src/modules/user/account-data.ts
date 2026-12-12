@@ -70,6 +70,10 @@ export const SHARED_MODELS = [
   'guest',
   'guestSearch',
   'plan',
+  // Plato's own cost settings and bills (admin panel), no seeker in them.
+  'searchPlatform',
+  'providerBillDay',
+  'monthlyService',
   // Plato's admin panel accounts, not seekers.
   'adminUser',
   'adminRole',
@@ -117,13 +121,15 @@ export async function accountIds(prisma: PrismaService, userId: string) {
   return { userId, seekerId: seeker?.id ?? null };
 }
 
-/** Removes every row in ACCOUNT_DATA. Returns the count per collection. */
+/** Removes every row in ACCOUNT_DATA (keepUser: all but the users row). Returns the count per collection. */
 export async function deleteAccountRows(
   prisma: PrismaService,
   ids: AccountIds,
+  keepUser = false,
 ) {
   const counts: Record<string, number> = {};
   for (const [model, scope] of ACCOUNT_DATA) {
+    if (keepUser && scope === 'self') continue;
     const where = whereFor(scope, ids);
     if (!where) continue;
     const r = ANONYMIZED_MODELS.includes(model)

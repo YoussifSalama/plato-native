@@ -538,6 +538,20 @@ export class AdminUsersService {
     return this.row(id);
   }
 
+  /** Owner's test accounts: every bit of the seeker's data goes, the sign-in stays, onboarding starts over. */
+  async reset(id: string) {
+    await this.user(id);
+    await this.account.wipe(id, true);
+    return this.row(id);
+  }
+
+  /** The seeker, their data and files, gone as if they never signed up (same as their own "Delete account"). */
+  async remove(id: string) {
+    await this.user(id);
+    await this.account.wipe(id);
+    return { ok: true };
+  }
+
   /** Every web session and linked browser, like the seeker's own "Sign out everywhere". */
   async logoutAll(id: string) {
     await this.user(id);

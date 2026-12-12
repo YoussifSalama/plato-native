@@ -432,6 +432,8 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         { target: 'user-verify', title: 'Verify email', text: 'Confirm their email by hand if the email never reached them. They then get the free tokens.' },
         { target: 'user-logout', title: 'Log out all', text: 'Signs them out on every device.' },
         { target: 'user-clear-limits', title: 'Clear rate limits', text: 'Lifts any block from too many attempts.' },
+        { target: 'user-reset', title: 'Reset', text: 'Deletes all their data but keeps the account: they go through onboarding again. Handy for test accounts.' },
+        { target: 'user-delete', title: 'Delete', text: 'Deletes the account and everything in it for good, as if it never existed.' },
         RANGE,
         {
           target: 'user-stats',

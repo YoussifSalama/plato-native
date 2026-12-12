@@ -189,6 +189,8 @@ and every existing session is refused (`403 { code: "BLOCKED", message: "Your ac
 | GET | `/admin/rate-limits?q` | `[{ limiter, key, hits, resetAt }]` — current limits (IP / user / email keys, shared by every API instance). **Super admin only** (page `admin`): it holds the panel's own sign-in limits |
 | DELETE | `/admin/rate-limits?limiter&key` | `{ ok }` — super admin only |
 | POST | `/admin/users/:id/clear-rate-limits` | `{ cleared: n }` — every limiter key tied to that user, email or last IPs |
+| POST | `/admin/users/:id/reset` | user row — deletes all the seeker's data and files, keeps the sign-in; next login starts onboarding |
+| DELETE | `/admin/users/:id` | `{ ok }` — the account, its data and files, gone as if it never signed up |
 
 "Visits" = distinct days with any activity (usage events, chat messages, applications, searches).
 

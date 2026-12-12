@@ -327,6 +327,16 @@ export class AccountService {
   /** Deletes the account and everything that belongs to it: rows, then files. Asks for the password first. */
   async deleteAccount(userId: string, password: string) {
     await this.checkPassword(userId, password);
+    await this.wipe(userId);
+    return { ok: true };
+  }
+
+  /**
+   * Files, then rows. keepUser (admin "Reset"): the users row stays with its email, password and
+   * confirmation; the rest goes, a blank seeker is made, and the next sign-in starts onboarding.
+   * Without it (self delete, admin "Delete") the account is gone as if it never signed up.
+   */
+  async wipe(userId: string, keepUser = false) {
     const ids = await accountIds(this.prisma, userId);
     // Files first: if storage is down nothing is deleted and the person can try again,
     // rather than an account gone with its CVs still in the bucket.
@@ -357,9 +367,21 @@ export class AccountService {
         'We could not delete your files right now. Nothing was deleted: try again in a few minutes.',
       );
     }
-    const counts = await deleteAccountRows(this.prisma, ids);
+    const counts = await deleteAccountRows(this.prisma, ids, keepUser);
+    if (keepUser) {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          avatar_key: null,
+          language: null,
+          sessions_valid_after: new Date(Math.floor(Date.now() / 1000) * 1000),
+          job_seeker: { create: {} },
+        },
+      });
+    }
     forgetSessions(userId);
-    this.logger.log(`Account ${userId} deleted: ${JSON.stringify(counts)}`);
-    return { ok: true };
+    this.logger.log(
+      `Account ${userId} ${keepUser ? 'reset' : 'deleted'}: ${JSON.stringify(counts)}`,
+    );
   }
 }

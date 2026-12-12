@@ -93,6 +93,17 @@ export class AdminUsersController {
     return this.users.logoutAll(id);
   }
 
+  @Post(':id/reset')
+  @HttpCode(200)
+  reset(@Param('id') id: string) {
+    return this.users.reset(id);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.users.remove(id);
+  }
+
   @Post(':id/clear-rate-limits')
   @HttpCode(200)
   clearRateLimits(@Param('id') id: string) {

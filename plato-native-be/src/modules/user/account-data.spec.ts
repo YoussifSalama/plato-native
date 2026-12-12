@@ -122,4 +122,28 @@ describe('account data: what "delete my account" and "download my data" cover', 
     expect(JSON.stringify(calls)).not.toContain('null');
     expect(() => whereFor('user', { userId: '', seekerId: null })).toThrow();
   });
+
+  it('admin "Reset" (keepUser) removes everything but the users row', async () => {
+    const models: string[] = [];
+    const prisma = new Proxy(
+      {},
+      {
+        get: (_t, model: string) => ({
+          deleteMany: async () => (models.push(model), { count: 1 }),
+          updateMany: async () => (models.push(model), { count: 1 }),
+        }),
+      },
+    );
+    const counts = await deleteAccountRows(
+      prisma as never,
+      { userId: 'a'.repeat(24), seekerId: 'b'.repeat(24) },
+      true,
+    );
+    expect(models).not.toContain('user');
+    expect(models).toContain('jobSeeker');
+    expect(models).toContain('jobSeekerPreference'); // onboarding is read from it
+    expect(models).toContain('creditAccount');
+    expect(models).toHaveLength(ACCOUNT_DATA.length - 1);
+    expect(counts.user).toBeUndefined();
+  });
 });

@@ -313,7 +313,7 @@ describe('jobs view: the site chips filter the loaded jobs on the client', () =>
   it('one chip per site with its count on this page; a click asks for that site; the list and the count follow; the chip toggles off', () => {
     const d = draw(state());
     const chips = [...d.root.querySelectorAll('#sites button')].map((b) => b.textContent!.trim());
-    expect(chips).toEqual(['All sites · 4', 'Linkedin · 2', 'Lever · 1', 'Greenhouse · 1']);
+    expect(chips).toEqual(['All sites · 4', 'LinkedIn · 2', 'Lever · 1', 'Greenhouse · 1']);
     expect(d.root.querySelectorAll('#jobs .job').length).toBe(4);
     (d.root.querySelector('#f-site-lever') as HTMLButtonElement).click();
     expect(d.a.jobs.site).toHaveBeenCalledWith('LEVER');

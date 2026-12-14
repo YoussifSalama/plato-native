@@ -45,7 +45,9 @@ describe('DocumentsController: a seeker touches only their own documents', () =>
       documents as never,
       versions as never,
       storage as never,
-      { extract: jest.fn(async () => 'text') } as never,
+      {
+        extractWithPages: jest.fn(async () => ({ text: 'text', pages: 1 })),
+      } as never,
     );
     return { ctrl, storage, documents };
   }
@@ -116,7 +118,9 @@ describe('DocumentsController: which batch an upload joins', () => {
       documents as never,
       versions as never,
       { upload: jest.fn(async () => 'k'), delete: jest.fn() } as never,
-      { extract: jest.fn(async () => 'text') } as never,
+      {
+        extractWithPages: jest.fn(async () => ({ text: 'text', pages: 1 })),
+      } as never,
     );
     return { ctrl, documents, versions };
   }
@@ -189,14 +193,14 @@ describe('DocumentsController: replacing a document', () => {
     };
     const extract = jest.fn(() => {
       if (opts.fails) throw new Error('Extracted text is empty');
-      return 'new text';
+      return { text: 'new text', pages: 2 };
     });
     const ctrl = new DocumentsController(
       { getByUserId: jest.fn(() => ({ id: 's' })) } as never,
       documents as never,
       versions as never,
       storage as never,
-      { extract } as never,
+      { extractWithPages: extract } as never,
     );
     return { ctrl, storage, documents, versions, extract };
   }

@@ -51,7 +51,7 @@ export type OrchestratorEvent =
   | {
       type: 'navigate';
       page: AppPage;
-      tab?: 'discover' | 'saved' | 'applied' | 'recommended';
+      tab?: 'discover' | 'saved' | 'following' | 'applied' | 'recommended';
     }
   // 1-based position in the list the seeker is looking at.
   | { type: 'open_job'; position: number }

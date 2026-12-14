@@ -22,8 +22,8 @@ export const INTAKE: IntakeQuestion[] = [
   {
     key: 'current_salary',
     question:
-      'What is your current salary (same currency and period as your expected salary)? Skip if you prefer not to share.',
-    type: 'number',
+      'What is your current salary (amount, currency and per month or year)? Skip if you prefer not to share.',
+    type: 'text',
     labels: /\bcurrent\b.*\b(salary|compensation|package|ctc|pay)\b/i,
   },
   {
@@ -42,6 +42,7 @@ export const INTAKE: IntakeQuestion[] = [
   },
   {
     key: 'nationality',
+    // Several are kept comma-separated ("Egyptian, Saudi"): onboarding asks for every one held.
     question: 'What is your nationality?',
     type: 'text',
     labels: /\bnationality\b|\bcitizenship\b/i,
@@ -51,7 +52,44 @@ export const INTAKE: IntakeQuestion[] = [
     question: 'Do you have a driving licence?',
     type: 'choice',
     options: ['Yes', 'No'],
-    labels: /\bdriving licen[cs]e\b|\bhave a car\b/i,
+    labels: /\bdriv(ing|er'?s) licen[cs]e\b/i,
+  },
+  // Onboarding "Your Plato profile" (design board 1b), 14 Dec 2026.
+  {
+    key: 'own_car',
+    question: 'Do you own a car?',
+    type: 'choice',
+    options: ['Yes', 'No'],
+    labels: /\b(own|have) (a |your own )?(car|vehicle)\b|\bcar owner/i,
+  },
+  {
+    key: 'address',
+    question: 'Your full address (street and area)',
+    type: 'text',
+    labels: /^(?!.*\b(e-?mail|ip|web)\b).*\baddress\b/i,
+  },
+  {
+    key: 'highest_degree',
+    question: 'Your highest degree',
+    type: 'choice',
+    options: ['High school', "Bachelor's", "Master's", 'PhD'],
+    labels:
+      /\bhighest (degree|level of education|qualification)\b|\beducation(al)? level\b/i,
+  },
+  {
+    key: 'graduation',
+    question: 'Graduation year and GPA',
+    type: 'text',
+    labels:
+      /\bgraduation (year|date)\b|\byear of graduation\b|\bgpa\b|\bgrade point\b|\bcumulative grade\b/i,
+  },
+  {
+    key: 'references',
+    question:
+      'References: "Available on request", or people who can vouch for your work',
+    type: 'text',
+    labels:
+      /\b(professional |personal )?references?\b(?!.*\b(number|code|id|no\.?)\b)|\breferees?\b/i,
   },
   // Asked in onboarding's "Answers for your applications" (owner screen 02).
   {
@@ -65,7 +103,8 @@ export const INTAKE: IntakeQuestion[] = [
     key: 'travel',
     question: 'How much can you travel for work?',
     type: 'choice',
-    options: ['No travel', 'Up to 25%', 'Up to 50%', 'Over 50%'],
+    // Onboarding shows "No travel" as "None".
+    options: ['No travel', 'Up to 25%', 'Up to 50%', 'Any'],
     labels:
       /\b(willing|able|open|prepared|available)\b.{0,40}\btravel\b|\btravel (requirements?|percentage)\b|\bpercentage of travel\b|\bhow much (can you )?travel\b/i,
   },
@@ -83,20 +122,26 @@ export const INTAKE: IntakeQuestion[] = [
     key: 'preferred_name',
     question: 'What first name do you go by, if not your legal one?',
     type: 'text',
-    labels: /\b(preferred|known as|nick ?name|go(es)? by)\b.{0,20}\bname\b|\bpreferred (first|last)\b/i,
+    labels:
+      /\b(preferred|known as|nick ?name|go(es)? by)\b.{0,20}\bname\b|\bpreferred (first|last)\b/i,
   },
   {
     key: 'work_setup',
     question: 'Which work setups do you accept?',
     type: 'choice',
-    options: ['Remote only', 'Remote or hybrid', 'Remote, hybrid or on-site', 'On-site or hybrid only'],
+    options: [
+      'Remote only',
+      'Remote or hybrid',
+      'Remote, hybrid or on-site',
+      'On-site or hybrid only',
+    ],
     labels: /\b(on-?site|in[- ](the )?office|hybrid|commut)/i,
   },
   {
     key: 'shifts',
     question: 'Can you work evenings, weekends or shifts when a job needs it?',
     type: 'choice',
-    options: ['Yes', 'No'],
+    options: ['Yes', 'Sometimes', 'No'],
     labels: /\b(weekends?|evenings?|night|shifts?|overtime|on-?call)\b/i,
   },
   {
@@ -104,7 +149,8 @@ export const INTAKE: IntakeQuestion[] = [
     question: 'Are you 18 or older?',
     type: 'choice',
     options: ['Yes', 'No'],
-    labels: /\b(18|eighteen) (years|or older)|\bover (18|eighteen)\b|\bage of (18|majority)\b|\bat least 18\b/i,
+    labels:
+      /\b(18|eighteen) (years|or older)|\bover (18|eighteen)\b|\bage of (18|majority)\b|\bat least 18\b/i,
   },
   {
     key: 'background_check',
@@ -133,7 +179,8 @@ export const INTAKE: IntakeQuestion[] = [
     question: 'Do relatives of yours work at companies you apply to?',
     type: 'choice',
     options: ['No', 'Sometimes: ask me for that job'],
-    labels: /\brelatives?\b|\bfamily members?\b.{0,30}\b(work|employ)|\brelated to (an?|any) (employee|staff)/i,
+    labels:
+      /\brelatives?\b|\bfamily members?\b.{0,30}\b(work|employ)|\brelated to (an?|any) (employee|staff)/i,
   },
   {
     key: 'security_clearance',
@@ -146,7 +193,8 @@ export const INTAKE: IntakeQuestion[] = [
     question: 'Do you work best independently or in a team?',
     type: 'choice',
     options: ['Independently', 'In a team', 'Both equally'],
-    labels: /\bindependent(ly)?\b.{0,40}\bteam\b|\bteam\b.{0,40}\bindependent|\bwork(ing)? style\b/i,
+    labels:
+      /\bindependent(ly)?\b.{0,40}\bteam\b|\bteam\b.{0,40}\bindependent|\bwork(ing)? style\b/i,
   },
   {
     key: 'three_words',
@@ -157,18 +205,22 @@ export const INTAKE: IntakeQuestion[] = [
   {
     // the seeker's own voice for motivation / personality essays; the AI still writes each answer for the job
     key: 'motivation',
-    question: 'In a few sentences: what do you want in your next job, and what motivates you?',
+    question:
+      'In a few sentences: what do you want in your next job, and what motivates you?',
     type: 'paragraph',
-    labels: /\bwhat motivates you\b|\bwhat are you looking for in (your next|a) (role|job)\b|\bideal (job|role|work environment)\b/i,
+    labels:
+      /\bwhat motivates you\b|\bwhat are you looking for in (your next|a) (role|job)\b|\bideal (job|role|work environment)\b/i,
   },
   // --- Sensitive: optional, never inferred ---
   {
     key: 'criminal_record',
-    question: 'Some forms ask about criminal convictions. How should I answer? (optional)',
+    question:
+      'Some forms ask about criminal convictions. How should I answer? (optional)',
     type: 'choice',
     options: ['No', 'Yes', 'Prefer not to say'],
     sensitive: true,
-    labels: /\bconvict|\bcriminal (record|offen[cs]e|history|conviction)|\bfelony/i,
+    labels:
+      /\bconvict|\bcriminal (record|offen[cs]e|history|conviction)|\bfelony/i,
   },
   {
     key: 'gender',

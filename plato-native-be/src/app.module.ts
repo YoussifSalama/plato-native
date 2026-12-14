@@ -33,6 +33,8 @@ import { GuestModule } from './modules/guest/guest.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AdminUsersModule } from './modules/admin-users/admin-users.module';
 import { ErrorLogModule } from './modules/error-log/error-log.module';
+import { IngestModule } from './modules/ingest/ingest.module';
+import { JobListModule } from './modules/job-list/job-list.module';
 import {
   ErrorLogFilter,
   ErrorLogStamp,
@@ -74,6 +76,8 @@ import { RateLimitStoreService } from './modules/extension/rate-limit-store.serv
     AdminModule,
     AdminUsersModule,
     ErrorLogModule,
+    IngestModule,
+    JobListModule,
   ],
   controllers: [AppController],
   providers: [

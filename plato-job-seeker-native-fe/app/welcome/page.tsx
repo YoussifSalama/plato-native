@@ -12,7 +12,7 @@ import { Motion } from "./_lp/motion"
 // it) or log in. Moved from plato-landing's home, which becomes the company site.
 export const metadata: Metadata = {
   title: "Plato Job Seeker · Upload your CV, see the jobs that fit you",
-  description: "Upload your CV. Plato searches the job boards for your roles, ranks every posting against your CV and applies from your own browser. Applying costs nothing; your first search needs no account.",
+  description: "Upload your CV. Plato searches company career sites and LinkedIn for your roles, ranks every posting against your CV and applies from your own browser. Applying costs nothing; your first search needs no account.",
 }
 
 export default function Welcome() {
@@ -30,7 +30,7 @@ export default function Welcome() {
             <h1>
               Upload your CV. <span className="grad">See the jobs that fit you.</span>
             </h1>
-            <p className="sub">Plato searches the job boards for your roles, ranks every posting against your CV, and applies for you from your own browser. Applying costs nothing.</p>
+            <p className="sub">Plato searches company career sites and LinkedIn for your roles, ranks every posting against your CV, and applies for you from your own browser. Applying costs nothing.</p>
             <div className="cta">
               <a className="btn white lg" href={SEARCH}>
                 Find jobs from your CV
@@ -101,7 +101,7 @@ export default function Welcome() {
               <SCard i={0} step="01 / Your CV" title="Your profile, from your CV." text="Plato reads your CV once: roles, skills, experience, work rights. It asks only for what's missing, and keeps your preferences for every search." tags={["Upload CV", "Only what's missing", "Preferences"]}>
                 <ProfileMock />
               </SCard>
-              <SCard i={1} step="02 / Search" title="One search, many boards." text="LinkedIn, Indeed, Google Jobs, Wuzzuf, Bayt and more, depending on your country. Only the last 30 days, with duplicates merged into one card. You watch each stage." tags={["Your country's boards", "Last 30 days", "No duplicates"]}>
+              <SCard i={1} step="02 / Search" title="One search, every career site." text="Plato's own job index: employers' career sites (Greenhouse, Lever, Workday and more) and LinkedIn, refreshed daily, with duplicates merged into one card and closed jobs taken out." tags={["Company career sites", "LinkedIn", "No duplicates"]}>
                 <SearchMock />
               </SCard>
               <SCard i={2} step="03 / Rank" title="Ranked against your CV." text="Every posting gets a match score and the skills and roles it matched. Excellent and Strong matches come first." tags={["Match score", "What matched", "Best first"]}>

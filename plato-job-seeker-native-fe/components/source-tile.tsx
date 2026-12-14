@@ -25,7 +25,8 @@ const LETTER_TILES: Partial<Record<Source, { bg: string; glyph: string; label: s
   REMOTEOK: { bg: "bg-[#F23F37]", glyph: "R", label: "Remote OK" },
   HIMALAYAS: { bg: "bg-[#1E8E5A]", glyph: "H", label: "Himalayas" },
   JOOBLE: { bg: "bg-[#2D6BFF]", glyph: "J", label: "Jooble" },
-  FANTASTIC_JOBS: { bg: "bg-[#0E1B2C]", glyph: "F", label: "Fantastic.jobs" },
+  // The job index's company-site feed: shown as the employer's own site, never by the vendor's name.
+  FANTASTIC_JOBS: { bg: "bg-[#334155]", glyph: "C", label: "Company site" },
   ADZUNA: { bg: "bg-[#0F6FDE]", glyph: "A", label: "Adzuna" },
   BAYT: { bg: "bg-[#0A66C2]", glyph: "B", label: "Bayt" },
   NAUKRIGULF: { bg: "bg-[#2457C5]", glyph: "N", label: "Naukrigulf" },
@@ -37,7 +38,7 @@ const LETTER_TILES: Partial<Record<Source, { bg: string; glyph: string; label: s
   DYNAMITEJOBS: { bg: "bg-[#E11D48]", glyph: "D", label: "Dynamite Jobs" },
   JOBGETHER: { bg: "bg-[#0D9488]", glyph: "J", label: "Jobgether" },
   NODESK: { bg: "bg-[#374151]", glyph: "N", label: "NoDesk" },
-  BOARDS: { bg: "bg-primary", glyph: "B", label: "Job boards" },
+  BOARDS: { bg: "bg-primary", glyph: "B", label: "Job index" },
 }
 
 // Job-board marks drawn inline (no external assets): LinkedIn "in",
@@ -71,6 +72,13 @@ function SourceTile({ source, size = 44, className }: { source: Source; size?: n
         role="img"
       >
         {letter.glyph}
+      </span>
+    )
+  if (source !== "LEVER")
+    // Unknown source: a plain company-site tile, never another brand's mark.
+    return (
+      <span className={cn("flex shrink-0 items-center justify-center bg-[#334155] font-bold text-white", className)} style={{ ...common, fontSize: Math.round(size * 0.5) }} aria-label="Company site" role="img">
+        C
       </span>
     )
   return (

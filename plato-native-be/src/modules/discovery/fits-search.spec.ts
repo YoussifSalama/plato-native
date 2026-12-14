@@ -294,12 +294,13 @@ describe('the index searches where the search asks (2026-11-13)', () => {
       remoteTypes: ['remote'],
       willingToRelocate: false,
       countries: ['SA', 'AE'],
-    }) as { $and: { $or: Record<string, unknown>[] }[] };
-    const text = JSON.stringify(f.$and[0].$or);
+    }) as { $and: Record<string, unknown>[] };
+    // The job index (2026-12-14): remote jobs that hire from those countries, by every name a place list uses.
+    const text = JSON.stringify(f.$and[1]);
     expect(text).toContain('Saudi Arabia');
     expect(text).toContain('United Arab Emirates');
     expect(text).not.toContain('Cairo');
-    expect(text).toContain('REMOTE');
+    expect(text).toContain('Remote Solely');
   });
 });
 
@@ -337,5 +338,34 @@ describe('remote jobs abroad that hire from where the seeker lives', () => {
     expect(
       fitsSearch(remote('United States'), { ...q, remoteAnywhere: false }),
     ).toBe(false);
+  });
+});
+
+describe('job index rows (2026-12-14)', () => {
+  // Place, work setup and employment were matched in the Mongo query on the row's own fields.
+  const row = {
+    title: 'Marketing Specialist',
+    location: 'New York, NY, United States',
+    remote_type: 'REMOTE' as const,
+    description: null as string | null,
+    job_type: 'FULL_TIME',
+    feed: 'JB',
+  };
+  const q = {
+    remoteTypes: ['remote' as const],
+    countries: ['EG'],
+    jobTypes: ['contract'],
+  };
+  it('keeps a remote row whose first place is abroad (its remote_locations matched)', () => {
+    expect(searchMiss(row, q)).toBeNull();
+    expect(searchMiss({ ...row, feed: undefined }, q)).toBe('place');
+  });
+  it('still drops one whose text limits it to another region', () => {
+    expect(
+      searchMiss(
+        { ...row, description: 'This role is open to US residents only.' },
+        q,
+      ),
+    ).toBe('place');
   });
 });

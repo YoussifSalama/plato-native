@@ -4,13 +4,13 @@ import { useState, type FormEvent, type ReactNode } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { motion, useReducedMotion } from "motion/react"
-import { ArrowLeft, ArrowRight, CheckCircle2, CircleAlert, KeyRound, Loader2, MailCheck, Send, TriangleAlert } from "lucide-react"
+import { ArrowLeft, ArrowRight, CheckCircle2, CircleAlert, KeyRound, Loader2, MailCheck, Send, Trash2, TriangleAlert } from "lucide-react"
 import { cn } from "cn"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { StatIcon, type Accent } from "@/components/plato-ui"
-import { forgotPassword, resetPassword, verifyEmail } from "@/lib/auth/api"
+import { confirmAccountDelete, forgotPassword, resetPassword, verifyEmail } from "@/lib/auth/api"
 import { passwordSchema } from "@/lib/auth/schema"
 import { fadeUpItem, staggerContainer } from "@/lib/motion-variants"
 import { spring } from "@/lib/motion-system"
@@ -231,6 +231,47 @@ export function VerifyEmailCard() {
         ) : (
           // No token, nothing to confirm: lead to the app, where the banner resends the link.
           <Link href="/" className={cn(buttonVariants(), CTA)}>
+            Open Plato
+            <ArrowRight className={ARROW} />
+          </Link>
+        )}
+      </motion.div>
+    </motion.div>
+  )
+}
+
+// The link from Profile → Settings → Delete account. No login needed: the token is the proof.
+export function DeleteAccountCard() {
+  const token = useSearchParams().get("token") ?? ""
+  const [state, setState] = useState<"idle" | "busy" | "done">("idle")
+  const [error, setError] = useState<string | null>(null)
+
+  const confirm = async () => {
+    setError(null)
+    setState("busy")
+    try {
+      await confirmAccountDelete(token)
+      setState("done")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong")
+      setState("idle")
+    }
+  }
+
+  if (state === "done") return <Done title="Account deleted" body="Your profile, CV, answers and application history are gone. Applications already sent to employers stay with them." cta="Back to Plato" href="/login" />
+
+  return (
+    <motion.div initial="hidden" animate="show" variants={staggerContainer} className="flex w-full flex-col gap-5">
+      <Heading icon={Trash2} accent="rose" title="Delete your account?" body="This removes your profile, CV, answers and application history. It can't be undone." />
+      {(error || !token) && <FormError>{error ?? "This link is incomplete. Open it from the email again."} You can ask for a new link from Profile → Settings.</FormError>}
+      <motion.div variants={fadeUpItem}>
+        {token ? (
+          <Button variant="destructive" onClick={confirm} disabled={state === "busy"} className="h-11 w-full">
+            {state === "busy" && <Loader2 className="size-4 animate-spin" />}
+            Delete my account
+          </Button>
+        ) : (
+          <Link href="/profile?tab=settings" className={cn(buttonVariants(), CTA)}>
             Open Plato
             <ArrowRight className={ARROW} />
           </Link>

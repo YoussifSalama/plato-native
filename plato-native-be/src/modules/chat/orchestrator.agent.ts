@@ -55,7 +55,7 @@ export function describeSeeker(fullName: string, s: JobSeekerSnapshot) {
 // What the client says the user is looking at right now.
 export interface UiContext {
   view?: 'chat' | 'searching' | 'results';
-  tab?: 'discover' | 'saved' | 'applied' | 'recommended';
+  tab?: 'discover' | 'saved' | 'following' | 'applied' | 'recommended';
   q?: string;
   selectedCount?: number;
   // Set when the assistant is docked on a page outside this search (e.g. "applications").

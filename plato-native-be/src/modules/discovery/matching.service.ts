@@ -36,7 +36,12 @@ export class MatchingService {
   ) {
     const matches = await this.prisma.jobSeekerJobMatch.findMany({
       where: { ...only, job_seeker_id: jobSeekerId },
-      include: { job: true },
+      // Only what scoring reads: index rows carry large fields (description_html, raw) and a seeker can have thousands.
+      include: {
+        job: {
+          select: { id: true, title: true, company: true, description: true },
+        },
+      },
     });
     if (!matches.length) return { ranked: 0, shortlisted: 0 };
 

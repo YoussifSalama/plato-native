@@ -6,12 +6,12 @@ import { inCountries, searchPlaces } from '../countries';
 import { titleHas } from '../match-text';
 import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
 
-// Jobs straight from the ATSs' own public endpoints: free, no Apify.
+// Jobs straight from the ATSs' own public endpoints: free.
 //   - Workable: a public search across every company (keyword + location).
 //   - Greenhouse, Lever, Ashby: public per-company job feeds only; there is
 //     no cross-company search. We poll the boards we already know about
 //     (every job ever stored carries its board in its URL), so the set grows
-//     with every search. New boards are found by the Apify actor.
+//     with every search.
 
 const UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';

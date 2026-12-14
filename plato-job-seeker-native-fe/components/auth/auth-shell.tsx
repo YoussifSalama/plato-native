@@ -62,9 +62,9 @@ function AuthShell({ children }: { children: ReactNode }) {
           <div className="mx-auto my-auto flex w-full max-w-[460px] flex-col [&_input:hover:not(:focus)]:border-primary-line [&_input]:transition-[border-color,box-shadow]">
             {children}
             <p className="mt-6 text-xs text-text-tertiary lg:hidden">
-              Plato searches LinkedIn, Indeed, Google Jobs, Workable, Lever and
-              more, ranks every posting against your profile and applies to the
-              ones you pick.
+              Plato searches company career sites (Greenhouse, Lever, Workday and
+              more) and LinkedIn, ranks every posting against your profile and
+              applies to the ones you pick.
             </p>
           </div>
         </div>

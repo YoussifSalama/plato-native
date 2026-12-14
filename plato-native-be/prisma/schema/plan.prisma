@@ -16,25 +16,15 @@ model Plan {
   @@map("plans")
 }
 
-// A job platform the search can call (admin Platforms page). Filled at first boot from the code
-// price table and DISABLED_BOARDS; after that this table is the only switch and price source.
+// A job platform the search can call (admin Platforms page). Filled at first boot from
+// DISABLED_BOARDS; after that this table is the only switch.
 model SearchPlatform {
   id               String    @id @default(auto()) @map("_id") @db.ObjectId
-  // JobSource name: "LINKEDIN", "BAYT", "CAREER_SITE", "GREENHOUSE"...
+  // JobSource name: "GREENHOUSE", "LEVER", "REMOTIVE"...
   key              String    @unique
   enabled          Boolean   @default(true)
-  // ISO countries it is off in while on elsewhere (GOOGLE_JOBS off in EG)
+  // ISO countries it is off in while on elsewhere (LEVER off in EG)
   off_countries    String[]
-  // What seekers pay for an Apify platform's run (USD). Null for free platforms.
-  per_run          Float?
-  per_result       Float?
-  // Apify's list price for our plan tier, read once a day; never applied by itself.
-  apify_per_run    Float?
-  apify_per_result Float?
-  apify_events     Json?
-  apify_checked_at DateTime?
-  // The list price when "Our price" was last approved: a change since then is flagged.
-  approved_apify   Json?
   reason           String?
   updated_by       String?
   // the last 20 changes: who, when, before, after

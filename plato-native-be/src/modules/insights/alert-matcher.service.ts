@@ -6,9 +6,12 @@ import {
   Optional,
 } from '@nestjs/common';
 import { SemanticService } from '../semantic/semantic.service';
-import { JobAlert } from '@prisma/client';
+import { JobAlert, Prisma } from '@prisma/client';
+import { shownJobsWhere } from '../discovery/adapters/local-index.adapter';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobLike, matchesAlert, withinLimits } from './alert-rules';
+import { companySpellings } from '../discovery/company-spellings';
+import { titleWhere } from '../discovery/match-text';
 
 const CURSOR = 'alert-matcher';
 const EVERY_MS = 15 * 60_000;
@@ -16,10 +19,15 @@ const BATCH = 500;
 // A new alert starts with what the index found in the last few days, so the
 // first digest isn't empty.
 const SEED_DAYS = 3;
+// Rows newer than this are left for the next scan: a row is stamped before it is written, so one stamped a
+// moment ago may still be on its way, and the cursor must not pass it.
+const SETTLE_MS = 60_000;
 
-// Jobs from public sources only. A link a seeker pasted is theirs: its title
-// and host are whatever that page says, and it may be a private link.
-const SHARED = { not: 'MANUAL' } as const;
+// The jobs alerts may send: the ones a search shows (shownJobsWhere).
+const sharedJobs = shownJobsWhere;
+const OPEN: Prisma.JobWhereInput = {
+  OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
+};
 
 const JOB_FIELDS = {
   id: true,
@@ -32,11 +40,16 @@ const JOB_FIELDS = {
   created_at: true,
   expired_at: true,
   checked_at: true,
+  feed: true,
+  country_codes: true,
+  cities: true,
+  remote_locations: true,
+  location_requirements: true,
 } as const;
 
-// Walks jobs as they enter the shared index from public sources: another
-// seeker's search or the alert backfill. Every job is matched once against
-// every alert. Matches are held for the digest; nothing is sent from here.
+// Walks jobs as they enter the job index (the ingest engine; outside sites only with
+// SEARCH_OUTSIDE_SOURCES=on). Every job is matched once against every alert.
+// Matches are held for the digest; nothing is sent from here.
 // Seekers never see whose search found a job: a match only records the job.
 @Injectable()
 export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
@@ -95,7 +108,12 @@ export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
     this.timers.forEach(clearTimeout);
   }
 
-  /** Match every job added since the last scan. Returns how many matches were held. */
+  /**
+   * Match every job added since the last scan. Returns how many matches were held.
+   * The ingest stores thousands of rows a minute and many share one created_at, so the walk is by
+   * (created_at, id): a page that ends inside a run of equal timestamps carries on from the last id, and no
+   * row is skipped. Holding a match twice is harmless (the upsert leaves an existing match as it is).
+   */
   async scan(now = new Date()) {
     if (this.running) return 0;
     this.running = true;
@@ -105,27 +123,40 @@ export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
       });
       // First run ever: start from yesterday, not the whole history.
       let since = cursor?.at ?? new Date(now.getTime() - 86_400_000);
+      // The last id done at `since` (null = every row at `since` is done).
+      let lastId: string | null = cursor?.last_id ?? null;
+      const until = new Date(now.getTime() - SETTLE_MS);
       const alerts = await this.activeAlerts();
       let held = 0;
       for (;;) {
         const jobs = await this.prisma.job.findMany({
           where: {
-            created_at: { gt: since },
-            // Mongo: `null` alone misses jobs whose expired_at was never written (most of them).
-            OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
-            source: SHARED,
+            AND: [
+              {
+                OR: [
+                  { created_at: { gt: since, lte: until } },
+                  ...(lastId
+                    ? [{ created_at: since, id: { gt: lastId } }]
+                    : []),
+                ],
+              },
+              OPEN,
+              sharedJobs(),
+            ],
           },
-          orderBy: { created_at: 'asc' },
+          orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
           take: BATCH,
           select: JOB_FIELDS,
         });
         if (!jobs.length) break;
         if (alerts.length) held += await this.hold(alerts, jobs);
-        since = jobs[jobs.length - 1].created_at;
+        const last = jobs[jobs.length - 1];
+        since = last.created_at;
+        lastId = last.id;
         await this.prisma.insightsCursor.upsert({
           where: { key: CURSOR },
-          create: { key: CURSOR, at: since },
-          update: { at: since },
+          create: { key: CURSOR, at: since, last_id: lastId },
+          update: { at: since, last_id: lastId },
         });
         if (jobs.length < BATCH) break;
       }
@@ -138,17 +169,46 @@ export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
 
   /** A new alert: look back over the last few days of the index. */
   async seed(alert: JobAlert, now = new Date()) {
-    const jobs = await this.prisma.job.findMany({
-      where: {
-        created_at: { gte: new Date(now.getTime() - SEED_DAYS * 86_400_000) },
-        OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
-        source: SHARED,
-      },
-      orderBy: { created_at: 'desc' },
-      take: 5000,
-      select: JOB_FIELDS,
-    });
-    return this.hold([alert], jobs);
+    const recent: Prisma.JobWhereInput[] = [
+      { created_at: { gte: new Date(now.getTime() - SEED_DAYS * 86_400_000) } },
+      OPEN,
+      sharedJobs(),
+    ];
+    const read = (narrow: Prisma.JobWhereInput[], take: number) =>
+      this.prisma.job.findMany({
+        where: { AND: [...recent, ...narrow] },
+        orderBy: { created_at: 'desc' },
+        take,
+        select: JOB_FIELDS,
+      });
+    // Narrowed in the database to the company's spellings or the role's title words, so a busy index (the
+    // ingest adds thousands of jobs a day) still seeds in full; matchesAlert applies the exact rules.
+    if (alert.kind === 'COMPANY')
+      return this.hold(
+        [alert],
+        alert.company
+          ? await read(
+              [
+                {
+                  company: {
+                    in: await companySpellings(this.prisma, [alert.company]),
+                  },
+                },
+              ],
+              5000,
+            )
+          : [],
+      );
+    // A role: its title words, plus the newest jobs for the ones that match by meaning only.
+    const [byWords, newest] = await Promise.all([
+      read(titleWhere(alert.title ?? undefined), 5000),
+      read([], 1000),
+    ]);
+    const seen = new Set(byWords.map((j) => j.id));
+    return this.hold(
+      [alert],
+      [...byWords, ...newest.filter((j) => !seen.has(j.id))],
+    );
   }
 
   // Alerts that count: not paused, and within the seeker's plan after a downgrade.

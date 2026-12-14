@@ -3,7 +3,6 @@ import { presentableName, splitName, totalYears } from '../apply/answer-mapper';
 import { AnswerValue, Candidate } from '../apply/apply.types';
 import { PrismaService } from '../prisma/prisma.service';
 
-
 // The seeker's application snapshot for the extension engine. A copy of the
 // legacy worker's private loader, so the legacy executor is not imported
 // (parity is pinned by candidate.parity.spec.ts).
@@ -47,10 +46,11 @@ export class CandidateService {
     return {
       fullName,
       ...splitName(fullName),
-      email: seeker.user.email,
+      // Profile → About you: "Email employers see" and the headline, when set.
+      email: seeker.contact_email ?? seeker.user.email,
       phone: seeker.user.phone,
       location: [location?.city, location?.country].filter(Boolean).join(', '),
-      headline: current?.title ?? '',
+      headline: seeker.headline ?? current?.title ?? '',
       currentCompany: current?.company ?? '',
       summary: seeker.bio ?? '',
       skills: seeker.skills,

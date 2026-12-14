@@ -140,7 +140,7 @@ function ApplicationsContent() {
     focusRef.current.scrollIntoView({ behavior: "smooth", block: "center" })
   }, [focus, apps])
 
-  const scoped = useMemo(() => (apps ?? []).filter((a) => !source || a.job.source === source), [apps, source])
+  const scoped = useMemo(() => (apps ?? []).filter((a) => !source || (a.job.effective_ats_source ?? a.job.source) === source), [apps, source])
   const inTab = (key: TabKey, a: JobApplication) => {
     // "Needs you" also holds extension applications that wait on the person (VERIFY).
     if (key === "needs") return needsAttention(a)
@@ -229,7 +229,7 @@ function ApplicationsContent() {
         <div key={p.source} className="flex items-start gap-3 rounded-2xl border border-l-[3px] border-l-warning bg-card p-4 text-sm shadow-card">
           <PauseCircle className="mt-0.5 size-4 shrink-0 text-warning" />
           <p className="text-foreground">
-            <span className="font-semibold">{p.source[0] + p.source.slice(1).toLowerCase()} applications are on hold</span> until {new Date(p.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. The site asks &quot;verify you are human&quot; on every application, and Plato doesn&apos;t bypass that. The ones it reached are under &quot;Needs you&quot; with a link to submit by hand.
+            <span className="font-semibold">{(SOURCE_LABEL as Record<string, string>)[p.source] ?? p.source[0] + p.source.slice(1).toLowerCase()} applications are on hold</span> until {new Date(p.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. The site asks &quot;verify you are human&quot; on every application, and Plato doesn&apos;t bypass that. The ones it reached are under &quot;Needs you&quot; with a link to submit by hand.
           </p>
         </div>
       ))}

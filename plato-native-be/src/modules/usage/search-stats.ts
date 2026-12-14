@@ -160,7 +160,6 @@ type Ev = {
   runId: string | null;
   at: number;
   model: string | null;
-  apify: number;
   feature: string;
   cost: number;
 };
@@ -185,7 +184,6 @@ export async function costRuns(
           discovery_run_id: 1,
           user_id: 1,
           model: 1,
-          apify_usd: 1,
           feature: 1,
           cost_usd: 1,
           created_at: 1,
@@ -224,7 +222,6 @@ export async function costRuns(
             $project: {
               user_id: 1,
               model: 1,
-              apify_usd: 1,
               feature: 1,
               cost_usd: 1,
               created_at: 1,
@@ -260,11 +257,7 @@ export async function costRuns(
     c.costUsd += e.cost;
     c.tokens += tokensByEvent.get(e.id) ?? 0;
     c.events++;
-    const p = providerOf({
-      model: e.model,
-      apify_usd: e.apify,
-      feature: e.feature,
-    });
+    const p = providerOf({ model: e.model });
     c.byProvider[p] = (c.byProvider[p] ?? 0) + e.cost;
     if (c.attribution !== 'exact')
       c.attribution = taggedRuns.has(e.runId) ? 'exact' : 'estimated';
@@ -286,7 +279,6 @@ function toEv(r: Ej): Ev {
     runId: str(r.discovery_run_id),
     at: at ? new Date(at).getTime() : 0,
     model: str(r.model),
-    apify: num(r.apify_usd),
     feature: str(r.feature) ?? '',
     cost: num(r.cost_usd),
   };

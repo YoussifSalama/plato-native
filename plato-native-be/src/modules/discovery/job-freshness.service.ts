@@ -83,6 +83,9 @@ export class JobFreshnessService implements OnModuleInit, OnModuleDestroy {
         updated_at: { gte: postedCutoff(MAX_POSTING_AGE_DAYS) },
         // Mongo: `null` alone misses fields never written, so each also asks isSet: false.
         AND: [
+          // Never a job-index row: the ingest closes those from the feed's expired list, and their pages are
+          // not ours to poll.
+          { OR: [{ feed: null }, { feed: { isSet: false } }] },
           { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },
           {
             OR: [

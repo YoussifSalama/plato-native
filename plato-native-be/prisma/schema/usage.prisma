@@ -1,4 +1,4 @@
-// One row per LLM run or Apify actor run. Basis for plan pricing/quotas.
+// One row per LLM run (or other metered call). Basis for plan pricing/quotas.
 // user_id is the auth User id (null for background work with no request).
 model UsageEvent {
   id            String   @id @default(auto()) @map("_id") @db.ObjectId
@@ -7,8 +7,7 @@ model UsageEvent {
   model         String?
   input_tokens  Int      @default(0)
   output_tokens Int      @default(0)
-  apify_usd     Float    @default(0)
-  // Estimated dollars for this event (tokens x price table, or Apify's own figure).
+  // Estimated dollars for this event (tokens x price table).
   cost_usd      Float?
   // Extra detail, e.g. a voice call's audio/text token split and seconds.
   meta          Json?
@@ -41,15 +40,14 @@ model PageActivity {
   @@map("page_activity")
 }
 
-// usage_events summed per finished calendar day (ADMIN_TZ), seeker, model, Apify-or-not and feature,
+// usage_events summed per finished calendar day (ADMIN_TZ), seeker, model and feature,
 // so the admin panel never re-reads every event for past days (usage-rollup.ts writes it with
-// $merge; usage-stats.ts reads it). _id = "day|user|model|apify|feature". Days are only ever added.
+// $merge; usage-stats.ts reads it). _id = "day|user|model|feature". Days are only ever added.
 model UsageDaily {
   id       String  @id @map("_id")
   day      String
   user_id  String? @db.ObjectId
   model    String?
-  apify    Boolean
   feature  String
   cost     Float
   events   Int

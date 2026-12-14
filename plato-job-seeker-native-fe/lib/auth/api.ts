@@ -70,6 +70,9 @@ const changeEmail = (email: string, password: string) => request<{ sent: boolean
 const changePassword = (current: string, next: string) => request<{ ok: boolean }>(apiClient.post("/auth/change-password", { current, next }))
 const logoutEverywhere = () => request<{ success: boolean }>(apiClient.post("/auth/logout-all"))
 const deleteAccount = (password: string) => request<{ ok: boolean }>(apiClient.delete("/auth/account", { data: { password } }))
+// Profile → Settings → Delete account: a link to the account's email; the account goes when it is opened.
+const requestAccountDelete = () => request<{ sent: boolean }>(apiClient.post("/auth/account/delete-request"))
+const confirmAccountDelete = (token: string) => request<{ ok: boolean }>(apiClient.post("/auth/account/delete-confirm", { token }))
 const exportUrl = () => `${apiClient.defaults.baseURL}/auth/account/export`
 
 // Where to go after logging in: only a path on this site ("/jobs?x=1"), never "//evil.com" or "https://…".
@@ -83,4 +86,4 @@ function safeNext(raw: string | null | undefined): string | null {
   }
 }
 
-export { signup, login, logout, getMe, forgotPassword, resetPassword, verifyEmail, resendVerification, updateMe, uploadPhoto, removePhoto, getPhotoUrl, USER_CHANGED_EVENT, reportUserChanged, changeEmail, changePassword, logoutEverywhere, deleteAccount, exportUrl, safeNext }
+export { signup, login, logout, getMe, forgotPassword, resetPassword, verifyEmail, resendVerification, updateMe, uploadPhoto, removePhoto, getPhotoUrl, USER_CHANGED_EVENT, reportUserChanged, changeEmail, changePassword, logoutEverywhere, deleteAccount, requestAccountDelete, confirmAccountDelete, exportUrl, safeNext }

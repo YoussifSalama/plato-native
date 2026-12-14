@@ -25,7 +25,6 @@ export default registerAs('env', (): IEnvParams => ({
   superAdminKey: process.env.SUPER_ADMIN_KEY ?? '',
   adminUrl: process.env.ADMIN_URL ?? '',
   realtimeModel: process.env.REALTIME_MODEL ?? 'gpt-realtime-mini',
-  apifyToken: process.env.APIFY_TOKEN ?? '',
   // Apply worker: runs by default and REALLY SUBMITS (product decision,
   // 2026-09-19: "no dry run any more, submit always"). What protects
   // employers and the seeker is in the pipeline, not in a rehearsal mode:

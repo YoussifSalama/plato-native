@@ -1,0 +1,90 @@
+/* Onboarding (design boards 1a, 1b, 1c: "Plato: new job-seeker flow"). The boards' own CSS, scoped to .ob,
+   so the three screens match the design to the pixel: white cards on #F3F7FB, Plato blue #0A57B8. */
+.ob {
+  --ob-sans: var(--font-plus-jakarta-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ob-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-family: var(--ob-sans);
+  color: #0b1b33;
+  background: #f3f7fb;
+}
+.ob * { box-sizing: border-box; }
+.ob a { color: #0a57b8; text-decoration: none; }
+.ob a:hover { color: #084a9c; }
+.ob .ico { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ob .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 20px; border-radius: 12px; font: 600 15px/1 var(--ob-sans); border: 1px solid transparent; cursor: pointer; white-space: nowrap; }
+.ob .btn-p, .ob a.btn-p { background: #0a57b8; color: #fff; }
+.ob .btn-p:hover, .ob a.btn-p:hover { background: #084a9c; color: #fff; }
+.ob .btn-s, .ob a.btn-s { background: #fff; color: #0b1b33; border-color: #d5dfea; }
+.ob .btn-s:hover, .ob a.btn-s:hover { background: #f3f7fb; color: #0b1b33; }
+.ob .btn:disabled { opacity: 0.45; cursor: default; }
+.ob .btn-p:disabled:hover { background: #0a57b8; }
+.ob .btn-s:disabled:hover { background: #fff; }
+.ob .eyebrow { font: 500 11.5px/1 var(--ob-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #4f6079; }
+.ob .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* 1a · Your documents */
+.ob .slot { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: #fff; border: 1px solid #e1e8f0; }
+.ob .slot.done { border-color: #b5e0c8; background: #f6fbf8; }
+.ob .si { width: 40px; height: 40px; flex: none; border-radius: 12px; background: #e8f1fc; color: #0a57b8; display: inline-flex; align-items: center; justify-content: center; }
+.ob .slot.done .si { background: #e4f5ec; color: #19a463; }
+.ob .add { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #d5dfea; background: #fff; font: 600 14px var(--ob-sans); color: #0a57b8; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ob .add:hover { background: #e8f1fc; }
+.ob .add:disabled { opacity: 0.6; cursor: default; }
+
+/* 1b · Your Plato profile */
+.ob .card { background: #fff; border: 1px solid #e1e8f0; border-radius: 18px; padding: 14px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; align-self: stretch; }
+.ob input, .ob select { font: 500 15px var(--ob-sans); color: #0b1b33; }
+.ob input::placeholder { color: #5e6e85; }
+.ob .fi { height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid #d5dfea; background: #fff; outline: none; font-size: 15px; width: 100%; min-width: 0; }
+.ob .cg { display: flex; flex-wrap: wrap; gap: 8px; }
+.ob .cg:empty { display: none; }
+.ob .ch { height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid #d5dfea; background: #fff; font: 600 14px var(--ob-sans); color: #33445c; cursor: pointer; white-space: nowrap; }
+.ob .ch:hover { border-color: #9dbbe3; }
+.ob .ch.on { background: #0a57b8; border-color: #0a57b8; color: #fff; }
+.ob .ch.sm { height: 32px; padding: 0 12px; font-size: 13px; }
+.ob .ok { width: 18px; height: 18px; flex: none; border-radius: 50%; background: #19a463; display: inline-flex; align-items: center; justify-content: center; }
+.ob .pbar { flex: 1; height: 8px; border-radius: 4px; background: #e1e8f0; overflow: hidden; }
+.ob .pbar > span { display: block; height: 100%; border-radius: 4px; }
+.ob .meter { display: flex; flex-direction: column; gap: 7px; padding: 12px 16px; border-radius: 18px; background: #f0f6fe; border: 1px solid #c9dcf5; }
+.ob .sec { flex: 0 0 60px; max-height: 88px; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 0; background: transparent; font: 600 14.5px var(--ob-sans); color: #33445c; cursor: pointer; }
+.ob .sec:hover { background: #f3f7fb; }
+.ob .sec.on { background: #e8f1fc; color: #0a3f86; font-weight: 800; }
+.ob .sn { width: 26px; height: 26px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; }
+.ob .navh { display: block; padding: 8px 12px 2px; font: 500 10.5px/1 var(--ob-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #4f6079; }
+.ob .qrow { flex: 1; display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: center; column-gap: 20px; border-top: 1px solid #eef2f7; }
+.ob .qrow:first-child { border-top: 0; }
+.ob .ql { display: flex; flex-direction: column; gap: 3px; }
+.ob .qt { font-size: 15px; font-weight: 700; color: #0b1b33; }
+.ob .qh { font-size: 13px; color: #4a5b73; line-height: 1.35; }
+.ob .qc { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ob .qc .fi { max-width: 420px; }
+.ob .fi.oth { max-width: 320px; height: 40px; }
+.ob .tf { flex: 0 0 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 42px; padding: 4px 6px; border: 1px solid #d5dfea; border-radius: 12px; background: #fff; max-width: 520px; }
+.ob .tf:focus-within { border-color: #0a57b8; }
+.ob .tf input { flex: 1 1 160px; min-width: 0; height: 32px; padding: 0 6px; border: 0; outline: none; background: transparent; font: 500 14px var(--ob-sans); color: #0b1b33; }
+.ob .tag { display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 4px 0 11px; border-radius: 999px; background: #e8f1fc; color: #0a3f86; font-size: 13px; font-weight: 600; border: 1px solid #c9dcf5; white-space: nowrap; }
+.ob .tag button { width: 22px; height: 22px; border-radius: 50%; border: 0; background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ob .tag.no { background: #fdedec; color: #8a1c14; border-color: #f4c7c3; }
+.ob .sug { height: 30px; padding: 0 11px; border-radius: 999px; border: 1px dashed #c3d2e3; background: #fff; font: 600 12.5px var(--ob-sans); color: #33445c; cursor: pointer; white-space: nowrap; }
+.ob .lgl { display: flex; flex-direction: column; gap: 6px; }
+.ob .lg { display: flex; align-items: center; gap: 10px; }
+.ob .lgn { width: 92px; font-size: 14px; font-weight: 700; color: #0b1b33; }
+.ob .lgc { display: flex; flex-wrap: wrap; gap: 6px; }
+.ob .lgx { width: 28px; height: 28px; border-radius: 50%; border: 0; background: transparent; color: #4a5b73; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ob .lgx:hover { background: #eef2f7; }
+.ob .fi.lgi { max-width: 300px; height: 38px; font-size: 14px; }
+
+/* 1c · Connect Plato Apply */
+.ob .num { width: 32px; height: 32px; flex: none; border-radius: 50%; background: #e8f1fc; color: #0a57b8; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; }
+
+/* Narrow screens: the boards are 1440 wide; below that the columns stack and the page scrolls. */
+@media (max-width: 1023px) {
+  .ob .ob-split { grid-template-columns: minmax(0, 1fr) !important; }
+  .ob .qrow { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 12px 0; }
+}
+@media (max-width: 640px) {
+  .ob .ob-docs { grid-template-columns: minmax(0, 1fr) !important; }
+  .ob .ob-pad { padding-left: 16px !important; padding-right: 16px !important; }
+}
+.ob-spin { animation: ob-spin 0.9s linear infinite; }
+@keyframes ob-spin { to { transform: rotate(360deg); } }

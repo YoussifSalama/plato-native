@@ -7,6 +7,7 @@ import {
   HttpCode,
   Patch,
   Post,
+  Put,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -19,6 +20,7 @@ import { JobSeekerProfileService } from '../user/job-seeker-profile.service';
 import { IEnvParams } from '../../types/config/env.types';
 import { createPreferenceSuggestionAgent } from './preferences-suggestion.agent';
 import { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import {
   preferenceEditSchema,
   preferenceEstimateSchema,
@@ -28,6 +30,19 @@ import { indexFilter } from '../discovery/adapters/local-index.adapter';
 import { resolveCountry } from '../discovery/countries';
 import { checkSalary } from '../discovery/salary-sanity';
 import { metered } from '../usage/usage';
+import {
+  ProfileAnswersError,
+  profileAnswersSchema,
+  readAnswers,
+  writeAnswers,
+} from './profile-answers';
+import {
+  AboutError,
+  aboutSchema,
+  placeLine,
+  showLink,
+  writeAbout,
+} from './about';
 
 // First-load suggestion runs in flight, by job seeker.
 const suggesting = new Map<string, Promise<unknown>>();
@@ -125,10 +140,247 @@ export class PreferencesController {
     if (!parsed.success) throw new BadRequestException(parsed.error.issues);
 
     // The source is never client-supplied.
+    // The search reads the levels list first (onboarding picks several). A level saved here that the list
+    // does not hold (New search's "Save as my search preferences") replaces it, or the old list keeps
+    // winning; the same level sent back with the rest of the form (Profile > Links) leaves the list alone.
+    const level = parsed.data.seniority;
+    const levels = level
+      ? ((await this.preferenceService.get(jobSeekerId)) as {
+          seniority_levels?: string[];
+        }).seniority_levels ?? []
+      : [];
     return this.preferenceService.upsert(jobSeekerId, {
       ...parsed.data,
+      ...(level && !levels.includes(level) && { seniority_levels: [level] }),
       ...(confirm !== false && { source: 'USER_CONFIRMED' as const }),
     });
+  }
+
+  // Onboarding step 2, "Your Plato profile" (design board 1b): all 36 answer keys (1b shows 25) in the screen's own
+  // labels. First load runs the same one-time suggestion from the CV as GET /job-seeker/preferences.
+  @Get('answers')
+  async getAnswers(@Req() req: AuthenticatedRequest) {
+    const prefs = await this.getPreferences(req);
+    const jobSeekerId = await this.requireJobSeekerId(req.userId);
+    return this.answersOf(
+      jobSeekerId,
+      prefs as Parameters<typeof readAnswers>[0],
+    );
+  }
+
+  @Put('answers')
+  async saveAnswers(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const jobSeekerId = await this.requireJobSeekerId(req.userId);
+    const parsed = profileAnswersSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+    const current = await this.preferenceService.get(jobSeekerId);
+    let out: ReturnType<typeof writeAnswers>;
+    try {
+      out = writeAnswers(parsed.data, current);
+    } catch (e) {
+      if (e instanceof ProfileAnswersError)
+        throw new BadRequestException(e.message);
+      throw e;
+    }
+
+    const seeker = await this.prisma.jobSeeker.findUniqueOrThrow({
+      where: { id: jobSeekerId },
+      select: {
+        apply_facts: true,
+        languages: { select: { id: true, language: true, proficiency: true } },
+      },
+    });
+    const facts = {
+      ...((seeker.apply_facts ?? {}) as Record<string, unknown>),
+    };
+    for (const [k, v] of Object.entries(out.facts)) {
+      if (v === null) delete facts[k];
+      else facts[k] = v;
+    }
+    // Only the questions this screen asks can be skipped; one answered since is no longer skipped.
+    const asked = new Set(
+      Object.keys(profileAnswersSchema.shape.answers.shape),
+    );
+    const skipped = parsed.data.skipped
+      ?.filter((k) => asked.has(k))
+      .filter((k) => {
+        const v = (parsed.data.answers as Record<string, unknown>)[k];
+        return Array.isArray(v)
+          ? !v.length
+          : !(typeof v === 'string' && v.trim());
+      });
+    await this.prisma.jobSeeker.update({
+      where: { id: jobSeekerId },
+      data: {
+        apply_facts: facts as Prisma.InputJsonValue,
+        ...(skipped && { skipped_questions: [...new Set(skipped)] }),
+      },
+    });
+
+    // Languages: a level picked here replaces the CV's wording; one removed here goes.
+    const key = (s: string) => s.trim().toLowerCase();
+    const kept = new Set(out.languages.map((l) => key(l.name)));
+    const gone = seeker.languages.filter((l) => !kept.has(key(l.language)));
+    if (gone.length)
+      await this.prisma.jobSeekerLanguage.deleteMany({
+        where: {
+          id: { in: gone.map((l) => l.id) },
+          job_seeker_id: jobSeekerId,
+        },
+      });
+    for (const l of out.languages) {
+      const row = seeker.languages.find((x) => key(x.language) === key(l.name));
+      if (!row)
+        await this.prisma.jobSeekerLanguage.create({
+          data: {
+            job_seeker_id: jobSeekerId,
+            language: l.name,
+            proficiency: l.level || null,
+          },
+        });
+      else if (l.level && l.level !== row.proficiency)
+        await this.prisma.jobSeekerLanguage.update({
+          where: { id: row.id },
+          data: { proficiency: l.level },
+        });
+    }
+
+    const saved = await this.preferenceService.upsert(jobSeekerId, {
+      ...out.prefs,
+      ...(parsed.data.confirm !== false && {
+        source: 'USER_CONFIRMED' as const,
+      }),
+    });
+    return this.answersOf(jobSeekerId, saved);
+  }
+
+  // Profile → About you (design board 4c): everything but the name and phone (PATCH /auth/me).
+  @Get('about')
+  async getAbout(@Req() req: AuthenticatedRequest) {
+    const jobSeekerId = await this.requireJobSeekerId(req.userId);
+    const [seeker, prefs] = await Promise.all([
+      this.prisma.jobSeeker.findUniqueOrThrow({
+        where: { id: jobSeekerId },
+        select: {
+          headline: true,
+          contact_email: true,
+          location: true,
+          bio: true,
+          apply_facts: true,
+          user: { select: { email: true } },
+          experiences: {
+            select: { title: true, end_date: true },
+            orderBy: { start_date: 'desc' },
+          },
+        },
+      }),
+      this.preferenceService.get(jobSeekerId),
+    ]);
+    const current =
+      seeker.experiences.find((e) => !e.end_date) ?? seeker.experiences[0];
+    const facts = (seeker.apply_facts ?? {}) as Record<string, unknown>;
+    return {
+      // Until they write their own: the job they have now, from the CV.
+      headline: seeker.headline ?? current?.title ?? '',
+      city: placeLine(
+        seeker.location as { city?: string; country?: string } | null,
+      ),
+      linkedin: showLink(prefs.linkedin_url),
+      website: showLink(prefs.portfolio_url),
+      contact_email: seeker.contact_email ?? seeker.user.email,
+      whatsapp: typeof facts.whatsapp === 'string' ? facts.whatsapp : '',
+      summary: seeker.bio ?? '',
+      email_me: prefs.email_notifications,
+    };
+  }
+
+  @Put('about')
+  async saveAbout(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const jobSeekerId = await this.requireJobSeekerId(req.userId);
+    const parsed = aboutSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+    const seeker = await this.prisma.jobSeeker.findUniqueOrThrow({
+      where: { id: jobSeekerId },
+      select: { location: true, apply_facts: true },
+    });
+    let out: ReturnType<typeof writeAbout>;
+    try {
+      out = writeAbout(
+        parsed.data,
+        seeker.location as { city?: string; country?: string } | null,
+      );
+    } catch (e) {
+      if (e instanceof AboutError) throw new BadRequestException(e.message);
+      throw e;
+    }
+    const facts = {
+      ...((seeker.apply_facts ?? {}) as Record<string, unknown>),
+    };
+    if (out.whatsapp) facts.whatsapp = out.whatsapp;
+    else delete facts.whatsapp;
+    await this.prisma.jobSeeker.update({
+      where: { id: jobSeekerId },
+      data: {
+        headline: out.seeker.headline,
+        contact_email: out.seeker.contact_email,
+        location: out.seeker.location,
+        apply_facts: facts as Prisma.InputJsonValue,
+      },
+    });
+    await this.preferenceService.upsert(jobSeekerId, out.prefs);
+    return this.getAbout(req);
+  }
+
+  // Profile → Settings → Notifications: "Email me when something needs me".
+  @Put('notifications')
+  async saveNotifications(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    const jobSeekerId = await this.requireJobSeekerId(req.userId);
+    const parsed = z.object({ email_me: z.boolean() }).safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+    const saved = await this.preferenceService.upsert(jobSeekerId, {
+      email_notifications: parsed.data.email_me,
+    });
+    return { email_me: saved.email_notifications };
+  }
+
+  private async answersOf(
+    jobSeekerId: string,
+    prefs: Parameters<typeof readAnswers>[0],
+  ) {
+    const [seeker, alerts] = await Promise.all([
+      this.prisma.jobSeeker.findUniqueOrThrow({
+        where: { id: jobSeekerId },
+        select: {
+          apply_facts: true,
+          skipped_questions: true,
+          languages: {
+            select: { language: true, proficiency: true },
+            orderBy: { created_at: 'asc' },
+          },
+          educations: { select: { degree: true } },
+          user: { select: { avatar_key: true } },
+        },
+      }),
+      this.prisma.jobAlert.findMany({
+        where: { job_seeker_id: jobSeekerId, kind: 'COMPANY' },
+        select: { company: true },
+        orderBy: { created_at: 'asc' },
+      }),
+    ]);
+    const read = readAnswers(
+      prefs,
+      (seeker.apply_facts ?? {}) as Record<string, unknown>,
+      {
+        languages: seeker.languages,
+        degrees: seeker.educations.map((e) => e.degree),
+        hasPhoto: !!seeker.user.avatar_key,
+        wish: alerts.map((a) => a.company).filter((c): c is string => !!c),
+      },
+    );
+    return { ...read, skipped: seeker.skipped_questions ?? [] };
   }
 
   // Onboarding, while the seeker edits (owner screen 02): "With these settings
@@ -147,8 +399,13 @@ export class PreferencesController {
       (w): w is 'onsite' | 'hybrid' | 'remote' | 'any' =>
         ['onsite', 'hybrid', 'remote', 'any'].includes(w),
     );
+    const home = seeker.location as { city?: string; country?: string } | null;
+    const residence = home
+      ? resolveCountry([home.city, home.country].filter(Boolean).join(', '))
+      : null;
     let openJobs = 0;
     if (p.roles.length) {
+      // The same filter a search runs on the job index (local-index.adapter.ts), with every rule given.
       const res = (await this.prisma.job.aggregateRaw({
         pipeline: [
           {
@@ -157,6 +414,11 @@ export class PreferencesController {
               locations: p.preferred_locations,
               remoteTypes,
               willingToRelocate: !!p.willing_to_relocate,
+              jobTypes: p.preferred_job_types ?? [],
+              seniorityLevels: p.seniority_levels ?? [],
+              excludeKeywords: p.avoid_words ?? [],
+              visaSponsorshipRequired: !!p.visa_sponsorship_required,
+              homeCountry: residence,
             }),
           },
           { $count: 'n' },
@@ -166,10 +428,6 @@ export class PreferencesController {
     }
 
     const amount = p.salary_max ?? p.salary_min;
-    const home = seeker.location as { city?: string; country?: string } | null;
-    const residence = home
-      ? resolveCountry([home.city, home.country].filter(Boolean).join(', '))
-      : null;
     const targets = [
       ...new Set(
         p.preferred_locations

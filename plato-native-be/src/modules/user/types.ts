@@ -40,6 +40,7 @@ export interface UpdateDocumentInput {
   status?: JobSeekerDocumentStatus;
   extracted_text?: string | null;
   processing_error?: string | null;
+  page_count?: number | null;
   storage_key?: string;
   url?: string;
   name?: string;
@@ -64,6 +65,11 @@ export interface PreferenceInput {
   avoid_companies: string[];
   avoid_words: string[];
   source: string;
+  seniority_levels: string[];
+  start_timeline: string | null;
+  salary_text: string | null;
+  company_size: string | null;
+  work_language: string | null;
   seniority: string | null;
   years_experience: string | null;
   availability: string | null;

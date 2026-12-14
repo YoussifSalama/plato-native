@@ -35,9 +35,6 @@ describe('providerOf', () => {
     [{ model: 'o3-mini' }, 'openai'],
     [{ model: 'text-embedding-3-small' }, 'openai'],
     [{ model: 'gpt-realtime' }, 'openai'],
-    [{ model: 'apify~linkedin-jobs', apify_usd: 0 }, 'apify'], // a failed run is still Apify's
-    [{ model: null, apify_usd: 0.4 }, 'apify'],
-    [{ model: null, feature: 'discovery.apify' }, 'apify'],
     [{ model: 'mystery-model' }, 'other'],
     [{}, 'other'],
   ])('%j → %s', (row, provider) => {

@@ -6,12 +6,12 @@ import { DataTable } from '../components/DataTable';
 import { DateRange } from '../components/DateRange';
 import { Dialog } from '../components/Dialog';
 import { Input } from '../components/ui/input';
-import { ErrorNote, Grid2, Loading, PageHeader, Section, Spinner, Stat, StatGrid } from '../components/ui';
+import { ErrorNote, Loading, PageHeader, Section, Spinner, Stat, StatGrid } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { money, num, num1 } from '../lib/format';
 import { useRange } from '../lib/searchState';
-import type { ApifySources, StepCost, Measured, MonthlyService, SystemCost as Data } from '../lib/types';
+import type { StepCost, Measured, MonthlyService, SystemCost as Data } from '../lib/types';
 import { useApi } from '../lib/useApi';
 
 const FEATURE_LABELS: Record<string, string> = {
@@ -60,9 +60,6 @@ function Features({ rows }: { rows: StepCost[] }) {
   );
 }
 
-const sourcesNote = (s: ApifySources) =>
-  `Apify: ${num(s.fromBill)} costs read from Apify's bill${s.fromTable ? `, ${num(s.fromTable)} from the price table (runs Apify no longer keeps)` : ''}${s.other ? `, ${num(s.other)} not checked yet` : ''}.`;
-
 type Draft = { id?: string; name: string; usd: string; note: string };
 
 export default function SystemCost() {
@@ -108,7 +105,7 @@ export default function SystemCost() {
     <>
       <PageHeader
         title="System cost"
-        description="What each step of a seeker's journey costs us, from real usage in the selected range. Apify costs are read from Apify's bill."
+        description="What each step of a seeker's journey costs us, from real usage in the selected range."
         actions={<DateRange from={f} to={to} onChange={setRange} />}
       />
       <ErrorNote error={data.error} onRetry={data.reload} />
@@ -126,26 +123,9 @@ export default function SystemCost() {
 
             <Section title="2 · Search" guide="cost-search" wide>
               <MeasuredStats m={d.search.perSearch} what="searches" unit="per search" />
-              <p data-guide="cost-sources" className="my-2 text-xs text-text-tertiary">{sourcesNote(d.search.apifySources)}</p>
-              <Grid2>
-                <Section title="Search platforms (Apify)" guide="cost-platforms" wide>
-                  <DataTable
-                    rows={d.search.platforms}
-                    rowKey={(r) => r.actor}
-                    empty="No data in this range."
-                    columns={[
-                      { key: 'l', header: 'Platform', render: (r) => r.label },
-                      { key: 'c', header: 'Calls', align: 'right', render: (r) => num(r.calls) },
-                      { key: 'pc', header: 'Per call', align: 'right', render: (r) => money(r.perCallUsd) },
-                      { key: 'pk', header: 'Per 1,000 jobs', align: 'right', render: (r) => money(r.per1000JobsUsd) },
-                      { key: 't', header: 'Total', align: 'right', hideOnMobile: true, render: (r) => money(r.usd) },
-                    ]}
-                  />
-                </Section>
-                <Section title="AI in a search" guide="cost-search-ai" wide>
-                  <Features rows={d.search.ai} />
-                </Section>
-              </Grid2>
+              <Section title="AI in a search" guide="cost-search-ai" wide>
+                <Features rows={d.search.ai} />
+              </Section>
             </Section>
 
             <Section title="3 · Apply in the extension" guide="cost-apply" wide>
@@ -164,14 +144,9 @@ export default function SystemCost() {
               <Features rows={d.resume.features} />
             </Section>
 
-            <Section title="4 · Following companies" guide="cost-following">
-              <MeasuredStats m={d.following.linkedin} what="LinkedIn calls" unit="per LinkedIn call" />
-              <p className="mt-2 text-xs text-text-tertiary">Calls made for followed companies, counted since 1 Dec 2026. {sourcesNote(d.following.apifySources)}</p>
-            </Section>
-
             <Section
               guide="cost-monthly"
-              title={`5 · Monthly services: ${money(d.monthly.totalUsd)} a month`}
+              title={`4 · Monthly services: ${money(d.monthly.totalUsd)} a month`}
               actions={
                 isSuper && (
                   <button type="button" data-guide="monthly-add" className="btn-primary" onClick={() => setDraft({ name: '', usd: '', note: '' })}>

@@ -9,6 +9,7 @@ import { PublicBoardsAdapter } from '../discovery/adapters/public-boards.adapter
 import { NormalizedJob } from '../discovery/adapters/types';
 import { normalizeCompany } from '../discovery/company';
 import { DiscoveryService } from '../discovery/discovery.service';
+import { outsideSourcesOn } from '../discovery/platform-switches';
 import { PrismaService } from '../prisma/prisma.service';
 import { AlertMatcherService } from './alert-matcher.service';
 
@@ -35,7 +36,8 @@ export class InsightsBackfillService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.INSIGHTS_JOBS === 'off') return;
+    // Alerts now match jobs from our own index (the ingest engine); outside sites only on request.
+    if (process.env.INSIGHTS_JOBS === 'off' || !outsideSourcesOn()) return;
     const first = setTimeout(() => void this.run(), 20 * 60_000);
     const loop = setInterval(() => void this.run(), EVERY_MS);
     first.unref();

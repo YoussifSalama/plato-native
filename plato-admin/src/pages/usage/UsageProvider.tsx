@@ -19,7 +19,7 @@ export default function UsageProvider() {
   const { data, error, loading, reload } = useApi<ProviderUsage>(valid ? `/admin/usage/providers/${provider}` : null, { from, to });
   const [sort, setSort] = useState('-costUsd');
 
-  if (!valid) return <NotFoundState title="No such provider" body="Usage is split by Apify, Anthropic, OpenAI and Other." back={{ to: '/usage', label: 'Back to usage' }} />;
+  if (!valid) return <NotFoundState title="No such provider" body="Usage is split by Anthropic, OpenAI and Other." back={{ to: '/usage', label: 'Back to usage' }} />;
   if (!data) return loading ? <PageSkeleton /> : <ErrorNote error={error} onRetry={reload} />;
   const tokens = data.byModel.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0);
   return (
@@ -29,7 +29,7 @@ export default function UsageProvider() {
         <Stat label={`${providerLabel(provider)} cost`} value={money(data.totalCostUsd)} />
         <Stat label="Events" value={num(data.events)} />
         <Stat label="Cost per event" value={money(data.events ? data.totalCostUsd / data.events : 0)} />
-        <Stat guide="provider-tokens" label="Tokens" value={num(tokens)} hint={provider === 'apify' ? 'Apify bills per run, not tokens' : 'Input + output'} />
+        <Stat guide="provider-tokens" label="Tokens" value={num(tokens)} hint="Input + output" />
       </StatGrid>
       <Grid2>
         <Section title="Cost per day" guide="cost-per-day" wide>

@@ -288,6 +288,28 @@ export class AuthController {
     return { ok: true };
   }
 
+  /** Profile → Settings → Delete account: emails a link; the account goes when it is opened. */
+  @UseGuards(JwtAuthGuard)
+  @Post('account/delete-request')
+  async requestDelete(@Req() req: AuthenticatedRequest) {
+    await allow(`delete-request:${req.userId}`, 3, 60 * MINUTE);
+    return this.account.requestDelete(req.userId);
+  }
+
+  /** The link from that email. Clears the cookie in case this browser is the one signed in. */
+  @Post('account/delete-confirm')
+  async confirmDelete(
+    @Req() req: Request,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await allow(`delete-confirm-ip:${req.ip}`, 10, 15 * MINUTE);
+    const { token } = parse(tokenSchema, body);
+    await this.account.confirmDelete(token);
+    this.clearCookie(res);
+    return { ok: true };
+  }
+
   /** Emails a reset link if the address has an account; the answer is the same, and as fast, either way. */
   @Post('forgot-password')
   async forgotPassword(@Req() req: Request, @Body() body: unknown) {

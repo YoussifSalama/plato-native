@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 // Pages anyone may open, signed in or not.
-const PUBLIC = ["/search", "/forgot-password", "/reset-password", "/verify-email", "/unsubscribe", "/welcome"]
+const PUBLIC = ["/search", "/forgot-password", "/reset-password", "/verify-email", "/delete-account", "/unsubscribe", "/welcome"]
 // Pages only for the signed-out: a signed-in visitor goes home.
 const AUTH = ["/login", "/signup"]
 const under = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(`${p}/`))

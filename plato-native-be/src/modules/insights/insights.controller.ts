@@ -42,6 +42,12 @@ const settingsSchema = z.object({
   in_app: z.boolean().optional(),
 });
 
+// ?skip=&take= for the company lists: at most 48 a page.
+const page = (skip: unknown, take: unknown): [number, number] => [
+  Math.max(0, Math.min(Number(skip) || 0, 500)),
+  Math.max(1, Math.min(Number(take) || 12, 48)),
+];
+
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body);
   if (!r.success) throw new BadRequestException(r.error.issues[0]?.message);
@@ -94,16 +100,30 @@ export class InsightsController {
     return this.insights.digests(req.userId, Number(limit) || 10);
   }
 
-  /** Companies behind most of the seeker's own matches, not followed yet. */
+  /** "Suggested for you": companies whose open roles fit the seeker's titles, level and places, not followed yet. */
   @Get('companies/suggested')
-  suggested(@Req() req: AuthenticatedRequest) {
-    return this.insights.suggested(req.userId);
+  suggested(
+    @Req() req: AuthenticatedRequest,
+    @Query('skip') skip = '0',
+    @Query('take') take = '12',
+  ) {
+    return this.insights.suggested(req.userId, ...page(skip, take));
   }
 
-  /** Companies in the index matching a name, for the follow box. */
+  /** Any company in the job index matching a name (nothing typed: hiring most now), for the follow box. */
   @Get('companies')
-  companies(@Query('q') q = '') {
-    return this.insights.companies(String(q));
+  companies(
+    @Query('q') q = '',
+    @Query('skip') skip = '0',
+    @Query('take') take = '12',
+  ) {
+    return this.insights.companies(String(q), ...page(skip, take));
+  }
+
+  /** Job titles to follow: the typed title and place with similar open titles, or the seeker's own titles. */
+  @Get('titles')
+  titles(@Req() req: AuthenticatedRequest, @Query('q') q = '') {
+    return this.insights.titles(req.userId, String(q));
   }
 }
 

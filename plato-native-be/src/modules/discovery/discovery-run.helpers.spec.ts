@@ -2,10 +2,8 @@ import { JobSource } from '@prisma/client';
 import {
   allSourcesFailed,
   applyAtsResult,
-  applyBoardsResult,
-  applyLinkedInResult,
+  applyFeedsResult,
   initialProgress,
-  markTokenSkips,
   matchLabel,
   toMatchPercent,
 } from './discovery-run.helpers';
@@ -55,11 +53,11 @@ describe('run progress reducers', () => {
     });
     expect(p.sources.workable).toEqual({ status: 'DONE', fetched: 1 });
     expect(p.sources.lever).toEqual({ status: 'DONE', fetched: 2 });
-    expect(p.sources.linkedin.status).toBe('RUNNING');
+    expect(p.sources.index.status).toBe('RUNNING');
   });
 
   it('records failures and detects total failure', () => {
-    let p = applyAtsResult(initialProgress(['INDEED']), {
+    let p = applyAtsResult(initialProgress(['REMOTIVE']), {
       status: 'rejected',
       reason: new Error('boom'),
     });
@@ -69,32 +67,30 @@ describe('run progress reducers', () => {
       error: 'boom',
     });
     expect(allSourcesFailed(p)).toBe(false);
-    p = applyLinkedInResult(p, { status: 'rejected', reason: 'x' });
-    expect(allSourcesFailed(p)).toBe(false);
-    p = applyBoardsResult(p, { status: 'rejected', reason: 'x' });
+    p = applyFeedsResult(p, { status: 'rejected', reason: 'x' });
     expect(allSourcesFailed(p)).toBe(true);
   });
 
-  it('gives each searched board its own card and skips the rest', () => {
-    const p0 = initialProgress(['INDEED', 'DICE']);
+  it('gives each feed that ran its own card and skips the rest', () => {
+    const p0 = initialProgress(['REMOTIVE', 'JOBICY']);
     expect(Object.keys(p0.sources)).toEqual(
-      expect.arrayContaining(['indeed', 'dice']),
+      expect.arrayContaining(['remotive', 'jobicy']),
     );
-    expect(p0.sources.jobbank).toBeUndefined();
-    const p = applyBoardsResult(p0, {
+    expect(p0.sources.adzuna).toBeUndefined();
+    const p = applyFeedsResult(p0, {
       status: 'fulfilled',
       value: {
-        jobs: [job('INDEED'), job('INDEED')],
-        failed: { DICE: 'blocked' },
+        jobs: [job('REMOTIVE'), job('REMOTIVE')],
+        failed: { JOBICY: 'blocked' },
       },
     });
-    expect(p.sources.indeed).toEqual({ status: 'DONE', fetched: 2 });
-    expect(p.sources.dice).toEqual({
+    expect(p.sources.remotive).toEqual({ status: 'DONE', fetched: 2 });
+    expect(p.sources.jobicy).toEqual({
       status: 'FAILED',
       fetched: 0,
       error: 'blocked',
     });
-    expect(p.sources.jobbank).toBeUndefined();
+    expect(p.sources.adzuna).toBeUndefined();
   });
 });
 
@@ -110,26 +106,6 @@ describe('toMatchPercent / matchLabel', () => {
     expect(matchLabel(95)).toBe('Excellent match');
     expect(matchLabel(80)).toBe('Strong match');
     expect(matchLabel(40)).toBe('Match');
-  });
-});
-
-describe('runs the tokens did not cover', () => {
-  it('read "skipped: not enough tokens", not "0 found"; a source that found jobs keeps its count', () => {
-    let p = initialProgress([JobSource.INDEED, JobSource.GLASSDOOR]);
-    p = applyLinkedInResult(p, { status: 'fulfilled', value: [] });
-    p = applyBoardsResult(p, {
-      status: 'fulfilled',
-      value: { jobs: [job('INDEED')], failed: {} },
-    });
-    p = markTokenSkips(p, ['linkedin', 'indeed', 'glassdoor']);
-    expect(p.sources.linkedin).toEqual({
-      status: 'SKIPPED',
-      fetched: 0,
-      error: 'Skipped: not enough Plato tokens',
-    });
-    expect(p.sources.glassdoor.status).toBe('SKIPPED');
-    expect(p.sources.indeed).toEqual({ status: 'DONE', fetched: 1 });
-    expect(allSourcesFailed(p)).toBe(false);
   });
 });
 
@@ -160,5 +136,19 @@ describe('one running search per seeker', () => {
       }),
     );
     expect(buildQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe('index-only search (outside sources off)', () => {
+  it('shows only the index card and fails only when the index fails', () => {
+    const p = initialProgress([], false);
+    expect(Object.keys(p.sources)).toEqual(['index']);
+    expect(allSourcesFailed(p)).toBe(false);
+    expect(
+      allSourcesFailed({
+        ...p,
+        sources: { ...p.sources, index: { status: 'FAILED', fetched: 0 } },
+      }),
+    ).toBe(true);
   });
 });

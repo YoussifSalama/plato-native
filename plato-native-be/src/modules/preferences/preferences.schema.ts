@@ -5,7 +5,6 @@ import {
   industryEnum,
   seniorityEnum,
   yearsExperienceEnum,
-  availabilityEnum,
   employmentStatusEnum,
   currencyEnum,
 } from '../../common/onboarding-options';
@@ -63,7 +62,8 @@ export const preferenceEditSchema = z
     things_to_avoid: z.string().trim().max(2000).nullable(),
     seniority: seniorityEnum.nullable(),
     years_experience: yearsExperienceEnum.nullable(),
-    availability: availabilityEnum.nullable(),
+    // One of the availability options, or the seeker's own words (onboarding's Notice period "Other": "6 weeks").
+    availability: z.string().trim().max(60).nullable(),
     employment_status: employmentStatusEnum.nullable(),
     willing_to_relocate: z.boolean(),
     visa_sponsorship_required: z.boolean(),
@@ -78,7 +78,10 @@ export const preferenceEditSchema = z
     relocation_note: z.string().trim().max(120).nullable().optional(),
     sponsorship_note: z.string().trim().max(120).nullable().optional(),
     // Left out of every search (the same limits as New search's Skip companies / Leave out).
-    avoid_companies: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+    avoid_companies: z
+      .array(z.string().trim().min(1).max(60))
+      .max(10)
+      .optional(),
     avoid_words: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
   })
   .refine(
@@ -103,6 +106,12 @@ export const preferenceEstimateSchema = z.object({
   salary_max: z.number().nullable().optional(),
   salary_currency: z.string().max(8).nullable().optional(),
   salary_period: z.enum(['MONTHLY', 'YEARLY']).optional(),
+  // The rest of the search's own rules, so the count is what a search with these answers would find.
+  // Optional: older clients send only the fields above.
+  preferred_job_types: z.array(z.string().max(40)).max(10).optional(),
+  seniority_levels: z.array(z.string().max(40)).max(10).optional(),
+  avoid_words: z.array(z.string().max(60)).max(10).optional(),
+  visa_sponsorship_required: z.boolean().optional(),
 });
 
 export type PreferenceEditInput = z.infer<typeof preferenceEditSchema>;

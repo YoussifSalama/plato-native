@@ -97,6 +97,8 @@ model InsightsCursor {
   id  String   @id @default(auto()) @map("_id") @db.ObjectId
   key String   @unique
   at  DateTime
+  // The last row done at `at` (the alert matcher walks jobs by created_at, then id: many share one timestamp).
+  last_id String?
 
   @@map("insights_cursors")
 }

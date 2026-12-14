@@ -511,7 +511,7 @@ export function JobCard({ app }: { app: ApplicationDetail }) {
       ["Job type", j.job_type ? humanize(j.job_type) : null],
       ["Salary", salaryOf(j)],
       ["Posted", j.posted_at ? new Date(j.posted_at).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : null],
-      ["Found on", sourceName(j.source)],
+      ["Found on", j.source_label ?? sourceName(j.source)],
       ["Application site", site ?? (app.batch_item?.provider ? humanize(app.batch_item.provider) : null)],
     ] as [string, string | null][]
   ).filter((f): f is [string, string] => !!f[1])

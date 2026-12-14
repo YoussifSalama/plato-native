@@ -1,0 +1,153 @@
+import { Injectable } from '@nestjs/common';
+import {
+  DiscoveryService,
+  type MatchFilters,
+} from '../discovery/discovery.service';
+import { Prisma } from '@prisma/client';
+import { companySpellings } from '../discovery/company-spellings';
+import { INDEX_FEEDS } from '../discovery/adapters/local-index.adapter';
+import { textWhere } from '../discovery/match-text';
+import { CADENCE_DAYS } from '../insights/alert-rules';
+import { titleAlertJobs } from '../insights/insights.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { boardWhere, type ListFilters } from './job-list.filters';
+
+export type ListQuery = Omit<
+  MatchFilters,
+  'runIds' | 'tab' | 'jobWhere' | 'discoveredSince'
+> & {
+  skip?: number;
+  take?: number;
+  threadId?: string;
+  tab?: 'discover' | 'saved' | 'following';
+  // Following tab only: one follow (a card's "N new jobs →" on the Following page) and where its "new" starts.
+  alertId?: string;
+  since?: Date;
+} & ListFilters;
+
+// The Jobs page list (board 2b): the discovered-jobs list plus the board's multi-value filters and the
+// Following tab (matches at companies the seeker follows). Every filter is a database condition
+// (job-list.filters.ts boardWhere), so getMatches pages over all of the seeker's matches.
+@Injectable()
+export class JobListService {
+  constructor(
+    private readonly discovery: DiscoveryService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async list(jobSeekerId: string, query: ListQuery) {
+    const {
+      skip = 0,
+      take = 20,
+      threadId,
+      tab = 'discover',
+      places,
+      styles,
+      levels,
+      jobTypes,
+      easyApply,
+      alertId,
+      since,
+      ...base
+    } = query;
+    const board = boardWhere({ places, styles, levels, jobTypes, easyApply });
+    // Following: every open index job at the companies and job titles the seeker follows (what their alerts send),
+    // ranked by a search of theirs or not. It spans every search, like Saved.
+    if (tab === 'following') {
+      const where = await this.followingWhere(jobSeekerId, alertId, since);
+      if (!where) return { total: 0, items: [] };
+      return this.discovery.listJobsAsMatches(
+        jobSeekerId,
+        {
+          AND: [
+            where,
+            ...board,
+            ...textWhere(base.q),
+            ...(base.postedWithinDays
+              ? [
+                  {
+                    posted_at: {
+                      gte: new Date(Date.now() - base.postedWithinDays * 864e5),
+                    },
+                  },
+                ]
+              : []),
+          ],
+        },
+        { skip, take, acceptsCountry: base.acceptsCountry },
+      );
+    }
+    const runIds = threadId
+      ? await this.discovery.runIdsForThread(jobSeekerId, threadId)
+      : undefined;
+    const filters: MatchFilters = {
+      ...base,
+      tab,
+      runIds,
+      jobWhere: board,
+    };
+    return this.discovery.getMatches(jobSeekerId, { skip, take, filters });
+  }
+
+  // The Following tab's count, and how many of those are new since the last alert went out ("Following · 4 new"):
+  // the same "new" as the Following page's cards.
+  async followingCounts(jobSeekerId: string) {
+    const where = await this.followingWhere(jobSeekerId);
+    if (!where) return { total: 0, new: 0 };
+    const settings = await this.prisma.alertSettings.findUnique({
+      where: { job_seeker_id: jobSeekerId },
+      select: { cadence: true, last_digest_at: true },
+    });
+    const since =
+      settings?.last_digest_at ??
+      new Date(
+        Date.now() - CADENCE_DAYS[settings?.cadence ?? 'EVERY_3_DAYS'] * 864e5,
+      );
+    const [total, fresh] = await Promise.all([
+      this.prisma.job.count({ where }),
+      this.prisma.job.count({
+        where: { AND: [where, { created_at: { gte: since } }] },
+      }),
+    ]);
+    return { total, new: fresh };
+  }
+
+  /**
+   * Open index jobs from what the seeker follows (or from one follow): every spelling of a followed company, and the
+   * jobs a followed title's alert rule takes (titleAlertJobs). The Following page counts with the same rules.
+   */
+  private async followingWhere(
+    jobSeekerId: string,
+    alertId?: string,
+    since?: Date,
+  ): Promise<Prisma.JobWhereInput | null> {
+    const alerts = await this.prisma.jobAlert.findMany({
+      where: { job_seeker_id: jobSeekerId, ...(alertId && { id: alertId }) },
+    });
+    const names = alerts
+      .filter((a) => a.kind === 'COMPANY' && a.company)
+      .map((a) => a.company!);
+    const [spellings, titled] = await Promise.all([
+      names.length ? companySpellings(this.prisma, names) : [],
+      Promise.all(
+        alerts
+          .filter((a) => a.kind === 'FIELD')
+          .map((a) => titleAlertJobs(this.prisma, a)),
+      ),
+    ]);
+    const ids = [...new Set(titled.flat().map((j) => j.id))];
+    const or: Prisma.JobWhereInput[] = [
+      ...(spellings.length ? [{ company: { in: spellings } }] : []),
+      ...(ids.length ? [{ id: { in: ids } }] : []),
+    ];
+    if (!or.length) return null;
+    return {
+      AND: [
+        { feed: { in: INDEX_FEEDS } },
+        { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },
+        { OR: or },
+        ...(since ? [{ created_at: { gte: since } }] : []),
+      ],
+    };
+  }
+}

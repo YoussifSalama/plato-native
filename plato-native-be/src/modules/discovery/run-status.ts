@@ -58,7 +58,7 @@ const sameSet = (a: string[], b: string[]) => {
 };
 
 // A finished run with the same titles in the last N minutes is "recent";
-// re-running it without the user asking wastes minutes and Apify credits.
+// re-running it without the user asking wastes minutes and AI calls.
 export function isRecentIdentical(
   run: DiscoveryRun | null,
   titles: string[],

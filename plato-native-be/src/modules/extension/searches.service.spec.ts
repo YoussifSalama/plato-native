@@ -61,7 +61,8 @@ describe('SearchesService', () => {
     expect(out.total).toBe(1);
     expect(out.items[0]).toMatchObject({ id: 'j1', queued: true });
     expect(out.queued).toEqual(['jq']);
-    expect(out.sources).toEqual([{ value: 'LEVER', count: 2 }, { value: 'GREENHOUSE', count: 1 }]);
+    // Labels, never the raw source (the index's vendor name must not reach the seeker).
+    expect(out.sources).toEqual([{ value: 'Lever', count: 2 }, { value: 'Greenhouse', count: 1 }]);
   });
 });
 

@@ -14,7 +14,7 @@ import { fadeUpItem, staggerContainer } from "@/lib/motion-variants"
 
 const PITCH: Record<string, string> = {
   free: "Get to know Plato. Enough for a few searches, chats and tailored resumes.",
-  pro: "For an active search: deep searches across paid boards and a tailored resume per application.",
+  pro: "For an active search: AI-ranked searches and a tailored resume per application.",
   max: "For a full-time search: room for daily deep searches and a tailored resume for every job.",
 }
 

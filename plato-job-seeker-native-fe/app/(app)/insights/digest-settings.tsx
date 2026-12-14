@@ -68,7 +68,7 @@ export function DigestSettings({ data, onChange }: { data: InsightsOverview | nu
             </h2>
             <p className="max-w-xl text-sm leading-relaxed text-text-secondary">
               {!active
-                ? "Add a role or follow a company below. Plato collects new openings from every search on the platform and sends them to you together, never one message per job."
+                ? "Add a role or follow a company below. Plato collects new openings from its job index and sends them to you together, never one message per job."
                 : next
                   ? `They arrive together in your next digest, ${next}. Each one is checked right before it goes out.`
                   : "Nothing new yet. When jobs that fit turn up, they arrive together in one digest on the rhythm you pick."}

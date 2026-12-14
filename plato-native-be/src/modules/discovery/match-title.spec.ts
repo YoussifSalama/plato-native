@@ -19,3 +19,10 @@ it("a searched title's group holds the jobs that title found, not the rest", () 
   ]);
   expect(titleWhere(undefined)).toEqual([]);
 });
+
+it('titleHas: short words (HR, IT) only as whole words, like the search', () => {
+  expect(titleHas('HR Specialist', 'Chrome Specialist')).toBe(false);
+  expect(titleHas('HR Specialist', 'Senior HR/Admin Specialist')).toBe(true);
+  expect(titleHas('IT Support', 'Italian Support Agent')).toBe(false);
+  expect(titleHas('UI/UX Designer', 'UX/UI Designer')).toBe(true);
+});

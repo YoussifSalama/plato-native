@@ -103,8 +103,8 @@ export class DocumentsController {
 
   private read(file: Express.Multer.File, image: boolean) {
     return image
-      ? Promise.resolve(null)
-      : this.textExtractionService.extract(file.buffer, file.mimetype);
+      ? Promise.resolve({ text: null, pages: null })
+      : this.textExtractionService.extractWithPages(file.buffer, file.mimetype);
   }
 
   @Post()
@@ -161,10 +161,11 @@ export class DocumentsController {
 
     try {
       await this.documentService.update(document.id, { status: 'PROCESSING' });
-      const text = await this.read(file, image);
+      const { text, pages } = await this.read(file, image);
       document = await this.documentService.update(document.id, {
         status: 'READY',
         extracted_text: text,
+        page_count: pages,
       });
     } catch (error) {
       document = await this.documentService.update(document.id, {
@@ -262,8 +263,9 @@ export class DocumentsController {
     }
 
     let text: string | null;
+    let pages: number | null;
     try {
-      text = await this.read(file, image);
+      ({ text, pages } = await this.read(file, image));
     } catch (error) {
       throw new UnprocessableEntityException(
         `Plato could not read that file (${error instanceof Error ? error.message : 'unreadable'}). Your current document is unchanged: try a PDF.`,
@@ -282,6 +284,7 @@ export class DocumentsController {
         url: storageKey,
         name: file.originalname,
         extracted_text: text,
+        page_count: pages,
         processing_error: null,
         // The apply engine's parse of the old CV (extension/v3) must go.
         apply_json: null,

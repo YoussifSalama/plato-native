@@ -3,15 +3,13 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { BarChart3, BellRing, Briefcase, Building2, Check, CircleAlert, Clock, FileText, Loader2, Lock, MapPin, Plus, RefreshCw, Search, SearchX, Send, ShieldCheck, Upload, WifiOff, X, type LucideIcon } from "lucide-react"
+import { BarChart3, BellRing, Briefcase, BriefcaseBusiness, Building2, Check, CircleAlert, Clock, FileText, Loader2, Lock, MapPin, Plus, RefreshCw, Search, SearchX, Send, ShieldCheck, Upload, WifiOff, X, type LucideIcon } from "lucide-react"
 import { cn } from "cn"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PlatoMark } from "@/components/plato-orb"
 import { CompanyAvatar } from "@/components/company-avatar"
-import { SourceTile } from "@/components/source-tile"
-import { OptionCombobox } from "@/app/onboarding/components/option-combobox"
-import { timeAgo } from "@/lib/jobs/links"
+import { OptionCombobox } from "@/components/option-combobox"
 import { useLeaveGuard } from "@/lib/use-leave-guard"
 import { getGuest, getGuestSearch, OFFLINE, retryable, pickGuestJobs, startGuestSearch, uploadGuestCv, type GuestJob, type GuestPreviewJob, type GuestSearch, type GuestSearchInput, type GuestView } from "@/lib/jobs/guest"
 
@@ -23,18 +21,10 @@ import { getGuest, getGuestSearch, OFFLINE, retryable, pickGuestJobs, startGuest
 
 const REGION = new Intl.DisplayNames(["en"], { type: "region" })
 const countryName = (c: string) => (c === "AE" ? "UAE" : (REGION.of(c) ?? c))
-// Ordered for who uses Plato: the Gulf and Egypt first, then the UK, US, Canada and Germany, then A-Z.
-const FIRST = ["SA", "AE", "EG", "QA", "KW", "GB", "US", "CA", "DE"]
-// Every real country (the API takes any ISO code): AA..ZZ the browser can name, minus user-assigned/grouping codes.
-const NAMED = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" })
-const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-// Not countries: groupings, uninhabited territories, and old or duplicate codes (BU, TP, SU, YU...).
-const NOT_COUNTRIES = new Set(["EU", "EZ", "UN", "QO", "AC", "CP", "DG", "EA", "IC", "TA", "CQ", "AQ", "BV", "HM", "UM", "BU", "TP", "AN", "CS", "DD", "FX", "NT", "SU", "YD", "YU", "ZR"])
-const REST = [...LETTERS]
-  .flatMap((a) => [...LETTERS].map((b) => a + b))
-  .filter((c) => !c.startsWith("X") && !c.startsWith("Q") && c !== "ZZ" && c !== "AA" && !NOT_COUNTRIES.has(c) && !FIRST.includes(c) && NAMED.of(c))
-  .sort((a, b) => countryName(a).localeCompare(countryName(b)))
-const COUNTRY_OPTIONS = [...FIRST, ...REST].map((c) => ({ value: c, label: countryName(c) }))
+// Only the countries the job index covers (plato-native-be ingest-scope.ts): Egypt (every job), then remote jobs
+// in the Gulf and the six foreign countries, ordered by open jobs. Add a code here when ingest adds a country.
+const FIRST = ["EG", "AE", "SA", "QA", "BH", "OM", "KW", "US", "CA", "GB", "DE", "NL", "IE"]
+const COUNTRY_OPTIONS = FIRST.map((c) => ({ value: c, label: countryName(c) }))
 const WORK = [
   { value: "remote", label: "Remote" },
   { value: "hybrid", label: "Hybrid" },
@@ -180,10 +170,10 @@ function HeroFloats() {
       delay: "0s",
       icon: (
         <span className="rounded-lg bg-white p-1">
-          <SourceTile source="LINKEDIN" size={20} />
+          <PlatoMark size={20} />
         </span>
       ),
-      text: "LinkedIn · last 30 days",
+      text: "Plato's job index · open jobs",
     },
     { at: "left-[11%] top-[64%]", delay: "1.2s", icon: <span className="grid size-7 place-items-center rounded-lg bg-sky-400/25 text-sky-200"><Check className="size-3.5" /></span>, text: "Ranked against your CV" },
     { at: "right-[7%] top-[30%]", delay: "0.6s", icon: <span className="grid size-7 place-items-center rounded-lg bg-emerald-400/25 text-emerald-200"><Send className="size-3.5" /></span>, text: "Applied in your browser" },
@@ -264,7 +254,7 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
   return (
     <div>
       {/* The landing's night-blue hero, continued: the visitor arrives from its main button. */}
-      <Hero tall title="See jobs that fit your CV, before you sign up" sub="Upload your CV. Plato reads it, searches LinkedIn jobs from the last 30 days and shows you the best matches in about a minute.">
+      <Hero tall title="See jobs that fit your CV, before you sign up" sub="Upload your CV. Plato reads it, searches its index of open jobs and shows you the best matches in about a minute.">
         <p className="mx-auto mt-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium text-white/80 backdrop-blur">
           <Check className="size-3.5 text-sky-300" />
           Free · No account needed for your first search
@@ -430,9 +420,10 @@ function Field({ title, hint, icon: Icon, children }: { title: string; hint?: Re
   )
 }
 
-function ConfirmScreen({ guest, onStarted, onNewCv, announce }: { guest: GuestView; onStarted: (s: GuestSearch, input: GuestSearchInput) => void; onNewCv: () => void; announce: (m: string) => void }) {
-  const draft = guest.draft
-  const fromCv = new Set(draft?.roles ?? [])
+function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: GuestView; last?: GuestSearchInput | null; onStarted: (s: GuestSearch, input: GuestSearchInput) => void; onNewCv: () => void; announce: (m: string) => void }) {
+  const fromCv = new Set(guest.draft?.roles ?? [])
+  // Searching again starts from the last search; the first search from what Plato read in the CV.
+  const draft = last ?? guest.draft
   // Edits not searched yet survive a refresh in this tab (for this CV only).
   const [saved] = useState(() => readEdits(guest.cv?.name))
   const [roles, setRoles] = useState<string[]>(saved?.roles ?? draft?.roles ?? [])
@@ -463,7 +454,7 @@ function ConfirmScreen({ guest, onStarted, onNewCv, announce }: { guest: GuestVi
     try {
       const s = await startGuestSearch(input)
       writeEdits(guest.cv?.name, null)
-      announce("Searching LinkedIn for your jobs.")
+      announce("Searching Plato's job index for your jobs.")
       onStarted(s, input)
     } catch (e) {
       setError(e instanceof Error ? e.message : "The search could not start. Try again.")
@@ -584,7 +575,7 @@ function ConfirmScreen({ guest, onStarted, onNewCv, announce }: { guest: GuestVi
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-text-tertiary">LinkedIn jobs posted in the last 30 days, ranked against your CV.</p>
+            <p className="mt-3 text-xs text-text-tertiary">Open jobs in Plato&apos;s job index, ranked against your CV.</p>
             {error && <Problem message={error} className="mt-4" />}
             {/* The one action: here on desktop, a sticky bar on phones (hidden while typing). */}
             <div className={cn("fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur lg:static lg:mt-5 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none", typing && "max-lg:hidden")}>
@@ -608,8 +599,16 @@ type StepState = "done" | "active" | "pending"
 function StepRow({ state, children, detail }: { state: StepState; children: ReactNode; detail?: ReactNode }) {
   return (
     <li className={cn("flex items-center gap-3 text-sm transition-colors duration-500", state === "pending" ? "text-text-tertiary" : "text-foreground")}>
-      <span className={cn("grid size-7 shrink-0 place-items-center rounded-full transition-colors duration-500", state === "done" ? "bg-primary text-primary-foreground" : state === "active" ? "bg-primary-soft text-primary" : "bg-muted")}>
-        {state === "done" ? <Check className="size-3.5" /> : state === "active" ? <Loader2 className="size-3.5 animate-spin" /> : null}
+      <span className={cn("relative grid size-7 shrink-0 place-items-center rounded-full transition-colors duration-500", state === "done" ? "bg-primary text-primary-foreground" : state === "active" ? "bg-primary-soft text-primary" : "bg-muted")}>
+        {state === "done" ? (
+          <Check className="size-3.5" strokeWidth={3} />
+        ) : state === "active" ? (
+          <>
+            {/* A smooth arc on a faint track, not Loader2's dashes (they read as a "C" at this size). */}
+            <span className="absolute inset-0 animate-ping rounded-full bg-primary/15 [animation-duration:1.6s]" aria-hidden />
+            <span className="size-4 animate-spin rounded-full border-2 border-primary/20 border-t-primary [animation-duration:0.8s]" aria-hidden />
+          </>
+        ) : null}
       </span>
       <span className="min-w-0 flex-1">{children}</span>
       {detail && <span className="shrink-0 text-xs font-medium text-text-secondary tabular-nums">{detail}</span>}
@@ -617,8 +616,8 @@ function StepRow({ state, children, detail }: { state: StepState; children: Reac
   )
 }
 
-// Every row is a real server event (GuestSearch.progress): the plan, each LinkedIn run as it finishes with its
-// count, the filter (kept of found), the ranking. Nothing ticks on a timer.
+// Every row is a real server event (GuestSearch.progress): the job titles were planned before the search started,
+// then the index read (found), the filter (kept of found), the ranking. Nothing ticks on a timer.
 function SearchingScreen({ search }: { search: GuestSearch }) {
   const [secs, setSecs] = useState(0)
   // The search runs on the server, so leaving loses nothing, but ask first: most people want to see the result.
@@ -628,13 +627,12 @@ function SearchingScreen({ search }: { search: GuestSearch }) {
     return () => clearInterval(t)
   }, [])
   const pg = search.progress
-  const runs = pg?.runs ?? []
-  const planned = runs.length > 0
-  const doneRuns = runs.filter((r) => r.count !== null).length
-  const found = runs.reduce((n, r) => n + (r.count ?? 0), 0)
-  const phase = !planned ? "planning" : (pg?.phase ?? "searching")
-  const pct = phase === "planning" ? 6 : phase === "searching" ? 10 + (60 * doneRuns) / runs.length : phase === "filtering" ? 78 : 90
-  const after = (p: string): StepState => (["filtering", "ranking"].indexOf(phase) > ["filtering", "ranking"].indexOf(p) ? "done" : phase === p ? "active" : "pending")
+  const phase = pg?.phase ?? "searching"
+  const found = pg?.found ?? 0
+  const order = ["searching", "filtering", "ranking"]
+  const at = (p: string): StepState => (order.indexOf(phase) > order.indexOf(p) ? "done" : phase === p ? "active" : "pending")
+  const pct = phase === "searching" ? 30 : phase === "filtering" ? 70 : 90
+  const where = search.countries.length ? `in ${search.countries.map(countryName).join(" and ")}` : "anywhere"
 
   return (
     <div className="pb-12">
@@ -662,16 +660,14 @@ function SearchingScreen({ search }: { search: GuestSearch }) {
         </div>
 
         <ul className="mt-6 flex flex-col gap-3.5">
-          <StepRow state={planned ? "done" : "active"}>Planning the job titles your CV fits</StepRow>
-          {runs.map((r, i) => (
-            <StepRow key={i} state={r.count !== null ? "done" : "active"} detail={r.count !== null ? jobsWord(r.count) : undefined}>
-              Searching LinkedIn: <b className="font-medium">{r.title}</b> {r.place ? `in ${r.place}` : "anywhere"}
-            </StepRow>
-          ))}
-          <StepRow state={after("filtering")} detail={pg?.kept !== undefined && pg.found !== undefined ? `kept ${pg.kept} of ${pg.found}` : undefined}>
-            Leaving out old and off-target jobs
+          <StepRow state="done">Planning the job titles your CV fits</StepRow>
+          <StepRow state={at("searching")} detail={pg?.found !== undefined ? jobsWord(pg.found) : undefined}>
+            Searching Plato&apos;s job index: <b className="font-medium">{search.roles.join(" + ")}</b> {where}
           </StepRow>
-          <StepRow state={after("ranking")}>Ranking the best fits for your CV</StepRow>
+          <StepRow state={at("filtering")} detail={pg?.kept !== undefined && pg.found !== undefined ? `kept ${pg.kept} of ${pg.found}` : undefined}>
+            Leaving out off-target jobs
+          </StepRow>
+          <StepRow state={at("ranking")}>Putting the newest jobs first</StepRow>
         </ul>
       </section>
 
@@ -686,7 +682,7 @@ function SearchingScreen({ search }: { search: GuestSearch }) {
   )
 }
 
-// Plato in the middle, rings going out, LinkedIn circling: the search is alive.
+// Plato in the middle, rings going out, jobs circling: the search is alive.
 function Radar() {
   return (
     <div aria-hidden className="relative mx-auto mt-8 grid size-36 place-items-center">
@@ -694,8 +690,11 @@ function Radar() {
         <span key={r} className="absolute inset-0 rounded-full border border-sky-300/40 motion-safe:animate-[ping_3s_ease-out_infinite]" style={{ animationDelay: `${r}s` }} />
       ))}
       <span className="absolute inset-0 motion-safe:animate-[spin_8s_linear_infinite]">
-        <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-xl bg-white p-1.5 shadow-[0_0_30px_rgba(63,180,238,.6)]">
-          <SourceTile source="LINKEDIN" size={22} />
+        {/* Counter-spun so the job stays upright while it circles. */}
+        <span className="absolute -top-4 left-1/2 -translate-x-1/2">
+          <span className="grid size-9 place-items-center rounded-xl bg-[linear-gradient(135deg,var(--primary),var(--azure))] ring-2 ring-white/80 shadow-[0_0_28px_rgba(63,180,238,.65)] motion-safe:animate-[spin_8s_linear_infinite_reverse]">
+            <BriefcaseBusiness className="size-[18px] text-white" strokeWidth={2.2} />
+          </span>
         </span>
       </span>
       <span className="grid size-16 place-items-center rounded-2xl bg-white/10 shadow-[0_0_50px_rgba(63,180,238,.5)] backdrop-blur">
@@ -708,6 +707,9 @@ function Radar() {
 // ---------- 4. Results ----------
 
 const WORK_LABEL: Record<GuestJob["remote_type"], string | null> = { REMOTE: "Remote", HYBRID: "Hybrid", ONSITE: "On-site", UNKNOWN: null }
+// The index writes employment as a code ("FULL_TIME"); "OTHER" says nothing, so it is not shown.
+const JOB_TYPE_LABEL: Record<string, string | null> = { FULL_TIME: "Full-time", PART_TIME: "Part-time", CONTRACTOR: "Contract", INTERN: "Internship", TEMPORARY: "Temporary", VOLUNTEER: "Volunteer", PER_DIEM: "Per diem", OTHER: null }
+const jobType = (t: string | null | undefined) => (t ? (t in JOB_TYPE_LABEL ? JOB_TYPE_LABEL[t] : t) : null)
 // "Cairo, Cairo, Egypt" -> "Cairo, Egypt"
 const place = (loc: string | null) => (loc ? [...new Set(loc.split(",").map((x) => x.trim()).filter(Boolean))].join(", ") : null)
 
@@ -728,31 +730,24 @@ function Facts({ job }: { job: Pick<GuestJob, "location" | "remote_type" | "post
         </span>
       )}
       {WORK_LABEL[job.remote_type] && <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-foreground">{WORK_LABEL[job.remote_type]}</span>}
-      {job.job_type && (
+      {jobType(job.job_type) && (
         <span className="flex items-center gap-1">
           <Briefcase className="size-3.5" />
-          {job.job_type}
+          {jobType(job.job_type)}
         </span>
       )}
-      {job.posted_at && <span>Posted {timeAgo(job.posted_at)}</span>}
     </span>
   )
 }
 
 // An open job: the whole card picks it (a real checkbox underneath, for keyboards and screen readers).
-function JobCard({ job, picked, onPick, best }: { job: GuestJob; picked: boolean; onPick: () => void; best: boolean }) {
+function JobCard({ job, picked, onPick }: { job: GuestJob; picked: boolean; onPick: () => void }) {
   const pay = salary(job)
   return (
     <label className={cn("card-lift group relative flex cursor-pointer gap-4 rounded-3xl border bg-card p-5 shadow-card has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-primary/20", picked ? "border-primary shadow-[0_18px_40px_-22px_rgb(0_91_167/0.45)]" : "hover:-translate-y-0.5 hover:border-primary-line hover:shadow-[0_18px_40px_-26px_rgb(14_27_44/0.35)]")}>
       <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Pick ${job.title} at ${job.company}`} className="sr-only" />
       <CompanyAvatar name={job.company} logo={job.company_logo} domain={job.company_domain} size={48} className="rounded-xl" />
       <span className="min-w-0 flex-1">
-        {best && (
-          <span className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-semibold text-success">
-            <Check className="size-3" />
-            Best match for your CV
-          </span>
-        )}
         <span className="block text-[16px] leading-snug font-semibold text-foreground">{job.title}</span>
         <span className="mt-0.5 block text-sm text-text-secondary">{job.company}</span>
         <Facts job={job} />
@@ -821,18 +816,18 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
             We found <span className="bg-[linear-gradient(90deg,#7cc8ff,#3fb4ee_45%,#9fe1ff)] bg-clip-text text-transparent tabular-nums">{jobsWord(search.total)}</span> for {search.roles.join(" and ")} {where}
           </>
         }
-        sub="LinkedIn · posted in the last 30 days · best matches first"
+        sub="Plato's job index · open jobs · newest first"
       >
         <Companies search={search} />
       </Hero>
       <div className="relative z-10 mx-auto -mt-20 max-w-3xl px-4">
       <div className="flex items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-2.5 shadow-card">
-        <h2 className="text-sm font-semibold">Your best matches</h2>
+        <h2 className="text-sm font-semibold">Your newest matches</h2>
         <span className="text-xs text-text-tertiary">{picked.length ? `${picked.length} picked · saved to your account` : "Pick the ones you like"}</span>
       </div>
       <div className="mt-3 flex flex-col gap-3">
-        {search.open.map((j, i) => (
-          <JobCard key={j.id} job={j} best={i === 0} picked={picked.includes(j.id)} onPick={() => toggle(j.id)} />
+        {search.open.map((j) => (
+          <JobCard key={j.id} job={j} picked={picked.includes(j.id)} onPick={() => toggle(j.id)} />
         ))}
       </div>
 
@@ -840,7 +835,7 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
         <>
           <div className="mt-8 flex items-center gap-1.5 px-1 text-sm font-semibold">
             <Lock className="size-3.5 text-text-tertiary" />
-            {jobsWord(locked)} more, ranked for you
+            {jobsWord(locked)} more, newest first
           </div>
           {/* Read-only and fading: real jobs to see, not to pick. Screen readers get the count above instead. */}
           <div aria-hidden className="relative mt-3">
@@ -958,7 +953,7 @@ function ZeroResults({ search, base, rerun, onEdit, error }: { search: GuestSear
   return (
     <StateCard icon={SearchX} title="No matching jobs yet">
       <p className="mt-2 text-sm text-text-secondary">
-        No LinkedIn jobs from the last 30 days matched {search.roles.join(" or ")} {where}. Widen the search and try again:
+        No open jobs in Plato&apos;s job index matched {search.roles.join(" or ")} {where}. Widen the search and try again:
       </p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         {widen.map((w) => (
@@ -1099,6 +1094,8 @@ function StepSkeleton({ slug }: { slug: Slug }) {
 }
 
 const SLUGS: Slug[] = ["upload", "check", "searching", "jobs"]
+// What a search was run with, as the form sends it (older searches without the settings: any work setup, any level).
+const settingsOf = (s: GuestSearch): GuestSearchInput => ({ roles: s.roles, countries: s.countries, remoteTypes: s.remoteTypes ?? [], level: s.level ?? null })
 const slugStep = (s: Slug): Step => (s === "upload" ? 0 : s === "check" ? 1 : 2)
 
 // ---------- The page ----------
@@ -1128,7 +1125,9 @@ function SearchPageContent() {
       .then((g) => {
         setGuest(g)
         setSearch(g?.search ?? null)
-        if (g?.draft) setBase(g.draft)
+        // The latest search's own settings (a refresh retries or widens that search), else the CV's suggestion.
+        const last = g?.search ? settingsOf(g.search) : (g?.draft ?? null)
+        if (last) setBase(last)
       })
       .catch(() => setGuest(null))
   }, [])
@@ -1168,11 +1167,11 @@ function SearchPageContent() {
   }
   async function rerun(patch: Partial<GuestSearchInput> = {}) {
     if (!search) return
-    const input = { roles: search.roles, countries: search.countries, remoteTypes: base?.remoteTypes ?? [], level: base?.level ?? null, ...patch }
+    const input = { ...(base ?? settingsOf(search)), roles: search.roles, countries: search.countries, ...patch }
     setRetryError(null)
     try {
       started(await startGuestSearch(input), input)
-      setMessage("Searching LinkedIn for your jobs.")
+      setMessage("Searching Plato's job index for your jobs.")
     } catch (e) {
       setRetryError(e instanceof Error ? e.message : "The search could not start. Try again.")
     }
@@ -1196,7 +1195,7 @@ function SearchPageContent() {
     body = <UploadScreen onUploaded={onUploaded} onBack={guest?.cv ? () => go(search ? resultsStep : "check") : undefined} announce={setMessage} />
   } else if (!search || editing) {
     step = 1
-    body = <ConfirmScreen key={guest.cv.name} guest={guest} onStarted={started} onNewCv={() => go("upload")} announce={setMessage} />
+    body = <ConfirmScreen key={guest.cv.name} guest={guest} last={editing && search ? (base ?? settingsOf(search)) : null} onStarted={started} onNewCv={() => go("upload")} announce={setMessage} />
   } else if (search.status === "RUNNING") {
     step = 2
     body = <SearchingScreen search={search} />
@@ -1214,7 +1213,7 @@ function SearchPageContent() {
     )
   } else if (!search.total) {
     step = 2
-    body = <ZeroResults search={search} base={base ?? { roles: search.roles, countries: search.countries, remoteTypes: [], level: null }} rerun={(p) => void rerun(p)} onEdit={() => go("check")} error={retryError} />
+    body = <ZeroResults search={search} base={base ?? settingsOf(search)} rerun={(p) => void rerun(p)} onEdit={() => go("check")} error={retryError} />
   } else {
     step = 2
     body = <ResultsScreen search={search} picked={guest.picked ?? []} onEdit={() => go("check")} onNewCv={() => go("upload")} />

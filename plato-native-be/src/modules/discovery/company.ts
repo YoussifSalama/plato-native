@@ -84,26 +84,95 @@ const LOGO_HOSTS = /(^|\.)licdn\.com$/i;
  * (the posting's link, else the website the source lists) for the favicon fallback.
  */
 export function companyMark(job: {
+  company?: string | null;
   company_url?: string | null;
   raw?: unknown;
+  // Job-index rows: the employer's logo and website domain, as the index gave them.
+  org_logo?: string | null;
+  org_domain?: string | null;
 }): { logo: string | null; domain: string | null } {
+  // The index's placeholder "Company" rows carry another employer's logo and domain (14 Dec): initials only.
+  if (isPlaceholderCompany(job.company)) return { logo: null, domain: null };
   const raw = (job.raw ?? {}) as {
     companyLogo?: unknown;
     companyWebsite?: unknown;
   };
-  let logo: string | null = null;
-  if (typeof raw.companyLogo === 'string') {
+  const https = (v: unknown, hosts?: RegExp) => {
+    if (typeof v !== 'string') return null;
     try {
-      const u = new URL(raw.companyLogo);
-      if (u.protocol === 'https:' && LOGO_HOSTS.test(u.hostname)) logo = u.href;
+      const u = new URL(v);
+      return u.protocol === 'https:' && (!hosts || hosts.test(u.hostname))
+        ? u.href
+        : null;
     } catch {
-      /* not a URL: no logo */
+      return null; // not a URL: no logo
     }
-  }
+  };
+  const logo = https(job.org_logo) ?? https(raw.companyLogo, LOGO_HOSTS);
   const website =
     typeof raw.companyWebsite === 'string' ? raw.companyWebsite : null;
   return {
     logo,
-    domain: companyDomain(job.company_url) ?? companyDomain(website),
+    domain:
+      companyDomain(job.org_domain) ??
+      companyDomain(job.company_url) ??
+      companyDomain(website),
   };
+}
+
+// The job index says "Company" when it has no employer name.
+export const isPlaceholderCompany = (name: string | null | undefined) =>
+  /^\s*company\s*$/i.test(name ?? '');
+
+// Second-level labels in country domains: wind.com.eg, acme.co.uk.
+const SECOND_LEVEL = /^(com|co|org|net|gov|edu|ac|ltd|plc)$/;
+
+/** A name to show from the employer's own domain: "future-group.com" → "Future Group", "www.wind.com.eg" → "Wind". */
+export function nameFromDomain(domain: string | null | undefined): string {
+  const host = companyDomain(domain); // no www, never a board or ATS host
+  if (!host) return '';
+  const parts = host.toLowerCase().split('.');
+  parts.pop();
+  if (parts.length > 1 && SECOND_LEVEL.test(parts[parts.length - 1]))
+    parts.pop();
+  return (parts.pop() ?? '')
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+// "talent-360.me" → "Talent 360", "the-hr-game" → "The HR Game": drop a trailing TLD, words title-cased, short
+// all-letter words (hr, it, qa) upper-cased.
+const nameFromSlug = (slug: string) =>
+  decodeURIComponent(slug)
+    .replace(/\.[a-z]{2,6}$/i, '')
+    .split(/[-_.]+/)
+    .filter(Boolean)
+    .map((w) =>
+      w.length <= 2 && /^[a-z]+$/i.test(w)
+        ? w.toUpperCase()
+        : w[0].toUpperCase() + w.slice(1),
+    )
+    .join(' ');
+
+/** The company to show for a job: the index's placeholder "Company" gets a name from the employer's domain. */
+export function jobCompany(job: {
+  company: string;
+  org_domain?: string | null;
+  company_url?: string | null;
+}): string {
+  if (!isPlaceholderCompany(job.company)) return job.company;
+  // Workable's own company page names the real poster ("…/jobs-at-talent-360.me" → "Talent 360"); the index's
+  // org_domain was wrong for every placeholder row on 14 Dec (shopzhivago.com on Talent 360 / The HR Game jobs).
+  const slug = /workable\.com\/company\/[^/]+\/jobs-at-([^/?#]+)/i.exec(
+    job.company_url ?? '',
+  )?.[1];
+  if (slug)
+    return isPlaceholderCompany(slug) ? job.company : nameFromSlug(slug);
+  return (
+    nameFromDomain(job.org_domain) ||
+    nameFromDomain(job.company_url) ||
+    job.company
+  );
 }

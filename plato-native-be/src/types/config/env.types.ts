@@ -19,7 +19,6 @@ export interface IEnvParams {
   superAdminEmail: string;
   superAdminKey: string;
   adminUrl: string;
-  apifyToken: string;
   // Apply worker. ON and always submitting. APPLY_WORKER_ENABLED=false pauses
   // it; APPLY_DRY_RUN=true is a developer-only rehearsal switch.
   applyWorkerEnabled: boolean;

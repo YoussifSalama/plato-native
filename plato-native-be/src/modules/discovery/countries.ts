@@ -431,3 +431,30 @@ export function placeIn(query: PlaceQuery, country: CountryCode) {
   }
   return countryName(country);
 }
+
+// Arabic names LinkedIn writes in location_requirements ("القاهرة القاهرة مصر"). Oman is left out:
+// its Arabic name is also Amman's.
+const ARABIC: Record<string, string> = {
+  EG: 'مصر',
+  SA: 'السعودية',
+  AE: 'الإمارات',
+  QA: 'قطر',
+  KW: 'الكويت',
+  BH: 'البحرين',
+};
+
+const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** One pattern for every name a place list may use for these countries ("Egypt", "مصر"). */
+export function countryPattern(codes: string[]): string {
+  const names = [
+    ...new Set(
+      codes.flatMap((c) => [
+        ...countryNames(c).map((n) => `(^|[^a-z])${escapeRx(n)}($|[^a-z])`),
+        ...(ARABIC[c] ? [ARABIC[c]] : []),
+      ]),
+    ),
+  ];
+  return names.join('|');
+}
+

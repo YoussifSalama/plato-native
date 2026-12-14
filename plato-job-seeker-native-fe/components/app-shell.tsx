@@ -1,73 +1,72 @@
 "use client"
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Briefcase, Building2, Coins, Home, LogOut, PanelLeftClose, PanelLeftOpen, Search, Send, Settings, Sparkles, User, type LucideIcon } from "lucide-react"
+import { Briefcase, Building2, Coins, Home, LogOut, Search, Send, Settings, User, type LucideIcon } from "lucide-react"
 import { cn } from "cn"
 import { AxiosError } from "axios"
 import { toLogin } from "@/lib/api-client"
 import { getMe, logout, USER_CHANGED_EVENT, type AuthUser } from "@/lib/auth/api"
 import { UserAvatar } from "@/components/user-avatar"
-import { getApplyReadiness, getDiscoveryStats } from "@/lib/jobs/api"
+import { getDiscoveryStats } from "@/lib/jobs/api"
 import { getExtensionProgress } from "@/lib/extension/api"
-import { getInsights } from "@/lib/insights/api"
-import { getPreferences } from "@/lib/preferences/api"
+import { getProfileAnswers } from "@/lib/preferences/api"
+import { strengthSteps } from "@/lib/profile-strength"
 import { listDocuments } from "@/lib/documents/api"
 import { NotificationsProvider, useNotifications } from "@/components/notifications-provider"
-import { TokensChip, useTokens } from "@/components/plato-tokens"
+import { useTokens } from "@/components/plato-tokens"
 import { formatTokens } from "@/lib/credits/api"
 import { BRAND_PANEL } from "@/lib/brand"
 import { VerifyEmailBanner } from "@/components/verify-email-banner"
-import { PlatoMark } from "@/components/plato-orb"
+import { BoardMark } from "@/components/board-ui"
 import { PlatoStatusPill } from "@/components/extension-progress"
 import { ExtensionAutoLink } from "@/components/extension-auto-link"
-import { InfoTip } from "@/components/info-tip"
 import { NotificationBell } from "@/app/(app)/jobs/components/notification-bell"
 
 type NavItem = { href: string; label: string; icon: LucideIcon }
-// The job hunt, in order (SPEC §5). The account pages sit at the bottom.
+// The boards' side bar (2a, 2b): Home, Jobs, Applications, Following, Profile. Plans and tokens open from the
+// token balance in the top bar; Settings and Log out sit in the avatar menu.
 const NAV: NavItem[] = [
   { href: "/", label: "Home", icon: Home },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/applications", label: "Applications", icon: Send },
   { href: "/following", label: "Following", icon: Building2 },
-  // ponytail: Career hidden for now (owner, 30 Nov); the route still works.
+  { href: "/profile", label: "Profile", icon: User },
 ]
 const ACCOUNT: NavItem[] = [
   { href: "/profile", label: "Profile", icon: User },
   { href: "/tokens", label: "Plan & credits", icon: Coins },
-  // ponytail: Extension hidden for now (owner, 30 Nov); linking prompts still go to /extension.
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/profile?tab=settings", label: "Settings", icon: Settings },
 ]
+// The boards' line icon for each side bar item (24-unit paths, stroke 1.8).
+const NAV_ICON: Record<string, ReactNode> = {
+  "/": <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
+  "/jobs": (
+    <>
+      <rect x="3" y="7" width="18" height="13" rx="2" />
+      <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18" />
+    </>
+  ),
+  "/applications": (
+    <>
+      <path d="M22 2 11 13" />
+      <path d="M22 2 15 22l-4-9-9-4z" />
+    </>
+  ),
+  "/following": (
+    <>
+      <path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16" />
+      <path d="M16 9h2a2 2 0 0 1 2 2v10M2 21h20M8 7h4M8 11h4M8 15h4" />
+    </>
+  ),
+  "/profile": <path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10" />,
+}
 
 // The phone bar: four tabs around the raised New search; Following and the account pages are in the avatar menu.
 const TABS: NavItem[] = [NAV[0]!, NAV[1]!, { ...NAV[2]!, label: "Applied" }, NAV[3]!]
 
-// What the command bar suggests on each page, so the seeker sees Plato can act right here.
-const PROMPTS: [string, string][] = [
-  ["/jobs", "Tailor my resume for my best match"],
-  ["/applications", "Follow up on applications older than 2 weeks"],
-  ["/following", "Follow companies hiring in my field"],
-  ["/career", "Practice an interview for my next application"],
-  ["/profile", "Make my resume bullets stronger"],
-  ["/tokens", "How many tokens does applying use?"],
-  ["/extension", "Is my browser connected?"],
-  ["/settings", "How do I download my data?"],
-]
-const promptFor = (path: string) => PROMPTS.find(([p]) => path.startsWith(p))?.[1] ?? "Find remote jobs that fit my CV"
-
-// Tooltip for the collapsed rail: sits to the right of the icon, shows on hover or keyboard focus.
-function RailTip({ label }: { label: string }) {
-  return (
-    <span role="tooltip" className="pointer-events-none absolute top-1/2 left-full z-50 ml-3 -translate-x-1 -translate-y-1/2 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium whitespace-nowrap text-background opacity-0 shadow-float transition-[opacity,translate] duration-150 group-hover/tip:translate-x-0 group-hover/tip:opacity-100 group-focus-visible/tip:translate-x-0 group-focus-visible/tip:opacity-100">
-      {label}
-    </span>
-  )
-}
-
-const isActive = (href: string, path: string) => (href === "/" ? path === "/" : path.startsWith(href) || (href === "/following" && path.startsWith("/insights")))
+const isActive = (href: string, path: string) => (href === "/" ? path === "/" : path.startsWith(href) || (href === "/following" && path.startsWith("/insights")) || (href === "/profile" && path.startsWith("/settings")))
 
 // The command bar opens the native Plato chat on this page. Pages with their own
 // assistant (a search thread) do not take "plato:ask", so the palette opens instead.
@@ -85,24 +84,17 @@ function AppShell({ children }: { children: ReactNode }) {
   )
 }
 
-// How far the seeker is from Plato applying on its own: profile details, a linked
-// browser, job alerts. Read from the same checks as the next-steps guide.
-// "Profile strength" in the owner's screens: the share of five checks that let Plato apply
-// without stopping (the server's readiness check, a portfolio link, a second document,
-// a linked browser, something followed). The next missing one is the hint.
+// "Profile strength" (design board 4c): a CV, all 25 form answers, Plato Apply in Chrome (the email step
+// waits for email connect). The same rule as the Profile page's strip (lib/profile-strength.ts); the next
+// missing step is the hint.
 export function useProfileStrength() {
   const [s, setS] = useState<{ done: number; total: number; linked: boolean; next: { label: string; short: string; href: string } | null } | null>(null)
   useEffect(() => {
-    Promise.allSettled([getApplyReadiness(), getExtensionProgress(), getInsights(), getPreferences(), listDocuments()]).then(([r, e, i, p, d]) => {
-      const steps = [
-        { ok: r.status === "fulfilled" && r.value.ready, short: r.status === "fulfilled" && r.value.missing[0] ? `Add ${r.value.missing[0].label.toLowerCase()}` : "Finish your details", label: r.status === "fulfilled" && r.value.missing[0] ? `Add ${r.value.missing[0].label.toLowerCase()} so Plato never stops to ask.` : "Finish your details.", href: "/profile?tab=answers" },
-        { ok: p.status === "fulfilled" && !!p.value.portfolio_url, short: "Add a portfolio link", label: "Add a portfolio link so Plato can paste it into forms.", href: "/profile?tab=experience&edit=links" },
-        { ok: d.status === "fulfilled" && d.value.length > 1, short: "Add a second document", label: "Add a second document, like a certificate.", href: "/profile?tab=documents" },
-        { ok: e.status === "fulfilled" && e.value.linked, short: "Link the extension", label: "Link the browser extension.", href: "/extension" },
-        { ok: i.status === "fulfilled" && i.value.alerts.length > 0, short: "Follow a company", label: "Follow a company you'd like to work for.", href: "/following" },
-      ]
+    Promise.allSettled([listDocuments(), getProfileAnswers(), getExtensionProgress()]).then(([d, a, e]) => {
+      const linked = e.status === "fulfilled" && e.value.linked
+      const steps = strengthSteps({ hasCv: d.status === "fulfilled" && d.value.some((x) => x.type === "CV_RESUME"), answers: a.status === "fulfilled" ? a.value : null, emailConnected: false, chromeLinked: linked })
       const open = steps.find((x) => !x.ok)
-      setS({ done: steps.filter((x) => x.ok).length, total: steps.length, linked: e.status === "fulfilled" && e.value.linked, next: open ? { label: open.label, short: open.short, href: open.href } : null })
+      setS({ done: steps.filter((x) => x.ok).length, total: steps.length, linked, next: open ? { label: open.label, short: open.cta, href: open.href } : null })
     })
   }, [])
   return s
@@ -114,7 +106,7 @@ function Frame({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const setup = useProfileStrength()
   const tokens = useTokens()
-  // "18 new" beside Jobs, as in the owner's sidebar: matches found this week.
+  // "18 new" beside Jobs, as in the boards' side bar: matches found this week.
   const [fresh, setFresh] = useState(0)
   useEffect(() => {
     getDiscoveryStats()
@@ -132,161 +124,67 @@ function Frame({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(USER_CHANGED_EVENT, changed)
   }, [])
 
-  // Collapsed = icon rail. Remembered per browser (a personal layout choice, not account data).
-  const [saved, setSaved] = useState(false)
-  useEffect(() => {
-    try {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once after hydration; the server can't know it
-      setSaved(localStorage.getItem("plato.sidebar") === "collapsed")
-    } catch {}
-  }, [])
-  // Jobs has its own searches column, so the sidebar starts as a rail there. A toggle on that page
-  // lasts until you leave it; elsewhere the toggle is remembered.
-  const autoRail = pathname.startsWith("/jobs")
-  const [pageToggle, setPageToggle] = useState<{ path: string; collapsed: boolean } | null>(null)
-  const collapsed = pageToggle?.path === pathname ? pageToggle.collapsed : autoRail || saved
-  const toggleSidebar = () => {
-    const next = !collapsed
-    setPageToggle({ path: pathname, collapsed: next })
-    if (autoRail) return
-    setSaved(next)
-    try {
-      localStorage.setItem("plato.sidebar", next ? "collapsed" : "open")
-    } catch {}
-  }
-
-  const link = (it: NavItem, size: "main" | "sub") => {
-    const active = isActive(it.href, pathname)
-    const count = it.href === "/applications" ? needsYou : 0
-    return (
-      <Link
-        key={it.href}
-        href={it.href}
-        data-ai={`nav.${it.label.toLowerCase()}`}
-        data-tour={`nav-${it.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}
-        aria-current={active ? "page" : undefined}
-        aria-label={collapsed ? it.label : undefined}
-        className={cn(
-          "group/nav group/tip relative flex items-center gap-3 rounded-xl px-3 transition-[background-color,color,box-shadow] duration-200",
-          collapsed && "justify-center px-0",
-          size === "main" ? "h-10 text-[14.5px]" : "h-9 text-[13.5px]",
-          // The page you're on is a cobalt-tinted pill; the rest light up on hover.
-          active ? "bg-primary-soft font-bold text-primary" : "font-medium text-text-secondary hover:bg-primary-tint hover:text-foreground",
-        )}
-      >
-        <it.icon className={cn("shrink-0 transition-transform duration-200 group-hover/nav:scale-110", size === "main" ? "size-[18px]" : "size-4", active ? "text-primary" : "text-text-tertiary group-hover/nav:text-primary")} strokeWidth={active ? 2.2 : 1.8} />
-        {collapsed && <RailTip label={count > 0 ? `${it.label} · ${count} need you` : it.label} />}
-        {collapsed ? (
-          (count > 0 || (it.href === "/jobs" && fresh > 0)) && <span className={cn("absolute top-1.5 right-2.5 size-2 rounded-full ring-2 ring-card", count > 0 ? "bg-amber-400" : "bg-primary")} />
-        ) : (
-          <span className="flex-1 truncate">{it.label}</span>
-        )}
-        {/* Colour only where it means something: amber = waiting on you. */}
-        {!collapsed && count > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1 text-[11px] font-extrabold text-[#3a2400] tabular-nums">{count > 9 ? "9+" : count}</span>}
-        {!collapsed && it.href === "/jobs" && fresh > 0 && <span className={cn("flex h-5 items-center rounded-full px-2 text-[11px] font-bold tabular-nums", active ? "bg-card text-primary" : "bg-primary-soft text-primary")}>{fresh} new</span>}
-      </Link>
-    )
-  }
-
   const strength = setup ? Math.round((setup.done / setup.total) * 100) : null
 
   return (
-    <div className={cn("theme-app grid min-h-dvh grid-cols-1 text-foreground lg:transition-[grid-template-columns] lg:duration-200", collapsed ? "lg:grid-cols-[92px_1fr]" : "lg:grid-cols-[264px_1fr]")}>
-      {/* Sidebar: a floating panel on the brand glow (shared with Home's header and the phone bar). */}
-      <aside data-tour="sidebar" className="hidden lg:sticky lg:top-0 lg:z-40 lg:flex lg:h-dvh lg:p-3">
-        <div className={cn(BRAND_PANEL, "relative flex w-full flex-col gap-4 rounded-[26px] px-3 py-4 text-foreground shadow-[0_20px_44px_-26px_rgb(14_27_44/0.28)]")}>
-          <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[26px] opacity-[0.06] [background-image:radial-gradient(var(--primary)_1px,transparent_1px)] [background-size:18px_18px]" />
-          <Link href="/" data-ai="nav.logo" className={cn("relative flex shrink-0 items-center gap-2.5 px-1.5", collapsed && "justify-center px-0")} title="Plato Job Seeker">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white shadow-card ring-1 ring-primary-line/70">
-              <PlatoMark size={26} />
-            </span>
-            {!collapsed && (
-              <span className="flex flex-col leading-none">
-                <span className="text-[15px] font-extrabold tracking-[0.22em] text-primary">PLATO</span>
-                <span className="mt-1 text-[9.5px] font-bold tracking-[0.3em] text-text-secondary">JOB SEEKER</span>
-              </span>
-            )}
-          </Link>
-          {/* Collapse / expand right under the logo, as before the redesign (owner, 2026-11-27). */}
-          <button type="button" onClick={toggleSidebar} aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} className={cn("group/tip relative -mt-1 flex h-9 shrink-0 items-center gap-2.5 rounded-xl px-3 text-[13px] font-medium text-text-secondary transition-colors hover:bg-muted hover:text-foreground", collapsed && "justify-center px-0")}>
-            {collapsed ? <PanelLeftOpen className="size-4 shrink-0" strokeWidth={1.8} /> : <PanelLeftClose className="size-4 shrink-0" strokeWidth={1.8} />}
-            {collapsed ? <RailTip label="Expand sidebar" /> : "Collapse"}
-          </button>
-          <nav data-tour="sidebar-nav" aria-label="Main" className="relative flex flex-col gap-1">
-            {NAV.map((it) => link(it, "main"))}
-          </nav>
-          {!collapsed && <p className="relative -mb-2 px-3 text-[10px] font-bold tracking-[0.24em] text-text-tertiary">YOU</p>}
-          <nav aria-label="Account" className={cn("relative flex flex-col gap-0.5", collapsed && "border-t border-divider pt-3")}>
-            {ACCOUNT.map((it) => link(it, "sub"))}
-          </nav>
-          <div className="relative mt-auto flex flex-col gap-2">
-            {setup && collapsed && (
-              <Link href={setup.next?.href ?? "/profile"} aria-label={`Profile strength ${strength}%`} className="group/tip relative mx-auto flex size-11 items-center justify-center rounded-full text-[11px] font-bold text-primary tabular-nums" style={{ background: `conic-gradient(var(--primary) ${strength}%, var(--primary-soft) 0)` }}>
-                <span className="flex size-9 items-center justify-center rounded-full bg-card">{strength}</span>
-                <RailTip label={`Profile strength ${strength}%`} />
+    <div className="theme-app grid min-h-dvh grid-cols-1 bg-[#F3F7FB] text-foreground lg:grid-cols-[236px_1fr]">
+      {/* Side bar: board 2a/2b, 236px on #F7FAFD. */}
+      <aside data-tour="sidebar" className="pb hidden lg:sticky lg:top-0 lg:z-40 lg:flex lg:h-dvh" style={{ padding: "20px 14px", flexDirection: "column", gap: 28, borderRight: "1px solid #E1E8F0", background: "#F7FAFD" }}>
+        <Link href="/" data-ai="nav.logo" title="Plato Job Seeker" style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 8px" }}>
+          <BoardMark size={34} radius={10} />
+          <span style={{ fontWeight: 800, letterSpacing: ".16em", color: "#0A57B8", fontSize: 15 }}>PLATO</span>
+        </Link>
+        <nav data-tour="sidebar-nav" aria-label="Main" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          {NAV.map((it) => {
+            const active = isActive(it.href, pathname)
+            return (
+              <Link key={it.href} href={it.href} data-ai={`nav.${it.label.toLowerCase()}`} data-tour={`nav-${it.label.toLowerCase()}`} aria-current={active ? "page" : undefined} className={`nav${active ? " on" : ""}`}>
+                <svg className="ico" aria-hidden="true" viewBox="0 0 24 24">
+                  {NAV_ICON[it.href]}
+                </svg>
+                {it.label}
+                {/* On Jobs itself the board shows the count beside All jobs instead. */}
+                {it.href === "/jobs" && !active && fresh > 0 && <span style={{ marginLeft: "auto", fontSize: 12, fontWeight: 700, color: "#0A57B8", background: "#E8F1FC", padding: "3px 8px", borderRadius: 999 }}>{fresh} new</span>}
+                {/* Amber = waiting on you. */}
+                {it.href === "/applications" && needsYou > 0 && <span style={{ marginLeft: "auto", fontSize: 12, fontWeight: 800, color: "#2B1A00", background: "#F5B841", padding: "3px 8px", borderRadius: 999 }}>{needsYou}</span>}
               </Link>
-            )}
-            {setup && !collapsed && (
-              // Plato's state in one card: the browser link, tokens, and the next thing to add (the whole card opens it).
-              <div data-tour="status-card" className="group/ps relative flex flex-col gap-2 rounded-2xl border border-primary-line/70 bg-primary-tint/70 p-3 backdrop-blur-sm transition-colors hover:bg-primary-soft/70">
-                <span className="flex items-center gap-2 text-[12.5px] font-semibold">
-                  <span className={cn("size-2 rounded-full", setup.linked ? "bg-success" : "bg-text-tertiary/50")} />
-                  {setup.linked ? "Extension linked" : "Extension not linked"}
-                </span>
-                {tokens && (
-                  <>
-                    <span className="flex items-center justify-between text-xs text-text-secondary">
-                      Tokens <b className="text-foreground tabular-nums">{formatTokens(tokens.balance)}{tokens.monthly && tokens.balance <= tokens.monthly ? ` / ${formatTokens(tokens.monthly)}` : ""}</b>
-                    </span>
-                    <Meter pct={tokens.monthly ? Math.min(100, (tokens.balance / tokens.monthly) * 100) : 100} />
-                  </>
-                )}
-                <span className="flex items-center justify-between text-xs text-text-secondary">
-                  <span className="flex items-center gap-1.5">
-                    <Link href={setup.next?.href ?? "/profile"} className="outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-primary/40">
-                      Profile strength
-                    </Link>
-                    <InfoTip text="How many of five checks are done so Plato can apply without stopping to ask: your application details, a portfolio link, a second document, a linked browser and a followed company." label="What profile strength means" side="right" className="relative z-10 text-text-tertiary" />
-                  </span>
-                  <b className="text-foreground tabular-nums">{strength}%</b>
-                </span>
-                <Meter pct={strength ?? 0} />
-                <span className="line-clamp-2 text-xs leading-snug font-semibold text-primary">{setup.next ? `${setup.next.short} →` : "Plato has everything it needs to apply for you."}</span>
-              </div>
-            )}
-          </div>
-        </div>
+            )
+          })}
+        </nav>
+        {/* Board 4c (Profile) shows the strength in the page itself, not here. */}
+        {setup && !pathname.startsWith("/profile") && (
+          <Link href={setup.next?.href ?? "/profile"} data-tour="status-card" style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 10, padding: 14, borderRadius: 14, background: "#fff", border: "1px solid #E1E8F0", color: "#0B1B33" }}>
+            <span style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5, fontWeight: 700 }}>
+              Profile strength<span style={{ color: "#0A57B8" }}>{strength}%</span>
+            </span>
+            <span aria-hidden="true" style={{ height: 6, borderRadius: 3, background: "#E1E8F0", overflow: "hidden" }}>
+              <span style={{ display: "block", width: `${strength}%`, height: "100%", background: "#0A57B8", borderRadius: 3 }} />
+            </span>
+            {/* Home's board shows the next thing to add under the bar; the Jobs board does not. */}
+            {pathname === "/" && setup.next && <span style={{ fontSize: 13, color: "#4A5B73", lineHeight: 1.4 }}>{setup.next.label}</span>}
+          </Link>
+        )}
       </aside>
 
       <div className="flex min-w-0 flex-col pb-24 lg:pb-0">
-        {/* Top bar: tell Plato what to do, what it is doing, tokens (phones; the sidebar shows them on desktop), notifications, you. */}
-        <header className="sticky top-0 z-30 flex items-center gap-2 bg-background/85 px-4 py-3 backdrop-blur-md sm:px-6 lg:h-[76px] lg:px-8 lg:pt-4 lg:pb-2">
-          <Link href="/" className="shrink-0 lg:hidden" aria-label="Plato home">
-            <Image src="/logo.png" alt="" width={32} height={32} className="size-8" />
+        {/* Top bar: board 2a/2b. What Plato is doing, the token balance (opens Plans and tokens), notifications, you. */}
+        <header className="pb pb-pad sticky top-0 z-30" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, padding: "14px 32px", borderBottom: "1px solid #E1E8F0", background: "#F3F7FB" }}>
+          <Link href="/" className="lg:hidden" aria-label="Plato home">
+            <BoardMark size={34} radius={10} />
           </Link>
-          <button type="button" data-ai="nav.command-bar" onClick={() => openPlato()} className="surface-panel flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-3 text-left text-sm text-text-secondary transition-colors hover:border-primary-line lg:max-w-[600px]">
-            <Sparkles className="size-4 shrink-0 text-primary" />
-            <span className="truncate">
-              <span className="sm:hidden">Ask Plato…</span>
-              <span className="hidden sm:inline">
-                Tell Plato what to do: <span className="text-text-tertiary">“{promptFor(pathname)}”</span>
-              </span>
-            </span>
-            <kbd className="ml-auto hidden h-5 shrink-0 items-center rounded border bg-muted/60 px-1.5 font-sans text-[11px] font-medium whitespace-nowrap text-text-tertiary md:flex">Ctrl K</kbd>
-          </button>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {/* Plato AI lives up here (owner, 30 Nov): the old floating button covered page content. */}
-            <button type="button" data-ai="nav.plato-ai" onClick={() => openPlato()} aria-label="Open Plato AI" className="surface-panel flex h-10 shrink-0 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-foreground transition-colors hover:border-primary-line sm:pr-3">
-              <PlatoMark size={28} />
-              <span className="hidden sm:inline">Plato AI</span>
-            </button>
-            <PlatoStatusPill />
-            <span className="hidden md:block lg:hidden">
-              <TokensChip />
-            </span>
-            <NotificationBell />
-            <AccountMenu user={user} />
-          </div>
+          <div aria-hidden="true" style={{ flex: 1 }} />
+          <PlatoStatusPill board />
+          {tokens && (
+            <Link href="/tokens" title="Plans and tokens" className="pill" style={{ gap: 8 }}>
+              <svg className="ico" style={{ width: 18, height: 18, color: "#0A57B8" }} aria-hidden="true" viewBox="0 0 24 24">
+                <circle cx="9" cy="9" r="6" />
+                <path d="M15.5 9.5a6 6 0 1 1-6 6" />
+              </svg>
+              {formatTokens(tokens.balance)}
+            </Link>
+          )}
+          <NotificationBell board />
+          <AccountMenu user={user} />
         </header>
         {user && user.email_verified === false && <VerifyEmailBanner email={user.email} />}
         {children}
@@ -317,15 +215,6 @@ function Frame({ children }: { children: ReactNode }) {
         })}
       </nav>
     </div>
-  )
-}
-
-// A thin white meter on the brand panel.
-function Meter({ pct }: { pct: number }) {
-  return (
-    <span className="h-1.5 overflow-hidden rounded-full bg-primary-soft">
-      <span className="block h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${pct}%` }} />
-    </span>
   )
 }
 
@@ -363,8 +252,8 @@ function AccountMenu({ user }: { user: AuthUser | null }) {
   const item = "flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted"
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Your account" title={user ? user.full_name : "Your account"} className="flex size-10 shrink-0 items-center justify-center rounded-full bg-foreground text-sm font-semibold text-white ring-2 ring-background transition-shadow hover:ring-primary-line">
-        {user ? <UserAvatar user={user} className="size-full text-sm" /> : <User className="size-4" />}
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Your account" title={user ? user.full_name : "Your account"} className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#0B1B33] text-base font-bold text-white">
+        {user ? <UserAvatar user={user} className="size-full bg-[#0B1B33] text-base font-bold" /> : <User className="size-4" />}
       </button>
       {open && (
         <div role="menu" className="absolute top-full right-0 z-50 mt-2 flex w-60 flex-col gap-0.5 rounded-xl border bg-card p-1.5 shadow-float animate-in fade-in-0 zoom-in-95 duration-150">

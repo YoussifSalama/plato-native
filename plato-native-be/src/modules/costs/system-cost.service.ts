@@ -5,17 +5,9 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
-import { platformByActor } from '../platforms/catalog';
 import { searchItems, summarize } from '../usage/search-stats';
 import type { Range } from '../usage/usage-stats';
-import {
-  apifySources,
-  byActor,
-  byApplication,
-  byFeature,
-  type CostRow,
-  measure,
-} from './system-cost';
+import { byApplication, byFeature, type CostRow, measure } from './system-cost';
 
 export const monthlyServiceSchema = z.object({
   name: z.string().trim().min(2).max(60),
@@ -35,7 +27,6 @@ const select = {
   feature: true,
   model: true,
   cost_usd: true,
-  apify_usd: true,
   meta: true,
 } as const;
 
@@ -55,43 +46,31 @@ export class SystemCostService {
   }
 
   async report(range: Range) {
-    const [
-      signup,
-      discoveryAi,
-      apify,
-      v3,
-      oldApply,
-      resume,
-      searches,
-      monthly,
-    ] = await Promise.all([
-      this.rows(range, { in: SIGNUP }),
-      this.rows(range, { startsWith: 'discovery.' }),
-      this.rows(range, 'discovery.apify'),
-      this.rows(range, 'extension.v3.turn'),
-      this.rows(range, { in: OLD_APPLY }),
-      this.rows(range, { in: RESUME }),
-      searchItems(this.prisma, range),
-      this.monthly(),
-    ]);
+    const [signup, discoveryAi, v3, oldApply, resume, searches, monthly] =
+      await Promise.all([
+        this.rows(range, { in: SIGNUP }),
+        this.rows(range, { startsWith: 'discovery.' }),
+        this.rows(range, 'extension.v3.turn'),
+        this.rows(range, { in: OLD_APPLY }),
+        this.rows(range, { in: RESUME }),
+        searchItems(this.prisma, range),
+        this.monthly(),
+      ]);
 
     const signupFeatures = byFeature(signup, SIGNUP);
     const perAccount = signupFeatures.every((f) => f.avgUsd !== null)
       ? signupFeatures.reduce((s, f) => s + (f.avgUsd ?? 0), 0)
       : null;
 
-    // AI steps only: Apify runs, per-source counts and the Fantastic.jobs feed are not AI
+    // AI steps only: per-source counts, the Fantastic.jobs feed, the job ingest and (older ranges) Apify are not AI
     const notAi = new Set([
-      'discovery.apify',
       'discovery.source',
+      'discovery.apify',
       'discovery.fantastic',
+      'discovery.ingest',
     ]);
     const ai = discoveryAi.filter((r) => !notAi.has(r.feature));
     const done = searches.filter((s) => s.status !== 'RUNNING');
-    const follows = apify.filter(
-      (r) => (r.meta as { tag?: unknown } | null)?.tag === 'company-follow',
-    );
-    const searchApify = apify.filter((r) => !follows.includes(r));
 
     const items = [
       ...new Set(
@@ -124,11 +103,6 @@ export class SystemCostService {
         perSearch: measure(done.map((s) => s.costUsd)),
         summary: summarize(searches),
         ai: byFeature(ai, [...new Set(ai.map((r) => r.feature))].sort()),
-        apifySources: apifySources(searchApify),
-        platforms: byActor(searchApify).map((a) => ({
-          ...a,
-          label: platformByActor.get(a.actor)?.label ?? a.actor,
-        })),
       },
       apply: {
         ...byApplication(v3, sent),
@@ -139,10 +113,6 @@ export class SystemCostService {
         perResumeUsd: resumeFeatures.every((f) => f.avgUsd !== null)
           ? resumeFeatures.reduce((s, f) => s + (f.avgUsd ?? 0), 0)
           : null,
-      },
-      following: {
-        linkedin: measure(follows.map((r) => r.apify_usd ?? 0)),
-        apifySources: apifySources(follows),
       },
       monthly,
     };

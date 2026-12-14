@@ -125,10 +125,9 @@ export const SENIORITY_LEVELS = [
 ]
 
 export const YEARS_EXPERIENCE = [
-  { value: "0-1", label: "0-1" },
-  { value: "1-3", label: "1-3" },
+  { value: "0-2", label: "0-2" },
   { value: "3-5", label: "3-5" },
-  { value: "5-10", label: "5-10" },
+  { value: "6-10", label: "6-10" },
   { value: "10+", label: "10+" },
 ]
 

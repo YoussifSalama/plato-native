@@ -5,6 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { AlertCadence, JobRemoteType } from '@prisma/client';
+import { jobCompany } from '../discovery/company';
 import { probeListing } from '../discovery/job-freshness.service';
 import { MailService } from '../mail/mail.service';
 import { NotificationsBus } from '../notifications/notifications.bus';
@@ -145,7 +146,10 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
     });
     const alertOf = new Map(matches.map((m) => [m.job_id, m.alert_id]));
     const line = headline(
-      send.map((j) => ({ alertId: alertOf.get(j.id)!, company: j.company })),
+      send.map((j) => ({
+        alertId: alertOf.get(j.id)!,
+        company: jobCompany(j),
+      })),
       alerts,
     );
 
@@ -189,7 +193,7 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
           headline: line,
           jobs: send.map((j) => ({
             title: j.title,
-            company: j.company,
+            company: jobCompany(j),
             location: j.location,
             remote: j.remote_type === JobRemoteType.REMOTE,
             posted_at: j.posted_at,

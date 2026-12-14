@@ -122,7 +122,11 @@ function noticeAnswer(field: FormField, c: Candidate): string | undefined {
   const n = c.preferences.availability
     ? NOTICE[c.preferences.availability]
     : null;
-  if (!n) return undefined;
+  // The seeker's own words (onboarding's Notice period "Other": "6 weeks") answer a text box as they are.
+  if (!n)
+    return field.type !== 'number' && c.preferences.availability
+      ? c.preferences.availability
+      : undefined;
   if (field.type !== 'number') return n.text;
   // The unit comes from the question; days when it doesn't say.
   if (/\bmonths?\b/i.test(field.label)) return String(Math.round(n.days / 30));
@@ -274,7 +278,12 @@ const RESOLVERS: Resolver[] = [
     test: (_f, l) =>
       /\bcurrent\b.*\b(salary|compensation|package|ctc|pay)\b/.test(l),
     value: (c, f) => {
-      const fact = Number(c.facts.current_salary);
+      // Typed in onboarding as text ("30,000 EGP a month"): the number in it.
+      const fact = Number(
+        String(c.facts.current_salary ?? '')
+          .replace(/,/g, '')
+          .match(/\d+(\.\d+)?/)?.[0] ?? NaN,
+      );
       return salaryAnswer(
         f,
         Number.isFinite(fact) && fact > 0 ? fact : null,

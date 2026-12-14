@@ -9,7 +9,9 @@ import { tabsOf, avatar, banner, btn, h, type Actions, type PanelState, type Pic
 // The dock at the bottom always shows the count against the cap; the sheet is the one confirmation before a batch runs.
 export const JOBS_PAGE_SIZE = 20;
 
-const label = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ');
+// Names seekers see. The job index's company-site feed is never shown by its vendor name.
+const NAMES: Record<string, string> = { LINKEDIN: 'LinkedIn', FANTASTIC_JOBS: 'Company site', CAREER_SITE: 'Company site', GENERIC: 'Company site', SMARTRECRUITERS: 'SmartRecruiters', BAMBOOHR: 'BambooHR', JAZZHR: 'JazzHR', ICIMS: 'iCIMS', SUCCESSFACTORS: 'SuccessFactors' };
+const label = (s: string) => NAMES[s.toUpperCase()] ?? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' ');
 /** The site an application goes through: the ATS behind a board listing when known (Indeed → Greenhouse), else the board itself. */
 export const siteOf = (x: SearchJob) => (x.site ?? x.source).toUpperCase();
 /** The loaded jobs the site chip leaves visible (a chip for a site no longer on the page counts as none). */
@@ -136,7 +138,8 @@ export function renderJobs(doc: Document, s: PanelState, a: Actions, registry: R
 }
 function jobRow(doc: Document, x: SearchJob, s: PanelState, a: Actions, running: boolean) {
   const key: PickKey = `job:${x.id}`;
-  const site = x.site && x.site.toUpperCase() !== x.source.toUpperCase() ? `${label(x.source)} → ${label(x.site)}` : label(x.source);
+  const from = x.source_label ?? label(x.source);
+  const site = x.site && label(x.site) !== from ? `${from} → ${label(x.site)}` : from;
   return row(doc, { key, title: x.title, company: x.company, where: x.location ?? '', via: site, match: x.match, fromPlato: !!x.queued, outcome: x.outcome, tries: x.tries, off: x.queued && queuedItems(s).some((i) => i.job_id === x.id) ? 'Queued on Plato already (above).' : x.applyable ? null : x.outcome === 'in_progress' ? 'Plato is applying to it now.' : 'Plato can’t fill this site yet.', on: s.jobs.picked.includes(key), locked: running }, a, !!s.busy);
 }
 

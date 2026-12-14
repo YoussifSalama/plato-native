@@ -159,8 +159,8 @@ export type Engagement = {
 };
 
 // ---------- Usage ----------
-export type Provider = 'apify' | 'anthropic' | 'openai' | 'other';
-export const PROVIDERS: Provider[] = ['apify', 'anthropic', 'openai', 'other'];
+export type Provider = 'anthropic' | 'openai' | 'other';
+export const PROVIDERS: Provider[] = ['anthropic', 'openai', 'other'];
 
 export type FeatureCost = { feature: string; costUsd: number; events: number };
 export type UsageOverview = {
@@ -169,8 +169,6 @@ export type UsageOverview = {
   byProvider: { provider: string; costUsd: number; events: number }[];
   byFeature: FeatureCost[];
   byDay: { day: string; costUsd: number; byProvider: Record<string, number> }[];
-  /** How the range's Apify costs were settled: read from Apify's bill, or rebuilt from the price table. */
-  apifyCheck?: { fromBill: number; fromTable: number; recorded: number; unchecked: number };
 };
 export type ProviderUsage = {
   provider: string;
@@ -350,26 +348,19 @@ export type ExtensionUserLogs = {
   total: number;
 };
 
-// ---------- Platforms (search platforms: switches and prices) ----------
-export type PlatformPrice = { perRun: number; perResult: number };
+// ---------- Platforms (search platforms: switches) ----------
 export type PlatformChange = {
   at: string;
   by: string;
   reason: string;
-  before: { enabled: boolean; offCountries: string[]; perRun: number | null; perResult: number | null };
-  after: { enabled: boolean; offCountries: string[]; perRun: number | null; perResult: number | null };
+  before: { enabled: boolean; offCountries: string[] };
+  after: { enabled: boolean; offCountries: string[] };
 };
 export type SearchPlatform = {
   key: string;
   label: string;
-  paid: boolean;
-  actorId: string | null;
   enabled: boolean;
   offCountries: string[];
-  price: PlatformPrice | null;
-  apify: (PlatformPrice & { events: Record<string, number>; checkedAt: string | null }) | null;
-  apifyChanged: boolean;
-  billed30d: { calls: number; jobs: number; usd: number; perCall: number; per1000Jobs: number | null } | null;
   found30d: { searches: number; jobs: number } | null;
   fit30d: { matched: number; shortlisted: number } | null;
   reason: string | null;
@@ -377,12 +368,17 @@ export type SearchPlatform = {
   updatedAt: string | null;
   history: PlatformChange[];
 };
-export type PlatformsResponse = { items: SearchPlatform[]; tier: string };
+export type PlatformsResponse = {
+  // Off by default: searches read only the job index, and none of the platforms below runs (SEARCH_OUTSIDE_SOURCES).
+  outsideSourcesOn?: boolean;
+  // Open jobs per feed (ATS = company career sites, JB = LinkedIn) and what the index gave searches in 30 days.
+  index?: { open: { ATS: number; JB: number }; found30d: { searches: number; jobs: number } | null };
+  items: SearchPlatform[];
+};
 
 // ---------- System cost ----------
 export type Measured = { n: number; avgUsd: number | null; p50Usd: number | null; p90Usd: number | null; maxUsd: number | null; totalUsd: number };
 export type StepCost = { feature: string; n: number; avgUsd: number | null; totalUsd: number };
-export type ApifySources = { fromBill: number; fromTable: number; other: number };
 export type MonthlyService = { id: string; name: string; usdPerMonth: number; note: string | null; updatedAt: string };
 export type MonthlyServices = { items: MonthlyService[]; totalUsd: number };
 export type SystemCost = {
@@ -391,8 +387,6 @@ export type SystemCost = {
   search: {
     perSearch: Measured;
     ai: StepCost[];
-    apifySources: ApifySources;
-    platforms: { actor: string; label: string; calls: number; jobs: number; usd: number; perCallUsd: number; per1000JobsUsd: number | null }[];
   };
   apply: {
     perApplication: Measured;
@@ -402,7 +396,6 @@ export type SystemCost = {
     olderEngine: StepCost[];
   };
   resume: { features: StepCost[]; perResumeUsd: number | null };
-  following: { linkedin: Measured; apifySources: ApifySources };
   monthly: MonthlyServices;
 };
 

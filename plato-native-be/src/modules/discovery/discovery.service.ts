@@ -23,36 +23,28 @@ import {
 } from './match-reasons';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobSeekerPreferenceService } from '../user/job-seeker-preference.service';
-import { AtsAggregatorAdapter } from './adapters/ats-aggregator.adapter';
-import { LinkedInAdapter } from './adapters/linkedin.adapter';
-import { BoardsAdapter } from './adapters/boards.adapter';
 import { OpenFeedsAdapter } from './adapters/open-feeds.adapter';
 import { DiscoveryQuery, NormalizedJob } from './adapters/types';
 import { workModeOf } from './work-mode';
 import {
   allSourcesFailed,
   applyAtsResult,
-  applyBoardsResult,
   applyFeedsResult,
   applyIndexResult,
-  applyLinkedInResult,
-  fantasticProgress,
   fitsSearch,
   searchMiss,
   initialProgress,
-  markTokenSkips,
   matchLabel,
   postedCutoff,
-  remainingBudget,
-  RUN_TARGET,
   RunProgress,
-  sourceKey,
-  SourceKey,
   toMatchPercent,
 } from './discovery-run.helpers';
-import { searchRun, SearchRunContext } from './apify.service';
-import { BOARDS } from './adapters/boards.adapter';
-import { indexFilter, LocalIndexAdapter } from './adapters/local-index.adapter';
+import {
+  INDEX_FEEDS,
+  indexFilter,
+  LocalIndexAdapter,
+} from './adapters/local-index.adapter';
+import { outsideSourcesOn } from './platform-switches';
 import { PublicBoardsAdapter } from './adapters/public-boards.adapter';
 import {
   buildJobSeekerSnapshot,
@@ -61,7 +53,6 @@ import {
   type JobSeekerSnapshot,
 } from './job-seeker-snapshot';
 import { MatchingService, seekerText } from './matching.service';
-import { fantasticEnabled, loadFantastic } from './adapters/fantastic-jobs';
 import { textWhere, titleHas, titleWhere } from './match-text';
 import { rerankRun } from './rerank';
 import { dedupeRun } from './dedupe-semantic';
@@ -72,23 +63,17 @@ import { DiscoveryQueryOverrides, mergeDiscoveryQuery } from './query-merge';
 import { RunProgressBus } from './run-progress.bus';
 import { NotificationsBus } from '../notifications/notifications.bus';
 import { resolvePlaces } from './country-resolver';
-import {
-  countryName,
-  countryNamesOf,
-  marketScale,
-  resolveCountry,
-} from './countries';
+import { countryName, countryNamesOf, resolveCountry } from './countries';
 import { excludesCountry } from '../apply/eligibility';
-import { companyDomain, companyMark, normalizeCompany } from './company';
+import { companyMark, jobCompany, normalizeCompany } from './company';
 import { jobEligibility } from './job-eligibility';
+import { sourceLabel } from './source-label';
 import { previewSearch, type PreviewInput } from './search-preview';
 import { checkSearchFit, type SearchDraft } from './search-fit';
 import { reviewSearch } from './search-review';
 import type { CvAnalysis } from '../profile-extraction/cv-analysis.service';
 import { parseSearchSentence } from './search-sentence';
 import { recordUsage, withDiscoveryRun } from '../usage/usage';
-import { CreditsService } from '../credits/credits.service';
-import { affordableResults } from '../credits/credit-prices';
 import { employmentOf, isBlueCollar, professionOf } from './classify';
 import { dedupeJobs, dedupeKey } from './dedupe';
 import { mergeTitles, planTitles } from './title-planner';
@@ -135,6 +120,10 @@ export interface MatchFilters {
   excludeJobIds?: string[];
   // Only postings newer than N days (the seeker's choice). Without it, any still-open posting shows.
   postedWithinDays?: number;
+  // Extra job conditions built by a caller (the Jobs page's multi-value filters, job-list.filters.ts).
+  jobWhere?: Prisma.JobWhereInput[];
+  // Only matches found since then (the Following tab's "N new").
+  discoveredSince?: Date;
 }
 
 export function sortOrder(
@@ -156,13 +145,6 @@ export function sortOrder(
       ];
   }
 }
-
-// The source card an Apify actor fills (the ATS actor shares its cards with free endpoints: never skipped).
-const LINKEDIN_ACTOR = 'curious_coder~linkedin-jobs-scraper';
-const actorSources = (actor: string): SourceKey[] =>
-  actor === LINKEDIN_ACTOR
-    ? ['linkedin']
-    : BOARDS.filter((b) => b.actorId === actor).map((b) => sourceKey(b.source));
 
 @Injectable()
 export class DiscoveryService implements OnModuleInit {
@@ -232,16 +214,12 @@ export class DiscoveryService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly preferenceService: JobSeekerPreferenceService,
-    private readonly atsAdapter: AtsAggregatorAdapter,
-    private readonly linkedinAdapter: LinkedInAdapter,
-    private readonly boardsAdapter: BoardsAdapter,
     private readonly feedsAdapter: OpenFeedsAdapter,
     private readonly matchingService: MatchingService,
     private readonly bus: RunProgressBus,
     private readonly localIndex: LocalIndexAdapter,
     private readonly publicBoards: PublicBoardsAdapter,
     private readonly notifications: NotificationsBus,
-    private readonly credits: CreditsService,
     @Optional() private readonly semantic?: SemanticService,
   ) {}
 
@@ -410,10 +388,7 @@ export class DiscoveryService implements OnModuleInit {
         job_seeker_id: jobSeekerId,
         thread_id: threadId ?? null,
         query: query as unknown as Prisma.InputJsonValue,
-        progress: this.progressFor(
-          query,
-          fantasticEnabled(),
-        ) as unknown as Prisma.InputJsonValue,
+        progress: this.progressFor(query) as unknown as Prisma.InputJsonValue,
       },
     });
     // Every cost this run causes is tagged with it (admin panel: price per search).
@@ -423,14 +398,11 @@ export class DiscoveryService implements OnModuleInit {
     return run;
   }
 
-  // The source cards a run starts with: Fantastic alone in its trial mode.
-  private progressFor(query: DiscoveryQuery, fantastic: boolean) {
-    return fantastic
-      ? fantasticProgress()
-      : initialProgress(
-          this.boardsAdapter.sourcesFor(query),
-          this.feedsAdapter.sourcesFor(query),
-        );
+  // The source cards a run starts with: the job index alone unless outside sources are switched on.
+  private progressFor(query: DiscoveryQuery) {
+    return outsideSourcesOn()
+      ? initialProgress(this.feedsAdapter.sourcesFor(query))
+      : initialProgress([], false);
   }
 
   // The chat and the visual journey are one system: the run's conclusion
@@ -442,45 +414,13 @@ export class DiscoveryService implements OnModuleInit {
     });
   }
 
-  // Paid boards only as far as the seeker's Plato tokens go (free sources always run).
-  private async affordableBudget(
-    jobSeekerId: string,
-    wanted: number,
-    threadId?: string,
-  ) {
-    if (wanted === 0) return 0;
-    const acc = await this.prisma.jobSeeker
-      .findUnique({ where: { id: jobSeekerId }, select: { user_id: true } })
-      .then((seeker) => (seeker ? this.credits.account(seeker.user_id) : null))
-      .catch((e: unknown) => {
-        // metering must not break the search: on a credits error the run keeps its budget
-        this.logger.warn(`credits unavailable: ${String(e)}`);
-        return null;
-      });
-    if (!acc) return wanted;
-    const budget = affordableResults(acc.balance, wanted);
-    if (budget < wanted) {
-      this.logger.log(
-        `run budget ${wanted} -> ${budget} (balance ${acc.balance} tokens)`,
-      );
-      await this.narrate(
-        threadId,
-        budget === 0
-          ? 'Your Plato tokens are too low for the paid job boards, so I searched the free sources only. The paid boards come back when your tokens refill or you top up.'
-          : 'Your remaining Plato tokens cover part of a full job-board search, so I searched fewer paid boards this time.',
-      );
-    }
-    return budget;
-  }
-
   private async executeRun(
     runId: string,
     jobSeekerId: string,
     query: DiscoveryQuery,
     threadId?: string,
   ) {
-    const fantastic = fantasticEnabled();
-    let progress = this.progressFor(query, fantastic);
+    let progress = this.progressFor(query);
     const publish = async (next: Partial<RunProgress>) => {
       progress = { ...progress, ...next };
       await this.prisma.discoveryRun.update({
@@ -491,156 +431,45 @@ export class DiscoveryService implements OnModuleInit {
     };
 
     try {
-      let jobs: NormalizedJob[];
-      if (fantastic) {
-        // Fantastic.jobs mode: it alone, so its results compare cleanly.
-        jobs = await loadFantastic(query).then(
-          async (v) => {
-            await publish({
-              sources: {
-                fantastic_jobs: { status: 'DONE', fetched: v.length },
-              } as RunProgress['sources'],
-            });
-            return v;
-          },
-          async (reason: unknown) => {
-            await publish({
-              sources: {
-                fantastic_jobs: {
-                  status: 'FAILED',
-                  fetched: 0,
-                  error:
-                    reason instanceof Error ? reason.message : String(reason),
-                },
-              } as RunProgress['sources'],
-            });
-            throw reason;
-          },
-        );
-      } else {
-        // Phase 0: our own index (jobs crawled in the last 7 days). Instant, and
-        // whatever it covers is subtracted from the Apify budget.
-        // Only index jobs that fit the search count: the index matches by title worldwide (plus every remote job),
-        // and before 2026-11-13 its 300 hits used the whole budget, so LinkedIn and the country boards never ran.
-        const indexResult = await this.localIndex.discover(query).then(
-          (v) =>
-            ({
-              status: 'fulfilled',
-              value: v.filter((j) => fitsSearch(j, query)),
-            }) as const,
-          (reason: unknown) => ({ status: 'rejected', reason }) as const,
-        );
-        await publish(applyIndexResult(progress, indexResult));
-        const indexJobs =
-          indexResult.status === 'fulfilled' ? indexResult.value : [];
-        // Jobs the seeker already applied to or hid never show, so they don't count toward the target.
-        const gone = indexJobs.length
-          ? await this.prisma.job.count({
-              where: {
-                url: { in: indexJobs.map((j) => j.url) },
-                OR: [
-                  {
-                    matches: {
-                      some: { job_seeker_id: jobSeekerId, hidden: true },
-                    },
-                  },
-                  {
-                    applications: {
-                      some: {
-                        job_seeker_id: jobSeekerId,
-                        status: { not: 'FAILED' },
-                      },
-                    },
-                  },
-                ],
-              },
-            })
-          : 0;
-        const wanted = remainingBudget(
-          indexJobs.length - gone,
-          Math.round(RUN_TARGET * marketScale(query)),
-        );
-        const budget = await this.affordableBudget(
-          jobSeekerId,
-          wanted,
-          threadId,
-        );
-        const remoteQuery: DiscoveryQuery = { ...query, budget };
-        // Every paid run reserves its cost first (ApifyService); this names them and collects the ones skipped.
-        const paid: SearchRunContext = {
-          runId,
-          label: `${(query.requestedTitles ?? query.titles).slice(0, 2).join(', ')} search`,
-          ran: new Set(),
-          skipped: new Set(),
-        };
+      // Phase 0: our own index. Only index jobs that fit the search count: the index matches by
+      // title worldwide (plus every remote job).
+      const indexResult = await this.localIndex.discover(query).then(
+        (v) =>
+          ({
+            status: 'fulfilled',
+            value: v.filter((j) => fitsSearch(j, query)),
+          }) as const,
+        (reason: unknown) => ({ status: 'rejected', reason }) as const,
+      );
+      await publish(applyIndexResult(progress, indexResult));
+      const indexJobs =
+        indexResult.status === 'fulfilled' ? indexResult.value : [];
 
-        const [ats, linkedin, boards, feeds] = await searchRun.run(paid, () =>
-          Promise.allSettled([
-            // ATS jobs: free public endpoints + the Apify actor, as one phase.
-            Promise.allSettled([
-              this.publicBoards.discover(remoteQuery),
-              this.atsAdapter.discover(remoteQuery),
-            ])
-              .then((parts) => {
-                if (parts.every((r) => r.status === 'rejected'))
-                  throw (parts[0] as PromiseRejectedResult).reason;
-                for (const r of parts)
-                  if (r.status === 'rejected')
-                    this.logger.warn(`ATS source failed: ${String(r.reason)}`);
-                return parts.flatMap((r) =>
-                  r.status === 'fulfilled' ? r.value : [],
-                );
-              })
-              .then(
-                async (v) => {
-                  await publish(
-                    applyAtsResult(progress, { status: 'fulfilled', value: v }),
-                  );
-                  return v;
-                },
-                async (reason: unknown) => {
-                  await publish(
-                    applyAtsResult(progress, { status: 'rejected', reason }),
-                  );
-                  throw reason;
-                },
-              ),
-            this.linkedinAdapter.discover(remoteQuery).then(
+      // Outside sites (public ATS boards, open feeds) only when SEARCH_OUTSIDE_SOURCES=on: by default a
+      // search reads our job index and nothing else (owner, 2026-12-14).
+      const outside = outsideSourcesOn();
+      const [ats, feeds] = await Promise.allSettled([
+        // ATS jobs: their free public endpoints.
+        !outside
+          ? Promise.resolve<NormalizedJob[]>([])
+          : this.publicBoards.discover(query).then(
               async (v) => {
                 await publish(
-                  applyLinkedInResult(progress, {
-                    status: 'fulfilled',
-                    value: v,
-                  }),
+                  applyAtsResult(progress, { status: 'fulfilled', value: v }),
                 );
                 return v;
               },
               async (reason: unknown) => {
                 await publish(
-                  applyLinkedInResult(progress, { status: 'rejected', reason }),
+                  applyAtsResult(progress, { status: 'rejected', reason }),
                 );
                 throw reason;
               },
             ),
-            this.boardsAdapter.discoverDetailed(remoteQuery).then(
-              async (v) => {
-                await publish(
-                  applyBoardsResult(progress, {
-                    status: 'fulfilled',
-                    value: v,
-                  }),
-                );
-                return v.jobs;
-              },
-              async (reason: unknown) => {
-                await publish(
-                  applyBoardsResult(progress, { status: 'rejected', reason }),
-                );
-                throw reason;
-              },
-            ),
-            // Free official feeds (Remotive, Jobicy, Remote OK, Himalayas, Jooble, Adzuna).
-            this.feedsAdapter.discoverDetailed(remoteQuery).then(
+        // Free official feeds (Remotive, Jobicy, Remote OK, Himalayas, Jooble, Adzuna).
+        !outside
+          ? Promise.resolve<NormalizedJob[]>([])
+          : this.feedsAdapter.discoverDetailed(query).then(
               async (v) => {
                 await publish(
                   applyFeedsResult(progress, { status: 'fulfilled', value: v }),
@@ -654,41 +483,30 @@ export class DiscoveryService implements OnModuleInit {
                 throw reason;
               },
             ),
-          ]),
-        );
-        // Paid sources the tokens did not cover: all of them when the budget was cut to 0, else the
-        // actors whose every run was skipped.
-        const unpaid =
-          budget === 0 && wanted > 0
-            ? [LINKEDIN_ACTOR, ...BOARDS.map((b) => b.actorId)]
-            : [...paid.skipped].filter((a) => !paid.ran.has(a));
-        if (unpaid.length)
-          await publish(markTokenSkips(progress, unpaid.flatMap(actorSources)));
-        jobs = [
-          ...indexJobs,
-          ...[ats, linkedin, boards, feeds].flatMap((r) =>
-            r.status === 'fulfilled' ? r.value : [],
-          ),
-        ];
+      ]);
+      const jobs: NormalizedJob[] = [
+        ...indexJobs,
+        ...[ats, feeds].flatMap((r) =>
+          r.status === 'fulfilled' ? r.value : [],
+        ),
+      ];
 
-        // Per-source health for every run: how many each source gave and whether it
-        // failed. (What Apify charged is recorded separately, per actor run.)
-        for (const [key, s] of Object.entries(progress.sources))
-          recordUsage({
-            feature: 'discovery.source',
-            model: key,
-            cost_usd: 0,
-            meta: {
-              runId,
-              status: s.status,
-              fetched: s.fetched,
-              error: s.error ?? null,
-            },
-          });
+      // Per-source health for every run: how many each source gave and whether it failed.
+      for (const [key, s] of Object.entries(progress.sources))
+        recordUsage({
+          feature: 'discovery.source',
+          model: key,
+          cost_usd: 0,
+          meta: {
+            runId,
+            status: s.status,
+            fetched: s.fetched,
+            error: s.error ?? null,
+          },
+        });
 
-        if (allSourcesFailed(progress)) {
-          throw new Error('All job sources failed');
-        }
+      if (allSourcesFailed(progress)) {
+        throw new Error('All job sources failed');
       }
 
       await publish({ stage: 'merging' });
@@ -866,27 +684,45 @@ export class DiscoveryService implements OnModuleInit {
     return { ...fit, questions };
   }
 
-  /** "New search" live preview over Plato's own index (fresh, open postings): no AI, no tokens. */
+  /**
+   * "New search" live preview over Plato's own index (open postings): no AI, no tokens. The place and work-setup
+   * rules are counted exactly in the database, the way the search pulls (indexFilter); the text rules (pay, visa
+   * words, keywords, level words) are read on the newest 2,000 of the jobs left and scaled to all of them.
+   */
   async previewSearch(input: PreviewInput) {
     if (!input.titles.length) return previewSearch([], input);
-    const filter = indexFilter({
+    const titles = {
       titles: input.titles,
       locations: [],
-      remoteTypes: ['any'],
+      remoteTypes: ['any' as const],
       willingToRelocate: true,
-    });
-    const raw = (await this.prisma.job.findRaw({
-      filter: filter as Prisma.InputJsonValue,
-      options: {
-        projection: { _id: 1 },
-        sort: { updated_at: -1 },
-        limit: 2000,
-      },
-    })) as unknown as { _id: { $oid: string } }[];
+    };
+    const placed = {
+      ...titles,
+      countries: input.countries,
+      remoteTypes: input.remoteTypes.length ? input.remoteTypes : titles.remoteTypes,
+      willingToRelocate: !input.countries.length,
+      residenceCountry: input.residenceCountry,
+    };
+    const count = async (filter: Record<string, unknown>) =>
+      (
+        (await this.prisma.job.aggregateRaw({
+          pipeline: [{ $match: filter }, { $count: 'n' }] as Prisma.InputJsonValue[],
+        })) as unknown as { n: number }[]
+      )[0]?.n ?? 0;
+    const [found, inPlace, raw] = await Promise.all([
+      count(indexFilter(titles)),
+      count(indexFilter(placed)),
+      this.prisma.job.findRaw({
+        filter: indexFilter(placed) as Prisma.InputJsonValue,
+        options: { projection: { _id: 1 }, sort: { posted_at: -1 }, limit: 2000 },
+      }) as unknown as Promise<{ _id: { $oid: string } }[]>,
+    ]);
     const rows = await this.prisma.job.findMany({
       where: { id: { in: raw.map((r) => r._id.$oid) } },
       select: {
         id: true,
+        feed: true,
         title: true,
         company: true,
         location: true,
@@ -898,7 +734,19 @@ export class DiscoveryService implements OnModuleInit {
         posted_at: true,
       },
     });
-    return previewSearch(rows, input);
+    const sample = previewSearch(rows, input);
+    // The sample is every job left when it holds them all; otherwise its shares stand for the rest.
+    const scale = rows.length ? inPlace / rows.length : 0;
+    const n = (k: number) => Math.round(k * scale);
+    return {
+      ...sample,
+      found,
+      relocate: found - inPlace + n(sample.relocate),
+      payBelow: n(sample.payBelow),
+      noVisa: n(sample.noVisa),
+      other: n(sample.other),
+      canTake: n(sample.canTake),
+    };
   }
 
   // Seeker-wide signal (bell, toasts) that a search settled.
@@ -926,7 +774,7 @@ export class DiscoveryService implements OnModuleInit {
     const ids: string[] = [];
     for (const raw of dedupeJobs(jobs.filter((j) => !isBlueCollar(j.title)))) {
       try {
-        const { id } = await this.indexJob(raw);
+        const { id } = await this.rowFor(raw);
         if (!ids.includes(id)) ids.push(id);
       } catch (err) {
         this.logger.warn(
@@ -935,6 +783,13 @@ export class DiscoveryService implements OnModuleInit {
       }
     }
     return ids;
+  }
+
+  // A job-index row is linked as stored: the ingest owns it, a search never re-writes it.
+  private rowFor(raw: NormalizedJob) {
+    return raw.job_id
+      ? Promise.resolve({ id: raw.job_id })
+      : this.indexJob(raw);
   }
 
   // One posting, one row, whichever board it came from. One company, one spelling.
@@ -947,7 +802,7 @@ export class DiscoveryService implements OnModuleInit {
       dedupe_key: dedupeKey(raw),
     };
     // One posting, one row: the same job can arrive from two adapters with
-    // different ids (Apify's id vs the ATS's own), but the URL is the same.
+    // different ids, but the URL is the same.
     const sameUrl = await this.prisma.job.findFirst({
       where: { source: job.source, url: job.url },
       select: { id: true },
@@ -1030,7 +885,7 @@ export class DiscoveryService implements OnModuleInit {
       seen.add(key);
       // One malformed posting must not sink the whole run: skip it, keep going.
       try {
-        const row = await this.indexJob(raw);
+        const row = await this.rowFor(raw);
         await this.prisma.jobSeekerJobMatch.upsert({
           where: {
             job_seeker_id_job_id: {
@@ -1185,6 +1040,7 @@ export class DiscoveryService implements OnModuleInit {
                 company: true,
                 location: true,
                 source: true,
+                ats_source: true,
                 remote_type: true,
                 salary_max: true,
                 salary_currency: true,
@@ -1288,7 +1144,8 @@ export class DiscoveryService implements OnModuleInit {
       hidden: matches.filter((m) => m.hidden).length,
       analyzed: runs.reduce((n, r) => n + r.fetched, 0),
       quality,
-      bySource: Object.fromEntries(count(matches.map((m) => m.job.source))),
+      // By where each job is posted, as the seeker sees it (never the index vendor's name).
+      bySource: Object.fromEntries(count(matches.map((m) => sourceLabel(m.job)))),
       byRemoteType: Object.fromEntries(
         count(matches.map((m) => m.job.remote_type)),
       ),
@@ -1391,51 +1248,30 @@ export class DiscoveryService implements OnModuleInit {
       shortlistedOnly,
       maxScore,
     );
-    const [items, total] = await Promise.all([
-      this.prisma.jobSeekerJobMatch.findMany({
-        where,
+    const include = {
+      job: {
         include: {
-          job: {
-            include: {
-              applications: {
-                where: { job_seeker_id: jobSeekerId },
-                select: { id: true, status: true, error: true },
-              },
-            },
+          applications: {
+            where: { job_seeker_id: jobSeekerId },
+            select: { id: true, status: true, error: true },
           },
         },
-        orderBy: sortOrder(filters.sort),
-        skip,
-        take,
-      }),
-      this.prisma.jobSeekerJobMatch.count({ where }),
-    ]);
-
-    // TEMP DEBUG: why is the list empty? Remove after diagnosing.
-    if (total === 0) {
-      const c = (label: string, w: Prisma.JobSeekerJobMatchWhereInput) =>
-        this.prisma.jobSeekerJobMatch
-          .count({ where: w })
-          .then((n) => this.logger.warn(`[empty-debug] ${label}: ${n}`));
-      const { OR, job, ...rest } = where;
-      const pool = { job_seeker_id: jobSeekerId, ...(OR ? { OR } : {}) };
-      await Promise.all([
-        c('pool (seeker + run ids)', pool),
-        c('all', where),
-        c('without shortlisted', { ...where, shortlisted: undefined }),
-        c('without hidden', { ...where, hidden: undefined }),
-        c('without job filters', { ...rest, ...(OR ? { OR } : {}) }),
-        c('pool + job.expired_at null', { ...pool, job: { expired_at: null } }),
-        c('pool + job.posted_at fresh', {
-          ...pool,
-          job: { posted_at: (job as Prisma.JobWhereInput).posted_at },
-        }),
-        c('pool + job.no active application', {
-          ...pool,
-          job: { applications: (job as Prisma.JobWhereInput).applications },
-        }),
-      ]);
-    }
+      },
+    } satisfies Prisma.JobSeekerJobMatchInclude;
+    const sort = filters.sort ?? 'newest';
+    const [items, total] =
+      sort === 'newest'
+        ? await this.newestPage(where, include, skip, take)
+        : await Promise.all([
+            this.prisma.jobSeekerJobMatch.findMany({
+              where,
+              include,
+              orderBy: sortOrder(sort),
+              skip,
+              take,
+            }),
+            this.prisma.jobSeekerJobMatch.count({ where }),
+          ]);
 
     // Where the seeker lives or can work, for the eligibility line on each card.
     // Boards a kept job was also found on ("Also on LinkedIn, Bayt"): its merged copies' sources.
@@ -1444,12 +1280,18 @@ export class DiscoveryService implements OnModuleInit {
         job_seeker_id: jobSeekerId,
         duplicate_of: { in: items.map((m) => m.job_id) },
       },
-      select: { duplicate_of: true, job: { select: { source: true } } },
+      select: {
+        duplicate_of: true,
+        job: { select: { source: true, ats_source: true } },
+      },
     });
     const alsoOn = new Map<string, string[]>();
     for (const r of repeats)
       alsoOn.set(r.duplicate_of!, [
-        ...new Set([...(alsoOn.get(r.duplicate_of!) ?? []), r.job.source]),
+        ...new Set([
+          ...(alsoOn.get(r.duplicate_of!) ?? []),
+          sourceLabel(r.job),
+        ]),
       ]);
     const [countries, terms, history] = await Promise.all([
       this.seekerCountryNames(jobSeekerId),
@@ -1465,13 +1307,15 @@ export class DiscoveryService implements OnModuleInit {
       items: items.map((m) => {
         const match_percent = toMatchPercent(m.match_score, maxScore);
         const { applications, ...rawJob } = m.job;
-        const co = normalizeCompany(rawJob.company);
+        const co = normalizeCompany(jobCompany(rawJob));
         // The source (board) stays on the row for apply routing and debugging;
         // the card shows the employer, its logo domain and eligibility.
         const job = {
           ...rawJob,
-          company: co.name || rawJob.company,
+          company: co.name || jobCompany(rawJob),
           company_key: co.key,
+          // Where it is posted, as a seeker may see it ("Workday", "Company site", "LinkedIn").
+          source_label: sourceLabel(rawJob),
           ...(() => {
             const mark = companyMark(rawJob);
             return { company_domain: mark.domain, company_logo: mark.logo };
@@ -1493,6 +1337,169 @@ export class DiscoveryService implements OnModuleInit {
           also_on: alsoOn.get(m.job_id) ?? [],
           apply_tries: history.get(m.job_id)?.tries ?? 0,
           apply_outcome: history.get(m.job_id)?.outcome ?? null,
+        };
+      }),
+    };
+  }
+
+  /**
+   * Newest first, the guest search's order: by the day a job was posted (posted_at, else when Plato stored it),
+   * newest day first; jobs of one day keep the best-fit order (sortOrder('best')).
+   * ponytail: reads the ids and dates of every match the filters keep (a few thousand per seeker) and sorts them
+   * here, since Prisma cannot order by a computed day; a stored posted-day field if it grows.
+   */
+  private async newestPage<I extends Prisma.JobSeekerJobMatchInclude>(
+    where: Prisma.JobSeekerJobMatchWhereInput,
+    include: I,
+    skip: number,
+    take: number,
+  ) {
+    const all = await this.prisma.jobSeekerJobMatch.findMany({
+      where,
+      orderBy: sortOrder('best'),
+      select: {
+        id: true,
+        job: { select: { posted_at: true, created_at: true } },
+      },
+    });
+    const day = (m: (typeof all)[number]) =>
+      Math.floor((m.job.posted_at ?? m.job.created_at).getTime() / 86_400_000);
+    // Array.sort is stable: one day's jobs stay in best-fit order.
+    const ids = [...all]
+      .sort((a, b) => day(b) - day(a))
+      .slice(skip, skip + take)
+      .map((m) => m.id);
+    const rows = await this.prisma.jobSeekerJobMatch.findMany({
+      where: { id: { in: ids } },
+      include,
+    });
+    const at = new Map(ids.map((id, i) => [id, i]));
+    return [
+      rows.sort((a, b) => at.get(a.id)! - at.get(b.id)!),
+      all.length,
+    ] as const;
+  }
+
+  /** How many matches getMatches would list for these filters (shortlisted), without reading them. */
+  async countMatches(jobSeekerId: string, filters: MatchFilters = {}) {
+    const maxScore = await this.referenceScore(jobSeekerId);
+    return this.prisma.jobSeekerJobMatch.count({
+      where: this.matchWhere(
+        jobSeekerId,
+        await this.withCountryFilter(jobSeekerId, filters, true, maxScore),
+        true,
+        maxScore,
+      ),
+    });
+  }
+
+  /**
+   * Job-index rows listed in the shape of matches: the Jobs page's Following tab, every open job at what the seeker
+   * follows, whether a search of theirs ranked it or not. A job with a match keeps its score, saved mark and id; one
+   * without has `match_score: null` (the page shows no %). Newest to Plato first; `discovered_at` = when Plato
+   * first saw the job, so "New" means the same as on the Following page.
+   */
+  async listJobsAsMatches(
+    jobSeekerId: string,
+    where: Prisma.JobWhereInput,
+    {
+      skip = 0,
+      take = 20,
+      acceptsCountry,
+    }: { skip?: number; take?: number; acceptsCountry?: string } = {},
+  ) {
+    // "Only jobs I can apply to from X": the same eligibility rule as the matches list (withCountryFilter).
+    const code = acceptsCountry && resolveCountry(acceptsCountry);
+    if (code) {
+      const names = [countryName(code).toLowerCase()];
+      const pool = await this.prisma.job.findMany({
+        where,
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          location: true,
+          remote_type: true,
+          country_codes: true,
+          remote_locations: true,
+          location_requirements: true,
+        },
+        take: 3000,
+      });
+      const out = pool
+        .filter((j) =>
+          j.remote_locations.length || j.location_requirements.length
+            ? jobEligibility(j, names).status === 'restricted'
+            : excludesCountry(j, names),
+        )
+        .map((j) => j.id);
+      if (out.length) where = { AND: [where, { id: { notIn: out } }] };
+    }
+    const [jobs, total, maxScore] = await Promise.all([
+      this.prisma.job.findMany({
+        where,
+        include: {
+          applications: {
+            where: { job_seeker_id: jobSeekerId },
+            select: { id: true, status: true, error: true },
+          },
+        },
+        orderBy: [
+          { posted_at: 'desc' },
+          { created_at: 'desc' },
+          { id: 'desc' },
+        ],
+        skip,
+        take,
+      }),
+      this.prisma.job.count({ where }),
+      this.referenceScore(jobSeekerId),
+    ]);
+    const ids = jobs.map((j) => j.id);
+    const [mine, countries, terms, history] = await Promise.all([
+      this.prisma.jobSeekerJobMatch.findMany({
+        where: { job_seeker_id: jobSeekerId, job_id: { in: ids } },
+      }),
+      this.seekerCountryNames(jobSeekerId),
+      seekerTerms(this.prisma, jobSeekerId),
+      applyHistory(this.prisma, jobSeekerId, ids),
+    ]);
+    const byJob = new Map(mine.map((m) => [m.job_id, m]));
+    return {
+      total,
+      items: jobs.map(({ applications, ...rawJob }) => {
+        const m = byJob.get(rawJob.id);
+        const co = normalizeCompany(jobCompany(rawJob));
+        const mark = companyMark(rawJob);
+        const match_percent = toMatchPercent(m?.match_score, maxScore);
+        return {
+          id: m?.id ?? rawJob.id,
+          job_seeker_id: jobSeekerId,
+          job_id: rawJob.id,
+          saved: m?.saved ?? false,
+          hidden: m?.hidden ?? false,
+          match_score: m?.match_score ?? null,
+          ai_fit: m?.ai_fit ?? null,
+          ai_reason: m?.ai_reason ?? null,
+          discovered_at: rawJob.created_at,
+          job: {
+            ...rawJob,
+            company: co.name || jobCompany(rawJob),
+            company_key: co.key,
+            source_label: sourceLabel(rawJob),
+            company_domain: mark.domain,
+            company_logo: mark.logo,
+            eligibility: jobEligibility(rawJob, countries),
+          },
+          match_percent,
+          match_label: matchLabel(match_percent),
+          reasons: matchReasons(rawJob, terms),
+          application_status: applications[0]?.status ?? null,
+          application_id: applications[0]?.id ?? null,
+          application_error: applications[0]?.error ?? null,
+          also_on: [] as string[],
+          apply_tries: history.get(rawJob.id)?.tries ?? 0,
+          apply_outcome: history.get(rawJob.id)?.outcome ?? null,
         };
       }),
     };
@@ -1532,16 +1539,34 @@ export class DiscoveryService implements OnModuleInit {
         shortlistedOnly,
         maxScore,
       ),
-      select: { job: { select: { id: true, title: true, description: true } } },
+      select: {
+        job: {
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            location: true,
+            remote_type: true,
+            country_codes: true,
+            remote_locations: true,
+            location_requirements: true,
+          },
+        },
+      },
       take: 3000,
     });
     const names = [countryName(code).toLowerCase()];
+    // An index row says where a remote job hires from in its fields; any other row only in its text.
     return {
       ...filters,
       excludeJobIds: [
         ...(filters.excludeJobIds ?? []),
         ...pool
-          .filter((m) => excludesCountry(m.job, names))
+          .filter((m) =>
+            m.job.remote_locations.length || m.job.location_requirements.length
+              ? jobEligibility(m.job, names).status === 'restricted'
+              : excludesCountry(m.job, names),
+          )
           .map((m) => m.job.id),
       ],
     };
@@ -1584,9 +1609,7 @@ export class DiscoveryService implements OnModuleInit {
       ...(filters.postedWithinDays
         ? { posted_at: { gte: postedCutoff(filters.postedWithinDays) } }
         : {}),
-      ...(tab === 'discover' || tab === 'recommended'
-        ? { updated_at: { gte: postedCutoff() } }
-        : {}),
+
       ...(tab === 'applied'
         ? { applications: { some: { job_seeker_id: jobSeekerId } } }
         : {}),
@@ -1605,9 +1628,19 @@ export class DiscoveryService implements OnModuleInit {
     const and: Prisma.JobWhereInput[] = [
       { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },
     ];
+    // Still open: a job-index row while expired_at is null, whatever its age (the ingest closes it); any other
+    // row while a source saw it within MAX_POSTING_AGE_DAYS.
+    if (tab === 'discover' || tab === 'recommended')
+      and.push({
+        OR: [
+          { feed: { in: INDEX_FEEDS } },
+          { updated_at: { gte: postedCutoff() } },
+        ],
+      });
     if (filters.level) and.push(levelWhere(filters.level));
     if (filters.jobType) and.push(jobTypeWhere(filters.jobType));
     if (filters.location) and.push(locationWhere(filters.location));
+    if (filters.jobWhere?.length) and.push(...filters.jobWhere);
     and.push(...textWhere(filters.q));
     and.push(...titleWhere(filters.title));
     if (and.length) job.AND = and;
@@ -1643,6 +1676,9 @@ export class DiscoveryService implements OnModuleInit {
       ...(tab === 'saved' ? { saved: true } : {}),
       ...(tab === 'hidden' ? { hidden: true } : {}),
       ...(tab === 'discover' || tab === 'recommended' ? { hidden: false } : {}),
+      ...(filters.discoveredSince
+        ? { discovered_at: { gte: filters.discoveredSince } }
+        : {}),
       // "Strong match" threshold (75% of the best score) across all searches.
       ...(tab === 'recommended' && maxScore
         ? { match_score: { gte: maxScore * 0.75 } }
@@ -1739,8 +1775,45 @@ export class DiscoveryService implements OnModuleInit {
     return match;
   }
 
+  /**
+   * The seeker's match for a job, made on the spot for an open job-index row they reached without a search (the
+   * Jobs page's Following tab), the way a guest's jobs become matches on signup: no run, no score, not
+   * shortlisted, so it never joins "For you" by itself.
+   */
+  private async matchOrIndexJob(jobSeekerId: string, jobId: string) {
+    const found = await this.prisma.jobSeekerJobMatch.findUnique({
+      where: {
+        job_seeker_id_job_id: { job_seeker_id: jobSeekerId, job_id: jobId },
+      },
+    });
+    if (found) return found;
+    if (!/^[a-f0-9]{24}$/i.test(jobId))
+      throw new NotFoundException('Job is not in your matches');
+    const job = await this.prisma.job.findFirst({
+      where: {
+        id: jobId,
+        feed: { in: INDEX_FEEDS },
+        OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
+      },
+      select: { id: true },
+    });
+    if (!job) throw new NotFoundException('Job is not in your matches');
+    return this.prisma.jobSeekerJobMatch.upsert({
+      where: {
+        job_seeker_id_job_id: { job_seeker_id: jobSeekerId, job_id: jobId },
+      },
+      create: {
+        job_seeker_id: jobSeekerId,
+        job_id: jobId,
+        discovery_run_ids: [],
+        shortlisted: false,
+      },
+      update: {},
+    });
+  }
+
   async setSaved(jobSeekerId: string, jobId: string, saved: boolean) {
-    const match = await this.requireMatch(jobSeekerId, jobId);
+    const match = await this.matchOrIndexJob(jobSeekerId, jobId);
     return this.prisma.jobSeekerJobMatch.update({
       where: { id: match.id },
       data: { saved, saved_at: saved ? new Date() : null },
@@ -1837,6 +1910,7 @@ export class DiscoveryService implements OnModuleInit {
         job: {
           ...row.job,
           effective_ats_source: effectiveApplySource(row.job),
+          source_label: sourceLabel(row.job),
           company_domain: mark.domain,
           company_logo: mark.logo,
         },

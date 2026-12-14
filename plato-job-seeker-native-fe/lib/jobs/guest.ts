@@ -1,7 +1,7 @@
 import { AxiosError } from "axios"
 import { apiClient } from "@/lib/api-client"
 
-// The public /search page, before an account: the CV, a LinkedIn search from it, two open jobs. The server knows this
+// The public /search page, before an account: the CV, a search of Plato's job index from it, two open jobs. The server knows this
 // device by an httpOnly cookie; after signup or login the claim moves the CV, profile and search onto the account.
 
 export type GuestJob = {
@@ -25,10 +25,9 @@ export type GuestSearchInput = {
   remoteTypes: ("onsite" | "hybrid" | "remote")[]
   level: "entry" | "mid" | "senior" | null
 }
-// Live progress while the search runs (each LinkedIn run as it finishes, then the filter and the ranking).
+// Live progress while the search runs: the index read (found), then the filter (kept of found) and the ranking.
 export type GuestSearchProgress = {
   phase: "searching" | "filtering" | "ranking"
-  runs: { title: string; place: string | null; count: number | null }[]
   found?: number
   kept?: number
 }
@@ -39,6 +38,9 @@ export type GuestSearch = {
   status: "RUNNING" | "DONE" | "FAILED"
   roles: string[]
   countries: string[]
+  // The rest of what was searched ([] = any work setup, null = any level). Absent on searches made before.
+  remoteTypes?: GuestSearchInput["remoteTypes"]
+  level?: GuestSearchInput["level"]
   total: number
   open: GuestJob[]
   locked: number

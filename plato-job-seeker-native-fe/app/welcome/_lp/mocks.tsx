@@ -42,7 +42,7 @@ export function SearchMock() {
       <div className="mt2" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {SOURCES.slice(0, 9).map(([n, c]) => <span key={n} className="pill n" style={{ color: c }}>{n}</span>)}
       </div>
-      <div className="mt2 muted">38 postings from 11 sources · last 30 days only</div>
+      <div className="mt2 muted">38 open jobs from 11 hiring systems · duplicates merged</div>
     </Win>
   );
 }

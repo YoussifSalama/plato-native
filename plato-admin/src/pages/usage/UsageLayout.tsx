@@ -19,7 +19,6 @@ export default function UsageLayout() {
         guide="usage-tabs"
         items={[
           { to: `/usage${q}`, label: 'Overview', end: true },
-          { to: `/usage/apify${q}`, label: 'Apify' },
           { to: `/usage/anthropic${q}`, label: 'Anthropic' },
           { to: `/usage/openai${q}`, label: 'OpenAI' },
           { to: `/usage/searches${q}`, label: 'Searches' },

@@ -1,4 +1,5 @@
 import { Workbook } from 'exceljs';
+import { sourceLabel } from './source-label';
 
 // Shape returned by DiscoveryService.getMatches().items — only the fields
 // the sheet needs.
@@ -14,6 +15,9 @@ export interface ExportRow {
     remote_type: string;
     job_type: string | null;
     source: string;
+    // Where it is posted, as the seeker may see it (getMatches adds it; never the index vendor's name).
+    source_label?: string;
+    ats_source?: string | null;
     easy_apply: boolean;
     salary_min: number | null;
     salary_max: number | null;
@@ -82,7 +86,7 @@ export async function buildMatchesWorkbook(
       location: j.location ?? '',
       remote: j.remote_type === 'UNKNOWN' ? '' : title(j.remote_type),
       jobType: j.job_type ? title(j.job_type) : '',
-      source: title(j.source),
+      source: j.source_label ?? sourceLabel(j),
       easy: j.easy_apply ? 'Yes' : 'No',
       salary: salary(j),
       posted: j.posted_at ?? '',

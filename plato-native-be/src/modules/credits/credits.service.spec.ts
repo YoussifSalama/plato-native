@@ -1,11 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import {
-  affordableResults,
-  runCeiling,
-  tokensFor,
-  toTokens,
-} from './credit-prices';
+import { tokensFor, toTokens } from './credit-prices';
 import { CreditsService } from './credits.service';
 import { InsufficientTokensException } from './insufficient-tokens.exception';
 
@@ -22,45 +17,6 @@ describe('tokensFor (1,000 Plato tokens = $1 of cost)', () => {
       }),
     ).toBe(2);
     expect(tokensFor({ feature: 'resume.write', cost_usd: null })).toBe(0); // unknown price: not charged
-  });
-
-  it('a job board is charged its fixed price per result (plus its start fee), not what Apify reported', () => {
-    const run = (model: string, results: number) =>
-      tokensFor({
-        feature: 'discovery.apify',
-        model,
-        apify_usd: 9,
-        meta: { results },
-      });
-    expect(run('cirkit~talent-com-jobs-scraper', 40)).toBe(28);
-    expect(run('automation-lab~indeed-scraper', 40)).toBe(125);
-    expect(run('automation-lab~glassdoor-jobs-scraper', 40)).toBe(190);
-  });
-
-  it('a board without a fixed price pays what Apify reported; an empty or failed run is free', () => {
-    expect(
-      tokensFor({
-        feature: 'discovery.apify',
-        model: 'someone~unlisted-board',
-        apify_usd: 0.05,
-        meta: { results: 12 },
-      }),
-    ).toBe(50);
-    expect(
-      tokensFor({
-        feature: 'discovery.apify',
-        model: 'automation-lab~indeed-scraper',
-        apify_usd: 0.2,
-        meta: { results: 0 },
-      }),
-    ).toBe(0);
-    expect(
-      tokensFor({
-        feature: 'discovery.apify',
-        model: 'automation-lab~indeed-scraper',
-        apify_usd: 0.2,
-      }),
-    ).toBe(0);
   });
 
   it('applying through the extension (live engine v3) is charged at cost; the old engines stay free', () => {
@@ -373,72 +329,7 @@ describe('CreditsService.hold / release', () => {
   });
 });
 
-describe('a search never spends more than the balance', () => {
-  // Each Apify run reserves its worst case before it starts and is skipped when that
-  // does not fit; its charge then settles the reservation to the real cost.
-  const board = 'automation-lab~glassdoor-jobs-scraper'; // 0.01 start + 0.0045 a result
-  const runOnce = async (results: number) => {
-    const id = await svc.hold(
-      'u1',
-      runCeiling(board, 40),
-      'discovery.apify',
-      { actor: board },
-      60_000,
-    );
-    if (!id) return false;
-    await svc.charge('u1', {
-      feature: 'discovery.apify',
-      model: board,
-      meta: { results, hold: id, run: 'r1' },
-    });
-    return true;
-  };
-
-  it('two searches at once with 228 tokens: runs past what the balance covers are skipped, the balance never goes below 0', async () => {
-    const { accounts } = fakeDb();
-    await svc.account('u1');
-    accounts.u1.balance = 228;
-    expect(runCeiling(board, 40)).toBe(190);
-    // two searches x 8 runs, all at once, each run finding its full 40 results
-    const ran = await Promise.all(
-      Array.from({ length: 16 }, () => runOnce(40)),
-    );
-    expect(ran.filter(Boolean)).toHaveLength(1);
-    expect(accounts.u1.balance).toBe(38);
-  });
-
-  it('a run is charged its real results, never more than it reserved; the reservation nets out of the ledger', async () => {
-    const { accounts, ledger } = fakeDb();
-    await svc.account('u1');
-    await runOnce(4); // 10 + 4 x 4.5 = 28 tokens
-    expect(accounts.u1.balance).toBe(972);
-    await runOnce(400); // an actor that ignores its limit: capped at the 190 reserved
-    expect(accounts.u1.balance).toBe(782);
-    expect(ledger.map((l) => l.kind)).toEqual([
-      'grant',
-      'hold',
-      'release',
-      'consume',
-      'hold',
-      'release',
-      'consume',
-    ]);
-    const sum = ledger.reduce((n, l) => n + (l.amount as number), 0);
-    expect(sum).toBe(782);
-  });
-
-  it('a run that failed (no results) gives its whole reservation back', async () => {
-    const { accounts } = fakeDb();
-    await svc.account('u1');
-    const id = await svc.hold('u1', 210, 'discovery.apify', {}, 60_000);
-    await svc.charge('u1', {
-      feature: 'discovery.apify',
-      model: board,
-      meta: { hold: id },
-    });
-    expect(accounts.u1.balance).toBe(1000);
-  });
-
+describe('reservations', () => {
   it('a reservation nobody settled is given back after its time, on the next read', async () => {
     const { accounts } = fakeDb();
     await svc.account('u1');
@@ -540,9 +431,9 @@ describe('CreditsService.overview', () => {
     await svc.account('u1');
     for (let i = 0; i < 95; i++)
       await svc.charge('u1', {
-        feature: 'discovery.apify',
-        model: 'cirkit~talent-com-jobs-scraper',
-        meta: { results: 3, run: 'r1', thread: 'Data analyst search' },
+        feature: 'discovery.country',
+        cost_usd: 0.0021,
+        meta: { run: 'r1', thread: 'Data analyst search' },
       });
     await svc.charge('u1', { feature: 'career.chat', cost_usd: 0.00002 });
     await svc.charge('u1', { feature: 'quiz.section', cost_usd: 0.01 });
@@ -565,7 +456,7 @@ describe('CreditsService.overview', () => {
     expect(o.history.map((m) => [m.label, m.amount, m.count])).toEqual([
       ['Reserved for a voice call', -100, 1],
       ['Building a practice quiz', -10, 1],
-      ['Searching job boards · Data analyst search', -199.5, 95],
+      ['Planning a search · Data analyst search', -199.5, 95],
       ['Monthly tokens', 1000, 1],
     ]);
     expect(o.history[0].id).toBe(voice);
@@ -590,15 +481,6 @@ describe('CreditsService.overview', () => {
     const next = await svc.overview('u1', 2, first.nextBefore!);
     expect(next.history.map((m) => m.kind)).toEqual(['consume', 'grant']);
     expect(next.history[0].feature).toBe('resume.write');
-  });
-});
-
-describe('affordableResults (deep search never outspends the balance)', () => {
-  it('a full balance keeps the wanted budget; a small one shrinks it; none skips the paid boards', () => {
-    expect(affordableResults(5000, 300)).toBe(215); // (5000 - 50) / 22.9 tokens for the dearest result (Arc.dev)
-    expect(affordableResults(1000, 300)).toBe(41); // (1000 - 50 reserve) / 22.9 tokens for the dearest result
-    expect(affordableResults(40, 300)).toBe(0);
-    expect(affordableResults(-3, 300)).toBe(0);
   });
 });
 

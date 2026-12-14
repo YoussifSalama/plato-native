@@ -122,7 +122,6 @@ describe('estimated cost for searches from before tagging', () => {
     runId: null,
     at,
     model: null,
-    apify: 0,
     feature: 'discovery.fit',
     cost: 0.01,
   });

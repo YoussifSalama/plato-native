@@ -46,7 +46,7 @@ export class UsageRollupService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Rebuilds days already rolled up, after their events were corrected (the Apify cost
+   * Rebuilds days already rolled up, after their events were corrected (the AI bill
    * check). The days' rows are dropped first, so a group whose key changed leaves nothing stale.
    * Days not rolled up yet are left to the normal pass.
    */
@@ -97,7 +97,6 @@ export class UsageRollupService implements OnModuleInit, OnModuleDestroy {
               },
               user: '$user_id',
               model: '$model',
-              apify: { $gt: ['$apify_usd', 0] },
               feature: '$feature',
             },
             cost: { $sum: { $ifNull: ['$cost_usd', 0] } },
@@ -116,15 +115,12 @@ export class UsageRollupService implements OnModuleInit, OnModuleDestroy {
                 '|',
                 { $ifNull: ['$_id.model', '-'] },
                 '|',
-                { $cond: ['$_id.apify', '1', '0'] },
-                '|',
                 { $ifNull: ['$_id.feature', '-'] },
               ],
             },
             day: '$_id.day',
             user_id: '$_id.user',
             model: '$_id.model',
-            apify: '$_id.apify',
             feature: { $ifNull: ['$_id.feature', ''] },
             cost: 1,
             events: 1,

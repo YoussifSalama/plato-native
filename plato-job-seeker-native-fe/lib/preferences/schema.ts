@@ -36,3 +36,49 @@ export type PreferenceEstimate = {
   openJobs: number
   salary: { verdict: "ok" | "low" | "high"; monthlyUsd: number; typical: { min: number; max: number }; market: string; note: string } | null
 }
+
+// GET/PUT /job-seeker/preferences/answers: every saved answer in the screens' own labels (onboarding 1b asks 25 of them;
+// the job wishes are in Jobs → searches). '' is unanswered. The server maps them onto preferences, apply facts and languages.
+export type ProfileAnswers = {
+  titles: string[]
+  level: string[]
+  type: string[]
+  style: string[]
+  places: string[]
+  when: string
+  pay: string
+  neg: string
+  size: string
+  lang: string
+  inds: string[]
+  wish: string[]
+  avoid: string[]
+  dob: string
+  gender: string
+  marital: string
+  nationality: string[]
+  address: string
+  photo: boolean
+  degree: string
+  grad: string
+  langs2: { name: string; level: string }[]
+  years: string
+  cur: string
+  linkedin: string
+  site: string
+  refs: string
+  work: string
+  visa: string
+  military: string
+  license: string
+  car: string
+  check: string
+  notice: string
+  relocate: string
+  travel: string
+  shifts: string
+}
+// The boxes "Other", "Add people" and "Specific places" open.
+export type OtherAnswers = { refs: string; work: string; notice: string; relocate: string }
+// skipped: questions answered "I don't have one" on Profile → Form answers (counted as answered).
+export type ProfileAnswersState = { answers: ProfileAnswers; other: OtherAnswers; skipped?: string[] }

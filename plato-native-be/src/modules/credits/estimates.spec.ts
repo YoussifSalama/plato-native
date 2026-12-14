@@ -39,16 +39,14 @@ describe('buildEstimates', () => {
     ).toBe(30); // falls back
   });
 
-  it('voice is per minute; a new search has a range and says why it is often less', () => {
+  it('voice is per minute; a new search has a range', () => {
     const all = buildEstimates(new Map());
     expect(all.find((e) => e.action === 'voice_minute')).toMatchObject({
       about: 100,
       upTo: 100,
     });
     const search = all.find((e) => e.action === 'deep_search')!;
-    expect(search.upTo).toBe(8000); // 300 jobs x $0.0229 (Arc.dev, the dearest board)
     expect(search.about).toBeLessThan(search.upTo);
-    expect(search.note).toMatch(/already has matching jobs/);
   });
 });
 
@@ -116,7 +114,6 @@ describe('CreditsEstimatesService.summary (what the API and the assistants get)'
     for (const leak of [
       /cost/i,
       /margin/i,
-      /apify/i,
       /gpt|claude|openai|anthropic/i,
       /perResult|perRun|usd_per|USD_PER/,
       /9\.83/,

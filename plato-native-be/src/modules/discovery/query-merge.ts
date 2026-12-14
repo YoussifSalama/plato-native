@@ -71,6 +71,8 @@ export function mergeDiscoveryQuery(
     visaSponsorshipRequired:
       overrides.visaSponsorshipRequired ?? base.visaSponsorshipRequired,
     willingToRelocate: overrides.willingToRelocate ?? base.willingToRelocate,
+    // New search: the form IS the search, so saved levels do not narrow it (its own `level` does).
+    seniorityLevels: overrides.exact ? undefined : base.seniorityLevels,
     // New search rules: only what was asked for; nothing here comes from saved preferences.
     ...(overrides.level && { level: overrides.level }),
     ...(overrides.minMonthlyUsd && { minMonthlyUsd: overrides.minMonthlyUsd }),

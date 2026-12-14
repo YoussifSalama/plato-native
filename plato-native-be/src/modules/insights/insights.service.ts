@@ -8,7 +8,20 @@ import {
 } from '@nestjs/common';
 import { AlertCadence, JobRemoteType } from '@prisma/client';
 import { randomBytes } from 'crypto';
-import { companyMark, normalizeCompany } from '../discovery/company';
+import {
+  companyMark,
+  isPlaceholderCompany,
+  jobCompany,
+  normalizeCompany,
+} from '../discovery/company';
+import { companySpellings } from '../discovery/company-spellings';
+import {
+  indexFilter,
+  INDEX_FEEDS,
+  shownJobsWhere,
+} from '../discovery/adapters/local-index.adapter';
+import { resolveCountry } from '../discovery/countries';
+import { titleWhere } from '../discovery/match-text';
 import { CompanyCatalogService } from './company-catalog.service';
 import { ModuleRef } from '@nestjs/core';
 import { CreditsService } from '../credits/credits.service';
@@ -16,7 +29,8 @@ import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobSeekerService } from '../user/job-seeker.service';
 import { AlertMatcherService } from './alert-matcher.service';
-import { CADENCE_DAYS, limitsFor } from './alert-rules';
+import { CADENCE_DAYS, JobLike, limitsFor, matchesAlert } from './alert-rules';
+import { Prisma } from '@prisma/client';
 
 export type NewAlert =
   | {
@@ -38,6 +52,102 @@ export interface SettingsPatch {
   cadence?: AlertCadence;
   email?: boolean;
   in_app?: boolean;
+}
+
+const DAY = 86_400_000;
+// Open job-index rows: the only jobs the Following page counts, suggests and searches (board 4b).
+const INDEX_OPEN = { feed: { $in: INDEX_FEEDS }, expired_at: null };
+const OPEN: Prisma.JobWhereInput = {
+  OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
+};
+// Index rows whose employer is unnamed carry the word "Company": never a company to show or follow.
+const isPlaceholder = (key: string) => !key || key === 'company';
+const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Fields a followed title's rules read (matchesAlert), so its counts are the jobs its alert sends.
+const TITLE_JOB_FIELDS = {
+  id: true,
+  source: true,
+  title: true,
+  company: true,
+  location: true,
+  remote_type: true,
+  posted_at: true,
+  created_at: true,
+  expired_at: true,
+  checked_at: true,
+  feed: true,
+  country_codes: true,
+  cities: true,
+  remote_locations: true,
+  location_requirements: true,
+} as const;
+// How many title hits one count reads. ponytail: a count past this shows as this; Atlas Search if titles get that big.
+const TITLE_SCAN = 10_000;
+
+/**
+ * Open index jobs a followed title (with its place, or remote only) sends: narrowed by its title words in the
+ * database, then the alert's own rule (matchesAlert), so the counts are what its digest would hold. Shared with the
+ * Jobs page's Following tab (job-list), so a title card's count is what that tab lists for it.
+ */
+export async function titleAlertJobs(
+  prisma: PrismaService,
+  a: {
+    title: string | null;
+    location?: string | null;
+    remote_only?: boolean | null;
+  },
+): Promise<JobLike[]> {
+  if (!a.title?.trim()) return [];
+  const jobs = await prisma.job.findMany({
+    where: {
+      AND: [...titleWhere(a.title), { feed: { in: INDEX_FEEDS } }, OPEN],
+    },
+    orderBy: { created_at: 'desc' },
+    take: TITLE_SCAN,
+    select: TITLE_JOB_FIELDS,
+  });
+  const alert = {
+    id: '',
+    kind: 'FIELD' as const,
+    title: a.title,
+    location: a.location ?? null,
+    remote_only: !!a.remote_only,
+    company_key: null,
+    paused: false,
+  };
+  return jobs.filter((j) => matchesAlert(alert, j));
+}
+
+export type CompanyPick = {
+  name: string;
+  key: string;
+  jobs: number;
+  logo: string | null;
+  domain: string | null;
+  example?: string | null;
+  // fit = roles matching the seeker's titles, level and places ("12 roles for you"); hiring = open roles.
+  basis?: 'fit' | 'hiring';
+};
+export type TitlePick = {
+  title: string;
+  location: string | null;
+  remote_only: boolean;
+  open: number;
+};
+
+/** "Product Designer in Cairo", "Product Designer · Cairo", "Product Designer, Remote" → the title and its place. */
+export function parseTitlePlace(text: string): {
+  title: string;
+  location: string | null;
+  remote_only: boolean;
+} {
+  const t = text.trim().replace(/\s+/g, ' ');
+  const m = /^(.+?)\s*(?:·|,|\s+in\s+|\s+-\s+)\s*(.+)$/i.exec(t);
+  const title = (m ? m[1] : t).trim();
+  const place = m ? m[2].trim() : '';
+  if (/^remote$/i.test(place))
+    return { title, location: null, remote_only: true };
+  return { title, location: place || null, remote_only: false };
 }
 
 // A seeker's job alerts: what they follow, how often they hear, and what was sent.
@@ -108,12 +218,39 @@ export class InsightsService {
       ]);
     const sent = new Map(counts.map((c) => [c.alert_id, c._count._all]));
     const week = new Map(weekly.map((c) => [c.alert_id, c._count._all]));
-    const reach = await this.companyReach(
-      id,
-      alerts.flatMap((a) =>
-        a.kind === 'COMPANY' && a.company ? [a.company] : [],
-      ),
+    // "N new jobs" on a followed company: index jobs Plato first saw since the last alert went out (none yet: the
+    // last cadence's days). A followed title: new this week (board 4b).
+    const now = Date.now();
+    const since = new Date(
+      settings.last_digest_at?.getTime() ??
+        now - CADENCE_DAYS[settings.cadence] * DAY,
     );
+    const [reach, titleReach] = await Promise.all([
+      this.companyReach(
+        id,
+        alerts.flatMap((a) =>
+          a.kind === 'COMPANY' && a.company ? [a.company] : [],
+        ),
+        since,
+      ),
+      Promise.all(
+        alerts
+          .filter((a) => a.kind === 'FIELD' && a.title)
+          .map(async (a) => {
+            const jobs = await this.titleJobs(a).catch(() => [] as JobLike[]);
+            const weekAgo = now - 7 * DAY;
+            return [
+              a.id,
+              {
+                new_since: new Date(weekAgo),
+                open: jobs.length,
+                new_count: jobs.filter((j) => j.created_at.getTime() >= weekAgo)
+                  .length,
+              },
+            ] as const;
+          }),
+      ).then((xs) => new Map(xs)),
+    ]);
     const limits = limitsFor(account.plan);
     const next = settings.last_digest_at
       ? new Date(
@@ -138,9 +275,13 @@ export class InsightsService {
         paused: a.paused,
         sent: sent.get(a.id) ?? 0,
         new_week: week.get(a.id) ?? 0,
+        // Where "N new" starts: the Jobs page's Following tab lists exactly these for this follow.
+        ...(a.kind === 'COMPANY' && { new_since: since }),
         ...(a.kind === 'COMPANY' && a.company && reach.get(a.company)),
+        ...(a.kind === 'FIELD' && titleReach.get(a.id)),
         created_at: a.created_at,
       })),
+      newSince: since,
       settings: {
         cadence: settings.cadence,
         email: settings.email,
@@ -287,7 +428,7 @@ export class InsightsService {
       seekerReferenceScore(this.prisma, id),
     ]);
     const byId = new Map(jobs.map((j) => [j.id, j]));
-    const marks = await this.marks(jobs.map((j) => j.company));
+    const marks = await this.marks(jobs.map((j) => jobCompany(j)));
     const scoreOf = new Map(matches.map((m) => [m.job_id, m.match_score]));
     return digests.map((d) => ({
       id: d.id,
@@ -300,9 +441,9 @@ export class InsightsService {
         .map((j) => ({
           id: j.id,
           title: j.title,
-          company: j.company,
-          company_logo: this.markOf(marks, j.company).logo,
-          company_domain: this.markOf(marks, j.company).domain,
+          company: jobCompany(j),
+          company_logo: this.markOf(marks, jobCompany(j)).logo,
+          company_domain: this.markOf(marks, jobCompany(j)).domain,
           location: j.location,
           remote: j.remote_type === JobRemoteType.REMOTE,
           posted_at: j.posted_at,
@@ -340,6 +481,8 @@ export class InsightsService {
               },
               source: { $ne: 'MANUAL' },
               $or: [
+                { org_logo: { $type: 'string' } },
+                { org_domain: { $type: 'string' } },
                 { 'raw.companyLogo': { $type: 'string' } },
                 { 'raw.companyWebsite': { $type: 'string' } },
                 { company_url: { $type: 'string' } },
@@ -348,6 +491,8 @@ export class InsightsService {
             options: {
               projection: {
                 company_url: 1,
+                org_logo: 1,
+                org_domain: 1,
                 'raw.companyLogo': 1,
                 'raw.companyWebsite': 1,
               },
@@ -357,6 +502,8 @@ export class InsightsService {
           })
           .catch(() => [])) ?? []) as unknown as {
           company_url?: string;
+          org_logo?: string;
+          org_domain?: string;
           raw?: unknown;
         }[];
         const found = rows.map((r) => companyMark(r));
@@ -381,14 +528,23 @@ export class InsightsService {
   private markOf = (
     m: Map<string, { logo: string | null; domain: string | null }>,
     name: string | null | undefined,
-  ) => (name && m.get(name.toLowerCase())) || { logo: null, domain: null };
+  ) =>
+    (name && !isPlaceholderCompany(name) && m.get(name.toLowerCase())) || {
+      logo: null,
+      domain: null,
+    };
 
-  private async companyReach(seekerId: string, companies: string[]) {
+  private async companyReach(
+    seekerId: string,
+    companies: string[],
+    since?: Date,
+  ) {
     const out = new Map<
       string,
       {
         open: number;
         for_you: number;
+        new_count: number;
         where: string | null;
         logo: string | null;
         domain: string | null;
@@ -399,29 +555,14 @@ export class InsightsService {
       [...new Set(companies)].map(async (name) => {
         // Every spelling the index holds for this employer ("Blackstone", "BlackStone Inc."), by the
         // same key alerts match on. An exact-name count showed "0 open" (owner, 30 Nov).
-        const key = normalizeCompany(name).key;
-        const spellings = (
-          await this.prisma.job.findMany({
-            where: {
-              company: {
-                startsWith: name.trim().split(/\s+/)[0] ?? name,
-                mode: 'insensitive',
-              },
-            },
-            distinct: ['company'],
-            select: { company: true },
-            take: 200,
-          })
-        )
-          .map((j) => j.company)
-          .filter((c) => normalizeCompany(c).key === key);
-        const company = { in: spellings.length ? spellings : [name] };
+        const company = { in: await companySpellings(this.prisma, [name]) };
         const live = {
           OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
         };
-        const [open, forYou, latest] = await Promise.all([
+        const [open, forYou, latest, fresh] = await Promise.all([
+          // Open roles a search can show (the job index; outside sites only when they are on).
           this.prisma.job.count({
-            where: { company, source: { not: 'MANUAL' }, ...live },
+            where: { company, ...shownJobsWhere(), ...live },
           }),
           this.prisma.jobSeekerJobMatch.count({
             where: {
@@ -432,14 +573,26 @@ export class InsightsService {
           }),
           // Where it hires: the place on its newest open role, for the card's sub-line.
           this.prisma.job.findFirst({
-            where: { company, source: { not: 'MANUAL' }, ...live },
+            where: { company, ...shownJobsWhere(), ...live },
             orderBy: { created_at: 'desc' },
             select: { location: true },
           }),
+          // New since the last alert: open index rows Plato first saw after `since`.
+          since
+            ? this.prisma.job.count({
+                where: {
+                  company,
+                  feed: { in: INDEX_FEEDS },
+                  ...live,
+                  created_at: { gte: since },
+                },
+              })
+            : 0,
         ]);
         out.set(name, {
           open,
           for_you: forYou,
+          new_count: fresh,
           where: latest?.location ?? null,
           ...this.markOf(marks, name),
         });
@@ -449,99 +602,276 @@ export class InsightsService {
   }
 
   /**
-   * "More companies to follow": the companies behind most of this seeker's own matches (built from their titles,
-   * level and places), not followed yet, each with one of the matching roles as the reason.
+   * The seeker's job wishes as an index query: onboarding's titles, level and places (preferences), else the
+   * titles and places of their latest searches. Null when there are no titles at all.
    */
-  async suggested(userId: string) {
-    const id = await this.seekerId(userId);
-    const [matches, follows] = await Promise.all([
-      this.prisma.jobSeekerJobMatch.findMany({
-        where: {
-          job_seeker_id: id,
-          hidden: false,
-          job: {
-            is: {
-              source: { not: 'MANUAL' },
-              OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
-            },
+  private async wishes(jobSeekerId: string) {
+    const [prefs, runs, seeker] = await Promise.all([
+      this.prisma.jobSeekerPreference
+        ?.findUnique?.({ where: { job_seeker_id: jobSeekerId } })
+        .catch(() => null),
+      this.prisma.discoveryRun
+        ?.findMany?.({
+          where: { job_seeker_id: jobSeekerId },
+          orderBy: { started_at: 'desc' },
+          select: { query: true },
+          take: 5,
+        })
+        .catch(() => [] as { query: Prisma.JsonValue }[]),
+      this.prisma.jobSeeker
+        ?.findUnique?.({
+          where: { id: jobSeekerId },
+          select: { location: true },
+        })
+        .catch(() => null),
+    ]);
+    const strs = (v: unknown) =>
+      Array.isArray(v)
+        ? v.filter((x): x is string => typeof x === 'string' && !!x.trim())
+        : [];
+    const fromRuns = (k: string) => [
+      ...new Set(
+        (runs ?? []).flatMap((r) =>
+          strs((r.query as Record<string, unknown>)?.[k]),
+        ),
+      ),
+    ];
+    const titles = prefs?.roles?.length ? prefs.roles : fromRuns('titles');
+    if (!titles.length) return null;
+    const locations = prefs?.preferred_locations?.length
+      ? prefs.preferred_locations
+      : fromRuns('locations');
+    const home = seeker?.location as { city?: string; country?: string } | null;
+    const remoteTypes = (prefs?.work_setup ?? []).filter(
+      (w): w is 'onsite' | 'hybrid' | 'remote' | 'any' =>
+        ['onsite', 'hybrid', 'remote', 'any'].includes(w),
+    );
+    return {
+      titles: titles.slice(0, 8),
+      locations: locations.slice(0, 6),
+      remoteTypes,
+      willingToRelocate: !!prefs?.willing_to_relocate,
+      seniorityLevels: prefs?.seniority_levels ?? [],
+      homeCountry: home
+        ? resolveCountry([home.city, home.country].filter(Boolean).join(', '))
+        : null,
+    };
+  }
+
+  /**
+   * Companies among open job-index rows matching a raw filter, most open roles first, one per employer (every
+   * spelling of a name counts under its key). Logo and website come with the count.
+   */
+  private async companyCounts(
+    match: Record<string, unknown>,
+    exclude: Set<string>,
+    limit: number,
+  ): Promise<CompanyPick[]> {
+    const rows = (await this.prisma.job.aggregateRaw({
+      pipeline: [
+        { $match: match },
+        {
+          $group: {
+            _id: '$company',
+            n: { $sum: 1 },
+            logo: { $max: '$org_logo' },
+            domain: { $max: '$org_domain' },
           },
         },
-        select: { job: { select: { company: true, title: true } } },
-        orderBy: { discovered_at: 'desc' },
-        take: 1000,
-      }),
-      this.prisma.jobAlert.findMany({
-        where: { job_seeker_id: id, kind: 'COMPANY' },
-        select: { company_key: true },
-      }),
-    ]);
-    const followed = new Set(follows.map((f) => f.company_key));
+        { $sort: { n: -1, _id: 1 } },
+        { $limit: limit * 2 + 40 },
+      ] as Prisma.InputJsonValue[],
+    })) as unknown as {
+      _id: string | null;
+      n: number;
+      logo?: string | null;
+      domain?: string | null;
+    }[];
+    const by = new Map<string, CompanyPick>();
+    for (const r of rows) {
+      const c = normalizeCompany(r._id);
+      if (isPlaceholder(c.key) || exclude.has(c.key)) continue;
+      const hit = by.get(c.key);
+      if (hit) {
+        hit.jobs += r.n;
+        hit.logo ??= r.logo || null;
+        hit.domain ??= r.domain || null;
+      } else
+        by.set(c.key, {
+          ...c,
+          jobs: r.n,
+          logo: r.logo || null,
+          domain: r.domain || null,
+        });
+    }
+    return [...by.values()]
+      .sort((a, b) => b.jobs - a.jobs || a.name.localeCompare(b.name))
+      .slice(0, limit);
+  }
+
+  private async followedKeys(jobSeekerId: string) {
+    const follows = await this.prisma.jobAlert.findMany({
+      where: { job_seeker_id: jobSeekerId, kind: 'COMPANY' },
+      select: { company_key: true },
+    });
+    return new Set(
+      follows.map((f) => f.company_key).filter((k): k is string => !!k),
+    );
+  }
+
+  /**
+   * "Suggested for you" (board 4b): employers with the most open index roles that fit the seeker's titles, level and
+   * places, not followed yet. No titles yet: the companies behind their own matches, else the ones hiring most.
+   */
+  async suggested(userId: string, skip = 0, take = 12): Promise<CompanyPick[]> {
+    const id = await this.seekerId(userId);
+    const followed = await this.followedKeys(id);
+    const end = skip + take;
+    const wish = await this.wishes(id);
+    if (wish) {
+      const fit = await this.companyCounts(indexFilter(wish), followed, end);
+      if (fit.length)
+        return fit
+          .slice(skip, end)
+          .map((c) => ({ ...c, basis: 'fit' as const }));
+    }
+    const matches = await this.prisma.jobSeekerJobMatch.findMany({
+      where: {
+        job_seeker_id: id,
+        hidden: false,
+        job: { is: { feed: { in: INDEX_FEEDS }, ...OPEN } },
+      },
+      select: { job: { select: { company: true, title: true } } },
+      orderBy: { discovered_at: 'desc' },
+      take: 1000,
+    });
     const by = new Map<
       string,
       { name: string; key: string; jobs: number; titles: Map<string, number> }
     >();
     for (const { job } of matches) {
       const c = normalizeCompany(job.company);
-      if (!c.key || followed.has(c.key)) continue;
+      if (isPlaceholder(c.key) || followed.has(c.key)) continue;
       const hit = by.get(c.key) ?? { ...c, jobs: 0, titles: new Map() };
       hit.jobs++;
       hit.titles.set(job.title, (hit.titles.get(job.title) ?? 0) + 1);
       by.set(c.key, hit);
     }
-    // A new seeker has no matches yet: suggest the companies hiring most on Plato now (owner, 30 Nov).
+    // A new seeker with nothing to go on: the companies hiring most on Plato now (owner, 30 Nov).
     if (!by.size)
-      return (await this.companies(''))
-        .filter((c) => !followed.has(c.key))
-        .slice(0, 5)
-        .map((c) => ({ ...c, example: null }));
-    const top = [...by.values()].sort((a, b) => b.jobs - a.jobs).slice(0, 5);
+      return (await this.companyCounts(INDEX_OPEN, followed, end))
+        .slice(skip, end)
+        .map((c) => ({ ...c, example: null, basis: 'hiring' as const }));
+    const top = [...by.values()]
+      .sort((a, b) => b.jobs - a.jobs)
+      .slice(skip, end);
     const marks = await this.marks(top.map((c) => c.name));
     return top.map(({ titles, ...c }) => ({
       ...c,
       ...this.markOf(marks, c.name),
       example: [...titles].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null,
+      basis: 'fit' as const,
     }));
   }
 
-  /** Companies in the index for the follow box: matching what was typed, or (nothing typed) the ones hiring most now. */
-  async companies(q: string) {
-    const term = q.trim();
-    const rows = await this.prisma.job.findMany({
-      where: {
-        ...(term && { company: { contains: term, mode: 'insensitive' } }),
-        // Mongo: a job never checked has no expired_at at all, and `null` alone misses it.
-        OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
-        // A pasted link's "company" is just its host name: never shown to others.
-        source: { not: 'MANUAL' },
-      },
-      select: { company: true },
-      orderBy: { created_at: 'desc' },
-      take: term ? 400 : 2000,
+  /**
+   * The follow box (board 4b): any employer in the job index whose name holds what was typed, most open roles
+   * first; nothing typed = the ones hiring most now. Counted over the whole index, never a sample.
+   */
+  async companies(q: string, skip = 0, take = 12): Promise<CompanyPick[]> {
+    const term = q.trim().slice(0, 80);
+    const match = term
+      ? { ...INDEX_OPEN, company: { $regex: escapeRx(term), $options: 'i' } }
+      : INDEX_OPEN;
+    const end = skip + take;
+    return (await this.companyCounts(match, new Set(), end))
+      .slice(skip, end)
+      .map((c) => ({ ...c, basis: 'hiring' as const }));
+  }
+
+  private titleJobs(a: {
+    title: string | null;
+    location?: string | null;
+    remote_only?: boolean | null;
+  }): Promise<JobLike[]> {
+    return titleAlertJobs(this.prisma, a);
+  }
+
+  /**
+   * Job titles to follow (board 4b, second section). Typed ("Product Designer in Cairo"): that title and place,
+   * then the most common open titles holding those words there. Nothing typed: the seeker's own titles at their
+   * places (onboarding, else their searches), not followed yet. Each with its open jobs.
+   */
+  async titles(
+    userId: string,
+    q: string,
+  ): Promise<{ typed: TitlePick | null; items: TitlePick[] }> {
+    const id = await this.seekerId(userId);
+    const follows = await this.prisma.jobAlert.findMany({
+      where: { job_seeker_id: id, kind: 'FIELD' },
+      select: { title: true, location: true, remote_only: true },
     });
-    const seen = new Map<string, { name: string; key: string; jobs: number }>();
-    for (const r of rows) {
-      const c = normalizeCompany(r.company);
-      if (!c.key) continue;
-      const hit = seen.get(c.key);
-      if (hit) hit.jobs++;
-      else seen.set(c.key, { ...c, jobs: 1 });
+    const keyOf = (t: {
+      title: string | null;
+      location: string | null;
+      remote_only?: boolean | null;
+    }) =>
+      `${(t.title ?? '').trim().toLowerCase()}|${t.remote_only ? 'remote' : (t.location ?? '').trim().toLowerCase()}`;
+    const followed = new Set(follows.map(keyOf));
+    const term = q.trim().slice(0, 120);
+    if (term) {
+      const want = parseTitlePlace(term);
+      if (want.title.length < 2) return { typed: null, items: [] };
+      const jobs = await this.titleJobs(want);
+      const groups = new Map<string, { title: string; n: number }>();
+      for (const j of jobs) {
+        const t = j.title.replace(/\s+/g, ' ').trim();
+        const k = t.toLowerCase();
+        const g = groups.get(k) ?? { title: t, n: 0 };
+        g.n++;
+        groups.set(k, g);
+      }
+      const typed = { ...want, open: jobs.length };
+      const items = [...groups.values()]
+        .sort((a, b) => b.n - a.n || a.title.localeCompare(b.title))
+        .map((g) => ({
+          title: g.title,
+          location: want.location,
+          remote_only: want.remote_only,
+          open: g.n,
+        }))
+        .filter(
+          (t) =>
+            t.title.toLowerCase() !== want.title.toLowerCase() &&
+            !followed.has(keyOf(t)),
+        )
+        .slice(0, 11);
+      return { typed: followed.has(keyOf(want)) ? null : typed, items };
     }
-    const fromIndex = [...seen.values()].sort((a, b) => b.jobs - a.jobs);
-    // The catalogue first: companies Plato tracks even when no search has found them yet (Amazon, PwC...).
-    const listed = (await this.catalog?.search(term, 8).catch(() => [])) ?? [];
-    const top = [
-      ...listed.map((c) => ({
-        name: c.name,
-        key: c.key,
-        jobs: seen.get(c.key)?.jobs ?? 0,
+    const wish = await this.wishes(id);
+    if (!wish) return { typed: null, items: [] };
+    const remoteOnly =
+      wish.remoteTypes.length > 0 &&
+      wish.remoteTypes.every((r) => r === 'remote');
+    const places: { location: string | null; remote_only: boolean }[] =
+      remoteOnly
+        ? [{ location: null, remote_only: true }]
+        : wish.locations.length
+          ? wish.locations
+              .slice(0, 2)
+              .map((l) => ({ location: l, remote_only: false }))
+          : [{ location: null, remote_only: false }];
+    const combos = wish.titles
+      .flatMap((title) => places.map((p) => ({ title, ...p })))
+      .filter((c) => !followed.has(keyOf(c)))
+      .slice(0, 12);
+    const items = await Promise.all(
+      combos.map(async (c) => ({
+        ...c,
+        open: (await this.titleJobs(c).catch(() => [])).length,
       })),
-      ...fromIndex.filter((c) => !listed.some((l) => l.key === c.key)),
-    ]
-      // Nothing typed: the ones hiring most now first; catalogue names with no roles yet only fill the rest.
-      .sort((a, b) => (term ? 0 : b.jobs - a.jobs))
-      .slice(0, 8);
-    const marks = await this.marks(top.map((c) => c.name));
-    return top.map((c) => ({ ...c, ...this.markOf(marks, c.name) }));
+    );
+    return { typed: null, items };
   }
 
   /** The link in every email. No login: the token is the proof. */

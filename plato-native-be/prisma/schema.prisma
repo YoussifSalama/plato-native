@@ -121,6 +121,8 @@ enum AuthTokenKind {
     VERIFY_EMAIL
     // A new address for the account: the swap happens when the link sent to it is opened.
     CHANGE_EMAIL
+    // Profile → Settings → Delete account: the account goes when the link sent to its email is opened.
+    DELETE_ACCOUNT
 }
 
 // One-time links sent by email. Only a hash of the secret is stored, so a
@@ -437,6 +439,84 @@ model GuestSearch {
   @@map("guest_searches")
 }
 
+// ========== ingest.prisma ==========
+
+enum IngestRunKind {
+    BACKFILL
+    NIGHTLY
+    EXPIRED
+    MODIFIED
+}
+
+enum IngestRunStatus {
+    RUNNING
+    DONE
+    FAILED
+    // Stopped by a quota cap before the pull was finished.
+    CAPPED
+}
+
+// One run of one pull from Fantastic Jobs (src/modules/ingest). A backfill that
+// stopped is resumed from `cursor`.
+model IngestRun {
+  id     String          @id @default(auto()) @map("_id") @db.ObjectId
+  kind   IngestRunKind
+  // Which pull from the scope list (its key), and its feed: 'ATS' | 'JB'.
+  pull   String
+  feed   String
+  status IngestRunStatus @default(RUNNING)
+  // 1h | 24h | 7d | 6m, as sent to the API.
+  time_frame String?
+  // Id of the last job read; the next request starts after it.
+  cursor     String?
+
+  // The slice of date_created this run reads: from <= date_created < to (UTC).
+  // A run that stopped is resumed on the same slice, so nothing is read twice.
+  window_from DateTime?
+  window_to   DateTime?
+
+  requests Int @default(0)
+  // Rows Fantastic returned (= credits billed on BACKFILL and NIGHTLY; EXPIRED and MODIFIED are free).
+  fetched  Int @default(0)
+  created  Int @default(0)
+  updated  Int @default(0)
+  // Rows the mapper rejected or that failed to save.
+  skipped  Int @default(0)
+  expired  Int @default(0)
+  error    String?
+
+  started_at  DateTime  @default(now())
+  finished_at DateTime?
+
+  @@index([started_at])
+  @@index([pull, kind])
+  @@map("ingest_runs")
+}
+
+// A lease, so two servers never ingest at once: whoever holds the row works,
+// and a row past expires_at can be taken over.
+model IngestLock {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  key        String   @unique
+  holder     String
+  expires_at DateTime
+
+  @@map("ingest_locks")
+}
+
+// Small state the engine keeps between runs. key '<pull>:<feed>' holds that pull's
+// watermark (the next nightly reads date_created >= watermark); key 'usage' holds
+// the quota headers of the last Fantastic response.
+model IngestState {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  key        String    @unique
+  watermark  DateTime?
+  usage      Json?
+  updated_at DateTime  @updatedAt
+
+  @@map("ingest_states")
+}
+
 // ========== insights.prisma ==========
 
 // Job alerts ("insights"): a seeker asks to hear about new jobs in a field or
@@ -538,6 +618,8 @@ model InsightsCursor {
   id  String   @id @default(auto()) @map("_id") @db.ObjectId
   key String   @unique
   at  DateTime
+  // The last row done at `at` (the alert matcher walks jobs by created_at, then id: many share one timestamp).
+  last_id String?
 
   @@map("insights_cursors")
 }
@@ -676,7 +758,52 @@ model Job {
   salary_currency String?
 
   posted_at DateTime?
+  // For Fantastic rows: their job object without the description fields.
   raw       Json?
+
+  // --- Filled by the ingest engine (src/modules/ingest). Null / empty on every other row. ---
+  // 'ATS' (employers' own hiring systems) or 'JB' (LinkedIn). Search reads only rows that have it.
+  feed             String?
+  // Fantastic's source name: greenhouse, workable, linkedin...
+  ats_source       String?
+  // The posting as HTML, for display. `description` stays plain text (search, embeddings).
+  description_html String?
+
+  // ISO-2, upper case; one per place the job is in. `location` holds the first place as text.
+  country_codes         String[]
+  cities                String[]
+  // Fantastic's value as is: On-site | Hybrid | Remote OK | Remote Solely. `remote_type` is the same, mapped.
+  work_arrangement      String?
+  // Where a remote job hires from ("United States", "Cairo, Cairo, Egypt"). Empty = not stated.
+  remote_locations      String[]
+  // The posting's own "must live in" places, when it gave any.
+  location_requirements String[]
+
+  // 0-2 | 2-5 | 5-10 | 10+ (years)
+  experience_level String?
+  // FULL_TIME | PART_TIME | CONTRACTOR | TEMPORARY | INTERN | VOLUNTEER | PER_DIEM | OTHER
+  employment_types String[]
+  visa_sponsorship Boolean?
+  job_language     String?
+  taxonomies       String[]
+  key_skills       String[]
+  education        String[]
+  // HOUR | DAY | WEEK | MONTH | YEAR, for salary_min / salary_max
+  salary_unit      String?
+  // LinkedIn's own level text ("Mid-Senior level"), in the posting's language.
+  seniority        String?
+
+  // The employer, from its LinkedIn page.
+  org_slug      String?
+  org_industry  String?
+  org_size      String?
+  org_headcount Int?
+  org_logo      String?
+  org_domain    String?
+
+  // When the job entered Fantastic's feed, and when they last saw it change.
+  source_created_at  DateTime?
+  source_modified_at DateTime?
 
   // Set at ingest: what kind of job this is, and a key that is the same for
   // the same posting arriving from different boards (company + title + place).
@@ -698,6 +825,12 @@ model Job {
   @@index([checked_at])
   // Job alerts walk new jobs in the order they entered the index.
   @@index([created_at])
+  // Search on the ingested index: open jobs of a feed, newest first.
+  @@index([feed, expired_at, posted_at])
+  @@index([country_codes, remote_type])
+  @@index([work_arrangement])
+  @@index([experience_level])
+  @@index([posted_at])
   @@map("jobs")
 }
 
@@ -1013,25 +1146,15 @@ model Plan {
   @@map("plans")
 }
 
-// A job platform the search can call (admin Platforms page). Filled at first boot from the code
-// price table and DISABLED_BOARDS; after that this table is the only switch and price source.
+// A job platform the search can call (admin Platforms page). Filled at first boot from
+// DISABLED_BOARDS; after that this table is the only switch.
 model SearchPlatform {
   id               String    @id @default(auto()) @map("_id") @db.ObjectId
-  // JobSource name: "LINKEDIN", "BAYT", "CAREER_SITE", "GREENHOUSE"...
+  // JobSource name: "GREENHOUSE", "LEVER", "REMOTIVE"...
   key              String    @unique
   enabled          Boolean   @default(true)
-  // ISO countries it is off in while on elsewhere (GOOGLE_JOBS off in EG)
+  // ISO countries it is off in while on elsewhere (LEVER off in EG)
   off_countries    String[]
-  // What seekers pay for an Apify platform's run (USD). Null for free platforms.
-  per_run          Float?
-  per_result       Float?
-  // Apify's list price for our plan tier, read once a day; never applied by itself.
-  apify_per_run    Float?
-  apify_per_result Float?
-  apify_events     Json?
-  apify_checked_at DateTime?
-  // The list price when "Our price" was last approved: a change since then is flagged.
-  approved_apify   Json?
   reason           String?
   updated_by       String?
   // the last 20 changes: who, when, before, after
@@ -1301,7 +1424,7 @@ model SkillCredential {
 
 // ========== usage.prisma ==========
 
-// One row per LLM run or Apify actor run. Basis for plan pricing/quotas.
+// One row per LLM run (or other metered call). Basis for plan pricing/quotas.
 // user_id is the auth User id (null for background work with no request).
 model UsageEvent {
   id            String   @id @default(auto()) @map("_id") @db.ObjectId
@@ -1310,8 +1433,7 @@ model UsageEvent {
   model         String?
   input_tokens  Int      @default(0)
   output_tokens Int      @default(0)
-  apify_usd     Float    @default(0)
-  // Estimated dollars for this event (tokens x price table, or Apify's own figure).
+  // Estimated dollars for this event (tokens x price table).
   cost_usd      Float?
   // Extra detail, e.g. a voice call's audio/text token split and seconds.
   meta          Json?
@@ -1344,15 +1466,14 @@ model PageActivity {
   @@map("page_activity")
 }
 
-// usage_events summed per finished calendar day (ADMIN_TZ), seeker, model, Apify-or-not and feature,
+// usage_events summed per finished calendar day (ADMIN_TZ), seeker, model and feature,
 // so the admin panel never re-reads every event for past days (usage-rollup.ts writes it with
-// $merge; usage-stats.ts reads it). _id = "day|user|model|apify|feature". Days are only ever added.
+// $merge; usage-stats.ts reads it). _id = "day|user|model|feature". Days are only ever added.
 model UsageDaily {
   id       String  @id @map("_id")
   day      String
   user_id  String? @db.ObjectId
   model    String?
-  apify    Boolean
   feature  String
   cost     Float
   events   Int
@@ -1401,6 +1522,12 @@ model JobSeeker {
 
   bio          String?
   avatar_url   String?
+  // Profile → About you (design board 4c): the line under the name, and the email employers see
+  // (null: the sign-in email). WhatsApp is an apply fact (apply_facts.whatsapp).
+  headline      String?
+  contact_email String?
+  // Form answers the seeker said they don't have ("I don't have one"): counted as answered, left empty on forms.
+  skipped_questions String[] @default([])
   location     Json?
   website      String?
   birth_date   DateTime?
@@ -1496,6 +1623,8 @@ model JobSeekerDocument {
   // The CV as JSON for the extension's apply brain (src/modules/extension/v3/cv-facts.ts): { v, json }, made once per upload
   apply_json       Json?
   processing_error String?
+  // PDF pages, read with the text ("Read · 2 pages" on onboarding); null for Word and images.
+  page_count       Int?
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
@@ -1618,6 +1747,16 @@ model JobSeekerPreference {
   avoid_words          String[] @default([])
   source               String   @default("AI_SUGGESTED")
 
+  // Onboarding "Your Plato profile" (design board 1b). Level is multi there; `seniority` keeps the first pick.
+  seniority_levels          String[] @default([])
+  // "New job by": within_2_weeks | within_month | in_1_3_months | exploring
+  start_timeline            String?
+  // "Expected salary" as typed ("4,500 USD a month"); salary_max/currency/period are parsed from it.
+  salary_text               String?
+  // startup | mid_size | large | any
+  company_size              String?
+  // english | arabic | either
+  work_language             String?
   seniority                 String?
   years_experience          String?
   availability              String?

@@ -84,7 +84,10 @@ export async function buildJobSeekerSnapshot(
       ...(jobSeeker?.experiences.flatMap((e) => e.technologies) ?? []),
     ],
     yearsExperience: preferences.years_experience,
-    seniority: preferences.seniority,
+    // Onboarding picks one or more levels; older rows have only the single `seniority`.
+    seniority: preferences.seniority_levels?.length
+      ? preferences.seniority_levels.join(', ')
+      : preferences.seniority,
     experiences: (jobSeeker?.experiences ?? []).map((e) => ({
       title: e.title,
       technologies: e.technologies,

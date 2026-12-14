@@ -23,3 +23,11 @@ export function platformOff(source: string, country?: string) {
   const off = platformsOff();
   return off.has(source) || (!!country && off.has(`${source}:${country}`));
 }
+
+/**
+ * Does a search call outside sites (the free public ATS boards and open feeds)? Off unless
+ * SEARCH_OUTSIDE_SOURCES=on (owner, 2026-12-14: search and filtering run on our own job index only).
+ * When on, the per-platform switches above still decide which of them run.
+ */
+export const outsideSourcesOn = () =>
+  (process.env.SEARCH_OUTSIDE_SOURCES ?? '').trim().toLowerCase() === 'on';

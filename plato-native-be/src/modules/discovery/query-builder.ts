@@ -1,7 +1,7 @@
 import { onboardingOptions } from '../../common/onboarding-options';
 import { DiscoveryQuery } from './adapters/types';
 import { JobSeekerSnapshot } from './job-seeker-snapshot';
-import { countriesOf } from './countries';
+import { countriesOf, isCountryCode, resolveCountry } from './countries';
 
 const LOCATION_LABELS = new Map(
   onboardingOptions.locations.map((o) => [o.value, o.label]),
@@ -51,6 +51,24 @@ export function buildDiscoveryQuery(
     yearsExperience: snapshot.yearsExperience,
     willingToRelocate: snapshot.willingToRelocate,
     visaSponsorshipRequired: snapshot.visaSponsorshipRequired,
+    // "entry, mid" (the snapshot joins the saved levels) → ['entry', 'mid'].
+    seniorityLevels: (snapshot.seniority ?? '')
+      .split(',')
+      .map((l) => l.trim().toLowerCase())
+      .filter(Boolean),
+    homeCountry: snapshot.residenceCountry,
+    // Saved as codes or names ("EG", "Egypt").
+    authorizedCountries: [
+      ...new Set(
+        (snapshot.workAuthorization ?? [])
+          .map((w) =>
+            w.trim().length === 2 && isCountryCode(w.trim())
+              ? w.trim().toUpperCase()
+              : resolveCountry(w),
+          )
+          .filter((c): c is string => !!c),
+      ),
+    ],
     ...(snapshot.avoidCompanies?.length && {
       excludeCompanies: snapshot.avoidCompanies,
     }),

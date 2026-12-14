@@ -89,7 +89,7 @@ export function codeOf(e: unknown): string | undefined {
 const SIGN_IN = /^\/(admin\/)?auth\/(login|signup|super-reset|totp\/|reset-password|verify-email)/;
 const TIMEOUT = /timeout|timed out|ETIMEDOUT|AbortError|aborted/i;
 const UPSTREAM =
-  /openai|anthropic|apify|claude|gpt-|upstream|bad gateway|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|overloaded/i;
+  /openai|anthropic|claude|gpt-|upstream|bad gateway|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|overloaded/i;
 
 /** One short sentence on why it happened, from known causes; else the message. */
 export function explain(

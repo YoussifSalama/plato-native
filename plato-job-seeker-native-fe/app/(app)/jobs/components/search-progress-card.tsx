@@ -10,7 +10,7 @@ import { getDiscoveryStats, getRun, runEventsUrl, type DiscoveryRun, type RunPro
 // read is not shown any more; the flow diagram (journey/) stays in the code, hidden.
 
 const STAGES: { key: RunStage; label: string; detail: string }[] = [
-  { key: "crawling", label: "Searching every job site", detail: "Postings found so far" },
+  { key: "crawling", label: "Searching the job index", detail: "Postings found so far" },
   { key: "merging", label: "Removing duplicates", detail: "Unique postings" },
   { key: "filtering", label: "Keeping what fits your search", detail: "Postings that fit" },
   { key: "ranking", label: "Ranking for your profile", detail: "Your best matches" },

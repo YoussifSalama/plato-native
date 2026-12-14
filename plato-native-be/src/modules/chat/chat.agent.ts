@@ -37,7 +37,7 @@ Why do you need my CV?
 
 <assistant_response>
 We use it to build your profile — your skills, experience, and titles —
-so Plato can search job boards and match you to relevant openings. You
+so Plato can search its job index and match you to relevant openings. You
 can review and edit everything it extracts before it's used.
 </assistant_response>
 

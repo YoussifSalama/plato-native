@@ -34,13 +34,21 @@ export interface DiscoveryQuery {
   yearsExperience: string | null;
   willingToRelocate: boolean;
   visaSponsorshipRequired: boolean;
-  // How many more jobs the run still wants after the local index was
-  // consulted; adapters scale their limits down to this.
-  budget?: number;
+  // Saved levels (onboarding seniority_levels: entry, mid, senior, lead, director_plus). New search's `level`
+  // wins over them; a New search (exact) drops them.
+  seniorityLevels?: string[];
+  // Where the seeker lives (ISO code, from the profile) and the countries they may work in besides it:
+  // a visa is needed only for on-site jobs outside these.
+  homeCountry?: string | null;
+  authorizedCountries?: string[];
 }
 
 // What every adapter produces, before it's persisted as a Job row.
 export interface NormalizedJob {
+  // Set on jobs read from the job index: the stored row, linked as it is (a search never re-writes it).
+  job_id?: string;
+  // The index feed ('ATS' | 'JB'): place, work setup and employment were already matched on its fields.
+  feed?: string | null;
   source: JobSource;
   external_id: string;
   title: string;

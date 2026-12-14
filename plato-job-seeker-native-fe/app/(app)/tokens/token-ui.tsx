@@ -32,8 +32,7 @@ export function describeMove(m: TokenMove): { title: string; icon: LucideIcon; t
   if (m.kind === "topup") return { title: "Top-up added", icon: Plus, tone: GAIN }
   if (m.kind === "adjust") return m.amount >= 0 ? { title: "A gift from the Plato team", icon: Gift, tone: GAIN } : { title: "Adjustment by Plato", icon: MinusCircle, tone: SPEND }
   const c = categoryOf(m.category)
-  // A search's board runs arrive as one line: say how many it was.
-  return { title: m.count > 1 && m.feature === "discovery.apify" ? `${m.label} (${m.count} board runs)` : m.label, icon: c.icon, tone: SPEND }
+  return { title: m.label, icon: c.icon, tone: SPEND }
 }
 
 // Counts up to a number on arrival (a motion value, so no re-render per frame); instant for reduced motion.

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
+import { jobCompany } from '../discovery/company';
 import {
   BadRequestException,
   ConflictException,
@@ -128,6 +129,10 @@ export class ExtensionBatchService {
         url: true,
         title: true,
         company: true,
+        org_domain: true,
+        company_url: true,
+        feed: true,
+        expired_at: true,
       },
     });
     const apps = await this.prisma.jobApplication.findMany({
@@ -178,6 +183,8 @@ export class ExtensionBatchService {
       const app = apps.find((a) => a.job_id === id);
       const source = job && extensionProvider(job);
       if (!job) rejected.push({ job_id: id, reason: 'unknown_job' });
+      // Closed since it was listed (the ingest's expired list, or an earlier look).
+      else if (job.expired_at) rejected.push({ job_id: id, reason: 'closed' });
       else if (sentCopy.has(id) && !reapply)
         rejected.push({ job_id: id, reason: 'applied' });
       else if (!source) rejected.push({ job_id: id, reason: 'no_provider' });
@@ -212,10 +219,12 @@ export class ExtensionBatchService {
     });
     // A posting taken down ("Sorry, we couldn't find anything here") never reaches the queue: look once, close it in
     // the index so no search shows it again, and tell the caller (owner, 30 Nov). Only pages that answer honestly.
+    // Never a job-index row: the ingest closes those from the feed's expired list (checked above).
     const closed = await Promise.all(
       accepted.map(async (a) => {
         if (!PROBE_PROVIDERS.has(a.provider)) return false;
         const job = jobs.find((j) => j.id === a.job_id)!;
+        if (job.feed) return false;
         if (!(await probeListing(job.apply_url || job.url))) return false;
         await this.prisma.job.update({
           where: { id: a.job_id },
@@ -275,7 +284,10 @@ export class ExtensionBatchService {
       batch_id: batch.id,
       items: items.map((i) => {
         const j = jobs.find((x) => x.id === i.job_id);
-        return { ...dto(i), job: j && { title: j.title, company: j.company } };
+        return {
+          ...dto(i),
+          job: j && { title: j.title, company: jobCompany(j) },
+        };
       }),
       rejected,
     };
@@ -297,6 +309,8 @@ export class ExtensionBatchService {
         id: true,
         title: true,
         company: true,
+        org_domain: true,
+        company_url: true,
         url: true,
         apply_url: true,
       },
@@ -325,7 +339,7 @@ export class ExtensionBatchService {
         job: j
           ? {
               title: j.title,
-              company: j.company,
+              company: jobCompany(j),
               url: j.url,
               apply_url: j.apply_url,
             }

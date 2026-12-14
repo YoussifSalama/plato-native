@@ -4,10 +4,6 @@ import { AuthModule } from '../auth/auth.module';
 import { ApplyModule } from '../apply/apply.module';
 import { DiscoveryController } from './discovery.controller';
 import { DiscoveryService } from './discovery.service';
-import { ApifyService } from './apify.service';
-import { AtsAggregatorAdapter } from './adapters/ats-aggregator.adapter';
-import { LinkedInAdapter } from './adapters/linkedin.adapter';
-import { BoardsAdapter } from './adapters/boards.adapter';
 import { OpenFeedsAdapter } from './adapters/open-feeds.adapter';
 import { JobFreshnessService } from './job-freshness.service';
 import { MatchingService } from './matching.service';
@@ -31,10 +27,6 @@ import { SearchCvService } from './search-cv.service';
   controllers: [DiscoveryController],
   providers: [
     DiscoveryService,
-    ApifyService,
-    AtsAggregatorAdapter,
-    LinkedInAdapter,
-    BoardsAdapter,
     OpenFeedsAdapter,
     JobFreshnessService,
     MatchingService,
@@ -48,7 +40,7 @@ import { SearchCvService } from './search-cv.service';
     OpenFeedsAdapter,
     PublicBoardsAdapter,
     MatchingService,
-    LinkedInAdapter,
+    LocalIndexAdapter,
   ],
 })
 export class DiscoveryModule {}

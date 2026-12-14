@@ -7,7 +7,7 @@ import { Check, Copy, Loader2, Lock, MoreVertical, MousePointer2, Pin, Puzzle, S
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { FormSelect } from "@/app/onboarding/steps/preferences"
+import { FormSelect } from "@/components/form-select"
 import { InfoTip } from "@/components/info-tip"
 import { getExtensionProgress, getExtensionSettings, saveResumeMode, startPairing, type PairingCode, type ResumeMode } from "@/lib/extension/api"
 import { cn } from "cn"
@@ -27,7 +27,8 @@ type Mode = "now" | "mark"
 
 const STEPS = ["Open extension", "Enter code", "Start applying"]
 
-export function ExtensionApplyModal({ open, count, req, onClose }: { open: boolean; count: number; req: Req; onClose: () => void }) {
+// `start`: the seeker already chose on the Jobs page (board 2c), so go straight to linking the browser and starting.
+export function ExtensionApplyModal({ open, count, req, onClose, start }: { open: boolean; count: number; req: Req; onClose: () => void; start?: Mode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = ref.current
@@ -37,18 +38,18 @@ export function ExtensionApplyModal({ open, count, req, onClose }: { open: boole
   }, [open])
   return (
     <dialog ref={ref} onCancel={(e) => (e.preventDefault(), onClose())} onClick={(e) => e.target === ref.current && onClose()} className="m-auto w-[min(860px,calc(100vw-2rem))] rounded-2xl border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40">
-      {open && <Content count={count} req={req} onClose={onClose} />}
+      {open && <Content count={count} req={req} onClose={onClose} start={start} />}
     </dialog>
   )
 }
 
 // Mounted only while open, so every opening starts from fresh state.
-function Content({ count, req, onClose }: { count: number; req: Req; onClose: () => void }) {
-  const [mode, setMode] = useState<Mode | null>(null)
+function Content({ count, req, onClose, start }: { count: number; req: Req; onClose: () => void; start?: Mode }) {
+  const [mode, setMode] = useState<Mode | null>(start ?? null)
   const [resume, setResume] = useState<ResumeMode | null>(null)
   const [prefsDone, setPrefsDone] = useState(prefsSeen)
   const prefsFinished = useCallback(() => (markPrefsSeen(), setPrefsDone(true)), [])
-  if (!prefsDone) return <ApplyPrefs onDone={prefsFinished} onClose={onClose} />
+  if (!prefsDone && !start) return <ApplyPrefs onDone={prefsFinished} onClose={onClose} />
   // Resumes chosen per job already (Tailor & apply review): no question here.
   if (!mode) return <Choose count={count} reapply={req.reapply ?? 0} askResume={!req.resumes} onPick={(m, r) => (setResume(r), setMode(m))} onClose={onClose} />
   return <Connect count={count} req={resume ? { ...req, resume } : req} mode={mode} onClose={onClose} />

@@ -3,16 +3,21 @@ import { cityOf, resolveCountry } from '../discovery/countries';
 import { titleHas } from '../discovery/match-text';
 import { normalizeCompany } from '../discovery/company';
 import { CHECKABLE } from '../discovery/job-freshness.service';
+import {
+  INDEX_FEEDS,
+  roleWordPattern,
+} from '../discovery/adapters/local-index.adapter';
 
 // The rules of job alerts in one place: what matches, when a digest is due,
 // and which jobs are still safe to send. No I/O here.
 
-// Alerts are free; how many a seeker may keep depends on the plan.
+// Alerts are free; how many a seeker may keep depends on the plan. Board 4b: Free follows 5 companies; followed job
+// titles have the same limits as companies (owner, 14 Dec: the titles section works like the companies one).
 export const ALERT_LIMITS: Record<string, { field: number; company: number }> =
   {
-    free: { field: 3, company: 5 },
-    pro: { field: 10, company: 25 },
-    max: { field: 20, company: 50 },
+    free: { field: 5, company: 5 },
+    pro: { field: 25, company: 25 },
+    max: { field: 50, company: 50 },
   };
 export const limitsFor = (plan: string) =>
   ALERT_LIMITS[plan] ?? ALERT_LIMITS.free;
@@ -26,7 +31,8 @@ export const CADENCE_DAYS: Record<AlertCadence, number> = {
 
 // Jobs listed in one digest email; the rest are counted and linked.
 export const DIGEST_TOP = 10;
-// Never send a posting older than this, whatever its source says.
+// Never send a posting older than this, whatever its source says. Not for job-index rows: there "new" means new to
+// Plato (created_at) and an open job shows whatever its age (owner, 14 Dec); closed ones still never go.
 export const MAX_AGE_DAYS = 21;
 // Boards we can't look at (they block plain requests): only send what's this recent.
 export const UNVERIFIED_MAX_AGE_DAYS = 7;
@@ -56,6 +62,18 @@ export interface JobLike {
   created_at: Date;
   expired_at: Date | null;
   checked_at: Date | null;
+  // Job-index rows ('ATS' | 'JB'): the ingest keeps expired_at true, and places are fields.
+  feed?: string | null;
+  country_codes?: string[];
+  cities?: string[];
+  remote_locations?: string[];
+  location_requirements?: string[];
+}
+
+// A followed title's role word must be in the job's title: the search's own rule (roleWordPattern).
+export function roleWordOk(title: string, jobTitle: string): boolean {
+  const role = roleWordPattern(title);
+  return !role || new RegExp(role, 'iu').test(jobTitle);
 }
 
 const words = (s: string) =>
@@ -82,7 +100,11 @@ export function matchesAlert(
       normalizeCompany(job.company).key === alert.company_key
     );
   if (!alert.title?.trim()) return false;
-  if (!titleByMeaning && !titleHas(alert.title, job.title)) return false;
+  if (
+    !titleByMeaning &&
+    !(titleHas(alert.title, job.title) && roleWordOk(alert.title, job.title))
+  )
+    return false;
   const remote = job.remote_type === JobRemoteType.REMOTE;
   if (alert.remote_only) return remote;
   if (!alert.location?.trim()) return true;
@@ -92,13 +114,44 @@ export function matchesAlert(
     .filter((p) => !cityOf(p))
     .map(resolveCountry)
     .filter(Boolean);
-  const at = job.location ? resolveCountry(job.location) : null;
-  // A remote job placed in another country is not for this alert; unplaced remote still goes.
-  if (remote) return !at || !countries.length || countries.includes(at);
-  const where = (job.location ?? '').toLowerCase();
+  // An index row lists every country it is in; any other row only has its place text.
+  const codes = job.country_codes?.length
+    ? job.country_codes
+    : [job.location ? resolveCountry(job.location) : null].filter(
+        (c): c is string => !!c,
+      );
+  if (remote) {
+    // A city-only alert ("Cairo") takes remote jobs that hire from that city's country, not from anywhere.
+    if (!countries.length)
+      countries.push(
+        ...parts
+          .map(resolveCountry)
+          .filter((c): c is NonNullable<typeof c> => !!c),
+      );
+    // Where a remote index job hires from, when it says: one of the alert's countries must be there.
+    const hires = [
+      ...(job.remote_locations ?? []),
+      ...(job.location_requirements ?? []),
+    ];
+    if (hires.length && countries.length) {
+      const named = hires
+        .map((h) => resolveCountry(h))
+        .filter((c): c is string => !!c);
+      if (named.length) return named.some((c) => countries.includes(c));
+    }
+    // A remote job placed in another country is not for this alert; unplaced remote still goes.
+    return (
+      !codes.length ||
+      !countries.length ||
+      codes.some((c) => countries.includes(c))
+    );
+  }
+  const where = [job.location ?? '', ...(job.cities ?? [])]
+    .join(' | ')
+    .toLowerCase();
   return (
     parts.some((part) => where.includes(part)) ||
-    (!!at && countries.includes(at))
+    codes.some((c) => countries.includes(c))
   );
 }
 
@@ -146,6 +199,9 @@ export function verdict(
   canCheck = CHECKABLE.includes(job.source),
 ): Verdict {
   if (job.expired_at) return { send: false, reason: 'closed' };
+  // A job-index row is closed by the ingest (the feed's expired list stamps expired_at): open means open,
+  // whatever its posted date, and its page is never fetched.
+  if (job.feed && INDEX_FEEDS.includes(job.feed)) return { send: true };
   const age = now.getTime() - (job.posted_at ?? job.created_at).getTime();
   if (age > MAX_AGE_DAYS * DAY) return { send: false, reason: 'too_old' };
   if (canCheck) {

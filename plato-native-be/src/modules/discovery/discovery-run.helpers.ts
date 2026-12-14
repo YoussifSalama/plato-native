@@ -12,53 +12,21 @@ export type RunStage =
 // Every source's progress key is its JobSource, lower-cased.
 export type SourceKey =
   | 'index'
-  | 'linkedin'
   | 'workable'
   | 'lever'
   | 'greenhouse'
   | 'ashby'
-  | 'career_site'
-  | 'fantastic_jobs'
-  | Lowercase<BoardSource>
   | Lowercase<FeedSource>;
 
-// ATS sources and the JobSource each card counts.
+// ATS sources (their free public endpoints) and the JobSource each card counts.
 export const ATS_SOURCES = [
   ['workable', JobSource.WORKABLE],
   ['lever', JobSource.LEVER],
   ['greenhouse', JobSource.GREENHOUSE],
   ['ashby', JobSource.ASHBY],
-  ['career_site', JobSource.CAREER_SITE],
 ] as const;
 
-// Apify job boards; each gets its own card, but only the ones searched
-// for this seeker's country appear in a run's progress.
-export const BOARD_SOURCES = [
-  JobSource.INDEED,
-  JobSource.GOOGLE_JOBS,
-  JobSource.ZIPRECRUITER,
-  JobSource.GLASSDOOR,
-  JobSource.TALENT,
-  JobSource.JOBBANK,
-  JobSource.JOBILLICO,
-  JobSource.DICE,
-  JobSource.HANDSHAKE,
-  JobSource.BUILTIN,
-  JobSource.WUZZUF,
-  JobSource.BAYT,
-  JobSource.NAUKRIGULF,
-  JobSource.GULFTALENT,
-  JobSource.WEWORKREMOTELY,
-  JobSource.WORKINGNOMADS,
-  JobSource.WELLFOUND,
-  JobSource.ARC,
-  JobSource.DYNAMITEJOBS,
-  JobSource.JOBGETHER,
-  JobSource.NODESK,
-] as const;
-export type BoardSource = (typeof BOARD_SOURCES)[number];
-
-// Free official feeds and APIs (no Apify cost); a card appears only for the
+// Free official feeds and APIs; a card appears only for the
 // ones that ran for this search (Jooble and Adzuna need a key).
 export const FEED_SOURCES = [
   JobSource.REMOTIVE,
@@ -72,8 +40,7 @@ export type FeedSource = (typeof FEED_SOURCES)[number];
 export const sourceKey = (s: JobSource) => s.toLowerCase() as SourceKey;
 
 export interface SourceProgress {
-  // SKIPPED: a paid source the seeker's tokens did not cover (error says so)
-  status: 'RUNNING' | 'DONE' | 'FAILED' | 'SKIPPED';
+  status: 'RUNNING' | 'DONE' | 'FAILED';
   fetched: number;
   error?: string;
 }
@@ -89,34 +56,21 @@ export interface RunProgress {
   error?: string;
 }
 
-// Fantastic.jobs mode: the run has one source card, Fantastic itself.
-export function fantasticProgress(): RunProgress {
-  return {
-    stage: 'crawling',
-    sources: {
-      fantastic_jobs: { status: 'RUNNING', fetched: 0 },
-    } as Record<SourceKey, SourceProgress>,
-    merged: null,
-    filtered: null,
-    ranked: null,
-  };
-}
-
+// outside = false: the search reads only the job index (the default, platform-switches.ts), so only its card shows.
 export function initialProgress(
-  boards: readonly BoardSource[] = [],
   feeds: readonly JobSource[] = [],
+  outside = true,
 ): RunProgress {
   const running: SourceProgress = { status: 'RUNNING', fetched: 0 };
   const sources = {
     index: { ...running },
-    linkedin: { ...running },
-    workable: { ...running },
-    lever: { ...running },
-    greenhouse: { ...running },
-    ashby: { ...running },
-    career_site: { ...running },
+    ...(outside && {
+      workable: { ...running },
+      lever: { ...running },
+      greenhouse: { ...running },
+      ashby: { ...running },
+    }),
   } as Record<SourceKey, SourceProgress>;
-  for (const b of boards) sources[sourceKey(b)] = { ...running };
   for (const f of feeds) sources[sourceKey(f)] = { ...running };
   return {
     stage: 'crawling',
@@ -131,8 +85,7 @@ function errorMessage(reason: unknown) {
   return reason instanceof Error ? reason.message : 'Unknown adapter error';
 }
 
-// ATS jobs come from two places (public board endpoints + the Apify actor),
-// settled together; one result fans out into a card per ATS.
+// ATS jobs come from their public board endpoints; one result fans out into a card per ATS.
 export function applyAtsResult(
   p: RunProgress,
   result: PromiseSettledResult<NormalizedJob[]>,
@@ -158,49 +111,6 @@ export function applyIndexResult(
       ? { status: 'DONE', fetched: result.value.length }
       : { status: 'FAILED', fetched: 0, error: errorMessage(result.reason) };
   return { ...p, sources: { ...p.sources, index } };
-}
-
-export function applyLinkedInResult(
-  p: RunProgress,
-  result: PromiseSettledResult<NormalizedJob[]>,
-): RunProgress {
-  const linkedin: SourceProgress =
-    result.status === 'fulfilled'
-      ? { status: 'DONE', fetched: result.value.length }
-      : { status: 'FAILED', fetched: 0, error: errorMessage(result.reason) };
-  return { ...p, sources: { ...p.sources, linkedin } };
-}
-
-// What the boards adapter reports: jobs, plus boards whose every run failed.
-export interface BoardsOutcome {
-  jobs: NormalizedJob[];
-  failed: Partial<Record<JobSource, string>>;
-}
-
-// Only boards searched for this run (present in p.sources) are touched.
-export function applyBoardsResult(
-  p: RunProgress,
-  result: PromiseSettledResult<BoardsOutcome>,
-): RunProgress {
-  const sources = { ...p.sources };
-  for (const board of BOARD_SOURCES) {
-    const key = sourceKey(board);
-    if (!sources[key]) continue;
-    const error =
-      result.status === 'rejected'
-        ? errorMessage(result.reason)
-        : result.value.failed[board];
-    sources[key] =
-      error !== undefined
-        ? { status: 'FAILED', fetched: 0, error }
-        : {
-            status: 'DONE',
-            fetched: (
-              result as PromiseFulfilledResult<BoardsOutcome>
-            ).value.jobs.filter((j) => j.source === board).length,
-          };
-  }
-  return { ...p, sources };
 }
 
 // What the feeds adapter reports: jobs, plus feeds that failed.
@@ -235,35 +145,14 @@ export function applyFeedsResult(
   return { ...p, sources };
 }
 
-export const TOKENS_SKIPPED = 'Skipped: not enough Plato tokens';
-
-// Paid sources the seeker's tokens did not cover read "skipped", not "0 found".
-// A source that ran and found something keeps its count.
-export function markTokenSkips(p: RunProgress, keys: SourceKey[]): RunProgress {
-  const sources = { ...p.sources };
-  for (const k of keys)
-    if (sources[k]?.status === 'DONE' && sources[k].fetched === 0)
-      sources[k] = { status: 'SKIPPED', fetched: 0, error: TOKENS_SKIPPED };
-  return { ...p, sources };
-}
-
-// The local index never counts as a "source failure" for the run.
+// The local index never counts as a "source failure" for the run, unless it is the only source.
 export function allSourcesFailed(p: RunProgress) {
   const keys: SourceKey[] = [
-    'linkedin',
     ...ATS_SOURCES.map(([k]) => k),
-    ...BOARD_SOURCES.map(sourceKey).filter((k) => p.sources[k]),
-    ...FEED_SOURCES.map(sourceKey).filter((k) => p.sources[k]),
-  ];
+    ...FEED_SOURCES.map(sourceKey),
+  ].filter((k) => p.sources[k]);
+  if (!keys.length) return p.sources.index?.status === 'FAILED';
   return keys.every((k) => p.sources[k].status === 'FAILED');
-}
-
-// Target pool size per run; what the index already covers is subtracted
-// from what we ask Apify for.
-export const RUN_TARGET = 300;
-
-export function remainingBudget(indexHits: number, target = RUN_TARGET) {
-  return Math.max(0, target - indexHits);
 }
 
 // BM25 scores are unbounded; express each match relative to the seeker's
@@ -292,7 +181,7 @@ export const MAX_POSTING_AGE_DAYS = Math.max(
 );
 
 // Many calls for one source: keep what succeeded, fail only when every call failed, so one bad
-// Apify run (429, memory limit) never empties a whole source (it did with Promise.all).
+// call (429, timeout) never empties a whole source (it did with Promise.all).
 export async function settledFlat<T>(calls: Promise<T[]>[]): Promise<T[]> {
   const out = await Promise.allSettled(calls);
   const ok = out.filter(
@@ -367,7 +256,12 @@ type GateJob = Pick<
   Partial<
     Pick<
       NormalizedJob,
-      'company' | 'job_type' | 'salary_max' | 'salary_currency' | 'posted_at'
+      | 'company'
+      | 'job_type'
+      | 'salary_max'
+      | 'salary_currency'
+      | 'posted_at'
+      | 'feed'
     >
   >;
 type GateQuery = Pick<DiscoveryQuery, 'remoteTypes' | 'countries'> &
@@ -396,11 +290,15 @@ export function searchMiss(
   query: GateQuery,
   now = Date.now(),
 ): SearchMiss | null {
-  if (!fitsPlace(job, query)) return 'place';
+  // A job-index row was already matched on its own fields (country_codes, work_arrangement, remote_locations,
+  // employment_types) by the Mongo query (local-index.adapter.ts); only the text checks are left for it.
+  const indexed = !!job.feed;
+  if (indexed ? !fitsIndexedPlace(job, query) : !fitsPlace(job, query))
+    return 'place';
   if (query.level && LEVEL_OUT[query.level].test(job.title)) return 'level';
   const wanted = (query.jobTypes ?? []).flatMap((t) => EMPLOYMENT[t] ?? []);
   // Every kind asked for (or none) is no rule; a posting that does not say its kind is kept.
-  if (wanted.length && new Set(wanted).size < 5) {
+  if (!indexed && wanted.length && new Set(wanted).size < 5) {
     // A posting that states several kinds fits when any of them was asked for.
     const kinds = jobTypesOf({
       job_type: job.job_type ?? null,
@@ -442,6 +340,21 @@ export function searchMiss(
 
 export const fitsSearch = (job: GateJob, query: GateQuery, now?: number) =>
   searchMiss(job, query, now) === null;
+
+// An index row's place came from its fields; a remote one whose text still limits it to other regions
+// ("US residents only") is out for the seeker's own country (and the countries searched).
+function fitsIndexedPlace(job: GateJob, query: GateQuery): boolean {
+  if (job.remote_type !== 'REMOTE') return true;
+  const refs = query.residenceCountry
+    ? [query.residenceCountry]
+    : query.countries;
+  if (!refs.length) return true;
+  // The text only: the row's places are already in its fields, and its `location` is just the first of them.
+  return !excludesCountry(
+    { title: job.title, description: job.description ?? '' },
+    refs.map((c) => countryName(c).toLowerCase()),
+  );
+}
 
 function fitsPlace(job: GateJob, query: GateQuery): boolean {
   // The description fills in a work mode the source's fields left out (work-mode.ts).

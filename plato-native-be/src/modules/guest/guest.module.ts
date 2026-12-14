@@ -7,7 +7,7 @@ import { UserModule } from '../user/user.module';
 import { GuestClaimController, GuestController } from './guest.controller';
 import { GuestService } from './guest.service';
 
-// The public /search page: a CV and a LinkedIn search before signing up, moved onto the account after.
+// The public /search page: a CV and a search of Plato's index before signing up, moved onto the account after.
 @Module({
   imports: [
     AuthModule,

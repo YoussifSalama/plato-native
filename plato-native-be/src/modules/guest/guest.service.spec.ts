@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/require-await -- async mocks stand in for Prisma and the services */
-import { GuestService, hashToken } from './guest.service';
+import { GuestService, guestPreferences, hashToken } from './guest.service';
 
-// Runtime imports that pull in Apify / OpenAI (ESM); none of them run here.
+// Runtime imports that pull in OpenAI (ESM); none of them run here.
 jest.mock('@openai/agents', () => ({ run: jest.fn() }));
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
 jest.mock('../documents/storage.service', () => ({ StorageService: class {} }));
@@ -11,8 +11,8 @@ jest.mock('../documents/text-extraction.service', () => ({
 jest.mock('../preferences/preferences-suggestion.agent', () => ({
   createPreferenceSuggestionAgent: jest.fn(),
 }));
-jest.mock('../discovery/adapters/linkedin.adapter', () => ({
-  LinkedInAdapter: class {},
+jest.mock('../discovery/adapters/local-index.adapter', () => ({
+  LocalIndexAdapter: class {},
 }));
 jest.mock('../discovery/discovery.service', () => ({
   DiscoveryService: class {},
@@ -54,7 +54,6 @@ const search = {
     requestedTitles: ['Backend Engineer'],
     countries: ['AE'],
     remoteTypes: ['remote'],
-    budget: 40,
   },
   job_ids: ids,
 };
@@ -112,12 +111,11 @@ function setup({ hasCv = false } = {}) {
 }
 
 describe('GuestService', () => {
-  it('records live progress while it searches: the plan, each run, the filter, the ranking', async () => {
+  it('records live progress while it searches: the index read, the filter, the ranking', async () => {
     const updates: {
       status?: string;
       progress?: {
         phase: string;
-        runs: { count: number | null }[];
         found?: number;
         kept?: number;
       };
@@ -130,25 +128,7 @@ describe('GuestService', () => {
       },
       job: { findMany: jest.fn(async () => []) },
     };
-    const linkedin = {
-      discover: jest.fn(
-        async (
-          _q: unknown,
-          hooks: {
-            onPlan: (r: unknown[]) => void;
-            onRunDone: (i: number, n: number) => void;
-          },
-        ) => {
-          hooks.onPlan([
-            { title: 'Backend Engineer', place: 'UAE' },
-            { title: 'Go Developer', place: 'UAE' },
-          ]);
-          hooks.onRunDone(1, 7);
-          hooks.onRunDone(0, 12);
-          return [];
-        },
-      ),
-    };
+    const localIndex = { discover: jest.fn(async () => []) };
     const discovery = { indexJobIds: jest.fn(async () => []) };
     const svc = new GuestService(
       prisma as never,
@@ -156,7 +136,7 @@ describe('GuestService', () => {
       {} as never,
       {} as never,
       {} as never,
-      linkedin as never,
+      localIndex as never,
       discovery as never,
       {} as never,
       {} as never,
@@ -174,14 +154,6 @@ describe('GuestService', () => {
       experienceKeywords: [],
     });
     const steps = updates.filter((u) => u.progress).map((u) => u.progress!);
-    expect(steps[0].runs.map((r) => r.count)).toEqual([null, null]);
-    expect(steps.map((p) => p.runs.map((r) => r.count))).toContainEqual([
-      null,
-      7,
-    ]);
-    expect(steps.map((p) => p.runs.map((r) => r.count))).toContainEqual([
-      12, 7,
-    ]);
     expect(steps.map((p) => p.phase)).toEqual(
       expect.arrayContaining(['searching', 'filtering', 'ranking']),
     );
@@ -232,6 +204,8 @@ describe('GuestService', () => {
       expect.objectContaining({
         roles: ['Backend Engineer'],
         work_setup: ['remote'],
+        preferred_locations: ['UAE'],
+        seniority_levels: [],
         source: 'USER_CONFIRMED',
       }),
     );
@@ -259,5 +233,97 @@ describe('GuestService', () => {
   it('no guest cookie: nothing to claim', async () => {
     const { svc } = setup();
     expect(await svc.claim(undefined, SEEKER)).toEqual({ threadId: null });
+  });
+
+  it('reports the searched settings back, so a refresh retries this search', async () => {
+    const { svc } = setup();
+    const view = await svc.searchView({
+      ...search,
+      query: { ...search.query, remoteTypes: ['any'], level: 'senior' },
+    } as never);
+    expect(view).toMatchObject({ remoteTypes: [], level: 'senior' });
+  });
+});
+
+describe('guestPreferences', () => {
+  const suggestion = {
+    roles: ['Team Lead'],
+    locations: ['Egypt'],
+    work_setup: ['any'],
+    employment_types: ['full_time'],
+    industries: ['software'],
+    salary_min: null,
+    salary_max: 3000,
+    salary_currency: 'USD',
+    seniority: 'lead',
+    years_experience: '5-10', // an old bucket
+  };
+  const q = (over: object) =>
+    ({
+      titles: ['Engineering Manager', 'Team Lead'],
+      requestedTitles: ['Team Lead'],
+      countries: ['EG', 'AE'],
+      remoteTypes: ['any'],
+      ...over,
+    }) as never;
+
+  it('writes what the visitor searched with, in onboarding values', () => {
+    expect(
+      guestPreferences(suggestion as never, q({ level: 'senior' })),
+    ).toMatchObject({
+      roles: ['Team Lead'],
+      preferred_locations: ['Egypt', 'UAE'],
+      // Every work setup was left on: all three, as onboarding saves "any".
+      work_setup: ['remote', 'hybrid', 'onsite'],
+      // "Senior" on the page was the CV's Lead: kept as Lead.
+      seniority_levels: ['lead'],
+      seniority: 'lead',
+      years_experience: '6-10',
+      preferred_job_types: ['full_time'],
+      salary_max: 3000,
+      salary_currency: 'USD',
+      source: 'USER_CONFIRMED',
+    });
+  });
+
+  it('a level the visitor changed is theirs; "Any" leaves it open; anywhere is no place', () => {
+    expect(
+      guestPreferences(suggestion as never, q({ level: 'mid' })),
+    ).toMatchObject({
+      seniority_levels: ['mid'],
+      seniority: 'mid',
+    });
+    expect(
+      guestPreferences(
+        suggestion as never,
+        q({ countries: [], remoteTypes: ['remote'] }),
+      ),
+    ).toMatchObject({
+      seniority_levels: [],
+      seniority: null,
+      preferred_locations: [],
+      work_setup: ['remote'],
+    });
+  });
+
+  it('no finished search: the CV suggestion, mapped to the new buckets', () => {
+    expect(
+      guestPreferences(
+        {
+          ...suggestion,
+          seniority: 'executive',
+          years_experience: '1-3',
+          salary_currency: '',
+        },
+        undefined,
+      ),
+    ).toMatchObject({
+      roles: ['Team Lead'],
+      preferred_locations: ['Egypt'],
+      work_setup: ['remote', 'hybrid', 'onsite'],
+      seniority_levels: ['director_plus'],
+      years_experience: '0-2',
+      salary_currency: null,
+    });
   });
 });

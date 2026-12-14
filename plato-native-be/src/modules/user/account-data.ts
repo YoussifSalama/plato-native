@@ -51,7 +51,7 @@ export const ACCOUNT_DATA: [model: string, scope: Scope][] = [
   ['pageActivity', 'user'],
   ['creditLedger', 'user'],
   ['creditAccount', 'user'],
-  // Kept without the user id: it is Plato's own AI and Apify spend, and holds nothing personal.
+  // Kept without the user id: it is Plato's own AI spend, and holds nothing personal.
   ['usageEvent', 'user'],
   // The same spend summed per day: kept without the user id too.
   ['usageDaily', 'user'],
@@ -64,6 +64,10 @@ export const ANONYMIZED_MODELS = ['usageEvent', 'usageDaily'];
 // (claimed and deleted at sign-up, unclaimed rows expire after 7 days).
 export const SHARED_MODELS = [
   'job',
+  // The job-ingestion engine's own bookkeeping (Fantastic pulls), no seeker in them.
+  'ingestRun',
+  'ingestLock',
+  'ingestState',
   'quizLibrary',
   'companySource',
   'insightsCursor',

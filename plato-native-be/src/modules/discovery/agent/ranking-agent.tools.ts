@@ -32,7 +32,8 @@ export const listShortlistedJobsTool = tool<
         take: input.limit ?? 25,
         skip: input.offset ?? 0,
         shortlistedOnly: true,
-        filters: { runIds },
+        // The ranking reads the best fits first.
+        filters: { runIds, sort: 'best' },
       },
     );
     return JSON.stringify({

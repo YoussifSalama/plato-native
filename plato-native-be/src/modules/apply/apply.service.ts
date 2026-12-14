@@ -1,3 +1,4 @@
+import { sourceLabel } from '../discovery/source-label';
 import {
   BadRequestException,
   Injectable,
@@ -88,7 +89,12 @@ const APPLY_SOURCES: ApplySource[] = [
 ];
 
 // job.select shape needed everywhere effectiveApplySource() is computed.
-const JOB_ATS_SELECT = { source: true, apply_url: true, url: true } as const;
+const JOB_ATS_SELECT = {
+  source: true,
+  ats_source: true,
+  apply_url: true,
+  url: true,
+} as const;
 
 const presentableName = (name: string) =>
   name === name.toUpperCase() || name === name.toLowerCase()
@@ -289,7 +295,8 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
     });
     const rows = queued.filter((row) => !effectiveApplySource(row.job));
     for (const row of rows) {
-      const site = row.job.source[0] + row.job.source.slice(1).toLowerCase();
+      // Where it is posted, as the seeker may see it ("Workday", "Company site"), never the index vendor's name.
+      const site = sourceLabel(row.job);
       const needs: NeedsInput = {
         reason: 'unsupported',
         message: `Plato can't apply on ${site} yet. Open the posting, apply there, then mark it as submitted.`,
@@ -1651,6 +1658,7 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
       raw: undefined,
       description: undefined,
       effective_ats_source: effectiveApplySource(app.job),
+      source_label: sourceLabel(app.job),
     };
     return {
       ...app,

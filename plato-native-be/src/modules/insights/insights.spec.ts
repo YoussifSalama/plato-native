@@ -18,9 +18,14 @@ import {
 } from './alert-rules';
 import { digestEmail } from './digest-email';
 import { DigestService } from './digest.service';
-import { InsightsService } from './insights.service';
+import { InsightsService, parseTitlePlace } from './insights.service';
 import { normalizeCompany } from '../discovery/company';
 
+// A mock method that resolves to a fixed value.
+const ok =
+  <T>(v: T) =>
+  () =>
+    Promise.resolve(v);
 const probe = probeListing as jest.MockedFunction<typeof probeListing>;
 const NOW = new Date('2026-10-27T12:00:00Z');
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
@@ -68,14 +73,42 @@ describe('matchesAlert', () => {
     expect(matchesAlert(a, job({ title: 'Backend Engineer' }))).toBe(false);
   });
 
-  it('a place narrows it, but remote jobs still count; remote-only means remote only', () => {
+  it("a followed title's role word must be in the job's title (builders are one family)", () => {
+    const d = field({ title: 'Product Designer' });
+    expect(matchesAlert(d, job({ title: 'Senior Product Designer' }))).toBe(
+      true,
+    );
+    expect(matchesAlert(d, job({ title: 'Product Manager' }))).toBe(false);
+    expect(matchesAlert(d, job({ title: 'Production Engineer' }))).toBe(false);
+    expect(
+      matchesAlert(
+        field({ title: 'Business Development' }),
+        job({ title: 'Business Development Manager' }),
+      ),
+    ).toBe(true);
+  });
+
+  it("a place narrows it, remote jobs count when they hire from the city's country; remote-only means remote only", () => {
     const cairo = field({ location: 'Cairo' });
     expect(matchesAlert(cairo, job({ location: 'Cairo, Egypt' }))).toBe(true);
     expect(matchesAlert(cairo, job({ location: 'Berlin' }))).toBe(false);
+    // A city-only follow ("Product Designer · Cairo") no longer takes remote jobs placed in another country.
     expect(
       matchesAlert(
         cairo,
         job({ location: 'Berlin', remote_type: JobRemoteType.REMOTE }),
+      ),
+    ).toBe(false);
+    expect(
+      matchesAlert(
+        cairo,
+        job({ location: 'Anywhere', remote_type: JobRemoteType.REMOTE }),
+      ),
+    ).toBe(true);
+    expect(
+      matchesAlert(
+        cairo,
+        job({ location: 'Egypt', remote_type: JobRemoteType.REMOTE }),
       ),
     ).toBe(true);
     const remote = field({ remote_only: true });
@@ -117,12 +150,16 @@ describe('plan limits and cadence', () => {
     const alerts = [1, 2, 3, 4, 5].map((i) =>
       field({ id: `a${i}`, created_at: daysAgo(10 - i) }),
     );
-    expect(withinLimits(alerts, 'free').map((a) => a.id)).toEqual([
+    const six = [...alerts, field({ id: 'a6', created_at: daysAgo(1) })];
+    // Board 4b: Free follows 5 companies and, the same, 5 job titles.
+    expect(withinLimits(six, 'free').map((a) => a.id)).toEqual([
       'a1',
       'a2',
       'a3',
+      'a4',
+      'a5',
     ]);
-    expect(withinLimits(alerts, 'pro')).toHaveLength(5);
+    expect(withinLimits(six, 'pro')).toHaveLength(6);
   });
 
   it('a digest is due after its cadence, never before', () => {
@@ -153,6 +190,16 @@ describe('verdict: never send a closed or stale job', () => {
     expect(verdict(job({ posted_at: daysAgo(22) }), NOW)).toEqual({
       send: false,
       reason: 'too_old',
+    });
+  });
+
+  it('an open job-index row goes whatever its posted date; a closed one never', () => {
+    expect(verdict(job({ feed: 'ATS', posted_at: daysAgo(90) }), NOW)).toEqual({
+      send: true,
+    });
+    expect(verdict(job({ feed: 'JB', expired_at: daysAgo(1) }), NOW)).toEqual({
+      send: false,
+      reason: 'closed',
     });
   });
 
@@ -234,8 +281,12 @@ function fakeDb(state: {
   const matches: Record<string, unknown>[] = [];
   const digests: Record<string, unknown>[] = [];
   const settings = state.settings ?? [];
-  let cursor: Date | null = null;
+  let cursor: { at: Date; last_id: string | null } | null = null;
   // Prisma on Mongo: `null` matches a null value only; a field never written needs isSet: false.
+  const cmp = (a: unknown, b: unknown) =>
+    a instanceof Date && b instanceof Date
+      ? a.getTime() - b.getTime()
+      : String(a).localeCompare(String(b));
   const hit = (
     row: Record<string, unknown>,
     where: Record<string, unknown> = {},
@@ -243,22 +294,36 @@ function fakeDb(state: {
     Object.entries(where).every(([k, v]) => {
       if (k === 'OR')
         return (v as Record<string, unknown>[]).some((w) => hit(row, w));
+      if (k === 'AND')
+        return (v as Record<string, unknown>[]).every((w) => hit(row, w));
       const val = row[k];
       if (v && typeof v === 'object' && !(v instanceof Date)) {
         const o = v as Record<string, unknown>;
-        if ('isSet' in o) return (val !== undefined) === o.isSet;
-        if ('in' in o) return (o.in as unknown[]).includes(val);
-        if ('gt' in o) return (val as Date) > (o.gt as Date);
-        if ('gte' in o) return (val as Date) >= (o.gte as Date);
-        if ('not' in o) return val !== o.not;
+        const low = (x: unknown) => String(x ?? '').toLowerCase();
+        return Object.entries(o).every(([op, x]) => {
+          if (op === 'isSet') return (val !== undefined) === x;
+          if (op === 'in') return (x as unknown[]).includes(val);
+          if (op === 'gt') return val != null && cmp(val, x) > 0;
+          if (op === 'gte') return val != null && cmp(val, x) >= 0;
+          if (op === 'lte') return val != null && cmp(val, x) <= 0;
+          if (op === 'not') return val !== x;
+          if (op === 'contains') return low(val).includes(low(x));
+          if (op === 'startsWith') return low(val).startsWith(low(x));
+          return true; // mode
+        });
       }
+      if (v instanceof Date)
+        return val instanceof Date && val.getTime() === v.getTime();
       return v === null ? val === null : val === v;
     });
   const db = {
     insightsCursor: {
-      findUnique: async () => (cursor ? { at: cursor } : null),
-      upsert: async ({ update }: { update: { at: Date } }) =>
-        (cursor = update.at),
+      findUnique: async () => cursor,
+      upsert: async ({
+        update,
+      }: {
+        update: { at: Date; last_id: string | null };
+      }) => (cursor = { ...update }),
     },
     job: {
       findMany: async ({
@@ -270,7 +335,11 @@ function fakeDb(state: {
       }) =>
         state.jobs
           .filter((j) => hit(j, where))
-          .sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
+          .sort(
+            (a, b) =>
+              a.created_at.getTime() - b.created_at.getTime() ||
+              a.id.localeCompare(b.id),
+          )
           .slice(0, take ?? 1e9),
       update: async ({
         where,
@@ -364,15 +433,18 @@ describe('AlertMatcherService', () => {
   it("holds new jobs from anyone's search for every seeker whose alert fits, once each", async () => {
     const jobs = [
       job({
+        feed: 'ATS',
         title: 'Frontend Engineer',
         created_at: new Date(NOW.getTime() - 3_600_000),
       }),
       job({
+        feed: 'JB',
         title: 'Accountant',
         company: 'Stripe Inc',
         created_at: new Date(NOW.getTime() - 1_800_000),
       }),
       job({
+        feed: 'ATS',
         title: 'Nurse',
         company: 'Clinic',
         created_at: new Date(NOW.getTime() - 900_000),
@@ -403,6 +475,17 @@ describe('AlertMatcherService', () => {
     await svc.scan(NOW);
     expect(matches).toHaveLength(2);
   });
+  it('a page that ends inside a run of equal timestamps skips no row', async () => {
+    // The ingest writes thousands of rows with one created_at; the walk pages 500 at a time.
+    const at = new Date(NOW.getTime() - 3_600_000);
+    const jobs = Array.from({ length: 501 }, () =>
+      job({ feed: 'ATS', created_at: at }),
+    );
+    const { db, matches } = fakeDb({ jobs, alerts: [field({ id: 'a1' })] });
+    const svc = new AlertMatcherService(db as never);
+    await svc.scan(NOW);
+    expect(matches).toHaveLength(501);
+  });
   it('never sends a link one seeker pasted to anyone else', async () => {
     // stripe.attacker.tld -> company "stripe", title chosen by that page.
     const pasted = job({
@@ -424,7 +507,7 @@ describe('AlertMatcherService', () => {
     const { db, matches } = fakeDb({ jobs: [pasted], alerts });
     const svc = new AlertMatcherService(db as never);
     await svc.scan(NOW);
-    await svc.seed(alerts[1] as never, NOW);
+    await svc.seed(alerts[1], NOW);
     expect(matches).toHaveLength(0);
     expect(matchesAlert(alerts[1], pasted)).toBe(false);
   });
@@ -447,6 +530,31 @@ describe('DigestService', () => {
   });
 
   beforeEach(() => probe.mockReset());
+  // These cases use jobs from outside sites (no feed), which alerts send only with outside sources on.
+  beforeEach(() => (process.env.SEARCH_OUTSIDE_SOURCES = 'on'));
+  afterEach(() => delete process.env.SEARCH_OUTSIDE_SOURCES);
+
+  it('outside sources off: only job-index rows are held, and they are sent without a live look', async () => {
+    delete process.env.SEARCH_OUTSIDE_SOURCES;
+    const jobs = [
+      job({
+        feed: 'ATS',
+        source: JobSource.FANTASTIC_JOBS,
+        title: 'Frontend Engineer',
+        created_at: daysAgo(0.5),
+      }),
+      job({
+        title: 'Frontend Engineer II',
+        created_at: daysAgo(0.4),
+        source: JobSource.GREENHOUSE,
+      }),
+    ];
+    const { svc, matches, digests } = await setup(jobs);
+    expect(matches.map((x) => x.job_id)).toEqual([jobs[0].id]);
+    await svc.sendDue(NOW);
+    expect(probe).not.toHaveBeenCalled();
+    expect(digests[0].job_ids).toEqual([jobs[0].id]);
+  });
 
   async function setup(
     jobs: ReturnType<typeof job>[],
@@ -470,7 +578,7 @@ describe('DigestService', () => {
         expired_at: daysAgo(0.1),
       }),
       job({
-        title: 'Frontend Lead',
+        title: 'Lead Frontend Engineer',
         created_at: daysAgo(0.3),
         posted_at: daysAgo(10),
       }),
@@ -590,9 +698,9 @@ describe('InsightsService.create', () => {
 
   it('alerts are free but capped by plan', async () => {
     await expect(
-      make(3).svc.create('u1', { kind: 'FIELD', title: 'Designer' }),
+      make(5).svc.create('u1', { kind: 'FIELD', title: 'Designer' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    const { svc, create } = make(3, 'pro');
+    const { svc, create } = make(5, 'pro');
     await svc.create('u1', { kind: 'FIELD', title: '  Product   Designer ' });
     expect(create.mock.calls[0][0].data).toMatchObject({
       title: 'Product Designer',
@@ -650,7 +758,9 @@ describe('InsightsService.overview', () => {
       where: 'Cairo, Egypt',
       new_week: 0,
     });
-    expect(o.alerts[1]).not.toHaveProperty('open');
+    // A followed title counts from the index too (here: none of the mocked rows is that title).
+    expect(o.alerts[1]).toMatchObject({ open: 0, new_count: 0 });
+    expect(o.alerts[1]).not.toHaveProperty('for_you');
     // Every spelling of the followed company counts, not only the exact name.
     expect(jobCount.mock.calls[0]).toMatchObject([
       { where: { company: { in: ['PwC', 'PWC Ltd'] } } },
@@ -696,12 +806,13 @@ describe('InsightsService.suggested', () => {
       jobAlert: {
         findMany: async () => [{ company_key: normalizeCompany('PwC').key }],
       },
+      // Counted over the whole index in one aggregation; the unnamed "Company" rows never show.
       job: {
-        findMany: async () => [
-          { company: 'Amazon' },
-          { company: 'Amazon' },
-          { company: 'PwC' },
-          { company: 'Careem' },
+        aggregateRaw: async () => [
+          { _id: 'Amazon', n: 2, logo: null, domain: 'amazon.com' },
+          { _id: 'Company', n: 9 },
+          { _id: 'PwC', n: 1 },
+          { _id: 'Careem', n: 1 },
         ],
       },
     };
@@ -714,6 +825,143 @@ describe('InsightsService.suggested', () => {
     );
     const s = await svc.suggested('u1');
     expect(s.map((c) => c.name)).toEqual(['Amazon', 'Careem']);
-    expect(s[0]).toMatchObject({ jobs: 2, example: null });
+    expect(s[0]).toMatchObject({
+      jobs: 2,
+      example: null,
+      basis: 'hiring',
+      domain: 'amazon.com',
+    });
+  });
+
+  it("onboarding titles first: the companies with the most open roles that fit the seeker's titles and places", async () => {
+    const pipelines: unknown[] = [];
+    const db = {
+      jobSeekerPreference: {
+        findUnique: ok({
+          roles: ['Product Designer'],
+          preferred_locations: ['Cairo'],
+          work_setup: [],
+          seniority_levels: [],
+        }),
+      },
+      discoveryRun: { findMany: ok([]) },
+      jobSeeker: { findUnique: ok(null) },
+      jobAlert: {
+        findMany: ok([{ company_key: normalizeCompany('Nawy').key }]),
+      },
+      job: {
+        aggregateRaw: ({ pipeline }: { pipeline: unknown[] }) => {
+          pipelines.push(pipeline);
+          return Promise.resolve([
+            { _id: 'Nawy', n: 9 },
+            { _id: 'Paymob', n: 4 },
+            { _id: 'Paymob Inc.', n: 1 },
+            { _id: 'Swvl', n: 2 },
+          ]);
+        },
+      },
+    };
+    const svc = new InsightsService(
+      db as never,
+      { getByUserId: ok({ id: 's1' }) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const s = await svc.suggested('u1', 0, 12);
+    // Followed Nawy is left out; Paymob's two spellings count as one employer.
+    expect(s.map((c) => [c.name, c.jobs, c.basis])).toEqual([
+      ['Paymob', 5, 'fit'],
+      ['Swvl', 2, 'fit'],
+    ]);
+    // The search's own index filter: open index rows, the title words.
+    expect(JSON.stringify(pipelines[0])).toContain(
+      '"feed":{"$in":["ATS","JB"]}',
+    );
+    expect(JSON.stringify(pipelines[0])).toContain('Product');
+    expect((await svc.suggested('u1', 1, 1)).map((c) => c.name)).toEqual([
+      'Swvl',
+    ]);
+  });
+});
+
+describe('Following: company search and job titles', () => {
+  it('searches every company in the index by name, the typed text escaped', async () => {
+    const aggregateRaw = jest.fn(ok([{ _id: 'Vodafone', n: 52 }]));
+    const svc = new InsightsService(
+      { job: { aggregateRaw } } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const r = await svc.companies('voda(');
+    expect(r).toEqual([
+      expect.objectContaining({ name: 'Vodafone', jobs: 52 }),
+    ]);
+    expect(JSON.stringify(aggregateRaw.mock.calls[0])).toContain('voda\\\\(');
+  });
+
+  it('reads "title in place", "title · place" and "title, Remote"', () => {
+    expect(parseTitlePlace('Product Designer in Cairo')).toEqual({
+      title: 'Product Designer',
+      location: 'Cairo',
+      remote_only: false,
+    });
+    expect(parseTitlePlace('Product Designer · Cairo')).toMatchObject({
+      title: 'Product Designer',
+      location: 'Cairo',
+    });
+    expect(parseTitlePlace('Partnerships Lead, Remote')).toEqual({
+      title: 'Partnerships Lead',
+      location: null,
+      remote_only: true,
+    });
+    expect(parseTitlePlace('Data Scientist')).toEqual({
+      title: 'Data Scientist',
+      location: null,
+      remote_only: false,
+    });
+  });
+
+  it('a typed title counts the open index jobs its alert would send there, then similar titles', async () => {
+    const at = new Date();
+    const j = (title: string, location: string) => ({
+      ...job({ title, location, feed: 'ATS' }),
+      created_at: at,
+    });
+    const db = {
+      jobAlert: { findMany: ok([]) },
+      job: {
+        findMany: ok([
+          j('Product Designer', 'Cairo, Egypt'),
+          j('Senior Product Designer', 'Cairo, Egypt'),
+          j('Senior Product Designer', 'Giza, Egypt'),
+          j('Product Designer', 'Berlin, Germany'),
+        ]),
+      },
+    };
+    const svc = new InsightsService(
+      db as never,
+      { getByUserId: ok({ id: 's1' }) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const r = await svc.titles('u1', 'Product Designer in Cairo');
+    expect(r.typed).toEqual({
+      title: 'Product Designer',
+      location: 'Cairo',
+      remote_only: false,
+      open: 2,
+    });
+    expect(r.items).toEqual([
+      {
+        title: 'Senior Product Designer',
+        location: 'Cairo',
+        remote_only: false,
+        open: 1,
+      },
+    ]);
   });
 });

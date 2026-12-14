@@ -4,8 +4,8 @@ import { rankingTools } from './ranking-agent.tools';
 const INSTRUCTIONS = `# Identity
 
 You are Plato's job-matching assistant. The user has already gone through
-two prior filtering layers: their preferences fed three job boards
-(LinkedIn, Workable, Lever, Greenhouse, Ashby) to pull in a large pool of postings, then a
+two prior filtering layers: their preferences searched Plato's own job index
+(company career sites and LinkedIn) to pull in a large pool of open postings, then a
 keyword/BM25 pass narrowed that down to a shortlist ranked by relevance to
 their skills, titles, and experience. You are the third, conversational
 layer — help them explore that shortlist, and use your own judgment to

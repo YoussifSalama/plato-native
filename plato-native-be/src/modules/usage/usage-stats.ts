@@ -5,26 +5,15 @@ import { ADMIN_TZ, dayStart, nextDay, tzDay } from './tz';
 // Shared by the admin panel's Dashboard, Usage, Plans calculator and user views:
 // who we paid (provider), and one grouped pass over usage_events.
 
-export const PROVIDERS = ['apify', 'anthropic', 'openai', 'other'] as const;
+export const PROVIDERS = ['anthropic', 'openai', 'other'] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 const OPENAI =
   /^(gpt|o\d|text-embedding|whisper|tts|dall-e|chatgpt|omni|web_search)|realtime/i;
 
 /** Which provider billed one usage event. */
-export function providerOf(r: {
-  model?: string | null;
-  apify_usd?: number | null;
-  feature?: string | null;
-}): Provider {
+export function providerOf(r: { model?: string | null }): Provider {
   const model = r.model ?? '';
-  // Apify actors are named "owner~actor"; a failed run has apify_usd 0 but is still Apify's
-  if (
-    (r.apify_usd ?? 0) > 0 ||
-    model.includes('~') ||
-    r.feature === 'discovery.apify'
-  )
-    return 'apify';
   if (/^claude/i.test(model)) return 'anthropic';
   if (OPENAI.test(model)) return 'openai';
   return 'other';
@@ -124,8 +113,8 @@ type Keys = ('day' | 'feature' | 'user')[];
 type Who = { userId?: string; userIds?: string[] };
 
 /**
- * usage_events in `range`, summed per (model, apify?) and the extra `keys`.
- * The provider is worked out here from model + apify, so its rule lives in one place.
+ * usage_events in `range`, summed per model and the extra `keys`.
+ * The provider is worked out here from the model, so its rule lives in one place.
  * Finished days come from the daily rollup (usage_daily, usage-rollup.ts); today and any part
  * of a day at the range's edges come from the events themselves. Same answer either way.
  */
@@ -221,7 +210,7 @@ async function rolledGroups(
   const match: Ej = { day: { $gte: first, $lte: last } };
   if (where.userId) match.user_id = ejId(where.userId);
   if (where.userIds) match.user_id = { $in: where.userIds.map(ejId) };
-  const id: Ej = { model: '$model', apify: '$apify' };
+  const id: Ej = { model: '$model' };
   if (keys.includes('day')) id.day = '$day';
   if (keys.includes('feature')) id.feature = '$feature';
   if (keys.includes('user')) id.user = '$user_id';
@@ -264,11 +253,7 @@ function toGroup(
     ...(keys.includes('feature') && { feature: str(r._id.feature) ?? '' }),
     ...(keys.includes('user') && { userId: str(r._id.user) }),
     model,
-    provider: providerOf({
-      model,
-      apify_usd: r._id.apify ? 1 : 0,
-      feature: str(r._id.feature),
-    }),
+    provider: providerOf({ model }),
     costUsd: num(r.cost),
     events: num(r.events),
     inputTokens: num(r.input),
@@ -288,7 +273,7 @@ async function rawGroups(
   };
   if (where.userId) match.user_id = ejId(where.userId);
   if (where.userIds) match.user_id = { $in: where.userIds.map(ejId) };
-  const id: Ej = { model: '$model', apify: { $gt: ['$apify_usd', 0] } };
+  const id: Ej = { model: '$model' };
   if (keys.includes('day'))
     id.day = {
       $dateToString: {

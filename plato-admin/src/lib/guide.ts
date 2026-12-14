@@ -12,7 +12,7 @@ export type Tour = { title: string; intro: string; steps: TourStep[] };
 
 // Said the same way on every money page.
 const SOURCES =
-  'Apify (the job boards) costs are read from Apify’s own bill for every run. AI costs (OpenAI, Claude) are worked out from the words sent and received, and checked against their bills on the AI bills page. “Measured” means the number comes from things that really happened (with how many); “from the price table” means it is worked out from the agreed price because the bill is not available (runs before 31 Oct).';
+  'AI costs (OpenAI, Claude) are worked out from the words sent and received, and checked against their bills on the AI bills page. “Measured” means the number comes from things that really happened (with how many); “from the price table” means it is worked out from the agreed price because the bill is not available (runs before 31 Oct).';
 
 const RANGE: TourStep = {
   target: 'date-range',
@@ -29,7 +29,7 @@ const EXPORT: TourStep = {
 const USAGE_TABS: TourStep = {
   target: 'usage-tabs',
   title: 'Tabs',
-  text: 'Overview is the whole picture. Apify, Anthropic and OpenAI show one provider each. Searches lists every job search and its cost.',
+  text: 'Overview is the whole picture. Anthropic, OpenAI and Other show one provider each. Searches lists every job search and its cost.',
 };
 
 export const TOURS: { pattern: string; tour: Tour }[] = [
@@ -53,7 +53,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         {
           target: 'our-cost',
           title: 'Our cost',
-          text: `What Plato paid in the range (Apify job boards + AI), and below it what a month would cost at this pace. ${SOURCES}`,
+          text: `What Plato paid in the range (AI), and below it what a month would cost at this pace. ${SOURCES}`,
         },
         {
           target: 'revenue',
@@ -114,7 +114,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         {
           target: 'by-provider',
           title: 'By provider',
-          text: `The cost split between Apify, Anthropic and OpenAI. Under Apify it says how many costs were read from Apify’s bill and how many from the price table. ${SOURCES}`,
+          text: `The cost split between Anthropic, OpenAI and other providers. ${SOURCES}`,
         },
         {
           target: 'by-feature',
@@ -165,7 +165,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
     pattern: '/usage/:provider',
     tour: {
       title: 'One provider',
-      intro: 'Everything we paid one provider: Apify (job boards), Anthropic (Claude, who fills the application forms in the extension) or OpenAI (search AI and resumes).',
+      intro: 'Everything we paid one provider: Anthropic (Claude, who fills the application forms in the extension), OpenAI (search AI and resumes) or Other.',
       steps: [
         RANGE,
         USAGE_TABS,
@@ -177,13 +177,13 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         {
           target: 'provider-tokens',
           title: 'Tokens',
-          text: 'How many words (tokens) the AI read and wrote. Apify has none: it bills per run.',
+          text: 'How many words (tokens) the AI read and wrote.',
         },
         { target: 'cost-per-day', title: 'Cost per day', text: 'This provider’s cost, day by day.' },
         {
           target: 'by-model',
           title: 'By model',
-          text: `Per AI model, or per job board for Apify. ${SOURCES}`,
+          text: `Per AI model. ${SOURCES}`,
         },
         { target: 'by-feature', title: 'By feature', text: 'What the money was for.' },
         { target: 'top-users', title: 'Top users', text: 'The people who used this provider most.' },
@@ -229,17 +229,12 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
     pattern: '/platforms',
     tour: {
       title: 'Platforms',
-      intro: 'Every site a job search pulls jobs from (31 in all). Switch any of them on or off and see what each one costs and finds.',
+      intro: 'Searches read Plato\'s own job index (company career sites and LinkedIn). The outside sites listed here run only when outside sources are on (SEARCH_OUTSIDE_SOURCES).',
       steps: [
-        {
-          target: 'price-changed',
-          title: 'Apify changed a price',
-          text: 'Apify changed its list price for these platforms. Seekers keep paying the price you approved until you approve a new one.',
-        },
         {
           target: 'platforms-table',
           title: 'The platforms',
-          text: 'One row per platform. “Apify” ones cost us money per run; “Free” ones cost nothing.',
+          text: 'One row per outside platform. None of them is called while outside sources are off.',
         },
         {
           target: 'col-on',
@@ -247,29 +242,9 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
           text: 'Off means no search calls it from the next search on, with no restart. Only a super admin can switch, and every switch asks for a reason.',
         },
         {
-          target: 'col-our-price',
-          title: 'Our price',
-          text: 'What a seeker pays for one run: a start fee plus a price per job. It comes from what Apify actually billed us, so seekers pay what it really costs.',
-        },
-        {
-          target: 'col-apify-now',
-          title: 'Apify now',
-          text: 'Apify’s list price for our plan, read once a day. Careful: for Google Jobs, Glassdoor, Jobillico and NoDesk the list price is not what Apify actually bills (some charge the start fee several times or bill search pages). “Our price” comes from the bill, so do not click “Use Apify’s price” for those without checking.',
-        },
-        {
-          target: 'col-billed',
-          title: 'Billed, 30 days',
-          text: 'What Apify really charged us for this platform in the last 30 days, per call and per 1,000 jobs. This is the number to trust.',
-        },
-        {
           target: 'col-fit',
           title: 'Jobs found → kept → shortlisted',
-          text: 'Jobs it brought, jobs we kept, and jobs that made the shortlist. A platform that costs a lot and finds nothing useful stands out here.',
-        },
-        {
-          target: 'price-edit',
-          title: 'Edit price',
-          text: 'Super admin only: set our price by hand, or take Apify’s new price. Nothing changes for seekers until you save, and the reason goes in the audit log.',
+          text: 'Jobs it brought, jobs we kept, and jobs that made the shortlist. A platform that finds nothing useful stands out here.',
         },
         {
           target: 'price-history',
@@ -283,7 +258,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
     pattern: '/costs',
     tour: {
       title: 'System cost',
-      intro: 'What each step of a seeker’s journey costs us, in order: sign-up, search, apply, following, and the monthly bills.',
+      intro: 'What each step of a seeker’s journey costs us, in order: sign-up, search, apply, and the monthly bills.',
       steps: [
         RANGE,
         {
@@ -296,16 +271,6 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
           title: '2 · Search',
           text: 'What one search costs: the average, the middle (median), the price 9 in 10 searches stay under, and the most expensive one.',
         },
-        {
-          target: 'cost-sources',
-          title: 'Where the search cost comes from',
-          text: SOURCES,
-        },
-        {
-          target: 'cost-platforms',
-          title: 'Search platforms',
-          text: 'Each Apify platform: how many calls, cost per call and per 1,000 jobs. Switch an expensive one off on the Platforms page.',
-        },
         { target: 'cost-search-ai', title: 'AI in a search', text: 'The AI part of a search: planning the keywords and ranking the results.' },
         {
           target: 'cost-apply',
@@ -314,13 +279,8 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         },
         { target: 'cost-resume', title: 'Tailored resume', text: 'What writing a resume for one job costs.' },
         {
-          target: 'cost-following',
-          title: '4 · Following companies',
-          text: 'What fetching jobs for followed companies (from LinkedIn) costs.',
-        },
-        {
           target: 'cost-monthly',
-          title: '5 · Monthly services',
+          title: '4 · Monthly services',
           text: 'Fixed bills that do not pass through Plato: server, email, domain, storage. Their total feeds the calculator on the Plans page.',
         },
         {

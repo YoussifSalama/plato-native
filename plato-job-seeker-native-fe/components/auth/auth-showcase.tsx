@@ -41,7 +41,8 @@ function useBeat(paused: boolean) {
   return (b: Beat) => shown > Object.keys(AT).indexOf(b)
 }
 
-const SOURCES = ["LINKEDIN", "INDEED", "GOOGLE_JOBS", "WORKABLE", "LEVER", "GREENHOUSE"] as const
+// Where the job index comes from: company career sites (their hiring systems) and LinkedIn.
+const SOURCES = ["LINKEDIN", "GREENHOUSE", "LEVER", "WORKABLE", "ASHBY", "CAREER_SITE"] as const
 const SKILLS = ["SAP S/4HANA", "Presales", "Solution design", "SQL"]
 const pop = { initial: { opacity: 0, y: 10, scale: 0.97 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, transition: { duration: 0.25 } }, transition: spring.enter }
 
@@ -140,7 +141,7 @@ function Demo({ paused }: { paused: boolean }) {
           </Row>
 
           <Row on={on("search")} icon={Search}>
-            Searching LinkedIn, Bayt, Wuzzuf and more for <b className="text-foreground">Presales Consultant</b> in Riyadh
+            Searching company career sites and LinkedIn for <b className="text-foreground">Presales Consultant</b> in Riyadh
             <span className="mt-2 flex items-center gap-1.5">
               {SOURCES.map((s, i) => (
                 <motion.span key={s} initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...spring.micro, delay: 0.15 + i * 0.12 }}>
@@ -265,7 +266,7 @@ function AuthShowcase() {
           <h1 className="max-w-lg text-[30px] leading-[1.08] font-medium tracking-[-0.035em] text-balance text-white xl:text-[38px]">
             Upload your CV. <span className="bg-[linear-gradient(90deg,#7cc8ff,#3fb4ee_45%,#9fe1ff)] bg-clip-text text-transparent">See the jobs that fit you.</span>
           </h1>
-          <p className="sr-only">An example: Plato reads a CV, searches the job boards, finds a 91% match, applies, and the seeker gets an interview invite.</p>
+          <p className="sr-only">An example: Plato reads a CV, searches its job index, finds a 91% match, applies, and the seeker gets an interview invite.</p>
           <span className="flex items-center gap-2" aria-hidden>
             {SOURCES.slice(0, 5).map((s) => (
               <span key={s} className="rounded-xl border bg-card p-1.5 shadow-card transition-transform duration-200 hover:-translate-y-0.5">

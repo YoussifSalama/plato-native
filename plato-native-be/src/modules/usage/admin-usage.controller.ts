@@ -25,7 +25,6 @@ import {
 } from './usage-stats';
 import { memo } from '../admin-users/memo';
 import { searchItems, summarize, type SearchItem } from './search-stats';
-import { apifyCheckCounts } from './apify-cost-check.service';
 
 // Admin panel, Usage page: what we paid, by provider, feature, day and seeker.
 @Controller('admin/usage')
@@ -37,11 +36,8 @@ export class AdminUsageController {
   @Get('overview')
   async overview(@Query('from') from?: string, @Query('to') to?: string) {
     const range = parseRange(from, to);
-    const [groups, apifyCheck] = await Promise.all([
-      usageGroups(this.prisma, range, ['day', 'feature']),
-      apifyCheckCounts(this.prisma, range),
-    ]);
-    return { ...usageOverview(groups, range), apifyCheck };
+    const groups = await usageGroups(this.prisma, range, ['day', 'feature']);
+    return usageOverview(groups, range);
   }
 
   @Get('providers/:provider')

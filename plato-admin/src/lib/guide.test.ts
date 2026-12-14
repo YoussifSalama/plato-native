@@ -55,13 +55,8 @@ describe('page tour', () => {
     expect(tourFor('/users/rate-limits').title).toBe('Rate limits');
     expect(tourFor('/users/6b0f32b97425f3c7ea8f2939').title).toBe('One user');
     expect(tourFor('/usage/searches').title).toBe('Searches');
-    expect(tourFor('/usage/apify').title).toBe('One provider');
+    expect(tourFor('/usage/openai').title).toBe('One provider');
     expect(tourFor('/logs/extension/abc').title).toMatch(/One user/);
     expect(tourFor('/nothing-here')).toBe(GENERAL_TOUR);
-  });
-
-  it('warns about the platforms whose list price is not what Apify bills', () => {
-    const text = tourFor('/platforms').steps.map((s) => s.text).join(' ');
-    for (const p of ['Google Jobs', 'Glassdoor', 'Jobillico', 'NoDesk']) expect(text).toContain(p);
   });
 });

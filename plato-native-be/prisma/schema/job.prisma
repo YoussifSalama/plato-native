@@ -70,7 +70,52 @@ model Job {
   salary_currency String?
 
   posted_at DateTime?
+  // For Fantastic rows: their job object without the description fields.
   raw       Json?
+
+  // --- Filled by the ingest engine (src/modules/ingest). Null / empty on every other row. ---
+  // 'ATS' (employers' own hiring systems) or 'JB' (LinkedIn). Search reads only rows that have it.
+  feed             String?
+  // Fantastic's source name: greenhouse, workable, linkedin...
+  ats_source       String?
+  // The posting as HTML, for display. `description` stays plain text (search, embeddings).
+  description_html String?
+
+  // ISO-2, upper case; one per place the job is in. `location` holds the first place as text.
+  country_codes         String[]
+  cities                String[]
+  // Fantastic's value as is: On-site | Hybrid | Remote OK | Remote Solely. `remote_type` is the same, mapped.
+  work_arrangement      String?
+  // Where a remote job hires from ("United States", "Cairo, Cairo, Egypt"). Empty = not stated.
+  remote_locations      String[]
+  // The posting's own "must live in" places, when it gave any.
+  location_requirements String[]
+
+  // 0-2 | 2-5 | 5-10 | 10+ (years)
+  experience_level String?
+  // FULL_TIME | PART_TIME | CONTRACTOR | TEMPORARY | INTERN | VOLUNTEER | PER_DIEM | OTHER
+  employment_types String[]
+  visa_sponsorship Boolean?
+  job_language     String?
+  taxonomies       String[]
+  key_skills       String[]
+  education        String[]
+  // HOUR | DAY | WEEK | MONTH | YEAR, for salary_min / salary_max
+  salary_unit      String?
+  // LinkedIn's own level text ("Mid-Senior level"), in the posting's language.
+  seniority        String?
+
+  // The employer, from its LinkedIn page.
+  org_slug      String?
+  org_industry  String?
+  org_size      String?
+  org_headcount Int?
+  org_logo      String?
+  org_domain    String?
+
+  // When the job entered Fantastic's feed, and when they last saw it change.
+  source_created_at  DateTime?
+  source_modified_at DateTime?
 
   // Set at ingest: what kind of job this is, and a key that is the same for
   // the same posting arriving from different boards (company + title + place).
@@ -92,6 +137,12 @@ model Job {
   @@index([checked_at])
   // Job alerts walk new jobs in the order they entered the index.
   @@index([created_at])
+  // Search on the ingested index: open jobs of a feed, newest first.
+  @@index([feed, expired_at, posted_at])
+  @@index([country_codes, remote_type])
+  @@index([work_arrangement])
+  @@index([experience_level])
+  @@index([posted_at])
   @@map("jobs")
 }
 

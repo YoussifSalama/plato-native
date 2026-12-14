@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { TagInput } from "@/app/onboarding/components/tag-input"
+import { TagInput } from "@/components/tag-input"
 
 function SkillsEditor({
   value,

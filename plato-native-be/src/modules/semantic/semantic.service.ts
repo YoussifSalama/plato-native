@@ -273,27 +273,55 @@ export class SemanticService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  // Open jobs posted in the last 30 days that have no vector yet, 500 at a time.
-  private async backfill() {
-    if (!this.ready) return;
-    const since = new Date(Date.now() - 30 * 86_400_000);
-    const jobs = await this.prisma.job.findMany({
-      where: {
-        created_at: { gte: since },
-        OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
-      },
-      select: { id: true, title: true, company: true, description: true },
-      orderBy: { created_at: 'desc' },
-      take: 3000,
-    });
-    const { rows } = await this.pool!.query<{ job_id: string }>(
-      'SELECT job_id FROM job_vectors WHERE job_id = ANY($1)',
-      [jobs.map((j) => j.id)],
+  // Where the backfill walk is: the last job id it looked at (ascending ids), null = from the start.
+  private backfillAfter: string | null = null;
+
+  /**
+   * Open jobs (expired_at unset, any age: the job index keeps an open job whatever its age) that have no vector
+   * yet, up to SEMANTIC_BACKFILL_BATCH (default 1000) per tick. Walks the open jobs by id, so every one is reached
+   * in turn; at the end it starts over, which picks up jobs added meanwhile and any a run could not embed.
+   */
+  async backfill() {
+    if (!this.ready) return 0;
+    const batch = Math.max(
+      1,
+      Number(process.env.SEMANTIC_BACKFILL_BATCH) || 1000,
     );
-    const have = new Set(rows.map((r) => r.job_id));
-    const done = await this.ensureJobs(
-      jobs.filter((j) => !have.has(j.id)).slice(0, 500),
-    );
-    if (done) this.logger.log(`backfill: embedded ${done} jobs`);
+    const page = 3000;
+    let embedded = 0;
+    // A few pages per tick at most, so one tick never reads the whole collection.
+    for (let i = 0; i < 5 && embedded < batch; i++) {
+      const jobs = await this.prisma.job.findMany({
+        where: {
+          OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
+          ...(this.backfillAfter && { id: { gt: this.backfillAfter } }),
+        },
+        select: { id: true, title: true, company: true, description: true },
+        orderBy: { id: 'asc' },
+        take: page,
+      });
+      if (!jobs.length) {
+        this.backfillAfter = null;
+        break;
+      }
+      const { rows } = await this.pool!.query<{ job_id: string }>(
+        'SELECT job_id FROM job_vectors WHERE job_id = ANY($1)',
+        [jobs.map((j) => j.id)],
+      );
+      const have = new Set(rows.map((r) => r.job_id));
+      const missing = jobs.filter((j) => !have.has(j.id));
+      const todo = missing.slice(0, batch - embedded);
+      embedded += await this.ensureJobs(todo);
+      // Resume after the last job handled: the page's end, or the last one embedded when the batch ran out.
+      const last =
+        todo.length < missing.length ? todo[todo.length - 1] : jobs.at(-1);
+      this.backfillAfter = last?.id ?? this.backfillAfter;
+      if (jobs.length < page) {
+        if (todo.length === missing.length) this.backfillAfter = null;
+        break;
+      }
+    }
+    if (embedded) this.logger.log(`backfill: embedded ${embedded} jobs`);
+    return embedded;
   }
 }

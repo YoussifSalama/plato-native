@@ -6,8 +6,7 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { DiscoveryService } from '../discovery/discovery.service';
-import { LinkedInAdapter } from '../discovery/adapters/linkedin.adapter';
-import { countryName, resolveCountry } from '../discovery/countries';
+import { outsideSourcesOn } from '../discovery/platform-switches';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CatalogSource } from './company-catalog';
 import {
@@ -19,11 +18,8 @@ import {
 
 const EVERY_MS = 15 * 60_000;
 const PER_RUN = 25; // companies per pass; the next pass picks up the rest
-// LinkedIn by company name (docs/rag/05-company-jobs.md): ≈ $0.025 a call (25 jobs). A daily cap bounds the bill.
-const LINKEDIN_DAILY_CAP = () =>
-  Number(process.env.COMPANY_LINKEDIN_DAILY_CAP ?? 200);
-const LINKEDIN_PLACES = 2; // the followers' two most common countries per visit
-
+// Off unless SEARCH_OUTSIDE_SOURCES=on (owner, 2026-12-14): jobs come from our own job index, which already holds
+// the companies' career-site jobs; a followed company's roles are read from it (job-list Following tab, insights).
 // The company crawler (FOLLOWING.md 2.2): walks the catalogue, not the users. Each due company's free public jobs
 // feeds are read once and stored in the shared index; the alert matcher then sends new jobs to everyone following
 // that company (and to roles they fit). Followers only change how often a company is visited (its tier).
@@ -38,64 +34,11 @@ export class CompanyCrawlerService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly discovery: DiscoveryService,
-    private readonly linkedin: LinkedInAdapter,
   ) {}
-
-  // LinkedIn calls made today (resets at midnight UTC): the cap above.
-  private linkedinDay = { day: '', calls: 0 };
-
-  private linkedinAllowed() {
-    if (process.env.COMPANY_LINKEDIN === 'off') return false;
-    const day = new Date().toISOString().slice(0, 10);
-    if (this.linkedinDay.day !== day) this.linkedinDay = { day, calls: 0 };
-    return this.linkedinDay.calls < LINKEDIN_DAILY_CAP();
-  }
-
-  // Where the company's followers want to work: their preferred places' countries, most common first.
-  private async followerCountries(companyKey: string) {
-    const alerts = await this.prisma.jobAlert.findMany({
-      where: { kind: 'COMPANY', company_key: companyKey, paused: false },
-      select: { job_seeker_id: true },
-    });
-    if (!alerts.length) return [];
-    const prefs = await this.prisma.jobSeekerPreference.findMany({
-      where: { job_seeker_id: { in: alerts.map((a) => a.job_seeker_id) } },
-      select: { preferred_locations: true },
-    });
-    const count = new Map<string, number>();
-    for (const p of prefs)
-      for (const code of new Set(
-        p.preferred_locations.map((l) => resolveCountry(l)).filter(Boolean),
-      ))
-        count.set(code!, (count.get(code!) ?? 0) + 1);
-    return [...count]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, LINKEDIN_PLACES)
-      .map(([code]) => countryName(code));
-  }
-
-  // A followed company the free boards gave nothing for: its own postings on LinkedIn, in its followers' countries.
-  private async fromLinkedIn(c: { name: string; company_key: string }) {
-    const places = await this.followerCountries(c.company_key);
-    let indexed = 0;
-    for (const place of places.length ? places : [null]) {
-      if (!this.linkedinAllowed()) break;
-      this.linkedinDay.calls++;
-      const jobs = await this.linkedin
-        .companyJobs(c.name, c.company_key, place)
-        .catch((e: unknown) => {
-          this.logger.warn(
-            `LinkedIn for ${c.name}: ${e instanceof Error ? e.message : String(e)}`,
-          );
-          return [];
-        });
-      indexed += await this.discovery.indexJobs(jobs);
-    }
-    return indexed;
-  }
 
   /** A company a seeker just followed: visited now, so its card fills within a minute. Never throws. */
   async visitNow(companyKey: string) {
+    if (!outsideSourcesOn()) return;
     try {
       const c = await this.prisma.companySource.findUnique({
         where: { company_key: companyKey },
@@ -118,7 +61,8 @@ export class CompanyCrawlerService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     if (
       process.env.INSIGHTS_JOBS === 'off' ||
-      process.env.COMPANY_CRAWLER === 'off'
+      process.env.COMPANY_CRAWLER === 'off' ||
+      !outsideSourcesOn()
     )
       return;
     const first = setTimeout(() => void this.pass(), 2 * 60_000);
@@ -148,13 +92,10 @@ export class CompanyCrawlerService implements OnModuleInit, OnModuleDestroy {
       take: 2000,
     });
     return all
-      .filter(
-        (c) =>
-          // followed companies are visited even with no free board: LinkedIn covers them
-          c.followers > 0 ||
-          ((c.sources as unknown as CatalogSource[]) ?? []).some(
-            (s) => CRAWLABLE.includes(s.type) && s.status !== 'broken',
-          ),
+      .filter((c) =>
+        ((c.sources as unknown as CatalogSource[]) ?? []).some(
+          (s) => CRAWLABLE.includes(s.type) && s.status !== 'broken',
+        ),
       )
       .filter(
         (c) =>
@@ -216,12 +157,6 @@ export class CompanyCrawlerService implements OnModuleInit, OnModuleDestroy {
         );
       }
     }
-    // Followed and nothing from the free boards (Orange, Vodafone, Microsoft…): LinkedIn.
-    if (!indexed && (c.followers ?? 0) > 0 && c.company_key)
-      indexed += await this.fromLinkedIn({
-        name: c.name,
-        company_key: c.company_key,
-      });
     // New = rows this visit created (indexJobs also refreshes jobs it already had).
     const fresh = await this.prisma.job.count({
       where: { company: c.name, created_at: { gte: started } },

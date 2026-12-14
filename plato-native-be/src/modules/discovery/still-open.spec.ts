@@ -1,31 +1,6 @@
 // 2026-12-04 audit, batch 1: valid jobs that vanished from results.
 import { settledFlat, searchMiss } from './discovery-run.helpers';
-import { toDate } from './adapters/boards/util';
 import { listingGone } from './job-freshness.service';
-
-const now = new Date('2026-12-04T12:00:00Z');
-const days = (d: Date | null) =>
-  d && Math.round((now.getTime() - d.getTime()) / 86_400_000);
-
-describe('toDate reads what boards send', () => {
-  it.each([
-    ['3d', 3],
-    ['30d+', 30],
-    ['24h', 1],
-    ['2w', 14],
-    ['a day ago', 1],
-    ['3 days ago', 3],
-  ])('%s → %s days ago', (raw, d) => {
-    expect(days(toDate(raw, now))).toBe(d);
-  });
-  it('a yearless date gets this year, or last year when that would be in the future', () => {
-    const d = toDate('November 28', now)!;
-    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([
-      2026, 10, 28,
-    ]);
-    expect(toDate('December 20', now)?.getFullYear()).toBe(2025);
-  });
-});
 
 describe('employment kinds', () => {
   const q = { remoteTypes: [], countries: [], jobTypes: ['full_time'] };

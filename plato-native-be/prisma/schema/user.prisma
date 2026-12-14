@@ -33,6 +33,12 @@ model JobSeeker {
 
   bio          String?
   avatar_url   String?
+  // Profile → About you (design board 4c): the line under the name, and the email employers see
+  // (null: the sign-in email). WhatsApp is an apply fact (apply_facts.whatsapp).
+  headline      String?
+  contact_email String?
+  // Form answers the seeker said they don't have ("I don't have one"): counted as answered, left empty on forms.
+  skipped_questions String[] @default([])
   location     Json?
   website      String?
   birth_date   DateTime?
@@ -128,6 +134,8 @@ model JobSeekerDocument {
   // The CV as JSON for the extension's apply brain (src/modules/extension/v3/cv-facts.ts): { v, json }, made once per upload
   apply_json       Json?
   processing_error String?
+  // PDF pages, read with the text ("Read · 2 pages" on onboarding); null for Word and images.
+  page_count       Int?
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
@@ -250,6 +258,16 @@ model JobSeekerPreference {
   avoid_words          String[] @default([])
   source               String   @default("AI_SUGGESTED")
 
+  // Onboarding "Your Plato profile" (design board 1b). Level is multi there; `seniority` keeps the first pick.
+  seniority_levels          String[] @default([])
+  // "New job by": within_2_weeks | within_month | in_1_3_months | exploring
+  start_timeline            String?
+  // "Expected salary" as typed ("4,500 USD a month"); salary_max/currency/period are parsed from it.
+  salary_text               String?
+  // startup | mid_size | large | any
+  company_size              String?
+  // english | arabic | either
+  work_language             String?
   seniority                 String?
   years_experience          String?
   availability              String?

@@ -12,8 +12,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreditsService } from '../credits/credits.service';
 import { llmCost } from './pricing';
 
-// Request-scoped user id, so the 11 LLM call sites and the Apify client
-// don't each need a userId threaded through.
+// Request-scoped user id, so the LLM call sites don't each need a userId
+// threaded through.
 // ponytail: background work with no request (apply worker) logs user_id null; pass it explicitly there if per-user numbers are needed.
 const als = new AsyncLocalStorage<string>();
 const logger = new Logger('Usage');
@@ -34,7 +34,6 @@ export function recordUsage(row: {
   output_tokens?: number;
   // of input_tokens, how many OpenAI read from its prompt cache (billed cheaper); kept in meta
   cached_input_tokens?: number;
-  apify_usd?: number;
   cost_usd?: number | null;
   meta?: Prisma.InputJsonValue;
 }) {
@@ -51,7 +50,6 @@ export function recordUsage(row: {
     }),
     cost_usd:
       row.cost_usd ??
-      row.apify_usd ??
       llmCost(row.model, row.input_tokens, row.output_tokens, cached),
     user_id: als.getStore() ?? null,
     discovery_run_id: runScope.getStore() ?? null,

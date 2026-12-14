@@ -25,7 +25,7 @@ export const SCOPES = [
 export type ExtensionScope = (typeof SCOPES)[number];
 
 export const MAX_DEVICES = 5;
-export const PAIRING_TTL_MS = 120_000;
+export const PAIRING_TTL_MS = 10 * 60_000; // "Works once, for 10 minutes." (onboarding 1c)
 export const ABSOLUTE_TTL_MS = 30 * 86_400_000;
 export const IDLE_TTL_MS = 14 * 86_400_000;
 

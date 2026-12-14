@@ -18,7 +18,7 @@ export const SOURCES: SourceDef[] = [
   ...BOARDS.map((b): SourceDef => ({ key: b.toLowerCase() as SourceKey, label: SOURCE_LABEL[b], optional: true })),
 ]
 
-// Only what this run searched: a Fantastic.jobs run has just its own card, not empty LinkedIn / ATS ones.
+// Only what this run searched. Dead UI: the journey is hidden (SHOW_JOURNEY=false on the search page) since searches read the job index.
 // Runs from before a source existed simply lack its entry.
 export const visibleSources = (progress: RunProgress) => SOURCES.filter((s) => progress.sources[s.key])
 

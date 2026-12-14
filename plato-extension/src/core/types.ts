@@ -87,8 +87,9 @@ export interface SearchJob {
   title: string;
   company: string;
   location: string | null;
-  source: string;
-  site?: string | null; // the site Plato fills, e.g. GREENHOUSE for an Indeed listing
+  source: string; // raw, for routing only: show source_label
+  source_label?: string; // what to show: the ATS name, "Company site" or "LinkedIn"
+  site?: string | null; // the site Plato fills, e.g. GREENHOUSE for a LinkedIn listing
   match: number | null; // 0-100, same as the web's cards
   applyable: boolean; // false = Plato cannot fill this site yet
   queued?: boolean; // added from the Plato web app: pre-ticked in the wizard

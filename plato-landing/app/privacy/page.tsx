@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy policy", description: "What 
 
 // Linked from the Chrome Web Store listing of the Plato Apply extension (a privacy policy URL is required there)
 // and from the app. Plain statements of what the code actually does; keep it true when the code changes.
-const UPDATED = "21 November 2026";
+const UPDATED = "14 December 2026";
 
 const sections: LegalSection[] = [
   { id: "what-plato-is", title: "What Plato is", body: <p>Plato helps a job seeker find jobs and apply to them. You create an account, build a profile, search jobs, and apply. The <b>Plato Apply</b> Chrome extension fills application forms in your own browser from that profile, for the jobs you chose. This policy covers the website (platohiring.com and jobs.platohiring.com), the API (api.platohiring.com) and the extension.</p> },
@@ -23,7 +23,7 @@ const sections: LegalSection[] = [
     <>
       <ul>
         <li><b>AI providers (OpenAI, Anthropic):</b> to rank jobs, write answers and drive the extension, your profile and the text of the job posting or application form are sent to these providers for processing. Under the terms we use, they do not train their models on it.</li>
-        <li><b>Job sources:</b> your search terms are sent to public job boards and aggregators to fetch listings. Your profile is not.</li>
+        <li><b>Job sources:</b> a search reads Plato&apos;s own job index, collected in advance from employers&apos; career sites and LinkedIn. Your search terms and profile are not sent to any job site when you search.</li>
         <li><b>The employer:</b> when you apply, what you submit (profile details, resume, answers) goes to that employer&apos;s application form, exactly as if you had submitted it yourself.</li>
         <li><b>Email delivery:</b> account emails (confirmation, password reset, job alerts) go through an email delivery service that sees your address and the message.</li>
         <li><b>Error monitoring:</b> when enabled, crash reports may include a user id. Passwords, tokens and keys are stripped before anything leaves the server.</li>

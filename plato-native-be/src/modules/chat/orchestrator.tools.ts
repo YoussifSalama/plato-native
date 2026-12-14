@@ -35,7 +35,7 @@ const startJobSearchParams = z.object({
     .array(z.enum(COUNTRY_CODES))
     .nullable()
     .describe(
-      'ISO country codes to restrict the search to (e.g. CA, US, EG). Country decides which job boards run and drops jobs based elsewhere, so set it whenever the seeker names a country ("jobs in Canada", "only US"). Null derives it from the locations.',
+      'ISO country codes to restrict the search to (e.g. CA, US, EG). Jobs based elsewhere are dropped (remote jobs stay when they hire from the seeker\'s country), so set it whenever the seeker names a country ("jobs in Canada", "only US"). Null derives it from the locations.',
     ),
   visaSponsorshipRequired: z
     .boolean()
@@ -73,7 +73,7 @@ export const startJobSearchTool = tool<
 >({
   name: 'start_job_search',
   description:
-    'Start ONE background search for THIS conversation across LinkedIn, the ATS boards (Workable, Lever, Greenhouse, Ashby) and the job boards that serve the seeker country (Indeed, Google Jobs, ZipRecruiter, Glassdoor, Talent.com, Job Bank, Jobillico, Dice, Handshake, Built In, Wuzzuf). Refuses while a search is already running here, and refuses to repeat an identical search that finished in the last 30 minutes unless force=true. Never use it to answer questions about progress — use get_search_status for that.',
+    'Start ONE background search for THIS conversation over Plato\'s own job index: open jobs from company career sites (Greenhouse, Lever, Workday, Workable and other hiring systems) and LinkedIn, refreshed every day. No outside site is called during a search. Refuses while a search is already running here, and refuses to repeat an identical search that finished in the last 30 minutes unless force=true. Never use it to answer questions about progress — use get_search_status for that.',
   parameters: startJobSearchParams,
   execute: async (input, runContext) => {
     const ctx = runContext!.context;
@@ -156,7 +156,7 @@ export const getSearchStatusTool = tool<typeof noParams, OrchestratorContext>({
       thisConversation: latest ? summarizeRun(latest) : null,
       otherConversationsRunning: others,
       latencyNotes:
-        'LinkedIn crawls typically take 30-90 seconds per title; Workable, Lever, Greenhouse and Ashby a few seconds each. Stages after crawling (merge, keyword filter, ranking) take seconds.',
+        'A search reads Plato\'s own job index, so finding jobs takes seconds; ranking and the AI ordering of the top jobs take up to a minute.',
     });
   },
 });
@@ -184,7 +184,7 @@ const saveDetailsParams = z.object({
     .describe('ISO currency code the seeker named, e.g. EGP, USD, EUR.'),
   salaryPeriod: z.enum(['MONTHLY', 'YEARLY']).nullable(),
   yearsExperience: z
-    .enum(['0-1', '1-3', '3-5', '5-10', '10+'])
+    .enum(['0-2', '3-5', '6-10', '10+'])
     .nullable()
     .describe(
       'Bucket containing their total years of professional experience.',
@@ -342,7 +342,7 @@ export const checkSalaryTool = tool<typeof salaryParams, OrchestratorContext>({
 const navigateParams = z.object({
   page: z.enum(APP_PAGES),
   tab: z
-    .enum(['discover', 'saved', 'applied', 'recommended'])
+    .enum(['discover', 'saved', 'following'])
     .nullable()
     .describe(
       'Only for page "jobs" while viewing this search\'s results: which tab to show. Null otherwise.',

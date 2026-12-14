@@ -35,7 +35,6 @@ export type CostRow = {
   feature: string;
   model: string | null;
   cost_usd: number | null;
-  apify_usd: number;
   meta: unknown;
 };
 const metaOf = (m: unknown) =>
@@ -43,7 +42,7 @@ const metaOf = (m: unknown) =>
     string,
     unknown
   >;
-const costOf = (r: CostRow) => r.cost_usd ?? r.apify_usd ?? 0;
+const costOf = (r: CostRow) => r.cost_usd ?? 0;
 
 /** Per feature: how many events and what one costs on average. */
 export function byFeature(rows: CostRow[], features: string[]) {
@@ -51,42 +50,6 @@ export function byFeature(rows: CostRow[], features: string[]) {
     const m = measure(rows.filter((r) => r.feature === feature).map(costOf));
     return { feature, n: m.n, avgUsd: m.avgUsd, totalUsd: m.totalUsd };
   });
-}
-
-/** Apify calls grouped by actor: calls, jobs, dollars, per call and per 1,000 jobs. */
-export function byActor(rows: CostRow[]) {
-  const out = new Map<string, { calls: number; jobs: number; usd: number }>();
-  for (const r of rows) {
-    if (!r.model) continue;
-    const a = out.get(r.model) ?? { calls: 0, jobs: 0, usd: 0 };
-    const results = metaOf(r.meta).results;
-    a.calls++;
-    a.jobs += typeof results === 'number' ? results : 0;
-    a.usd += r.apify_usd ?? 0;
-    out.set(r.model, a);
-  }
-  return [...out.entries()]
-    .map(([actor, a]) => ({
-      actor,
-      calls: a.calls,
-      jobs: a.jobs,
-      usd: r6(a.usd),
-      perCallUsd: r6(a.usd / a.calls),
-      per1000JobsUsd: a.jobs ? r6((a.usd / a.jobs) * 1000) : null,
-    }))
-    .sort((x, y) => y.usd - x.usd);
-}
-
-/** How sure the Apify figures are: rows read from Apify's bill vs rebuilt from the price table. */
-export function apifySources(rows: CostRow[]) {
-  const c = { fromBill: 0, fromTable: 0, other: 0 };
-  for (const r of rows) {
-    const s = metaOf(r.meta).cost_source;
-    if (s === 'apify') c.fromBill++;
-    else if (s === 'price-table') c.fromTable++;
-    else c.other++;
-  }
-  return c;
 }
 
 /** Extension applications: one line per application (the turns' meta.item), cost and Claude steps. */

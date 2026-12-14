@@ -11,6 +11,7 @@ import { ExtensionPrincipal } from './extension.service';
 import { extensionProvider, policyFor } from './provider-policy';
 import { applyHistory } from './apply-history';
 import { toMatchPercent } from '../discovery/discovery-run.helpers';
+import { sourceLabel } from '../discovery/source-label';
 
 export const DISCOVERY_MATCHES = 'DISCOVERY_MATCHES';
 export interface MatchEngine {
@@ -236,6 +237,9 @@ export class SearchesService {
         company: job.company,
         location: job.location,
         source: job.source,
+        // Where it is posted, as the seeker may see it ("Workday", "Company site", "LinkedIn"): the panel shows this,
+        // never the raw source (the job index's vendor name must not reach the seeker).
+        source_label: sourceLabel(job),
         site: source ?? null, // the site Plato fills (Greenhouse, Lever…), when it differs from the board
         match: m.match_percent ?? toMatchPercent(m.match_score, reference),
         queued: m.extension_queued === true, // added from the web: the wizard pre-ticks these
@@ -291,12 +295,15 @@ export class SearchesService {
           { discovery_run_id: { in: runIds } },
         ],
       },
-      select: { job: { select: { source: true } } },
+      select: { job: { select: { source: true, ats_source: true } } },
       take: 2000,
     });
+    // By the seeker-facing name (never the index vendor's), so a Source filter shows "Workday", "LinkedIn".
     const counts = new Map<string, number>();
-    for (const r of rows)
-      counts.set(r.job.source, (counts.get(r.job.source) ?? 0) + 1);
+    for (const r of rows) {
+      const label = sourceLabel(r.job);
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
     return [...counts]
       .map(([value, count]) => ({ value, count }))
       .sort((x, y) => y.count - x.count);

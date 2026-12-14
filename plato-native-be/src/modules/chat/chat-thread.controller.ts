@@ -33,7 +33,9 @@ const sendSchema = z.object({
   context: z
     .object({
       view: z.enum(['chat', 'searching', 'results']).optional(),
-      tab: z.enum(['discover', 'saved', 'applied', 'recommended']).optional(),
+      tab: z
+        .enum(['discover', 'saved', 'following', 'applied', 'recommended'])
+        .optional(),
       q: z.string().max(200).optional(),
       selectedCount: z.number().int().min(0).optional(),
       page: z.string().max(40).optional(),

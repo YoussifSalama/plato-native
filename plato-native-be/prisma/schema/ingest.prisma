@@ -1,0 +1,75 @@
+enum IngestRunKind {
+    BACKFILL
+    NIGHTLY
+    EXPIRED
+    MODIFIED
+}
+
+enum IngestRunStatus {
+    RUNNING
+    DONE
+    FAILED
+    // Stopped by a quota cap before the pull was finished.
+    CAPPED
+}
+
+// One run of one pull from Fantastic Jobs (src/modules/ingest). A backfill that
+// stopped is resumed from `cursor`.
+model IngestRun {
+  id     String          @id @default(auto()) @map("_id") @db.ObjectId
+  kind   IngestRunKind
+  // Which pull from the scope list (its key), and its feed: 'ATS' | 'JB'.
+  pull   String
+  feed   String
+  status IngestRunStatus @default(RUNNING)
+  // 1h | 24h | 7d | 6m, as sent to the API.
+  time_frame String?
+  // Id of the last job read; the next request starts after it.
+  cursor     String?
+
+  // The slice of date_created this run reads: from <= date_created < to (UTC).
+  // A run that stopped is resumed on the same slice, so nothing is read twice.
+  window_from DateTime?
+  window_to   DateTime?
+
+  requests Int @default(0)
+  // Rows Fantastic returned (= credits billed on BACKFILL and NIGHTLY; EXPIRED and MODIFIED are free).
+  fetched  Int @default(0)
+  created  Int @default(0)
+  updated  Int @default(0)
+  // Rows the mapper rejected or that failed to save.
+  skipped  Int @default(0)
+  expired  Int @default(0)
+  error    String?
+
+  started_at  DateTime  @default(now())
+  finished_at DateTime?
+
+  @@index([started_at])
+  @@index([pull, kind])
+  @@map("ingest_runs")
+}
+
+// A lease, so two servers never ingest at once: whoever holds the row works,
+// and a row past expires_at can be taken over.
+model IngestLock {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  key        String   @unique
+  holder     String
+  expires_at DateTime
+
+  @@map("ingest_locks")
+}
+
+// Small state the engine keeps between runs. key '<pull>:<feed>' holds that pull's
+// watermark (the next nightly reads date_created >= watermark); key 'usage' holds
+// the quota headers of the last Fantastic response.
+model IngestState {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  key        String    @unique
+  watermark  DateTime?
+  usage      Json?
+  updated_at DateTime  @updatedAt
+
+  @@map("ingest_states")
+}

@@ -1,5 +1,6 @@
 // Read-only picture of what the browser extension is doing for a seeker, from the state it already
 // records on the server. Used by the web app's progress sidebar and by the Plato AI assistant.
+import { jobCompany } from '../discovery/company';
 const GROUPS = {
   waiting: ['PENDING'],
   working: ['CLAIMED', 'PREPARING', 'FILLING', 'REVIEW', 'AWAITING_SUBMIT'],
@@ -21,7 +22,7 @@ export async function extensionProgress(prisma: any, jobSeekerId: string) {
   ) as Record<keyof typeof GROUPS, number>;
   const recent = items.slice(0, 20);
   const jobs: any[] = recent.length
-    ? await prisma.job.findMany({ where: { id: { in: recent.map((i) => i.job_id) } }, select: { id: true, title: true, company: true } })
+    ? await prisma.job.findMany({ where: { id: { in: recent.map((i) => i.job_id) } }, select: { id: true, title: true, company: true, org_domain: true, company_url: true } })
     : [];
   // ApplyBatchItem.application_id is not written by the batch flow; an application is unique per (seeker, job),
   // so the card's link comes from that pair.
@@ -46,7 +47,7 @@ export async function extensionProgress(prisma: any, jobSeekerId: string) {
         id: i.id,
         application_id: (i.application_id as string | null) ?? apps.find((a) => a.job_id === i.job_id)?.id ?? null,
         title: j?.title ?? 'Job',
-        company: j?.company ?? '',
+        company: j ? jobCompany(j) : '',
         state: i.state as string,
         note: d.message ?? d.reason ?? (i.state === 'VERIFY' ? i.detail?.verify_reason : null) ?? null,
         updated_at: i.updated_at,

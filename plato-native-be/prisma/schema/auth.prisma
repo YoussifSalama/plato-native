@@ -3,6 +3,8 @@ enum AuthTokenKind {
     VERIFY_EMAIL
     // A new address for the account: the swap happens when the link sent to it is opened.
     CHANGE_EMAIL
+    // Profile → Settings → Delete account: the account goes when the link sent to its email is opened.
+    DELETE_ACCOUNT
 }
 
 // One-time links sent by email. Only a hash of the secret is stored, so a

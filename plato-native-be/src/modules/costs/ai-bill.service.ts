@@ -344,7 +344,6 @@ export class AiBillService implements OnModuleInit, OnModuleDestroy {
         {
           $match: {
             created_at: { $gte: ejDate(range.from), $lte: ejDate(range.to) },
-            feature: { $ne: 'discovery.apify' },
           },
         },
         {

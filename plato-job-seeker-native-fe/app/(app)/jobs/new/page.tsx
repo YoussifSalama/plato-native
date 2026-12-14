@@ -560,7 +560,7 @@ export default function NewSearchPage() {
         crumbs={[{ label: "Jobs", href: JOBS_HOME }]}
         title={running && savesAs ? `${savesAs} search` : "New search"}
         description={
-          running ? "Plato is searching every job site. You can leave and come back; it keeps going." : "Say it in one sentence. I fill in the details below, and you can change any of them."
+          running ? "Plato is searching its job index. You can leave and come back; it keeps going." : "Say it in one sentence. I fill in the details below, and you can change any of them."
         }
       />
 
@@ -874,7 +874,7 @@ export default function NewSearchPage() {
                       </ul>
                     </div>
                   )}
-                  <p className="mt-4 text-xs text-text-tertiary">From jobs Plato already knows. The search checks every job site, so it usually finds more.</p>
+                  <p className="mt-4 text-xs text-text-tertiary">Counted from Plato&apos;s job index, the same jobs the search reads.</p>
                 </>
               ) : (
                 <p className="mt-3 text-sm text-text-secondary">{d.roles.length ? "Counting…" : "Add a role, or describe the job above, to see how many jobs fit."}</p>
@@ -936,7 +936,7 @@ export default function NewSearchPage() {
               <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning" />
               {tokens.balance <= 0
                 ? "You have no tokens left, so a new search can't start until your refill or a top-up."
-                : `Your ${formatTokens(tokens.balance)} tokens cover a smaller search: Plato searches fewer paid job boards. Jobs it already knows are free.`}
+                : `Your ${formatTokens(tokens.balance)} tokens may not cover the AI ranking of the top jobs. Finding and matching jobs is free.`}
             </p>
           )}
         </div>

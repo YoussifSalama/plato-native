@@ -25,6 +25,7 @@ import { imageType } from './image-type';
 const RESET_TTL_MS = 60 * 60_000;
 const CHANGE_EMAIL_TTL_MS = 86_400_000;
 const VERIFY_TTL_MS = 3 * 86_400_000;
+const DELETE_TTL_MS = 86_400_000;
 const SALT_ROUNDS = 10;
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -328,6 +329,46 @@ export class AccountService {
   async deleteAccount(userId: string, password: string) {
     await this.checkPassword(userId, password);
     await this.wipe(userId);
+    return { ok: true };
+  }
+
+  /**
+   * Profile → Settings → Delete account (design board 4c): "Request received. We'll email you to confirm."
+   * A link to the account's email; the account goes only when it is opened (confirmDelete).
+   */
+  async requestDelete(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException();
+    const secret = await this.issue(
+      userId,
+      AuthTokenKind.DELETE_ACCOUNT,
+      DELETE_TTL_MS,
+    );
+    const sent = await this.mail.send({
+      to: user.email,
+      category: 'account',
+      ...actionEmail({
+        subject: 'Confirm deleting your Plato account',
+        name: user.full_name,
+        lines: [
+          "You asked to delete your Plato account. Confirm below and Plato removes your profile, CV, answers and application history for good. It can't be undone.",
+          'The link works once and expires in a day.',
+        ],
+        button: 'Delete my account',
+        url: `${appUrl()}/delete-account?token=${secret}`,
+        footer:
+          "Didn't ask for this? Ignore this email: your account stays as it is. You may want to change your password.",
+      }),
+    });
+    if (!sent)
+      this.logger.warn(`Delete-account link not sent for user ${userId}`);
+    return { sent };
+  }
+
+  /** The link from requestDelete: no login needed, the token is the proof. */
+  async confirmDelete(secret: string) {
+    const row = await this.redeem(secret, AuthTokenKind.DELETE_ACCOUNT);
+    await this.wipe(row.user_id);
     return { ok: true };
   }
 

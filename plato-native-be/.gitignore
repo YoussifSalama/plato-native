@@ -63,3 +63,6 @@ storage/
 
 # v3 spike run outputs (screenshots, journals)
 scripts/v3-spike/out/
+
+# Ingest engine: every paid Fantastic page, gzipped NDJSON (INGEST_BACKUP_DIR)
+/ingest-backup

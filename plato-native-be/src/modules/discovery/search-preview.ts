@@ -4,10 +4,12 @@ import type { DiscoveryQuery } from './adapters/types';
 
 // "New search" live preview: what Plato's own index already holds for these details, and what each rule takes
 // away. No AI, no tokens. The SAME gate the search applies to every job (searchMiss), so the numbers are the search's
-// own rules; the search itself checks every job site, so it usually finds more.
+// own rules. The search reads the same index (local-index.adapter.ts), and also finds jobs by key skill and meaning.
 
 export interface PreviewJob {
   id: string;
+  // Set on job-index rows: their place and work setup were matched in the database (searchMiss skips it).
+  feed?: string | null;
   title: string;
   company: string;
   location: string | null;

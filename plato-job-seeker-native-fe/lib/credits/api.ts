@@ -1,12 +1,14 @@
 import { apiClient } from "@/lib/api-client"
 
-// Plato tokens: one balance for every paid action (AI replies, job-board
-// searches, voice interviews), refilled each month. The server never sends
+// Plato tokens: one balance for every paid action (AI replies, the AI ranking
+// of a search, voice interviews), refilled each month. The server never sends
 // dollars, only tokens.
-// One line of history: a search's many board runs (count) arrive as one line; an open "hold" is tokens reserved for a call or run in progress.
+// One line of history: many calls of one kind (count) arrive as one line; an open "hold" is tokens reserved for a call or run in progress.
 export type TokenMove = { id: string; kind: "grant" | "consume" | "hold" | "release" | "adjust" | "topup"; amount: number; balanceAfter: number; feature: string | null; category: string | null; label: string; count: number; at: string }
 // spent: this period's spending, summed on the server by kind of work. nextBefore: pass it back for the next page of history.
-export type TokenAccount = { plan: string; balance: number; topup: number; monthly: number; periodStart: string; resetsAt: string; paidUntil: string | null; awaitingEmail: boolean; spent: { total: number; byCategory: Record<string, number> }; history: TokenMove[]; nextBefore: string | null }
+export type TokenAccount = { plan: string; balance: number; topup: number; monthly: number; periodStart: string; resetsAt: string; paidUntil: string | null; awaitingEmail: boolean; spent: { total: number; byCategory: Record<string, number> }; history: TokenMove[]; nextBefore: string | null; usage?: TokenUsage }
+// This period's tokens and count for three kinds of work (Profile → Plan and tokens).
+export type TokenUsage = Record<"tailored" | "applied" | "answers", { tokens: number; count: number }>
 export type TokenPrices = { plans: Record<string, { label: string; monthly: number; priceUsd: number }>; topups: Record<string, { label: string; tokens: number; priceUsd: number }> }
 // Rounded figures from the server (the same ones the assistant uses): "about" is usual, "upTo" the most.
 export type EstimateAction = "search_message" | "career_message" | "resume" | "mock_interview" | "research" | "cv_analysis" | "voice_minute" | "voice_scorecard" | "interview_start" | "interview_answer" | "interview_answer_coach" | "deep_search" | "quiz" | "candidate_report"

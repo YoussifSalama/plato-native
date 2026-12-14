@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { ROLE_SUFFIX } from './adapters/local-index.adapter';
+import { ROLE_SUFFIX, titleWordPattern } from './adapters/local-index.adapter';
 
 // The results search box: every word must appear somewhere in the job (title,
 // company, place or description), in any order and any case. "react cairo"
@@ -7,8 +7,15 @@ import { ROLE_SUFFIX } from './adapters/local-index.adapter';
 // ponytail: regex scan per word, fine for one seeker's few thousand matches; a Mongo text index if it gets slow.
 const FIELDS = ['title', 'company', 'location', 'description'] as const;
 
+// Prisma does not escape `contains` inside relation filters on Mongo (it becomes a raw $regexMatch), so a word like
+// "(" or "c++" crashed the matches query. Keep letters, digits and # only; every other character splits words.
+const safeWords = (text: string) =>
+  text
+    .split(/[^\p{L}\p{N}#]+/u)
+    .filter((w) => w.length > 1 || /\p{N}/u.test(w));
+
 export function textWhere(q: string | undefined): Prisma.JobWhereInput[] {
-  const words = (q ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 8);
+  const words = safeWords(q ?? '').slice(0, 8);
   return words.map((w) => ({
     OR: FIELDS.map((f) => ({ [f]: { contains: w, mode: 'insensitive' } })),
   }));
@@ -19,11 +26,7 @@ export function textWhere(q: string | undefined): Prisma.JobWhereInput[] {
 export function titleWords(title: string): string[] {
   const t = title.trim();
   const stem = t.replace(ROLE_SUFFIX, '').trim() || t;
-  return stem
-    .toLowerCase()
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .slice(0, 6);
+  return safeWords(stem.toLowerCase()).slice(0, 6);
 }
 export const titleWhere = (
   title: string | undefined,
@@ -37,5 +40,10 @@ export const titleWhere = (
 export const titleHas = (title: string, jobTitle: string) => {
   const j = jobTitle.toLowerCase();
   const joined = j.replace(/[\s-]+/g, '');
-  return titleWords(title).every((w) => j.includes(w) || joined.includes(w));
+  // A short word (HR, QA, IT) only as a whole word: the search's own rule (titleWordPattern).
+  return titleWords(title).every((w) =>
+    w.length <= 3
+      ? new RegExp(titleWordPattern(w), 'iu').test(jobTitle)
+      : j.includes(w) || joined.includes(w),
+  );
 };

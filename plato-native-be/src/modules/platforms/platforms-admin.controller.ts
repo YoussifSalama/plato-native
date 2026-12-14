@@ -15,7 +15,7 @@ import {
 import { PlatformsService } from './platforms.service';
 
 // Admin panel, Platforms page: anyone with the page sees it; only the super admin ("admin" page)
-// switches a platform or changes a price. Every write lands in the admin audit log (interceptor),
+// switches a platform. Every write lands in the admin audit log (interceptor),
 // and in the platform's own history with before/after.
 @Controller('admin/platforms')
 @UseGuards(AdminGuard)
@@ -36,15 +36,5 @@ export class PlatformsAdminController {
     @Body() body: unknown,
   ) {
     return this.platforms.setSwitch(key, body, req.admin.email);
-  }
-
-  @Patch(':key/price')
-  @AdminPage('admin')
-  setPrice(
-    @Req() req: AdminRequest,
-    @Param('key') key: string,
-    @Body() body: unknown,
-  ) {
-    return this.platforms.setPrice(key, body, req.admin.email);
   }
 }

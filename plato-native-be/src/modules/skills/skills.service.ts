@@ -45,7 +45,10 @@ export class SkillsService {
           job_seeker_id: seeker.id,
           hidden: false,
           match_score: { not: null },
-          job: { expired_at: null },
+          // Mongo: `null` alone misses rows that never had expired_at written (every new index row).
+          job: {
+            OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
+          },
         },
         orderBy: { match_score: 'desc' },
         take: JOBS,

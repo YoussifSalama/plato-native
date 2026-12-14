@@ -229,11 +229,11 @@ export default function ExtensionPage() {
             {runs.map((r, i) => (
               <li key={r.id} className="animate-in fade-in-0 slide-in-from-bottom-1 fill-mode-both duration-300" style={{ animationDelay: `${Math.min(i, 10) * 40}ms` }}>
                 <label title="Show this search first in the extension" className={cn("flex cursor-pointer items-center gap-3 py-3", ROW)}>
-                  <Checkbox checked={!!r.featured} onCheckedChange={(v) => feature(r.id, v === true)} aria-label={`Feature ${r.query.requestedTitles?.[0] ?? r.query.titles[0] ?? "search"} in the extension`} />
+                  <Checkbox checked={!!r.featured} onCheckedChange={(v) => feature(r.id, v === true)} aria-label={`Feature ${r.query.requestedTitles?.[0] ?? r.query.titles?.[0] ?? "search"} in the extension`} />
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-medium text-foreground">{r.query.requestedTitles?.[0] ?? r.query.titles[0] ?? "Search"}</span>
+                    <span className="truncate font-medium text-foreground">{r.query.requestedTitles?.[0] ?? r.query.titles?.[0] ?? "Search"}</span>
                     <span className="type-meta truncate text-text-secondary">
-                      {r.query.locations.slice(0, 3).join(", ") || "Anywhere"} · {r.matched} jobs · {timeAgo(r.started_at)}
+                      {(r.query.locations ?? []).slice(0, 3).join(", ") || "Anywhere"} · {r.matched} jobs · {timeAgo(r.started_at)}
                     </span>
                   </span>
                 </label>

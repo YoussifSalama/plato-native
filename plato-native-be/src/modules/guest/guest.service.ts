@@ -23,15 +23,26 @@ import {
 } from '../profile-extraction/cv-analysis.service';
 import { createPreferenceSuggestionAgent } from '../preferences/preferences-suggestion.agent';
 import type { PreferenceSuggestion } from '../preferences/preferences.schema';
+import { LEVEL } from '../preferences/profile-answers';
+import {
+  currencyEnum,
+  industryEnum,
+  jobTypeEnum,
+  yearsExperienceEnum,
+} from '../../common/onboarding-options';
 import { JobSeekerDocumentService } from '../user/job-seeker-document.service';
 import { JobSeekerDocumentVersionService } from '../user/job-seeker-document-version.service';
 import { JobSeekerPreferenceService } from '../user/job-seeker-preference.service';
 import { JobSeekerProfileService } from '../user/job-seeker-profile.service';
-import { LinkedInAdapter } from '../discovery/adapters/linkedin.adapter';
+import { LocalIndexAdapter } from '../discovery/adapters/local-index.adapter';
 import { DiscoveryQuery } from '../discovery/adapters/types';
 import { countryName, resolveCountry } from '../discovery/countries';
 import { fitsSearch } from '../discovery/discovery-run.helpers';
-import { companyMark } from '../discovery/company';
+import {
+  companyMark,
+  isPlaceholderCompany,
+  jobCompany,
+} from '../discovery/company';
 import { DiscoveryService } from '../discovery/discovery.service';
 import {
   buildJobSeekerSnapshot,
@@ -50,12 +61,15 @@ import { metered } from '../usage/usage';
 export const GUEST_OPEN = 2;
 const DAY = 86_400_000;
 export const GUEST_TTL_MS = 7 * DAY;
-// Each guest costs two AI reads of a CV and a paid LinkedIn (Apify) run, with no account behind them.
-const GUESTS_PER_IP_PER_DAY = 3;
-const CV_UPLOADS_PER_GUEST = 3;
-const SEARCHES_PER_GUEST = 3;
-const DAILY_MAX = Number(process.env.GUEST_SEARCH_DAILY_MAX ?? 300);
-const BUDGET = 40; // about 40 LinkedIn jobs per search, whatever the roles and countries
+// Each guest costs two AI reads of a CV, with no account behind them.
+// Limits apply in production only; local dev testing never hits "You've used your free searches".
+const LIMITS = process.env.NODE_ENV === 'production';
+const GUESTS_PER_IP_PER_DAY = LIMITS ? 3 : Infinity;
+const CV_UPLOADS_PER_GUEST = LIMITS ? 3 : Infinity;
+const SEARCHES_PER_GUEST = LIMITS ? 3 : Infinity;
+const DAILY_MAX = LIMITS
+  ? Number(process.env.GUEST_SEARCH_DAILY_MAX ?? 300)
+  : Infinity;
 
 export type GuestSearchInput = {
   roles: string[];
@@ -76,8 +90,100 @@ const levelOf = (s: string | null | undefined): GuestSearchInput['level'] =>
         ? 'mid'
         : 'senior';
 
+// Onboarding asks five levels (Entry, Mid, Senior, Lead / Manager, Director+); older single values are
+// read as the nearest of them, as onboarding itself reads them.
+const LEVELS: string[] = LEVEL.map(([, v]) => v);
+const LEVEL_ALIAS: Record<string, string> = {
+  internship: 'entry',
+  manager: 'lead',
+  executive: 'director_plus',
+};
+// Years of experience: the old buckets (0-1, 1-3, 5-10) as the new ones (0-2, 3-5, 6-10, 10+).
+const YEARS_ALIAS: Record<string, string> = {
+  '0-1': '0-2',
+  '1-3': '0-2',
+  '5-10': '6-10',
+};
+const ALL_WORK = ['remote', 'hybrid', 'onsite'];
+const valid =
+  <T>(e: { safeParse: (v: unknown) => { success: boolean } }) =>
+  (v: T) =>
+    e.safeParse(v).success;
+
+/**
+ * The preferences a claimed guest's account starts with, in onboarding's fields. What the visitor searched with
+ * wins (an empty list there meant "any": every work setup, anywhere, any level); a guest with no finished search
+ * keeps the CV's suggestion. Every value is one onboarding offers, so its profile screen shows them filled in.
+ */
+export function guestPreferences(
+  s: PreferenceSuggestion | null,
+  q: DiscoveryQuery | undefined,
+) {
+  const suggested = s?.seniority
+    ? (LEVEL_ALIAS[s.seniority] ?? s.seniority)
+    : null;
+  const cvLevel = suggested && LEVELS.includes(suggested) ? suggested : null;
+  // The page offers Entry / Mid / Senior; kept as the CV's own level when that is what the visitor left
+  // ("Lead" reads as Senior on the page, and stays Lead here).
+  const level = !q
+    ? cvLevel
+    : !q.level
+      ? null
+      : cvLevel && levelOf(cvLevel) === q.level
+        ? cvLevel
+        : q.level;
+  const setup = (q ? q.remoteTypes : (s?.work_setup ?? [])).filter((w) =>
+    ALL_WORK.includes(w),
+  );
+  const anySetup = q ? true : (s?.work_setup ?? []).includes('any');
+  const years = s?.years_experience
+    ? (YEARS_ALIAS[s.years_experience] ?? s.years_experience)
+    : null;
+  const requested = q?.requestedTitles ?? q?.titles ?? [];
+  return {
+    roles: q && requested.length ? requested : (s?.roles ?? []),
+    preferred_locations: q
+      ? q.countries.map((c) => countryName(c))
+      : (s?.locations ?? []),
+    work_setup: setup.length ? setup : anySetup ? ALL_WORK : [],
+    preferred_job_types: (s?.employment_types ?? []).filter(valid(jobTypeEnum)),
+    preferred_industries: (s?.industries ?? []).filter(valid(industryEnum)),
+    salary_min: s?.salary_min ?? null,
+    salary_max: s?.salary_max ?? null,
+    salary_currency:
+      s?.salary_currency && valid(currencyEnum)(s.salary_currency)
+        ? s.salary_currency
+        : null,
+    salary_period: 'MONTHLY',
+    seniority_levels: level ? [level] : [],
+    seniority: level,
+    years_experience: years && valid(yearsExperienceEnum)(years) ? years : null,
+    // The visitor chose these on the public search: confirmed, so onboarding is not asked again.
+    source: 'USER_CONFIRMED' as const,
+  };
+}
+
+// The job index's own fields (country, work setup, level, employer), for the cards. Additive: nothing
+// above them was renamed. No link among them.
+const INDEX_FIELDS = {
+  country_codes: true,
+  cities: true,
+  work_arrangement: true,
+  experience_level: true,
+  employment_types: true,
+  visa_sponsorship: true,
+  key_skills: true,
+  taxonomies: true,
+  org_industry: true,
+  org_size: true,
+  org_logo: true,
+  org_domain: true,
+} satisfies Prisma.JobSelect;
+
 /** What a visitor may see of an open job: no link, so applying goes through an account. */
 const OPEN_SELECT = {
+  ...INDEX_FIELDS,
+  description_html: true, // links taken out (noLinks) before it is sent
   id: true,
   title: true,
   company: true,
@@ -95,6 +201,7 @@ const OPEN_SELECT = {
 // The locked jobs, shown read-only behind a blur (owner, 2026-11-26): enough to see what is waiting, never how to
 // apply. No id, no link, no description: opening or applying to them needs an account.
 const PREVIEW_SELECT = {
+  ...INDEX_FIELDS,
   id: true, // only to keep the ranked order; stripped before sending
   title: true,
   company: true,
@@ -106,15 +213,44 @@ const PREVIEW_SELECT = {
 } satisfies Prisma.JobSelect;
 const PREVIEW_MAX = 30;
 
-// The employer's logo the source gave, or its website (for the app's favicon fallback); never the raw row.
-const withMark = <T extends { company_url: string | null; raw: unknown }>({
+const https = (u: string | null) => (u?.startsWith('https://') ? u : null);
+
+// The employer's logo the source or the index gave, or its website (for the app's favicon fallback); never the
+// raw row.
+const withMark = <
+  T extends {
+    company: string;
+    company_url: string | null;
+    raw: unknown;
+    org_logo: string | null;
+    org_domain: string | null;
+  },
+>({
   company_url,
   raw,
   ...job
 }: T) => {
-  const mark = companyMark({ company_url, raw });
-  return { ...job, company_logo: mark.logo, company_domain: mark.domain };
+  const placeholder = isPlaceholderCompany(job.company);
+  const mark = placeholder
+    ? { logo: null, domain: null }
+    : companyMark({ company_url, raw });
+  return {
+    ...job,
+    // The index's placeholder "Company" shows a name from the employer's domain.
+    company: jobCompany({ ...job, company_url }),
+    company_logo: placeholder ? null : (mark.logo ?? https(job.org_logo)),
+    company_domain: placeholder ? null : (mark.domain ?? job.org_domain),
+  };
 };
+
+// The posting's text for a visitor: its links become plain text, so applying still goes through an account.
+const noLinks = <T extends { description_html: string | null }>(job: T): T => ({
+  ...job,
+  description_html:
+    job.description_html
+      ?.replace(/<a\b[^>]*>/gi, '<span>')
+      .replace(/<\/a\s*>/gi, '</span>') ?? null,
+});
 
 /** The search profile a guest's CV gives, in the shape every search reads (as an account's snapshot would). */
 export function guestSnapshot(
@@ -144,10 +280,10 @@ export function guestSnapshot(
   };
 }
 
-/** Live progress of a guest search (GuestSearch.progress), read by the page while it polls. */
+/** Live progress of a guest search (GuestSearch.progress), read by the page while it polls: the index read,
+ * then how many it found, then how many fit and are being ranked. */
 export type GuestSearchProgress = {
   phase: 'searching' | 'filtering' | 'ranking';
-  runs: { title: string; place: string | null; count: number | null }[];
   found?: number;
   kept?: number;
 };
@@ -164,7 +300,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
     private readonly storage: StorageService,
     private readonly text: TextExtractionService,
     private readonly cvAnalysis: CvAnalysisService,
-    private readonly linkedin: LinkedInAdapter,
+    private readonly localIndex: LocalIndexAdapter,
     private readonly discovery: DiscoveryService,
     private readonly matching: MatchingService,
     private readonly documents: JobSeekerDocumentService,
@@ -362,7 +498,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** Step 2: the search, from the CV and what the visitor picked. LinkedIn only. */
+  /** Step 2: the search, from the CV and what the visitor picked. Plato's own index only. */
   async startSearch(guest: Guest, input: GuestSearchInput) {
     const analysis = guest.analysis as unknown as CvAnalysis | null;
     if (!analysis) throw new ConflictException('Upload your CV first');
@@ -387,16 +523,19 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
       guest.suggestion as unknown as PreferenceSuggestion | null,
       input,
     );
-    // The same query a signed-in search builds (titles planned from the CV), held to a small LinkedIn budget.
-    const query: DiscoveryQuery = {
-      ...(await this.discovery.queryFromSnapshot(snapshot, {
+    // The same query a signed-in New search builds (titles planned from the CV), read from the job index.
+    // exact: the four answers ARE the search. An empty work setup or level means any; nothing the visitor never
+    // saw (the CV suggestion's job types or level) narrows it.
+    const query: DiscoveryQuery = await this.discovery.queryFromSnapshot(
+      snapshot,
+      {
+        exact: true,
         titles: input.roles,
         countries: input.countries,
-        ...(input.remoteTypes.length && { remoteTypes: input.remoteTypes }),
+        remoteTypes: input.remoteTypes,
         ...(input.level && { level: input.level }),
-      })),
-      budget: BUDGET,
-    };
+      },
+    );
     const row = await this.prisma.guestSearch.create({
       data: {
         guest_id: guest.id,
@@ -413,9 +552,9 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
     query: DiscoveryQuery,
     snapshot: JobSeekerSnapshot,
   ) {
-    // What the page shows while it waits: each LinkedIn run as it finishes, then the filter and the ranking.
+    // What the page shows while it waits: the index read, then the filter and the ranking.
     // Every step writes the real numbers; nothing is estimated.
-    const progress: GuestSearchProgress = { phase: 'searching', runs: [] };
+    const progress: GuestSearchProgress = { phase: 'searching' };
     const save = () =>
       this.prisma.guestSearch
         .update({
@@ -424,16 +563,8 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
         })
         .catch(() => undefined); // progress is a nicety; never fail the search for it
     try {
-      const found = await this.linkedin.discover(query, {
-        onPlan: (runs) => {
-          progress.runs = runs.map((r) => ({ ...r, count: null }));
-          void save();
-        },
-        onRunDone: (i, count) => {
-          if (progress.runs[i]) progress.runs[i].count = count;
-          void save();
-        },
-      });
+      await save();
+      const found = await this.localIndex.discover(query);
       progress.phase = 'filtering';
       progress.found = found.length;
       await save();
@@ -442,17 +573,29 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
       progress.kept = kept.length;
       await save();
       const ids = await this.discovery.indexJobIds(kept);
-      // Best first against the CV, so the two open jobs are the strongest.
+      // Newest first (owner, 14 Dec); jobs posted the same day keep their fit against the CV.
       const jobs = await this.prisma.job.findMany({
         where: { id: { in: ids } },
-        select: { id: true, title: true, company: true, description: true },
+        select: {
+          id: true,
+          title: true,
+          company: true,
+          description: true,
+          posted_at: true,
+          created_at: true,
+        },
       });
-      const order = rankDocuments(
+      const fit = rankDocuments(
         jobs.map((j) =>
           [j.title, j.company, j.description ?? ''].join(' ').toLowerCase(),
         ),
         matchKeywords(snapshot),
       );
+      const day = (i: number) =>
+        Math.floor(
+          (jobs[i].posted_at ?? jobs[i].created_at).getTime() / 86_400_000,
+        );
+      const order = [...fit].sort((a, b) => day(b) - day(a));
       await this.prisma.guestSearch.update({
         where: { id },
         data: { status: 'DONE', job_ids: order.map((i) => jobs[i].id) },
@@ -485,6 +628,11 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
       status: row.status,
       roles: query.requestedTitles ?? query.titles,
       countries: query.countries,
+      // The rest of what was searched, so a refresh retries or widens this search, not the CV's suggestion.
+      remoteTypes: (query.remoteTypes ?? []).filter(
+        (r): r is GuestSearchInput['remoteTypes'][number] => r !== 'any',
+      ),
+      level: query.level ?? null,
       progress: (row.progress as unknown as GuestSearchProgress | null) ?? null,
     };
     if (row.status !== 'DONE')
@@ -502,7 +650,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
       }),
     ]);
     const open = openIds.flatMap((jid) =>
-      jobs.filter((j) => j.id === jid).map(withMark),
+      jobs.filter((j) => j.id === jid).map((j) => noLinks(withMark(j))),
     );
     const preview = previewIds.flatMap((jid) =>
       rest
@@ -580,7 +728,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
         await this.versions.markAnalyzed(version.id);
         await this.preferences.upsert(
           jobSeekerId,
-          this.preferencesOf(
+          guestPreferences(
             guest.suggestion as unknown as PreferenceSuggestion | null,
             latest?.query as unknown as DiscoveryQuery | undefined,
           ),
@@ -598,39 +746,13 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private preferencesOf(
-    s: PreferenceSuggestion | null,
-    q: DiscoveryQuery | undefined,
-  ) {
-    const requested = q?.requestedTitles ?? q?.titles ?? [];
-    const remote = (q?.remoteTypes ?? []).filter((r) => r !== 'any');
-    return {
-      roles: requested.length ? requested : (s?.roles ?? []),
-      preferred_locations: q?.countries.length
-        ? q.countries.map((c) => countryName(c))
-        : (s?.locations ?? []),
-      work_setup: remote.length ? remote : (s?.work_setup ?? []),
-      preferred_job_types: s?.employment_types ?? [],
-      preferred_industries: s?.industries ?? [],
-      salary_min: s?.salary_min ?? null,
-      salary_max: s?.salary_max ?? null,
-      salary_currency: s?.salary_currency ?? null,
-      seniority: q?.level ?? s?.seniority ?? null,
-      years_experience: s?.years_experience ?? null,
-      // The visitor chose these on the public search: confirmed, so onboarding is not asked again.
-      source: 'USER_CONFIRMED' as const,
-    };
-  }
-
   /** The guest search as a normal finished search on the account: a thread, a run, every job a match. */
   private async moveSearch(
     jobSeekerId: string,
     search: GuestSearch,
     picked: string[],
   ) {
-    const { budget: _budget, ...query } =
-      search.query as unknown as DiscoveryQuery;
-    void _budget;
+    const query = search.query as unknown as DiscoveryQuery;
     const n = search.job_ids.length;
     const thread = await this.prisma.chatThread.create({
       data: {
@@ -647,10 +769,10 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
         job_seeker_id: jobSeekerId,
         thread_id: thread.id,
         status: 'DONE',
-        query: query,
+        query: query as unknown as Prisma.InputJsonValue,
         progress: {
           stage: 'done',
-          sources: { linkedin: { status: 'DONE', fetched: n } },
+          sources: { index: { status: 'DONE', fetched: n } },
           merged: n,
           filtered: n,
           ranked: n,

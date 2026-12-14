@@ -48,6 +48,39 @@ type Tx = Prisma.TransactionClient;
 // Plato tokens: accounts, charges, reservations, top-ups and plan changes.
 // Everything that changes a balance goes through here and writes the ledger,
 // the balance and its ledger row in one transaction.
+// Profile → Plan and tokens: this period's tokens and count for three kinds of work. One tailored CV is
+// one resume.write call; one application is one extension item (its turns share meta.item); one answer
+// call drafts a form's open questions.
+const USAGE_FEATURES = [
+  'resume.write',
+  'extension.v3.turn',
+  'apply.answers',
+] as const;
+export function usageOf(
+  rows: { feature: string | null; amount: number; meta: unknown }[],
+) {
+  const of = (f: (typeof USAGE_FEATURES)[number]) =>
+    rows.filter((r) => r.feature === f);
+  const tokens = (xs: typeof rows) =>
+    shown(-xs.reduce((s, r) => s + r.amount, 0));
+  const turns = of('extension.v3.turn');
+  const items = new Set(
+    turns.map((r) => (r.meta as { item?: string } | null)?.item ?? ''),
+  );
+  items.delete('');
+  return {
+    tailored: {
+      tokens: tokens(of('resume.write')),
+      count: of('resume.write').length,
+    },
+    applied: { tokens: tokens(turns), count: items.size },
+    answers: {
+      tokens: tokens(of('apply.answers')),
+      count: of('apply.answers').length,
+    },
+  };
+}
+
 @Injectable()
 export class CreditsService implements OnModuleInit {
   private readonly logger = new Logger(CreditsService.name);
@@ -598,7 +631,7 @@ export class CreditsService implements OnModuleInit {
   async overview(userId: string, limit: number, before?: Date) {
     const acc = await this.account(userId);
     const take = Math.min(Math.max(limit || 20, 1), 100);
-    const [rows, spent] = await Promise.all([
+    const [rows, spent, work] = await Promise.all([
       this.prisma.creditLedger.findMany({
         where: {
           user_id: userId,
@@ -615,6 +648,16 @@ export class CreditsService implements OnModuleInit {
           created_at: { gte: acc.period_start },
         },
         _sum: { amount: true },
+      }),
+      // Profile → Plan and tokens, "Usage this month": tailored CVs, applications, answers Plato wrote.
+      this.prisma.creditLedger.findMany({
+        where: {
+          user_id: userId,
+          kind: 'consume',
+          created_at: { gte: acc.period_start },
+          feature: { in: [...USAGE_FEATURES] },
+        },
+        select: { feature: true, amount: true, meta: true },
       }),
     ]);
     const byCategory: Record<string, number> = {};
@@ -682,6 +725,7 @@ export class CreditsService implements OnModuleInit {
       },
       history,
       nextBefore: cut,
+      usage: usageOf(work),
     };
   }
 

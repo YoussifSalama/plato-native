@@ -202,7 +202,8 @@ function ProgressDrawer({ open, onClose, data }: { open: boolean; onClose: () =>
 }
 
 // Top bar pill: "● Plato · applying 2" / "● Plato · ready". Opens the same drawer.
-export function PlatoStatusPill() {
+// `board`: the find-jobs boards' top bar pill ("Plato · applying 3 of 10" with a pulsing dot, "Plato · ready" green).
+export function PlatoStatusPill({ board = false }: { board?: boolean }) {
   const [open, setOpen] = useState(false)
   const data = useProgress(open)
   const mounted = useMounted()
@@ -217,6 +218,20 @@ export function PlatoStatusPill() {
   const working = data?.counts.working ?? 0
   const label = !data ? "Plato" : !data.linked ? "Plato · not linked" : working ? `Plato · applying ${working}` : needs ? `Plato · ${needs} need you` : data.online ? "Plato · ready" : "Plato · offline"
   const dot = !data || !data.linked || (!data.online && !active) ? "bg-lavender" : working ? "bg-azure animate-pulse" : needs ? "bg-warning" : "bg-success"
+  if (board) {
+    const waiting = data?.counts.waiting ?? 0
+    const text = working ? `Plato · applying ${working} of ${working + waiting}` : label
+    const color = !data || !data.linked || (!data.online && !active) ? "#B5C4D6" : needs ? "#F5B841" : "#19A463"
+    return (
+      <>
+        <button type="button" data-ai="nav.extension-progress" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="pill" style={{ gap: 10 }}>
+          {working ? <span className="dot" aria-hidden="true" /> : <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: color }} />}
+          {text}
+        </button>
+        {mounted && createPortal(<ProgressDrawer open={open} onClose={() => setOpen(false)} data={data} />, document.body)}
+      </>
+    )
+  }
   return (
     <>
       <button type="button" data-ai="nav.extension-progress" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="What the Plato extension is doing: jobs it's applying to or waiting on you for. Click for details." className="surface-panel flex h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-full px-3 text-[13px] font-semibold text-foreground tabular-nums transition-colors hover:border-primary-line sm:px-3.5">

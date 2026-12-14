@@ -16,7 +16,8 @@ function RunStatusIcon({ status }: { status: DiscoveryRun["status"] }) {
 }
 
 // Reads the app-wide notification stream: searches and applications, live.
-function NotificationBell() {
+// `board`: the find-jobs boards' 44px square bell with a small red dot when something is unread.
+function NotificationBell({ board = false }: { board?: boolean }) {
   const { items, unread, isUnread, markRead, markAllRead } = useNotifications()
   const [open, setOpen] = useState(false)
 
@@ -29,12 +30,22 @@ function NotificationBell() {
 
   return (
     <div className="relative">
+      {board ? (
+        <button type="button" className="iconbtn" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <svg className="ico" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+          </svg>
+          {unread > 0 && <span aria-hidden="true" style={{ position: "absolute", top: 9, right: 10, width: 8, height: 8, borderRadius: "50%", background: "#D9480F", border: "2px solid #fff" }} />}
+        </button>
+      ) : (
       <button type="button" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`} aria-expanded={open} onClick={() => setOpen((o) => !o)} className="surface-panel relative flex size-10 items-center justify-center rounded-full text-text-secondary transition-colors duration-200 hover:border-primary-line hover:text-primary aria-expanded:border-primary-line aria-expanded:text-primary">
         <Bell className="size-[18px]" strokeWidth={1.8} />
         {unread > 0 && (
           <span className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-white tabular-nums ring-2 ring-background">{unread > 9 ? "9+" : unread}</span>
         )}
       </button>
+      )}
       {open && (
         <>
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} aria-hidden />

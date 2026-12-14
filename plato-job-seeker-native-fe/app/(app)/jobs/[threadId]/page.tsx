@@ -13,7 +13,7 @@ import {
   type ChatThread,
   type DiscoveryRun,
   type RunProgress,
-  type MatchTab,
+  type BoardTab,
   type JobMatch,
   type MatchFilters,
   type MatchSort,
@@ -30,16 +30,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 // The live journey pulls in the flow-diagram library; load it only when a search is running.
 const SearchingView = dynamic(() => import("../components/searching-view").then((m) => m.SearchingView), { loading: () => <Skeleton className="h-[560px] w-full rounded-2xl" /> })
 import { useJourneyLog } from "../components/journey/use-journey-log"
-import { ResultsView } from "../components/results-view"
-import { SearchesSidebar } from "../components/searches-sidebar"
-import { PillTabs } from "@/components/pill-tabs"
-import { InfoTip } from "@/components/info-tip"
+import { JobsBoard } from "../components/jobs-board"
 
-const TABS: { key: MatchTab; label: string }[] = [
-  { key: "discover", label: "Discover" },
+// The board's tabs (JobsBoard reads the same ?tab=).
+const TABS: { key: BoardTab; label: string }[] = [
+  { key: "discover", label: "For you" },
   { key: "saved", label: "Saved" },
-  { key: "applied", label: "Applied" },
-  { key: "recommended", label: "Recommended" },
+  { key: "following", label: "Following" },
 ]
 const POLL_MS = 4000
 // The live flow diagram of the job sites being read; hidden for now (owner, 2026-11-13), not deleted.
@@ -69,9 +66,9 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
   }, [])
   // The active tab lives in the URL: /jobs/<id>?tab=saved
   const tabParam = searchParams.get("tab")
-  const tab: MatchTab = TABS.some((t) => t.key === tabParam) ? (tabParam as MatchTab) : "discover"
+  const tab: BoardTab = TABS.some((t) => t.key === tabParam) ? (tabParam as BoardTab) : "discover"
   const setTab = useCallback(
-    (next: MatchTab) => {
+    (next: BoardTab) => {
       const params = new URLSearchParams(searchParams.toString())
       params.set("tab", next)
       router.replace(`${threadHref(threadId)}?${params.toString()}`, {
@@ -250,12 +247,18 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
         .catch(() => {})
   }
 
+  // Results: board 2b with this search picked on the left (the same page as All jobs).
+  if (thread && run && view === "results")
+    return (
+      <JobsBoard threadId={thread.id} command={command} onState={reportScreen} tourState={screen} />
+    )
+
   return (
     <div className={PAGE_DOCK} data-tour-state={screen}>
       <PageHeader
         crumbs={[{ label: "Jobs", href: JOBS_HOME }]}
         title={thread?.title ?? "Search"}
-        description={view === "results" ? undefined : view === "searching" ? "Plato is searching every board. You can leave and come back; it keeps going." : "Set up this search, then Plato searches every board."}
+        description={view === "results" ? undefined : view === "searching" ? "Plato is searching its job index. You can leave and come back; it keeps going." : "Set up this search, then Plato searches its job index."}
         actions={
           <>
             {view === "results" && (
@@ -285,29 +288,6 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
       {/* While it runs: the progress card. The flow diagram of the sites being read is hidden (owner, 2026-11-13), kept for later. */}
       {thread && run && view === "searching" && progress && SHOW_JOURNEY && <SearchingView run={run} progress={progress} journey={journey} onFinished={finishJourney} />}
 
-      {/* Results share the Jobs sidebar: every search, All jobs and Following one click away. */}
-      {thread && run && view === "results" && (
-        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
-          <SearchesSidebar activeId={thread.id} />
-          <div className="flex min-w-0 flex-col gap-5">
-            {run.status === "FAILED" && <p data-tour="search-failed" role="alert" className="rounded-xl border border-l-4 border-l-destructive bg-card px-4 py-3 text-sm text-foreground shadow-card">The last search failed: {run.error}. Ask Plato to try again.</p>}
-            <ResultsView
-              run={run}
-              threadId={thread.id}
-              tab={tab}
-              q={q}
-              command={command}
-              onState={reportScreen}
-              tabs={
-                <div data-tour="results-tabs" className="flex items-center gap-1.5">
-                  <PillTabs id="results-tabs" tabs={TABS} value={tab} onChange={setTab} label="Results" dataAi="results.tab" />
-                  <InfoTip text="Discover is this search. Saved and Applied gather jobs from all your searches. Recommended for you: 75% match or more across all searches, minus ones you hid or applied to." label="What these lists show" />
-                </div>
-              }
-            />
-          </div>
-        </div>
-      )}
       {/* Searching and results: the one Plato AI panel (layout) takes over this thread. */}
     </div>
   )

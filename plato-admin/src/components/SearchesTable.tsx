@@ -87,7 +87,7 @@ export function SearchesTable({
           align: 'right',
           hideOnMobile: true,
           render: (r) => (
-            <span title="Jobs fetched from every source / ranked and kept for the seeker">
+            <span title="Jobs read from Plato's job index / ranked and kept for the seeker">
               {num(r.fetched)} <span className="text-text-tertiary">/</span> {num(r.shortlisted)}
             </span>
           ),

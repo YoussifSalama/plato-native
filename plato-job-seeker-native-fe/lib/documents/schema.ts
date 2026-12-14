@@ -9,6 +9,8 @@ export type JobSeekerDocument = {
   name: string | null
   status: DocumentStatus
   processing_error: string | null
+  // PDF pages ("Read · 2 pages" on onboarding); null for Word and images.
+  page_count?: number | null
   // Replacements left for this document's batch (only a successful one counts).
   remaining_replacements?: number
   created_at?: string

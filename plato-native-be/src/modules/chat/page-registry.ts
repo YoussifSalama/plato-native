@@ -148,7 +148,7 @@ export const PAGES: Record<string, PageEntry> = {
   jobs: {
     path: '/jobs',
     purpose:
-      'Jobs: the seeker\'s searches on the left (each a Plato conversation, grouped by day, with New search and a Following link), every match on the right, best first. Picking a search shows only its jobs (/jobs?search=<searchId>) with a Refine with Plato link to its conversation. Tabs For you / Saved / Applied / Hidden, filters (Can apply from <country>, Remote, Senior, Posted, Shows salary), List or Cards, a checkbox on each job, Select my top 10, and a bottom bar to Apply or Tailor & apply the ticked jobs. With no searches yet the list is empty with a New search button. This is where "my last search" is found.',
+      'Jobs (board 2b): New search and the seeker\'s searches on the left (All jobs, then each search with its open-job count); every match on the right, best first, 6 per page. Picking a search shows only its jobs (/jobs/<searchId>). Tabs For you / Saved / Following (?tab=saved|following; Following = new roles at companies the seeker follows). A search box and a Filters panel: Location (cities or countries), Only jobs I can apply to from <country>, Work style (Remote, Hybrid, On-site), Experience level (Entry, Mid, Senior, Lead / Manager, Director+), Posted, Job type (Full-time, Part-time, Contract, Freelance, Internship), Easy apply only. A checkbox on each job and Apply to N for the ticked jobs or the top 10. Every job comes from Plato\'s own job index (company career sites and LinkedIn, refreshed daily). With no searches yet the list is empty with a New search button. This is where "my last search" is found.',
     controls: [
       {
         id: 'jobs.view.<view>',
@@ -227,12 +227,12 @@ export const PAGES: Record<string, PageEntry> = {
   results: {
     path: '/jobs/<searchId>',
     purpose:
-      "One search (/jobs/<searchId>), three screens. 1) Before it runs: a full-screen chat with Plato (what it knows from the profile, three one-click starts, a message box); Plato asks short questions, sometimes as a card with options, and only searches when the seeker agrees. 2) While it runs: live progress, a map of every step and Plato's notes. 3) When done: a summary (strong and excellent matches, Apply to top 15 jobs), tabs Discover / Saved / Applied / Recommended, a search box, filters with sort and Export, the job list with checkbox, bookmark and interview practice per row, and Your selection beside it. A failed search shows the reason above the results.",
+      "One search (/jobs/<searchId>), three screens. 1) Before it runs: a full-screen chat with Plato (what it knows from the profile, three one-click starts, a message box); Plato asks short questions, sometimes as a card with options, and only searches when the seeker agrees. 2) While it runs: live progress over Plato\'s own job index (seconds to find, up to a minute to rank). 3) When done: the Jobs board (see jobs) with this search picked on the left: tabs For you / Saved / Following, the search box, the Filters panel and Apply to N. A failed search shows the reason above the results.",
     controls: [
       {
         id: 'results.tab.<tab>',
-        label: 'Discover | Saved | Applied | Recommended',
-        does: 'Switches the list (tab = discover, saved, applied, recommended)',
+        label: 'For you | Saved | Following',
+        does: 'Switches the list (tab = discover, saved, following)',
         tpl: 'results.tab.',
       },
       {

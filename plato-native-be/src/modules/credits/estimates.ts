@@ -1,5 +1,4 @@
-import { RUN_TARGET } from '../discovery/discovery-run.helpers';
-import { dearestResult, toTokens, VOICE_USD_PER_MINUTE } from './credit-prices';
+import { toTokens, VOICE_USD_PER_MINUTE } from './credit-prices';
 
 // What an action is likely to cost, in Plato tokens, for the seeker and for the
 // assistants. This is the only view of pricing that leaves the server, so it is
@@ -99,6 +98,12 @@ const ACTIONS: Record<
     parts: [['career.voice.score', 1]],
     fallback: 5,
   },
+  // A search reads Plato's own job index; only the AI ordering of its top jobs costs tokens.
+  deep_search: {
+    label: 'A new job search',
+    parts: [['discovery.rerank', 1]],
+    fallback: 5,
+  },
 };
 export interface Estimate {
   action: string;
@@ -118,7 +123,7 @@ export function nice(n: number) {
 }
 
 export function buildEstimates(avg: Map<string, number>): Estimate[] {
-  const out: Estimate[] = Object.entries(ACTIONS).map(([action, a]) => {
+  return Object.entries(ACTIONS).map(([action, a]) => {
     const raw =
       action === 'voice_minute'
         ? toTokens(VOICE_USD_PER_MINUTE)
@@ -132,16 +137,6 @@ export function buildEstimates(avg: Map<string, number>): Estimate[] {
       upTo: action === 'voice_minute' ? nice(raw) : nice(raw * 2),
     };
   });
-  // A search reads Plato's own index first (free); the paid boards only fill what it lacks.
-  const dearest = dearestResult(); // switched-on platforms only
-  out.push({
-    action: 'deep_search',
-    label: 'A new job search',
-    about: nice(toTokens(dearest * RUN_TARGET) / 3),
-    upTo: nice(toTokens(dearest * RUN_TARGET)),
-    note: 'Often much less, or close to free, when Plato already has matching jobs. With fewer tokens than this the search covers fewer paid job boards; with none left it cannot start until your refill or a top-up.',
-  });
-  return out;
 }
 
 // The same rule for both assistants.

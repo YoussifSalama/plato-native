@@ -48,7 +48,8 @@ export const SOURCE_LABEL = {
   REMOTEOK: "Remote OK",
   HIMALAYAS: "Himalayas",
   JOOBLE: "Jooble",
-  FANTASTIC_JOBS: "Fantastic.jobs",
+  // The job index's company-site feed: never shown by name (the server sends source_label with the real ATS).
+  FANTASTIC_JOBS: "Company site",
   ADZUNA: "Adzuna",
   BAYT: "Bayt",
   NAUKRIGULF: "Naukrigulf",
@@ -67,7 +68,7 @@ export type JobSourceName = keyof typeof SOURCE_LABEL
 // the employer. A board gets a small "via" credit only when we cannot be sure its terms allow
 // showing a posting without one; company career systems (ATS) are the employer's own page.
 // ponytail: conservative default; set a board to false once its terms are checked (see TODO section 2).
-const OWN_PAGE: JobSourceName[] = ["GREENHOUSE", "LEVER", "WORKABLE", "ASHBY", "CAREER_SITE"]
+const OWN_PAGE: JobSourceName[] = ["GREENHOUSE", "LEVER", "WORKABLE", "ASHBY", "CAREER_SITE", "FANTASTIC_JOBS"]
 export const attributionLabel = (s: JobSourceName) => (OWN_PAGE.includes(s) ? null : SOURCE_LABEL[s])
 
 // Whether this seeker can take the job, worked out by the server from the posting's stated regions.
@@ -93,7 +94,7 @@ export type DiscoveryRun = {
   status: "RUNNING" | "DONE" | "FAILED"
   // titles: everything searched (planned from the seeker's background).
   // requestedTitles: what they asked for. titlePlan: why each title is there.
-  query: { cvId?: string; titles: string[]; locations: string[]; countries?: string[]; remoteTypes: string[]; jobTypes?: string[]; sentence?: string; requestedTitles?: string[]; titlePlan?: { title: string; reason: string }[] }
+  query: { cvId?: string; titles: string[]; locations: string[]; countries?: string[]; remoteTypes: string[]; jobTypes?: string[]; level?: string | null; postedWithinDays?: number | null; sentence?: string; requestedTitles?: string[]; titlePlan?: { title: string; reason: string }[] }
   progress: RunProgress | null
   fetched: number
   matched: number
@@ -122,7 +123,7 @@ export type AppPage = "home" | "jobs" | "applications" | "career" | "messages" |
 export type FilterKey = "remoteType" | "jobType" | "level" | "location" | "salaryMin" | "hasSalary" | "postedWithinDays" | "acceptsCountry" | "salaryCurrency"
 export type OrchestratorEvent =
   | { type: "search_started"; runId: string }
-  | { type: "navigate"; page: AppPage; tab?: MatchTab }
+  | { type: "navigate"; page: AppPage; tab?: BoardTab }
   | { type: "open_job"; position: number }
   | { type: "apply_filter"; filters: Partial<MatchFilters>; sort?: MatchSort; q?: string }
   | { type: "remove_filter"; keys: FilterKey[] | "all" }
@@ -140,6 +141,8 @@ export type FailureKind = "human_check" | "unknown_fact" | "invalid_answer" | "i
 export type ApplyOutcome = "applied" | "failed" | "cancelled" | "in_progress"
 export type JobMatch = {
   id: string
+  // null: a job listed without a match score (the Following tab), so it shows no %.
+  match_score?: number | null
   match_percent: number
   match_label: "Excellent match" | "Strong match" | "Match"
   // The seeker's skills and roles the posting mentions, title first (newer servers).
@@ -155,11 +158,13 @@ export type JobMatch = {
   // Re-rank of the search's top jobs (newer servers): fit 0-100 and one line on why it suits the seeker.
   ai_fit?: number | null
   ai_reason?: string | null
-  // Boards the same job was also found on, merged into this row (newer servers).
+  // Where else the same job was found, as display labels (LinkedIn, Greenhouse, Company site).
   also_on?: string[]
   job: {
     id: string
     source: JobSourceName
+    // What to show as the job's source: the ATS name, "Company site" or "LinkedIn" (newer servers). Never show `source` raw.
+    source_label?: string
     // The ATS actually handling this job's application (may differ from
     // `source`, e.g. a Dice-discovered job whose form is on Greenhouse).
     // Only present on /applications rows; null when Plato can't apply here.
@@ -182,7 +187,22 @@ export type JobMatch = {
     // The logo image the job source gave (LinkedIn), shown before the website icon.
     company_logo?: string | null
     eligibility?: JobEligibility
+    // Index fields (newer servers; optional everywhere).
+    country_codes?: string[] | null
+    cities?: string[] | null
+    work_arrangement?: string | null
+    experience_level?: string | null
+    employment_types?: string[] | null
+    visa_sponsorship?: boolean | null
+    key_skills?: string[] | null
+    org_industry?: string | null
+    org_size?: string | null
+    org_logo?: string | null
+    org_domain?: string | null
+    description_html?: string | null
   }
+  // When Plato first found it for this seeker ("New" on the Following tab).
+  discovered_at?: string
 }
 
 // hidden: jobs marked "not interested" (newer servers).
@@ -272,7 +292,7 @@ async function request<T>(promise: Promise<{ data: T }>): Promise<T> {
 const createThread = () => request<ChatThread>(apiClient.post("/chat/threads"))
 const listThreads = () => request<ThreadSummary[]>(apiClient.get("/chat/threads"))
 const getThread = (id: string) => request<ChatThread>(apiClient.get(`/chat/threads/${id}`))
-export type ChatUiContext = { view?: "chat" | "searching" | "results"; tab?: MatchTab; q?: string; selectedCount?: number; page?: string; visible?: { title: string; company: string; location: string | null; remote: string }[]; filters?: Record<string, string | number | boolean>; sort?: string; pageMap?: PageMap; auto?: boolean }
+export type ChatUiContext = { view?: "chat" | "searching" | "results"; tab?: BoardTab; q?: string; selectedCount?: number; page?: string; visible?: { title: string; company: string; location: string | null; remote: string }[]; filters?: Record<string, string | number | boolean>; sort?: string; pageMap?: PageMap; auto?: boolean }
 const sendThreadMessage = (id: string, content: string, context?: ChatUiContext) =>
   request<{ message: ThreadMessage; events: OrchestratorEvent[] }>(
     apiClient.post(`/chat/threads/${id}/messages`, { content, context }),
@@ -350,6 +370,35 @@ const runEventsUrl = (id: string) => `${apiClient.defaults.baseURL}/job-seeker/d
 
 const getMatches = (params: MatchFilters & { skip?: number; take?: number }) =>
   request<{ total: number; items: JobMatch[] }>(apiClient.get("/job-seeker/discovered-jobs", { params }))
+
+// The Jobs page list (board 2b): the same rows as getMatches, with the board's multi-value filters and the
+// Following tab (matches at companies you follow). Server: src/modules/job-list.
+export type BoardTab = "discover" | "saved" | "following"
+export type BoardStyle = "REMOTE" | "HYBRID" | "ONSITE"
+export type BoardLevel = "entry" | "mid" | "senior" | "lead" | "director"
+export type BoardJobType = "full" | "part" | "contract" | "freelance" | "intern"
+export type JobListQuery = {
+  tab?: BoardTab
+  threadId?: string
+  q?: string
+  sort?: MatchSort
+  acceptsCountry?: string
+  postedWithinDays?: number
+  places?: string[]
+  styles?: BoardStyle[]
+  levels?: BoardLevel[]
+  jobTypes?: BoardJobType[]
+  easyApply?: boolean
+  // Following tab: one follow, and its jobs new since then (a card's "N new jobs →" on the Following page).
+  alertId?: string
+  since?: string
+  skip?: number
+  take?: number
+}
+const csvParam = (xs?: string[]) => (xs?.length ? xs.join(",") : undefined)
+const getJobList = ({ places, styles, levels, jobTypes, easyApply, ...rest }: JobListQuery) =>
+  request<{ total: number; items: JobMatch[] }>(apiClient.get("/job-seeker/job-list", { params: { ...rest, places: csvParam(places), styles: csvParam(styles), levels: csvParam(levels), jobTypes: csvParam(jobTypes), easyApply: easyApply ? "true" : undefined } }))
+const getFollowingCounts = () => request<{ total: number; new: number }>(apiClient.get("/job-seeker/job-list/following-counts"))
 
 export type DiscoveryStats = {
   threads: number
@@ -509,6 +558,8 @@ export {
   listRuns,
   runEventsUrl,
   getMatches,
+  getJobList,
+  getFollowingCounts,
   getDiscoveryStats,
   getFacets,
   parseSearch,

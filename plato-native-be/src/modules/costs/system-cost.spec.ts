@@ -1,17 +1,9 @@
-import {
-  apifySources,
-  byActor,
-  byApplication,
-  byFeature,
-  type CostRow,
-  measure,
-} from './system-cost';
+import { byApplication, byFeature, type CostRow, measure } from './system-cost';
 
 const row = (p: Partial<CostRow>): CostRow => ({
   feature: 'x',
   model: null,
   cost_usd: null,
-  apify_usd: 0,
   meta: null,
   ...p,
 });
@@ -26,39 +18,6 @@ it('measures average, median, 90th percentile and max; empty = nulls, never $0',
     totalUsd: 20,
   });
   expect(measure([])).toMatchObject({ n: 0, avgUsd: null, maxUsd: null });
-});
-
-it('groups Apify calls by actor: per call and per 1,000 jobs', () => {
-  const rows = [
-    row({ model: 'a', apify_usd: 0.025, meta: { results: 25 } }),
-    row({ model: 'a', apify_usd: 0.015, meta: { results: 15 } }),
-    row({ model: 'b', apify_usd: 0.01, meta: { results: 0 } }),
-  ];
-  expect(byActor(rows)).toEqual([
-    {
-      actor: 'a',
-      calls: 2,
-      jobs: 40,
-      usd: 0.04,
-      perCallUsd: 0.02,
-      per1000JobsUsd: 1,
-    },
-    {
-      actor: 'b',
-      calls: 1,
-      jobs: 0,
-      usd: 0.01,
-      perCallUsd: 0.01,
-      per1000JobsUsd: null,
-    },
-  ]);
-  expect(
-    apifySources([
-      row({ meta: { cost_source: 'apify' } }),
-      row({ meta: { cost_source: 'price-table' } }),
-      row({}),
-    ]),
-  ).toEqual({ fromBill: 1, fromTable: 1, other: 1 });
 });
 
 it('per application: its turns summed; failed attempts are carried by the sent ones', () => {

@@ -1,10 +1,13 @@
 import type { ProfileAnswersState } from "@/lib/preferences/schema"
+import { checkAnswers, splitGrad, splitMoney } from "@/app/onboarding/profile/questions"
 
 // Design board 4c "Profile": the 25 questions application forms ask, in board 1b's five groups (the job
 // and pay preferences live in Jobs → searches, not here), and Profile strength: three steps (the board's email step waits for email connect).
+// req: the same required questions as onboarding (questions.ts); a seeker who finished onboarding before
+// one became required sees it as "needs an answer" here, nothing is blocked.
 
 type K = keyof ProfileAnswersState["answers"]
-export type AnswerGroup = { name: string; sub: string; focus: string | null; keys: { k: K; name: string }[] }
+export type AnswerGroup = { name: string; sub: string; focus: string | null; keys: { k: K; name: string; req?: boolean }[] }
 
 export const ANSWER_GROUPS: AnswerGroup[] = [
   {
@@ -12,11 +15,11 @@ export const ANSWER_GROUPS: AnswerGroup[] = [
     sub: "Date of birth, nationality, address and more",
     focus: "phone",
     keys: [
-      { k: "dob", name: "date of birth" },
-      { k: "gender", name: "gender" },
+      { k: "dob", name: "date of birth", req: true },
+      { k: "gender", name: "gender", req: true },
       { k: "marital", name: "marital status" },
-      { k: "nationality", name: "nationality" },
-      { k: "address", name: "address" },
+      { k: "nationality", name: "nationality", req: true },
+      { k: "address", name: "where you live", req: true },
       { k: "photo", name: "profile photo" },
     ],
   },
@@ -25,9 +28,9 @@ export const ANSWER_GROUPS: AnswerGroup[] = [
     sub: "Degree, graduation year, languages",
     focus: "education",
     keys: [
-      { k: "degree", name: "highest degree" },
-      { k: "grad", name: "graduation year and GPA" },
-      { k: "langs2", name: "languages" },
+      { k: "degree", name: "highest degree", req: true },
+      { k: "grad", name: "graduation year", req: true },
+      { k: "langs2", name: "languages", req: true },
     ],
   },
   {
@@ -35,12 +38,12 @@ export const ANSWER_GROUPS: AnswerGroup[] = [
     sub: "Years, current and expected salary, links, references",
     focus: "years_experience",
     keys: [
-      { k: "years", name: "years of experience" },
-      { k: "pay", name: "expected salary" },
+      { k: "years", name: "years of experience", req: true },
+      { k: "pay", name: "expected salary", req: true },
       { k: "cur", name: "current salary" },
       { k: "linkedin", name: "LinkedIn profile" },
       { k: "site", name: "portfolio link" },
-      { k: "refs", name: "references" },
+      { k: "refs", name: "references", req: true },
     ],
   },
   {
@@ -48,9 +51,9 @@ export const ANSWER_GROUPS: AnswerGroup[] = [
     sub: "Where you can work, visa, military service",
     focus: "work_authorization",
     keys: [
-      { k: "work", name: "where you can work" },
-      { k: "visa", name: "visa sponsorship" },
-      { k: "military", name: "military service" },
+      { k: "work", name: "where you can work", req: true },
+      { k: "visa", name: "visa sponsorship", req: true },
+      { k: "military", name: "military service", req: true },
       { k: "license", name: "driving licence" },
       { k: "car", name: "own a car" },
       { k: "check", name: "background check" },
@@ -61,8 +64,8 @@ export const ANSWER_GROUPS: AnswerGroup[] = [
     sub: "Notice period, relocation, travel, shifts",
     focus: "availability",
     keys: [
-      { k: "notice", name: "notice period" },
-      { k: "relocate", name: "relocation" },
+      { k: "notice", name: "notice period", req: true },
+      { k: "relocate", name: "relocation", req: true },
       { k: "travel", name: "work travel" },
       { k: "shifts", name: "weekends or shifts" },
     ],
@@ -71,19 +74,29 @@ export const ANSWER_GROUPS: AnswerGroup[] = [
 export const ANSWER_TOTAL = ANSWER_GROUPS.reduce((n, g) => n + g.keys.length, 0)
 
 const filled = (v: unknown) => (Array.isArray(v) ? v.length > 0 : typeof v === "boolean" ? v : !!v && String(v).trim().length > 0)
-export const isAnswered = (s: ProfileAnswersState, k: K) => filled(s.answers[k]) || !!s.skipped?.includes(k)
-export const missingOf = (s: ProfileAnswersState, g: AnswerGroup) => g.keys.filter((q) => !isAnswered(s, q.k))
+// The onboarding screen's own check: answered = given, complete and right (where you live = country, city
+// and street; references = "Available on request" or finished cards). Only optional ones can be skipped.
+const problems = (s: ProfileAnswersState) => checkAnswers(s.answers, { pay: splitMoney(s.answers.pay), cur: splitMoney(s.answers.cur) }, splitGrad(s.answers.grad))
+const REQ = new Set(ANSWER_GROUPS.flatMap((g) => g.keys.filter((q) => q.req).map((q) => q.k)))
+export const isAnswered = (s: ProfileAnswersState, k: K) => !problems(s)[k] && (REQ.has(k) || filled(s.answers[k]) || !!s.skipped?.includes(k))
+export const missingOf = (s: ProfileAnswersState, g: AnswerGroup) => {
+  const e = problems(s)
+  return g.keys.filter((q) => e[q.k] || (!q.req && !filled(s.answers[q.k]) && !s.skipped?.includes(q.k)))
+}
 export const answeredCount = (s: ProfileAnswersState) => ANSWER_GROUPS.reduce((n, g) => n + g.keys.length - missingOf(s, g).length, 0)
+export const REQUIRED_ANSWER_TOTAL = REQ.size
+export const requiredMissing = (s: ProfileAnswersState) => ANSWER_GROUPS.flatMap((g) => missingOf(s, g).filter((q) => q.req))
 
 // The board's four steps minus email: owner 14 Dec, count 3 steps until email connect is built (after the new UI).
 // ponytail: add the email step back (id "email", href /profile?tab=settings&connect=email) when connect exists.
 export type StrengthInput = { hasCv: boolean; answers: ProfileAnswersState | null; emailConnected: boolean; chromeLinked: boolean }
 export type Step = { id: "cv" | "answers" | "email" | "chrome"; ok: boolean; cta: string; label: string; href: string }
 export function strengthSteps(x: StrengthInput): Step[] {
-  const left = x.answers ? ANSWER_TOTAL - answeredCount(x.answers) : ANSWER_TOTAL
+  // The answers step is done once every required answer is given; optional ones only add detail.
+  const left = x.answers ? requiredMissing(x.answers).length : REQUIRED_ANSWER_TOTAL
   return [
     { id: "cv", ok: x.hasCv, cta: "Upload your CV", label: "Upload your CV so Plato can tailor it for every job.", href: "/profile?tab=cv" },
-    { id: "answers", ok: !!x.answers && left === 0, cta: `Answer ${left} question${left === 1 ? "" : "s"}`, label: `Answer ${left} more question${left === 1 ? "" : "s"} so Plato never stops to ask.`, href: "/profile?tab=answers&answer=1" },
+    { id: "answers", ok: !!x.answers && left === 0, cta: `Answer ${left} required question${left === 1 ? "" : "s"}`, label: `${left} required question${left === 1 ? " needs" : "s need"} an answer so Plato never stops to ask.`, href: "/profile?tab=answers&answer=1" },
     { id: "chrome", ok: x.chromeLinked, cta: "Connect Chrome", label: "Add Plato Apply to Chrome so Plato can apply for you.", href: "/profile?tab=settings" },
   ]
 }

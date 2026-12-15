@@ -32,7 +32,8 @@ function estimatePreferences(draft: Pick<Preferences, "roles" | "preferred_locat
 function getProfileAnswers(): Promise<ProfileAnswersState> {
   return request(apiClient.get("/job-seeker/preferences/answers"))
 }
-function saveProfileAnswers(data: { answers: Omit<ProfileAnswers, "wish" | "photo">; other: ProfileAnswersState["other"]; confirm?: boolean; skipped?: string[] }): Promise<ProfileAnswersState> {
+// The real save checks every answer and, unless confirm is false, that the required ones are given (400).
+function saveProfileAnswers(data: { answers: Omit<ProfileAnswers, "wish" | "photo">; confirm?: boolean; skipped?: string[] }): Promise<ProfileAnswersState> {
   return request(apiClient.put("/job-seeker/preferences/answers", data))
 }
 

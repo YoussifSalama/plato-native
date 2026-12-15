@@ -107,14 +107,22 @@ export const YES_NO = same('Yes', 'No');
 export const SHIFTS = same('Yes', 'Sometimes', 'No');
 export const LANGUAGE_LEVELS = ['Basic', 'Good', 'Fluent', 'Native'] as const;
 export const REFERENCES = ['Available on request', 'Add people'] as const;
-export const WORK_RIGHTS = ['Egypt', 'Egypt + Gulf', 'Other'] as const;
+// How a reference knows the seeker; anything else is typed ("Other").
+export const RELATIONS = [
+  'Former manager',
+  'Current manager',
+  'Colleague',
+  'Client',
+  'Professor / Teacher',
+] as const;
+export const MAX_REFERENCES = 3;
 export const VISA = ['No', 'Outside Egypt', 'Yes'] as const;
 export const RELOCATE = [
   'No',
-  'Gulf only',
-  'Anywhere',
-  'Specific places',
+  'Yes, anywhere',
+  'Yes, to specific countries',
 ] as const;
+const SPECIFIC = RELOCATE[2];
 
 const GULF = [
   'Saudi Arabia',
@@ -124,8 +132,18 @@ const GULF = [
   'Bahrain',
   'Oman',
 ];
+// As the country list names them ("UAE").
+const GULF_NAMES = () => GULF.map((c) => countryOf(c) ?? c);
 const GULF_NOTE = 'Gulf countries only';
 const OUTSIDE_NOTE = 'Only for jobs outside Egypt';
+
+export interface Reference {
+  name: string;
+  relation: string; // one of RELATIONS, or the seeker's own words
+  company: string;
+  email: string;
+  phone: string;
+}
 
 export interface ProfileAnswers {
   // The job
@@ -148,6 +166,9 @@ export interface ProfileAnswers {
   gender: string;
   marital: string;
   nationality: string[];
+  // Where you live: JobSeeker.location (country and city) and the street (apply_facts.address).
+  country: string;
+  city: string;
   address: string;
   photo: boolean; // User.avatar_key, uploaded through POST /auth/me/photo
   // Education and languages
@@ -160,27 +181,43 @@ export interface ProfileAnswers {
   linkedin: string;
   site: string;
   refs: string;
+  people: Reference[]; // JobSeeker.reference_people, when refs is "Add people"
   // Work rights
-  work: string;
+  work: string[]; // countries
   visa: string;
   military: string;
   license: string;
   car: string;
   check: string;
   // Availability
-  notice: string;
+  notice: string; // "Now", "2 weeks", "1 month" or "6 weeks"
   relocate: string;
+  relocate_to: string[]; // countries, when relocate is "Yes, to specific countries"
   travel: string;
   shifts: string;
 }
 
-// What "Other", "Add people" and "Specific places" open a box for.
-export interface OtherAnswers {
-  refs: string;
-  work: string;
-  notice: string;
-  relocate: string;
-}
+// Required to finish onboarding (the final save): what most application forms ask, or what Plato needs
+// to search and apply. The rest is optional. The draft and Profile's one-answer saves skip this check.
+export const REQUIRED_ANSWERS = [
+  ['dob', 'Date of birth'],
+  ['gender', 'Gender'],
+  ['nationality', 'Nationality'],
+  ['address', 'Where you live'],
+  ['degree', 'Highest degree'],
+  ['grad', 'Graduation year'],
+  ['langs2', 'Languages'],
+  ['years', 'Years of experience'],
+  ['pay', 'Expected salary'],
+  ['refs', 'References'],
+  ['work', 'Allowed to work in'],
+  ['visa', 'Visa sponsorship'],
+  ['military', 'Military service'],
+  ['notice', 'Notice period'],
+  ['relocate', 'Willing to relocate'],
+] as const;
+const REQUIRED_KEYS = new Set<string>(REQUIRED_ANSWERS.map(([k]) => k));
+export const isRequiredAnswer = (k: string) => REQUIRED_KEYS.has(k);
 
 // --- the lists the screen picks from (real countries and languages), and the formats it writes ---
 
@@ -331,8 +368,15 @@ const link = (what: string, host?: RegExp) =>
       : `${what}: enter a web link, like https://yoursite.com`,
   );
 
-// Notice period "Other": a number of weeks.
+// Notice period: one of the choices, or a number of weeks typed beside them ("6 weeks").
 const WEEKS = /^([1-9]|[1-4]\d|5[0-2]) weeks?$/;
+
+// References: a name, how they know the seeker, and an email or a phone to reach them.
+const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/;
+export const phoneOk = (v: string) => {
+  const digits = v.replace(/\D/g, '').length;
+  return /^\+?[\d\s\-().]+$/.test(v) && digits >= 7 && digits <= 15;
+};
 
 const PICK = { message: 'Pick one of the listed options' };
 const choice = (all: readonly string[]) =>
@@ -342,6 +386,38 @@ const many = (all: readonly string[]) =>
 const text = (max: number) => z.string().trim().max(max);
 const tags = (max: number, each = 120) =>
   z.array(z.string().trim().min(1).max(each)).max(max);
+const countries = (what: string, max: number) =>
+  tags(max, 60)
+    .refine(
+      (xs) => xs.every((x) => countryOf(x)),
+      `${what}: pick countries from the list`,
+    )
+    .transform((xs) => [...new Set(xs.map((x) => countryOf(x)!))]);
+
+export const referenceSchema = z
+  .object({
+    name: text(80).refine(
+      (v) => v.length >= 2 && /\p{L}/u.test(v),
+      "References: enter each person's full name",
+    ),
+    relation: text(60).refine(
+      (v) => v.length > 0 && v.toLowerCase() !== 'other',
+      'References: say how each person knows you',
+    ),
+    company: text(80),
+    email: text(120).refine(
+      (v) => !v || EMAIL.test(v),
+      'References: enter a valid email, like sara@company.com',
+    ),
+    phone: text(30).refine(
+      (v) => !v || phoneOk(v),
+      'References: enter a valid phone number, like +20 100 123 4567',
+    ),
+  })
+  .refine((r) => r.email || r.phone, {
+    message: 'References: add an email or a phone for each person',
+    path: ['email'],
+  });
 
 export const profileAnswersSchema = z
   .object({
@@ -364,15 +440,20 @@ export const profileAnswersSchema = z
       ),
       gender: choice(labels(GENDER)),
       marital: choice(labels(MARITAL)),
-      nationality: tags(5, 60)
+      nationality: countries('Nationality', 5),
+      country: text(60)
         .refine(
-          (xs) => xs.every((x) => countryOf(x)),
-          'Nationality: pick countries from the list',
+          (v) => !v || !!countryOf(v),
+          'Where you live: pick the country from the list',
         )
-        .transform((xs) => [...new Set(xs.map((x) => countryOf(x)!))]),
+        .transform((v) => (v ? countryOf(v)! : '')),
+      city: text(80).refine(
+        (v) => !v || (v.length >= 2 && /\p{L}/u.test(v)),
+        'Where you live: enter the city',
+      ),
       address: text(200).refine(
         (v) => !v || (v.length >= 5 && /\p{L}/u.test(v)),
-        'Full address: at least 5 characters, with the street and area',
+        'Street and area: at least 5 characters, with the street and area',
       ),
       degree: choice(labels(DEGREE)),
       grad: text(60).refine(
@@ -398,55 +479,75 @@ export const profileAnswersSchema = z
       linkedin: link('LinkedIn profile', /(^|\.)linkedin\.com$/i),
       site: link('Portfolio or website'),
       refs: choice(REFERENCES),
-      work: choice(WORK_RIGHTS),
+      people: z
+        .array(referenceSchema)
+        .max(MAX_REFERENCES, `References: up to ${MAX_REFERENCES} people`),
+      work: countries('Allowed to work in', 30),
       visa: choice(VISA),
       military: choice(labels(MILITARY)),
       license: choice(labels(YES_NO)),
       car: choice(labels(YES_NO)),
       check: choice(labels(YES_NO)),
-      notice: choice([...labels(NOTICE), 'Other']),
+      notice: text(20).refine(
+        (v) => !v || labels(NOTICE).includes(v) || WEEKS.test(v),
+        'Notice period: pick one, or enter 1 to 52 weeks',
+      ),
       relocate: choice(RELOCATE),
+      relocate_to: countries('Willing to relocate', 20),
       travel: choice(labels(TRAVEL)),
       shifts: choice(labels(SHIFTS)),
     }),
-    other: z.object({
-      refs: text(300),
-      work: text(300),
-      notice: text(60),
-      relocate: text(120),
-    }),
+    // Sent by older screens (the boxes "Other" opened); ignored.
+    other: z.unknown().optional(),
     // Profile's "edit" opens this screen too; the default confirms (what "onboarding done" reads).
     confirm: z.boolean().optional(),
     // Profile → Form answers, "I don't have one": questions answered as none. Absent keeps what is saved.
     skipped: z.array(z.string().trim().max(20)).max(40).optional(),
   })
-  // The boxes "Add people", "Other" and "Specific places" open are required once picked.
-  .superRefine(({ answers: a, other: o }, ctx) => {
+  // A choice that needs more is incomplete without it.
+  .superRefine(({ answers: a }, ctx) => {
     const need = (bad: boolean, key: string, message: string) => {
-      if (bad) ctx.addIssue({ code: 'custom', path: ['other', key], message });
+      if (bad)
+        ctx.addIssue({ code: 'custom', path: ['answers', key], message });
     };
     need(
-      a.refs === 'Add people' && o.refs.length < 3,
-      'refs',
-      'References: add at least one person, with a phone or email',
+      a.refs === 'Add people' && !a.people.length,
+      'people',
+      'References: add at least one person, or pick "Available on request"',
     );
     need(
-      a.work === 'Other' && !countryList(o.work),
-      'work',
-      'Allowed to work in: pick the countries from the list',
-    );
-    need(
-      a.notice === 'Other' && !WEEKS.test(o.notice),
-      'notice',
-      'Notice period: enter 1 to 52 weeks',
-    );
-    need(
-      a.relocate === 'Specific places' && !countryList(o.relocate),
-      'relocate',
-      'Willing to relocate: pick the countries from the list',
+      a.relocate === SPECIFIC && !a.relocate_to.length,
+      'relocate_to',
+      'Willing to relocate: pick the countries',
     );
   });
 export type ProfileAnswersInput = z.infer<typeof profileAnswersSchema>;
+
+/** The final save's check: every required answer given (400 when not). Messages name the question. */
+export function missingRequired(a: ProfileAnswersInput['answers']) {
+  const out: { path: string[]; message: string }[] = [];
+  const miss = (k: string, message: string) =>
+    out.push({ path: ['answers', k], message });
+  const empty = (v: unknown) =>
+    Array.isArray(v) ? !v.length : !(typeof v === 'string' && v.trim());
+  for (const [k, label] of REQUIRED_ANSWERS) {
+    if (k === 'address') {
+      if (!a.country || !a.city || !a.address)
+        miss(
+          k,
+          'Where you live: pick the country, then enter the city and the street',
+        );
+    } else if (k === 'langs2') {
+      const bare = a.langs2.find((l) => !l.level);
+      if (!a.langs2.length)
+        miss(k, 'Languages: add at least one language you speak');
+      else if (bare) miss(k, `Languages: pick a level for ${bare.name}`);
+    } else if (k === 'grad') {
+      if (!a.grad) miss(k, 'Graduation year: this answer is required');
+    } else if (empty(a[k])) miss(k, `${label}: this answer is required`);
+  }
+  return out;
+}
 
 // Onboarding step 2's autosave: half-typed answers are kept as they are (no rules yet, Continue
 // checks them), but only the screen's own keys, as plain text or lists of a sane size.
@@ -469,12 +570,25 @@ export const profileDraftSchema = z
                     }),
                   )
                   .max(15)
-              : draftValue,
+              : k === 'people'
+                ? z
+                    .array(
+                      z.object({
+                        name: z.string().max(80),
+                        relation: z.string().max(60),
+                        company: z.string().max(80),
+                        email: z.string().max(120),
+                        phone: z.string().max(30),
+                      }),
+                    )
+                    .max(MAX_REFERENCES)
+                : draftValue,
           ]),
         ),
       )
       .partial()
       .strict(),
+    // Drafts saved before 15 Dec 2026 hold the boxes "Other" opened; upgradeDraft reads them.
     other: z
       .object({
         refs: draftText,
@@ -483,13 +597,43 @@ export const profileDraftSchema = z
         relocate: z.string().max(120),
       })
       .partial()
-      .strict(),
+      .strict()
+      .optional(),
     skipped: z.array(z.string().trim().max(20)).max(40).optional(),
     // The section open when it was saved (0-based).
     section: z.number().int().min(0).max(9).optional(),
   })
   .strict();
 export type ProfileDraft = z.infer<typeof profileDraftSchema>;
+
+/** A draft saved by the older screen ("Other" boxes, "Egypt + Gulf", "Gulf only") in today's shapes. */
+export function upgradeDraft(d: ProfileDraft): Omit<ProfileDraft, 'other'> {
+  const { other: o = {}, ...rest } = d;
+  const a = { ...rest.answers } as Record<string, unknown>;
+  const list = (v: string | undefined) => countryList(v ?? '') ?? [];
+  if (typeof a.work === 'string')
+    a.work =
+      a.work === 'Egypt'
+        ? ['Egypt']
+        : a.work === 'Egypt + Gulf'
+          ? ['Egypt', ...GULF_NAMES()]
+          : a.work === 'Other'
+            ? list(o.work)
+            : [];
+  if (a.notice === 'Other')
+    a.notice = WEEKS.test(o.notice ?? '') ? o.notice : '';
+  if (a.relocate === 'Anywhere') a.relocate = 'Yes, anywhere';
+  else if (a.relocate === 'Gulf only') {
+    a.relocate = SPECIFIC;
+    a.relocate_to = GULF_NAMES();
+  } else if (a.relocate === 'Specific places') {
+    a.relocate = SPECIFIC;
+    a.relocate_to = list(o.relocate);
+  }
+  if (a.refs === 'Add people' && !a.people && o.refs)
+    a.people = peopleFromText(o.refs);
+  return { ...rest, answers: a as ProfileDraft['answers'] };
+}
 
 // --- money: "4,500 USD a month", "$60k a year", "30,000 EGP" ---
 
@@ -607,6 +751,7 @@ const placesAsCountries = (v: string) =>
         .filter((x): x is string => !!x),
     ),
   ].join(', ');
+const splitPlaces = (v: string) => v.split(', ').filter(Boolean);
 // '3+ months', '6 weeks', '45 days' → "13 weeks"; anything else → ''.
 const noticeWeeks = (v: string) => {
   if (v === 'three_plus_months' || /^3\+ months$/i.test(v)) return '13 weeks';
@@ -621,6 +766,75 @@ const noticeWeeks = (v: string) => {
         ? Math.round(n * 4.33)
         : n;
   return w >= 1 && w <= 52 ? `${w} week${w === 1 ? '' : 's'}` : '';
+};
+
+// --- references: cards on the screen, one line of text per person on forms ---
+
+const relationOf = (raw: string) =>
+  RELATIONS.find((r) => r.toLowerCase() === raw.trim().toLowerCase()) ??
+  raw.trim();
+/** "Sara Adel, Former manager at Acme, sara@acme.com, +20 100 123 4567" for forms; people joined by "; ". */
+export const peopleText = (people: Reference[]) =>
+  people
+    .map((p) =>
+      [
+        p.name,
+        [p.relation, p.company && `at ${p.company}`].filter(Boolean).join(' '),
+        p.email,
+        p.phone,
+      ]
+        .filter(Boolean)
+        .join(', '),
+    )
+    .join('; ');
+/** Free text saved before the cards ("Sara Adel, former manager, 0100 123 4567") as cards, best effort. */
+export function peopleFromText(t: string): Reference[] {
+  return t
+    .split(/\n|;/)
+    .map((x) => x.trim())
+    .filter((x) => x.length >= 2)
+    .slice(0, MAX_REFERENCES)
+    .map((chunk) => {
+      const email = chunk.match(/[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+/)?.[0] ?? '';
+      const phone =
+        chunk
+          .replace(email, '')
+          .match(/\+?\d[\d\s\-().]{5,}\d/)?.[0]
+          ?.trim() ?? '';
+      const parts = chunk
+        .replace(email, '')
+        .replace(phone, '')
+        .split(/\s*[,·|]\s*|\s+[–—-]\s+/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+      const [rel = '', company = ''] = (parts[1] ?? '').split(/\s+at\s+/i);
+      return {
+        name: parts[0] ?? '',
+        relation: relationOf(rel),
+        company: (company || parts[2] || '').trim(),
+        email,
+        phone: phoneOk(phone) ? phone : '',
+      };
+    });
+}
+// JobSeeker.reference_people as saved: { people, legacy? }.
+export type ReferenceStore = { people: Reference[]; legacy?: string };
+export const referenceStore = (v: unknown): ReferenceStore => {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<ReferenceStore>;
+  const str = (x: unknown) => (typeof x === 'string' ? x : '');
+  const people = Array.isArray(o.people)
+    ? o.people
+        .filter((p): p is Reference => !!p && typeof p === 'object')
+        .map((p) => ({
+          name: str(p.name),
+          relation: str(p.relation),
+          company: str(p.company),
+          email: str(p.email),
+          phone: str(p.phone),
+        }))
+        .slice(0, MAX_REFERENCES)
+    : [];
+  return { people, ...(typeof o.legacy === 'string' && { legacy: o.legacy }) };
 };
 
 // "Bachelor of Science in ..." -> "Bachelor's"; the highest of the CV's degrees.
@@ -671,12 +885,6 @@ const formatPay = (p: Prefs) =>
     ? `${p.salary_max.toLocaleString('en-US')}${p.salary_currency ? ` ${p.salary_currency}` : ''} a ${p.salary_period === 'YEARLY' ? 'year' : 'month'}`
     : '');
 
-const sameSet = (a: string[], b: string[]) => {
-  const norm = (xs: string[]) =>
-    [...new Set(xs.map((x) => x.trim().toLowerCase()))].sort().join('|');
-  return norm(a) === norm(b);
-};
-
 type Prefs = {
   source: string;
   roles: string[];
@@ -718,9 +926,11 @@ export function readAnswers(
     // JobSeeker.birth_date, and the CV's latest graduation year (shown until the seeker types one).
     birthDate?: Date | null;
     gradYear?: number | null;
+    // JobSeeker.reference_people and JobSeeker.location (from the CV, or saved here / on Profile).
+    references?: unknown;
+    location?: { city?: unknown; country?: unknown } | null;
   },
-): { answers: ProfileAnswers; other: OtherAnswers } {
-  const other: OtherAnswers = { refs: '', work: '', notice: '', relocate: '' };
+): { answers: ProfileAnswers } {
   // The two yes/no flags default to false: "No" only once the seeker has saved this screen.
   const confirmed = p.source === 'USER_CONFIRMED';
 
@@ -735,17 +945,8 @@ export function readAnswers(
     ? WORK_STYLE.map(([, v]) => v)
     : p.work_setup;
 
-  let work = '';
-  const auth = p.work_authorization;
-  if (auth.length) {
-    if (sameSet(auth, ['Egypt']) || sameSet(auth, ['EG'])) work = 'Egypt';
-    else if (sameSet(auth, ['Egypt', ...GULF])) work = 'Egypt + Gulf';
-    else {
-      work = 'Other';
-      other.work = placesAsCountries(auth.join(', '));
-      if (!other.work) work = '';
-    }
-  }
+  // "Egypt", "EG", "United Arab Emirates" → the list's names; anything that is not a country is left out.
+  const work = splitPlaces(placesAsCountries(p.work_authorization.join(', ')));
 
   const visa = !p.visa_sponsorship_required
     ? confirmed
@@ -756,31 +957,37 @@ export function readAnswers(
       : 'Yes';
 
   let relocate = '';
+  let relocate_to: string[] = [];
   if (!p.willing_to_relocate) relocate = confirmed ? 'No' : '';
-  else if (p.relocation_note === GULF_NOTE) relocate = 'Gulf only';
-  else if (!p.relocation_note) relocate = 'Anywhere';
+  else if (p.relocation_note === GULF_NOTE) {
+    relocate = SPECIFIC;
+    relocate_to = GULF_NAMES();
+  } else if (!p.relocation_note) relocate = 'Yes, anywhere';
   else {
-    relocate = 'Specific places';
-    other.relocate = placesAsCountries(p.relocation_note);
-    if (!other.relocate) relocate = '';
+    relocate_to = splitPlaces(placesAsCountries(p.relocation_note));
+    relocate = relocate_to.length ? SPECIFIC : 'Yes, anywhere';
   }
 
-  let notice = labelOf(NOTICE, p.availability);
-  if (!notice && p.availability) {
-    other.notice = noticeWeeks(p.availability);
-    notice = other.notice ? 'Other' : '';
+  const notice =
+    labelOf(NOTICE, p.availability) ||
+    (p.availability ? noticeWeeks(p.availability) : '');
+
+  // References: the cards (kept even while "Available on request" is picked); before the cards, the
+  // free text forms got, read into cards.
+  const store = referenceStore(ctx.references);
+  const refsFact = fact(facts, 'references').trim();
+  let refs = '';
+  let people = store.people;
+  if (refsFact === 'Available on request') refs = refsFact;
+  else if (people.length) refs = 'Add people';
+  else if (refsFact.length >= 3) {
+    people = peopleFromText(refsFact);
+    refs = people.length ? 'Add people' : '';
   }
 
-  let refs = fact(facts, 'references');
-  if (refs.length > 0 && refs.length < 3) refs = '';
-  if (refs && refs !== 'Available on request') {
-    other.refs = refs;
-    refs = 'Add people';
-  }
-
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   const travelFact = fact(facts, 'travel');
   return {
-    other,
     answers: {
       titles: p.roles,
       level: LEVEL.filter(([, v]) => levels.includes(v)).map(([l]) => l),
@@ -810,6 +1017,8 @@ export function readAnswers(
             .filter((x): x is string => !!x),
         ),
       ].slice(0, 5),
+      country: countryOf(str(ctx.location?.country)) ?? '',
+      city: str(ctx.location?.city),
       address: fact(facts, 'address'),
       photo: ctx.hasPhoto,
       degree:
@@ -831,6 +1040,7 @@ export function readAnswers(
       linkedin: p.linkedin_url ?? '',
       site: p.portfolio_url ?? '',
       refs,
+      people,
       work,
       visa,
       military: labelOf(MILITARY, fact(facts, 'military_status')),
@@ -839,6 +1049,7 @@ export function readAnswers(
       check: labelOf(YES_NO, fact(facts, 'background_check')),
       notice,
       relocate,
+      relocate_to,
       travel: travelFact === 'Over 50%' ? 'Any' : labelOf(TRAVEL, travelFact),
       shifts: labelOf(SHIFTS, fact(facts, 'shifts')),
     },
@@ -853,7 +1064,6 @@ export function writeAnswers(
   current: Pick<Prefs, 'salary_currency'>,
 ) {
   const a = input.answers;
-  const o = input.other;
   const levels = a.level.map((l) => valueOf(LEVEL, l)!).filter(Boolean);
   const money = parseMoney(a.pay);
 
@@ -866,28 +1076,22 @@ export function writeAnswers(
     return r.data;
   };
 
-  let work_authorization: string[] = [];
-  if (a.work === 'Egypt') work_authorization = ['Egypt'];
-  else if (a.work === 'Egypt + Gulf') work_authorization = ['Egypt', ...GULF];
-  else if (a.work === 'Other')
-    work_authorization = (countryList(o.work) ?? []).slice(0, 20);
-
   const visa =
     a.visa === 'Outside Egypt'
       ? { visa_sponsorship_required: true, sponsorship_note: OUTSIDE_NOTE }
       : { visa_sponsorship_required: a.visa === 'Yes', sponsorship_note: null };
   const relocate =
-    a.relocate === 'Gulf only'
-      ? { willing_to_relocate: true, relocation_note: GULF_NOTE }
-      : a.relocate === 'Specific places'
-        ? {
-            willing_to_relocate: true,
-            relocation_note: countryList(o.relocate)?.join(', ') || null,
-          }
-        : {
-            willing_to_relocate: a.relocate === 'Anywhere',
-            relocation_note: null,
-          };
+    a.relocate === SPECIFIC
+      ? {
+          willing_to_relocate: true,
+          relocation_note: a.relocate_to.join(', ').slice(0, 120) || null,
+        }
+      : {
+          willing_to_relocate: a.relocate === 'Yes, anywhere',
+          relocation_note: null,
+        };
+  // Cards only count while "Add people" is picked; "Available on request" keeps them saved, unused.
+  const people = a.refs === 'Add people' ? a.people : [];
 
   const prefs = {
     roles: [...new Set(a.titles)],
@@ -908,11 +1112,10 @@ export function writeAnswers(
     years_experience: valueOf(YEARS, a.years),
     linkedin_url: url(a.linkedin, 'LinkedIn profile'),
     portfolio_url: url(a.site, 'Portfolio or website'),
-    work_authorization,
+    work_authorization: a.work.slice(0, 20),
     ...visa,
     ...relocate,
-    availability:
-      a.notice === 'Other' ? o.notice || null : valueOf(NOTICE, a.notice),
+    availability: valueOf(NOTICE, a.notice) ?? (a.notice || null),
   };
 
   const facts: Record<string, string | null> = {
@@ -925,7 +1128,8 @@ export function writeAnswers(
     highest_degree: valueOf(DEGREE, a.degree),
     graduation: a.grad || null,
     current_salary: a.cur || null,
-    references: a.refs === 'Add people' ? o.refs || null : a.refs || null,
+    references:
+      a.refs === 'Add people' ? peopleText(people) || null : a.refs || null,
     military_status: valueOf(MILITARY, a.military),
     driving_license: valueOf(YES_NO, a.license),
     own_car: valueOf(YES_NO, a.car),
@@ -934,5 +1138,12 @@ export function writeAnswers(
     shifts: valueOf(SHIFTS, a.shifts),
   };
 
-  return { prefs, facts, languages: a.langs2 };
+  return {
+    prefs,
+    facts,
+    languages: a.langs2,
+    // null: leave what is saved (the cards while "Available on request"; the CV's place when none given).
+    people: a.refs === 'Add people' ? people : null,
+    location: a.country || a.city ? { country: a.country, city: a.city } : null,
+  };
 }

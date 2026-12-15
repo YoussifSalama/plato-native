@@ -5,9 +5,13 @@ import {
   highestDegree,
   languageOf,
   languageLevel,
+  missingRequired,
   parseMoney,
+  peopleFromText,
+  peopleText,
   profileAnswersSchema,
   readAnswers,
+  upgradeDraft,
   writeAnswers,
   yearsFromExperience,
 } from './profile-answers';
@@ -51,7 +55,7 @@ const ctx = {
 
 describe('profile answers (onboarding 1b)', () => {
   it('reads stored fields as the design labels', () => {
-    const { answers, other } = readAnswers(
+    const { answers } = readAnswers(
       prefs,
       { travel: 'No travel', military_status: 'Not applicable' },
       ctx,
@@ -62,9 +66,17 @@ describe('profile answers (onboarding 1b)', () => {
     expect(answers.inds).toEqual(['Software & SaaS']);
     expect(answers.pay).toBe('4500 USD a month');
     expect(answers.years).toBe('3–5');
-    expect(answers.notice).toBe('Other');
-    expect(other.notice).toBe('13 weeks');
-    expect(answers.relocate).toBe('Gulf only');
+    expect(answers.notice).toBe('13 weeks');
+    // "Gulf only" saved before: the Gulf countries, picked.
+    expect(answers.relocate).toBe('Yes, to specific countries');
+    expect(answers.relocate_to).toEqual([
+      'Saudi Arabia',
+      'UAE',
+      'Qatar',
+      'Kuwait',
+      'Bahrain',
+      'Oman',
+    ]);
     expect(answers.visa).toBe(''); // not confirmed yet: unanswered, not "No"
     expect(answers.degree).toBe("Bachelor's");
     expect(answers.langs2).toEqual([
@@ -95,6 +107,8 @@ describe('profile answers (onboarding 1b)', () => {
         gender: 'Male',
         marital: 'Single',
         nationality: ['Egyptian', 'Saudi'],
+        country: 'Egypt',
+        city: 'Cairo',
         address: '12 Street 9, Maadi',
         degree: "Master's",
         grad: '2024 · GPA 3.4',
@@ -104,24 +118,29 @@ describe('profile answers (onboarding 1b)', () => {
         linkedin: 'https://linkedin.com/in/raef',
         site: '',
         refs: 'Add people',
-        work: 'Egypt + Gulf',
+        people: [
+          {
+            name: 'Sara Adel',
+            relation: 'Former manager',
+            company: 'Acme',
+            email: 'sara@acme.com',
+            phone: '+20 100 123 4567',
+          },
+        ],
+        work: ['Egypt', 'UAE'],
         visa: 'Outside Egypt',
         military: 'Completed',
         license: 'Yes',
         car: 'No',
         check: 'Yes',
-        notice: 'Other',
-        relocate: 'Specific places',
+        notice: '6 weeks',
+        relocate: 'Yes, to specific countries',
+        relocate_to: ['UAE', 'Saudi Arabia'],
         travel: 'Up to 25%',
         shifts: 'Sometimes',
       },
-      other: {
-        refs: 'Sara Adel, former manager',
-        work: '',
-        notice: '6 weeks',
-        relocate: 'UAE, Saudi Arabia',
-      },
     });
+    expect(missingRequired(body.answers)).toEqual([]);
     const out = writeAnswers(body, { salary_currency: null });
     expect(out.prefs).toMatchObject({
       seniority_levels: ['mid', 'senior'],
@@ -138,12 +157,15 @@ describe('profile answers (onboarding 1b)', () => {
       relocation_note: 'UAE, Saudi Arabia',
       availability: '6 weeks',
     });
-    expect(out.prefs.work_authorization[0]).toBe('Egypt');
+    expect(out.prefs.work_authorization).toEqual(['Egypt', 'UAE']);
+    expect(out.people).toEqual(body.answers.people);
+    expect(out.location).toEqual({ country: 'Egypt', city: 'Cairo' });
     expect(out.facts).toMatchObject({
       date_of_birth: '1999-03-14',
       nationality: 'Egypt, Saudi Arabia',
       current_salary: '30000 EGP a month',
-      references: 'Sara Adel, former manager',
+      references:
+        'Sara Adel, Former manager at Acme, sara@acme.com, +20 100 123 4567',
       own_car: 'No',
       salary_negotiable: 'Yes',
     });
@@ -155,11 +177,12 @@ describe('profile answers (onboarding 1b)', () => {
         ...ctx,
         languages: [{ language: 'French', proficiency: 'Basic' }],
         degrees: [],
+        references: { people: out.people },
+        location: out.location,
       },
     );
     for (const k of Object.keys(body.answers) as (keyof typeof body.answers)[])
       expect([k, back.answers[k]]).toEqual([k, body.answers[k]]);
-    expect(back.other).toEqual({ ...body.other, work: '' });
     // Written the way the screen's controls send them.
     expect(body.answers.pay).toBe('4500 USD a month');
     expect(body.answers.nationality).toEqual(['Egypt', 'Saudi Arabia']);
@@ -167,11 +190,9 @@ describe('profile answers (onboarding 1b)', () => {
 
   const base = () =>
     readAnswers({ ...prefs, availability: null }, {}, ctx).answers;
-  const none = { refs: '', work: '', notice: '', relocate: '' };
-  const errorOf = (answers: object, other: object = none) => {
+  const errorOf = (answers: object) => {
     const r = profileAnswersSchema.safeParse({
       answers: { ...base(), ...answers },
-      other,
     });
     return r.success ? null : r.error.issues.map((i) => i.message).join(' | ');
   };
@@ -200,31 +221,32 @@ describe('profile answers (onboarding 1b)', () => {
     expect(errorOf({ grad: '1890' })).toMatch(/Graduation/);
     expect(errorOf({ grad: '2024 · GPA 0' })).toMatch(/Graduation/);
     expect(errorOf({ grad: '2024' })).toBeNull();
-    expect(errorOf({ address: 'x' })).toMatch(/Full address/);
+    expect(errorOf({ address: 'x' })).toMatch(/Street and area/);
+    expect(errorOf({ country: 'Atlantis' })).toMatch(/Where you live/);
+    expect(errorOf({ city: '1' })).toMatch(/Where you live/);
     expect(errorOf({ gender: 'Robot' })).not.toBeNull();
     expect(errorOf({ refs: 'Add people' })).toMatch(/References/);
-    expect(errorOf({ work: 'Other' }, { ...none, work: 'Atlantis' })).toMatch(
-      /Allowed to work in/,
-    );
-    expect(errorOf({ notice: 'Other' }, { ...none, notice: 'soon' })).toMatch(
-      /Notice period/,
-    );
+    expect(errorOf({ work: ['Atlantis'] })).toMatch(/Allowed to work in/);
+    expect(errorOf({ work: 'Other' })).not.toBeNull(); // the old shape
+    expect(errorOf({ notice: 'Other' })).toMatch(/Notice period/);
+    expect(errorOf({ notice: 'soon' })).toMatch(/Notice period/);
+    expect(errorOf({ notice: '60 weeks' })).toMatch(/Notice period/);
     expect(
-      errorOf({ notice: 'Other' }, { ...none, notice: '60 weeks' }),
-    ).toMatch(/Notice period/);
-    expect(
-      errorOf({ relocate: 'Specific places' }, { ...none, relocate: '' }),
+      errorOf({ relocate: 'Yes, to specific countries', relocate_to: [] }),
     ).toMatch(/Willing to relocate/);
+    expect(errorOf({ relocate: 'Gulf only' })).not.toBeNull(); // the old label
     expect(
-      errorOf(
-        { work: 'Other', notice: 'Other', relocate: 'Specific places' },
-        { ...none, work: 'Egypt, UAE', notice: '6 weeks', relocate: 'Qatar' },
-      ),
+      errorOf({
+        work: ['Egypt', 'UAE'],
+        notice: '6 weeks',
+        relocate: 'Yes, to specific countries',
+        relocate_to: ['Qatar'],
+      }),
     ).toBeNull();
   });
 
   it('reads older free-text saves in the formats the screen now writes', () => {
-    const { answers, other } = readAnswers(
+    const { answers } = readAnswers(
       {
         ...prefs,
         salary_text: '$60k a year',
@@ -248,9 +270,9 @@ describe('profile answers (onboarding 1b)', () => {
     expect(answers.grad).toBe('2019 · GPA 3.2');
     expect(answers.cur).toBe('');
     expect(answers.langs2[0].name).toBe('Arabic');
-    expect(answers.relocate).toBe('Specific places');
-    expect(other.relocate).toBe('UAE, Saudi Arabia');
-    expect(other.notice).toBe('7 weeks');
+    expect(answers.relocate).toBe('Yes, to specific countries');
+    expect(answers.relocate_to).toEqual(['UAE', 'Saudi Arabia']);
+    expect(answers.notice).toBe('7 weeks');
     // No graduation saved: the CV's year shows.
     expect(
       readAnswers(prefs, {}, { ...ctx, gradYear: 2019 }).answers.grad,
@@ -259,6 +281,124 @@ describe('profile answers (onboarding 1b)', () => {
       readAnswers(prefs, {}, { ...ctx, birthDate: new Date('1990-05-02') })
         .answers.dob,
     ).toBe('1990-05-02');
+  });
+
+  it('checks each reference card', () => {
+    const ref = {
+      name: 'Sara Adel',
+      relation: 'Colleague',
+      company: '',
+      email: '',
+      phone: '',
+    };
+    const withRefs = (people: object[]) =>
+      errorOf({ refs: 'Add people', people });
+    expect(withRefs([ref])).toMatch(/email or a phone/);
+    expect(withRefs([{ ...ref, email: 'sara@' }])).toMatch(/valid email/);
+    expect(withRefs([{ ...ref, phone: '12' }])).toMatch(/valid phone/);
+    expect(withRefs([{ ...ref, name: '' }])).toMatch(/full name/);
+    expect(
+      withRefs([{ ...ref, relation: 'Other', phone: '01001234567' }]),
+    ).toMatch(/how each person knows you/);
+    expect(withRefs([{ ...ref, phone: '+20 100 123 4567' }])).toBeNull();
+    expect(
+      withRefs([{ ...ref, relation: 'Mentor', email: 'a@b.co' }]),
+    ).toBeNull();
+    expect(
+      withRefs(Array.from({ length: 4 }, () => ({ ...ref, email: 'a@b.co' }))),
+    ).toMatch(/up to 3/);
+  });
+
+  it('names every required answer left empty (the final save)', () => {
+    const empty = profileAnswersSchema.parse({
+      answers: readAnswers(
+        { ...prefs, availability: null, willing_to_relocate: false },
+        {},
+        { ...ctx, languages: [], degrees: [] },
+      ).answers,
+    }).answers;
+    const msgs = missingRequired({ ...empty, years: '' }).map((m) => m.path[1]);
+    expect(msgs).toEqual([
+      'dob',
+      'gender',
+      'nationality',
+      'address',
+      'degree',
+      'grad',
+      'langs2',
+      'years',
+      'refs',
+      'work',
+      'visa',
+      'military',
+      'notice',
+      'relocate',
+    ]); // pay is read from the CV suggestion here
+    expect(
+      missingRequired({
+        ...empty,
+        langs2: [{ name: 'French', level: '' }],
+      }).find((m) => m.path[1] === 'langs2')?.message,
+    ).toMatch(/level for French/);
+  });
+
+  it('reads references written as free text before the cards, and keeps "Available on request"', () => {
+    const text =
+      'Sara Adel, former manager at Acme, sara@acme.com, 0100 123 4567; Omar Ali - Mentor - +971 50 123 4567';
+    expect(peopleFromText(text)).toEqual([
+      {
+        name: 'Sara Adel',
+        relation: 'Former manager',
+        company: 'Acme',
+        email: 'sara@acme.com',
+        phone: '0100 123 4567',
+      },
+      {
+        name: 'Omar Ali',
+        relation: 'Mentor',
+        company: '',
+        email: '',
+        phone: '+971 50 123 4567',
+      },
+    ]);
+    const read = readAnswers(prefs, { references: text }, ctx).answers;
+    expect(read.refs).toBe('Add people');
+    expect(read.people[0].name).toBe('Sara Adel');
+    // Cards saved, then "Available on request" picked: the cards stay saved for later.
+    const kept = readAnswers(
+      prefs,
+      { references: 'Available on request' },
+      { ...ctx, references: { people: read.people } },
+    ).answers;
+    expect(kept.refs).toBe('Available on request');
+    expect(kept.people).toHaveLength(2);
+    expect(peopleText(read.people)).toMatch(
+      /^Sara Adel, Former manager at Acme/,
+    );
+  });
+
+  it('upgrades a draft saved by the older screen', () => {
+    const d = upgradeDraft({
+      answers: {
+        work: 'Egypt + Gulf',
+        notice: 'Other',
+        relocate: 'Specific places',
+        refs: 'Add people',
+      },
+      other: {
+        notice: '6 weeks',
+        relocate: 'Qatar, Oman',
+        refs: 'Sara, 0100 123 4567',
+      },
+    });
+    expect(d).not.toHaveProperty('other');
+    expect(d.answers.work).toHaveLength(7);
+    expect(d.answers.notice).toBe('6 weeks');
+    expect(d.answers.relocate).toBe('Yes, to specific countries');
+    expect(d.answers.relocate_to).toEqual(['Qatar', 'Oman']);
+    expect((d.answers.people as { phone: string }[])[0].phone).toBe(
+      '0100 123 4567',
+    );
   });
 
   it('counts years of experience from the CV dates', () => {

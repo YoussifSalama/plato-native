@@ -12,7 +12,7 @@ import { listDevices, removeAllDevices, type ExtensionDevice } from "@/lib/exten
 import { formatTokens, getTokenPrices, getTokens, reportTokensChanged, startCheckout, type TokenAccount, type TokenMove, type TokenPrices } from "@/lib/credits/api"
 import { getAbout, getProfileAnswers, saveAbout, saveEmailMe, saveProfileAnswers, type About } from "@/lib/preferences/api"
 import type { ProfileAnswersState } from "@/lib/preferences/schema"
-import { ANSWER_GROUPS, ANSWER_TOTAL, answeredCount, missingOf, strengthOf, strengthSteps, type Step } from "@/lib/profile-strength"
+import { ANSWER_GROUPS, ANSWER_TOTAL, answeredCount, missingOf, requiredMissing, strengthOf, strengthSteps, type Step } from "@/lib/profile-strength"
 import { GRAD_YEARS, birthRange } from "@/app/onboarding/profile/questions"
 import { DateSelect, isFullDate } from "@/components/date-select"
 
@@ -59,15 +59,15 @@ const CoinIco = () => (
 )
 
 // Questions Form answers can answer in a line ("Answer"); the rest open the full form at their group.
-// The box gets the answer's input type; the server checks the same rules as the full form.
+// The box gets the answer's input type; the server checks the same rules as the full form. Only
+// optional questions offer "I don't have one" (required ones can't be skipped).
 const INLINE: Partial<Record<string, { ph: string; skip: boolean; type?: "url" | "date" | "number" }>> = {
   site: { ph: "Portfolio link, e.g. https://behance.net/raef", skip: true, type: "url" },
   linkedin: { ph: "LinkedIn link, e.g. https://linkedin.com/in/you", skip: true, type: "url" },
   cur: { ph: "Current salary, e.g. 30000 EGP a month", skip: true },
-  grad: { ph: "Graduation year, e.g. 2024", skip: true, type: "number" },
+  grad: { ph: "Graduation year, e.g. 2024", skip: false, type: "number" },
   pay: { ph: "Expected salary, e.g. 4500 USD a month", skip: false },
   dob: { ph: "Date of birth", skip: false, type: "date" },
-  address: { ph: "Full address, e.g. 12 Street 9, Maadi", skip: false },
 }
 const editAnswers = (focus?: string | null) => `/onboarding/profile?return=${encodeURIComponent("/profile?tab=answers")}${focus ? `&focus=${focus}` : ""}`
 
@@ -275,9 +275,11 @@ function ProfileContent() {
 
   // ---- form answers
   const ansCount = ans ? answeredCount(ans) : 0
+  const reqLeft = ans ? requiredMissing(ans).length : 0
   const ansColor = ansCount === ANSWER_TOTAL ? "#19A463" : "#0A57B8"
   const inlineOf = (gi: number) => {
-    const miss = ans ? missingOf(ans, ANSWER_GROUPS[gi]) : []
+    // Required ones first.
+    const miss = ans ? [...missingOf(ans, ANSWER_GROUPS[gi])].sort((a, b) => Number(!!b.req) - Number(!!a.req)) : []
     const q = miss.find((m) => INLINE[m.k])
     return q ? { ...q, ...INLINE[q.k]! } : null
   }
@@ -295,7 +297,7 @@ function ProfileContent() {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- changed through their own APIs
       const { wish, photo, ...rest } = ans.answers
       const skipped = value === null ? [...new Set([...(ans.skipped ?? []), q.k])] : (ans.skipped ?? []).filter((k) => k !== q.k)
-      const next = await saveProfileAnswers({ answers: { ...rest, [q.k]: value ?? "" }, other: ans.other, confirm: false, skipped })
+      const next = await saveProfileAnswers({ answers: { ...rest, [q.k]: value ?? "" }, confirm: false, skipped })
       const merged = { ...next, answers: { ...next.answers, photo: ans.answers.photo } }
       setAns(merged)
       setAnswering(null)
@@ -627,7 +629,10 @@ function ProfileContent() {
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", borderRadius: 14, background: "#F7FAFE", border: "1px solid #DCE8F7" }}>
                 <span style={{ fontSize: 28, fontWeight: 800, color: ansColor }}>{ansCount}</span>
-                <span style={{ flex: 1, fontSize: 14.5, fontWeight: 600, color: "#33445C" }}>of {ANSWER_TOTAL} questions answered</span>
+                <span style={{ flex: 1, fontSize: 14.5, fontWeight: 600, color: "#33445C" }}>
+                  of {ANSWER_TOTAL} questions answered
+                  {reqLeft > 0 && <span style={{ color: "#B42318", fontWeight: 700 }}> · {reqLeft} required need{reqLeft === 1 ? "s" : ""} an answer</span>}
+                </span>
                 <span aria-hidden="true" style={{ width: 220, maxWidth: "35%", height: 8, borderRadius: 4, background: "#E1E8F0", overflow: "hidden" }}>
                   <span style={{ display: "block", width: `${(ansCount / ANSWER_TOTAL) * 100}%`, height: "100%", background: ansColor, borderRadius: 4 }} />
                 </span>
@@ -636,6 +641,9 @@ function ProfileContent() {
                 {ANSWER_GROUPS.map((g, gi) => {
                   const miss = ans ? missingOf(ans, g) : []
                   const has = miss.length > 0
+                  // Required ones left read "needs an answer" (onboarding finished before they were required).
+                  const need = miss.filter((m) => m.req)
+                  const opt = miss.filter((m) => !m.req)
                   const q = answering === gi ? inlineOf(gi) : null
                   return (
                     <div key={g.name} className="grow">
@@ -645,7 +653,12 @@ function ProfileContent() {
                         </span>
                         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
                           <span style={{ fontSize: 15, fontWeight: 700 }}>{g.name}</span>
-                          <span style={{ fontSize: 12.5, color: has ? "#0A57B8" : "#4A5B73", fontWeight: has ? 700 : 500 }}>{has ? `${miss.length} left: ${miss.map((m) => m.name).join(", ")}` : g.sub}</span>
+                          {need.length > 0 && (
+                            <span style={{ fontSize: 12.5, color: "#B42318", fontWeight: 700 }}>
+                              {need.length === 1 ? "Needs an answer" : `${need.length} need an answer`}: {need.map((m) => m.name).join(", ")}
+                            </span>
+                          )}
+                          <span style={{ fontSize: 12.5, color: opt.length && !need.length ? "#0A57B8" : "#4A5B73", fontWeight: opt.length && !need.length ? 700 : 500 }}>{opt.length ? `${opt.length} optional left: ${opt.map((m) => m.name).join(", ")}` : need.length ? "" : g.sub}</span>
                         </div>
                         <span style={{ fontSize: 13.5, color: "#4A5B73", whiteSpace: "nowrap" }}>
                           {g.keys.length - miss.length} of {g.keys.length}

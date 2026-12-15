@@ -1,93 +1,99 @@
-import type { OtherAnswers, ProfileAnswers } from "@/lib/preferences/schema"
+import type { ProfileAnswers, Reference } from "@/lib/preferences/schema"
 
-// Design board 1b "Your Plato profile": only the questions application forms ask, 5 groups, 25 questions,
-// word for word. The same keys and group names as Profile's ANSWER_GROUPS (lib/profile-strength.ts).
+// Design board 1b "Your Plato profile": only the questions application forms ask, 5 groups, 25 questions.
+// The same keys and group names as Profile's ANSWER_GROUPS (lib/profile-strength.ts).
 // What jobs to look for (titles, level, places, pay wishes...) lives in Jobs → searches; those answers stay
 // saved and are sent back untouched.
+//
+// Required (req) = most application forms ask it, or Plato needs it to search and apply; the final save
+// is refused without it (the server's REQUIRED_ANSWERS, profile-answers.ts). The rest is marked Optional.
 export type Key = keyof ProfileAnswers
 export type Question = {
   k: Key
   label: string
   hint: string
+  req?: boolean
   opts?: string[]
-  input?: boolean
-  tags?: boolean
-  langs?: boolean
-  upload?: boolean
   ph?: string
   optKey?: "neg"
-  otherOpt?: string
-  otherPh?: string
   sug?: string[]
-  // The control a text answer gets: a date picker, amount + currency + period, year + GPA, a web link,
-  // a street address, or countries picked from the list. The box "Other" opens: countries or weeks.
-  kind?: "date" | "money" | "grad" | "url" | "address" | "countries"
-  otherKind?: "countries" | "weeks"
+  // The control: chips (default), a date picker, amount + currency + period, year + GPA, a web link,
+  // country + city + street, a country list, languages with levels, reference cards, notice chips with
+  // a weeks box beside them, relocation chips with their countries, or the photo upload.
+  kind?: "date" | "money" | "grad" | "url" | "home" | "countries" | "langs" | "refs" | "notice" | "relocate" | "upload"
 }
 type X = Partial<Question>
 const C = (k: Key, label: string, hint: string, opts: string[], x?: X): Question => ({ k, label, hint, opts, ...x })
-const I = (k: Key, label: string, hint: string, ph: string, x?: X): Question => ({ k, label, hint, ph, input: true, ...x })
-const T = (k: Key, label: string, hint: string, ph: string, x?: X): Question => ({ k, label, hint, ph, tags: true, ...x })
+const I = (k: Key, label: string, hint: string, ph: string, x?: X): Question => ({ k, label, hint, ph, ...x })
+const REQ = { req: true }
+
+export const GULF = ["Saudi Arabia", "UAE", "Qatar", "Kuwait", "Bahrain", "Oman"]
+export const SPECIFIC = "Yes, to specific countries"
+export const RELATIONS = ["Former manager", "Current manager", "Colleague", "Client", "Professor / Teacher"]
+export const OTHER_RELATION = "Other"
+export const MAX_REFERENCES = 3
 
 export type Section = { name: string; hint: string; qs: Question[] }
 
 export const SECTIONS: Section[] = [
   {
     name: "About you",
-    hint: "Optional, but recommended. Many Egypt and Gulf forms require these.",
+    hint: "Almost every Egypt and Gulf form asks these.",
     qs: [
-      I("dob", "Date of birth", "Optional, recommended. Most forms want the exact date.", "", { kind: "date" }),
-      C("gender", "Gender", "Optional, recommended. Often a required field.", ["Male", "Female"]),
-      C("marital", "Marital status", "Optional, recommended.", ["Single", "Married", "Prefer not to say"]),
-      T("nationality", "Nationality", "Add every nationality you hold.", "Search a country", { kind: "countries", sug: ["Egypt", "Saudi Arabia", "UAE", "Jordan"] }),
-      I("address", "Full address", "Street and area.", "e.g. 12 Street 9, Maadi", { kind: "address" }),
-      C("photo", "Profile photo", "Optional, recommended. Many Gulf forms ask for one.", ["Upload a photo"], { upload: true }),
+      I("dob", "Date of birth", "Most forms want the exact date.", "", { kind: "date", ...REQ }),
+      C("gender", "Gender", "A required field on most forms.", ["Male", "Female"], REQ),
+      C("marital", "Marital status", "Some Gulf forms ask.", ["Single", "Married", "Prefer not to say"]),
+      I("nationality", "Nationality", "Add every nationality you hold.", "Search a country", { kind: "countries", sug: ["Egypt", "Saudi Arabia", "UAE", "Jordan"], ...REQ }),
+      I("address", "Where you live", "Your country, city and street. Plato searches from here and forms ask for it.", "e.g. 12 Street 9, Maadi", { kind: "home", ...REQ }),
+      C("photo", "Profile photo", "Many Gulf forms ask for one.", ["Upload a photo"], { kind: "upload" }),
     ],
   },
   {
     name: "Education and languages",
     hint: "Mostly from your CV. Change anything.",
     qs: [
-      C("degree", "Highest degree", "From your CV.", ["High school", "Bachelor's", "Master's", "PhD"]),
-      I("grad", "Graduation year and GPA", "Optional, recommended. GPA as on your transcript, e.g. 3.4.", "", { kind: "grad" }),
-      { k: "langs2", label: "Languages", hint: "From your CV. Add any others and pick a level for each.", ph: "Search a language, e.g. French", langs: true, sug: ["French", "German", "Spanish", "Italian"] },
+      C("degree", "Highest degree", "From your CV.", ["High school", "Bachelor's", "Master's", "PhD"], REQ),
+      I("grad", "Graduation year and GPA", "The year is required. Add your GPA only if you want, e.g. 3.4.", "", { kind: "grad", ...REQ }),
+      I("langs2", "Languages", "At least one, with your level. Add any others.", "Search a language, e.g. French", { kind: "langs", sug: ["Arabic", "English", "French", "German"], ...REQ }),
     ],
   },
   {
     name: "Experience, pay and links",
     hint: "Your career so far, your pay, and where employers can see your work.",
     qs: [
-      C("years", "Years of experience", "From your CV.", ["0–2", "3–5", "6–10", "10+"]),
-      I("pay", "Expected salary", "Most forms ask. Amount, currency and per month or year.", "e.g. 4500", { kind: "money", opts: ["Negotiable", "Not negotiable"], optKey: "neg" }),
-      I("cur", "Current salary", "Optional. Only used if a form requires it.", "e.g. 30000", { kind: "money" }),
-      I("linkedin", "LinkedIn profile", "Most forms have a box for it.", "https://linkedin.com/in/you", { kind: "url" }),
-      I("site", "Portfolio or website", "Optional.", "https://yoursite.com", { kind: "url" }),
-      C("refs", "References", "People who can vouch for your work, like a former manager. Some forms ask for them.", ["Available on request", "Add people"], { otherOpt: "Add people", otherPh: "e.g. Sara Adel, former manager, 0100 123 4567" }),
+      C("years", "Years of experience", "From your CV.", ["0–2", "3–5", "6–10", "10+"], REQ),
+      I("pay", "Expected salary", "Almost every form asks. Amount, currency and per month or year.", "e.g. 4500", { kind: "money", opts: ["Negotiable", "Not negotiable"], optKey: "neg", ...REQ }),
+      I("cur", "Current salary", "Only used if a form requires it.", "e.g. 30000", { kind: "money" }),
+      I("linkedin", "LinkedIn profile", "Most forms have a box for it, rarely a required one.", "https://linkedin.com/in/you", { kind: "url" }),
+      I("site", "Portfolio or website", "Where employers can see your work.", "https://yoursite.com", { kind: "url" }),
+      C("refs", "References", "People who can vouch for your work, like a former manager.", ["Available on request", "Add people"], { kind: "refs", ...REQ }),
     ],
   },
   {
     name: "Work rights",
     hint: "Can you legally take the job?",
     qs: [
-      C("work", "Allowed to work in", "Countries where you don't need a visa.", ["Egypt", "Egypt + Gulf", "Other"], { otherOpt: "Other", otherPh: "Search a country", otherKind: "countries" }),
-      C("visa", "Need visa sponsorship?", "Does the company need to get you a visa?", ["No", "Outside Egypt", "Yes"]),
-      C("military", "Military service", "Most Egyptian employers ask this.", ["Completed", "Exempted", "Postponed", "Doesn't apply"]),
+      I("work", "Allowed to work in", "Countries where you can work without a new visa.", "Search a country", { kind: "countries", ...REQ }),
+      C("visa", "Need visa sponsorship?", "Does the company need to get you a visa?", ["No", "Outside Egypt", "Yes"], REQ),
+      C("military", "Military service", "Most Egyptian employers ask. Pick Doesn't apply if it doesn't.", ["Completed", "Exempted", "Postponed", "Doesn't apply"], REQ),
       C("license", "Driving licence", "Some field and sales roles ask.", ["Yes", "No"]),
       C("car", "Own a car?", "Sales and field roles often ask.", ["Yes", "No"]),
-      C("check", "OK with a background check?", "", ["Yes", "No"]),
+      C("check", "OK with a background check?", "Some employers ask before an offer.", ["Yes", "No"]),
     ],
   },
   {
     name: "Availability",
     hint: "When and how you can work.",
     qs: [
-      C("notice", "Notice period", "How long before you can leave your job.", ["Now", "2 weeks", "1 month", "Other"], { otherOpt: "Other", otherPh: "e.g. 6", otherKind: "weeks" }),
-      C("relocate", "Willing to relocate?", "Would you move for the right job?", ["No", "Gulf only", "Anywhere", "Specific places"], { otherOpt: "Specific places", otherPh: "Search a country", otherKind: "countries" }),
+      C("notice", "Notice period", "How long before you can start a new job.", ["Now", "2 weeks", "1 month"], { kind: "notice", ...REQ }),
+      C("relocate", "Willing to relocate?", "Would you move for the right job?", ["No", "Yes, anywhere", SPECIFIC], { kind: "relocate", ...REQ }),
       C("travel", "Work travel", "How much travel is OK.", ["None", "Up to 25%", "Up to 50%", "Any"]),
       C("shifts", "Weekends or shifts?", "Some roles need it.", ["Yes", "Sometimes", "No"]),
     ],
   },
 ]
+export const ALL_QUESTIONS = SECTIONS.flatMap((s) => s.qs)
+export const REQUIRED_TOTAL = ALL_QUESTIONS.filter((q) => q.req).length
 
 // ?focus=<key> opens the group that holds it: Profile's group Edit links (ANSWER_GROUPS[].focus) and
 // "Complete my details" (readiness keys). Phone is the account's, not asked here; it opens About you.
@@ -135,14 +141,41 @@ const urlOf = (v: string) => {
   }
 }
 
+// References: a name, how they know you, and an email or a phone. The server checks the same.
+export type RefErrors = Partial<Record<keyof Reference, string>>
+const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/
+export const phoneOk = (v: string) => {
+  const digits = v.replace(/\D/g, "").length
+  return /^\+?[\d\s\-().]+$/.test(v) && digits >= 7 && digits <= 15
+}
+export const emptyReference = (): Reference => ({ name: "", relation: "", company: "", email: "", phone: "" })
+export function checkReference(r: Reference): RefErrors {
+  const e: RefErrors = {}
+  const name = r.name.trim()
+  if (name.length < 2 || !/\p{L}/u.test(name)) e.name = "Enter their full name."
+  const rel = r.relation.trim()
+  if (!rel) e.relation = "Pick how they know you."
+  else if (rel === OTHER_RELATION) e.relation = "Say how they know you, e.g. Mentor."
+  const email = r.email.trim()
+  const phone = r.phone.trim()
+  if (email && !EMAIL.test(email)) e.email = "Enter a valid email, like sara@company.com"
+  if (phone && !phoneOk(phone)) e.phone = "Enter a valid phone, like +20 100 123 4567"
+  if (!email && !phone) e.email = "Add an email or a phone, so employers can reach them."
+  return e
+}
+
 export type Errors = Partial<Record<Key, string>>
-export function checkAnswers(a: ProfileAnswers, o: OtherAnswers, money: Record<"pay" | "cur", Money>, grad: Grad): Errors {
+// Every answer's problem: a required one left empty, or one that isn't valid yet. Empty = no problems.
+export function checkAnswers(a: ProfileAnswers, money: Record<"pay" | "cur", Money>, grad: Grad): Errors {
   const e: Errors = {}
   const { min, max } = birthRange()
   // Day / Month / Year are picked apart: "1995--" is a date still missing its day and month.
   if (a.dob && !/^\d{4}-\d{2}-\d{2}$/.test(a.dob)) e.dob = "Pick the day, month and year."
   else if (a.dob && (!isDay(a.dob) || a.dob < min || a.dob > max)) e.dob = "Pick a date between 16 and 80 years ago."
-  if (a.address && (a.address.trim().length < 5 || !/\p{L}/u.test(a.address))) e.address = "Enter at least 5 characters: the street and area."
+  const city = a.city.trim()
+  const street = a.address.trim()
+  if (city && (city.length < 2 || !/\p{L}/u.test(city))) e.address = "Enter the city you live in."
+  else if (street && (street.length < 5 || !/\p{L}/u.test(street))) e.address = "Enter at least 5 characters: the street and area."
   const gpa = Number(grad.gpa)
   if (grad.gpa && !grad.year) e.grad = "Add the graduation year."
   else if (grad.year && (!/^\d{4}$/.test(grad.year) || +grad.year < GRAD_YEARS.min || +grad.year > GRAD_YEARS.max)) e.grad = `Enter a year from ${GRAD_YEARS.min} to ${GRAD_YEARS.max}.`
@@ -150,17 +183,51 @@ export function checkAnswers(a: ProfileAnswers, o: OtherAnswers, money: Record<"
   for (const k of ["pay", "cur"] as const) {
     const m = money[k]
     const n = Number(m.amount)
-    if (!m.amount) continue
-    if (!(n > 0 && n <= MAX_SALARY)) e[k] = "Enter an amount over 0."
+    if (!m.amount && !m.currency) continue
+    if (!m.amount) e[k] = "Enter the amount."
+    else if (!(n > 0 && n <= MAX_SALARY)) e[k] = "Enter an amount over 0."
     else if (!m.currency) e[k] = "Pick a currency."
   }
   const li = a.linkedin && urlOf(a.linkedin)
   if (a.linkedin && !(li && /(^|\.)linkedin\.com$/i.test(li.hostname))) e.linkedin = "Enter your linkedin.com link, like https://linkedin.com/in/you"
   if (a.site && !urlOf(a.site)) e.site = "Enter a web link, like https://yoursite.com"
-  if (a.refs === "Add people" && o.refs.trim().length < 3) e.refs = "Add at least one person, with a phone or email."
-  if (a.work === "Other" && !o.work.trim()) e.work = "Pick at least one country."
-  const w = Number(weeksOf(o.notice))
-  if (a.notice === "Other" && !(Number.isInteger(w) && w >= 1 && w <= 52)) e.notice = "Enter 1 to 52 weeks."
-  if (a.relocate === "Specific places" && !o.relocate.trim()) e.relocate = "Pick at least one country."
+  const bare = a.langs2.find((l) => !l.level)
+  if (bare) e.langs2 = `Pick a level for ${bare.name}.`
+  if (a.refs === "Add people") {
+    if (!a.people.length) e.refs = 'Add at least one person, or pick "Available on request".'
+    else if (a.people.some((p) => Object.keys(checkReference(p)).length)) e.refs = "Finish the reference marked in red."
+  }
+  const w = Number(weeksOf(a.notice))
+  if (a.notice && !["Now", "2 weeks", "1 month"].includes(a.notice) && !(Number.isInteger(w) && w >= 1 && w <= 52)) e.notice = "Enter 1 to 52 weeks."
+  if (a.relocate === SPECIFIC && !a.relocate_to.length) e.relocate = "Pick at least one country you would move to."
+
+  // Required, left empty.
+  const REQUIRED_MSG: Partial<Record<Key, string>> = {
+    dob: "Pick your date of birth.",
+    gender: "Pick one.",
+    nationality: "Pick at least one nationality.",
+    degree: "Pick your highest degree.",
+    grad: "Enter your graduation year.",
+    langs2: "Add at least one language you speak, with your level.",
+    years: "Pick one.",
+    pay: "Enter the salary you expect and pick a currency.",
+    refs: 'Pick "Available on request", or add the people.',
+    work: "Pick at least one country you can work in.",
+    visa: "Pick one.",
+    military: 'Pick one. Choose "Doesn\'t apply" if it doesn\'t.',
+    notice: "Pick one, or enter a number of weeks.",
+    relocate: "Pick one.",
+  }
+  for (const q of ALL_QUESTIONS) {
+    if (!q.req || e[q.k]) continue
+    if (q.k === "address") {
+      if (!a.country || !city || !street) e.address = !a.country ? "Pick the country you live in." : !city ? "Enter the city you live in." : "Enter the street and area."
+    } else if (q.k === "grad") {
+      if (!grad.year) e.grad = REQUIRED_MSG.grad
+    } else if (q.k === "pay") {
+      if (!money.pay.amount) e.pay = REQUIRED_MSG.pay
+    } else if (!filled(a[q.k])) e[q.k] = REQUIRED_MSG[q.k] ?? "This answer is required."
+  }
   return e
 }
+export const filled = (v: unknown) => (Array.isArray(v) ? v.length > 0 : typeof v === "boolean" ? v : !!v && String(v).trim().length > 0)

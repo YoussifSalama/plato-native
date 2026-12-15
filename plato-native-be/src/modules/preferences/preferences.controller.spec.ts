@@ -1,3 +1,4 @@
+import { readAnswers } from './profile-answers';
 // @nestjs/config and @openai/agents ship as ESM, which this Jest setup does not load; neither runs here.
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
 jest.mock('@nestjs/jwt', () => ({ JwtService: class {} }));
@@ -287,5 +288,130 @@ describe('PreferencesController.saveDraft: onboarding step 2 autosave', () => {
         ctrl.saveDraft({ userId: 'u' } as never, body),
       ).rejects.toThrow();
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('PreferencesController.saveAnswers: required answers on the final save', () => {
+  const answers = () =>
+    readAnswers(
+      {
+        source: 'AI_SUGGESTED',
+        roles: [],
+        seniority: null,
+        seniority_levels: [],
+        preferred_job_types: [],
+        work_setup: [],
+        preferred_locations: [],
+        preferred_industries: [],
+        start_timeline: null,
+        salary_text: null,
+        salary_max: null,
+        salary_currency: null,
+        salary_period: 'MONTHLY',
+        company_size: null,
+        work_language: null,
+        avoid_words: [],
+        years_experience: null,
+        linkedin_url: null,
+        portfolio_url: null,
+        work_authorization: [],
+        visa_sponsorship_required: false,
+        sponsorship_note: null,
+        availability: null,
+        willing_to_relocate: false,
+        relocation_note: null,
+      },
+      {},
+      { languages: [], degrees: [], hasPhoto: false, wish: [] },
+    ).answers;
+  const setup = () => {
+    const update = jest.fn(() => Promise.resolve({}));
+    const get = jest.fn(() => Promise.resolve({ salary_currency: null }));
+    const upsert = jest.fn(() => Promise.resolve({}));
+    const ctrl = new PreferencesController(
+      {} as never,
+      { upsert, get } as never,
+      {} as never,
+      {} as never,
+      {
+        jobSeeker: {
+          update,
+          findUniqueOrThrow: jest.fn(() =>
+            Promise.resolve({
+              apply_facts: { references: 'Sara, 0100 123 4567' },
+              reference_people: null,
+              location: { city: 'Giza', raw: 'kept' },
+              languages: [],
+            }),
+          ),
+        },
+      } as never,
+    );
+    Object.assign(ctrl, {
+      requireJobSeekerId: () => Promise.resolve('js'),
+      answersOf: () => Promise.resolve({}),
+    });
+    return { ctrl, update, get, upsert };
+  };
+
+  it('refuses Continue with required answers missing (400), before saving anything', async () => {
+    const { ctrl, get, update } = setup();
+    const { wish, photo, ...a } = answers();
+    void wish;
+    void photo;
+    await expect(
+      ctrl.saveAnswers({ userId: 'u' } as never, { answers: a }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: {
+        message: expect.arrayContaining([
+          {
+            path: ['answers', 'dob'],
+            message: expect.stringMatching(/Date of birth/) as unknown,
+          },
+        ]) as unknown,
+      },
+    });
+    expect(get).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("Profile's one-answer save (confirm: false) still saves; old reference text is kept aside", async () => {
+    const { ctrl, update, upsert } = setup();
+    const { wish, photo, ...a } = answers();
+    void wish;
+    void photo;
+    await ctrl.saveAnswers({ userId: 'u' } as never, {
+      answers: {
+        ...a,
+        country: 'Egypt',
+        city: 'Cairo',
+        refs: 'Add people',
+        people: [
+          {
+            name: 'Sara Adel',
+            relation: 'Colleague',
+            company: '',
+            email: '',
+            phone: '0100 123 4567',
+          },
+        ],
+      },
+      confirm: false,
+    });
+    const data = (
+      update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }]
+    )[0].data;
+    expect(data.reference_people).toEqual({
+      people: [expect.objectContaining({ name: 'Sara Adel' })],
+      legacy: 'Sara, 0100 123 4567',
+    });
+    expect(data.location).toEqual({
+      city: 'Cairo',
+      country: 'Egypt',
+      raw: 'kept',
+    });
+    expect(upsert.mock.calls[0]).toHaveLength(2);
+    expect((upsert.mock.calls[0] as unknown[])[1]).not.toHaveProperty('source');
   });
 });

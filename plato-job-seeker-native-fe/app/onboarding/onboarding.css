@@ -111,6 +111,8 @@
 .ob .navh { display: block; padding: 8px 12px 2px; font: 500 10.5px/1 var(--ob-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #4f6079; }
 .ob .qrow { flex: 1; display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: center; column-gap: 20px; border-top: 1px solid #eef2f7; }
 .ob .qrow:first-child { border-top: 0; }
+/* A tall answer (the reference cards): the question stays at the top beside it. */
+.ob .qrow.top { align-items: start; padding: 12px 0; }
 .ob .ql { display: flex; flex-direction: column; gap: 3px; }
 .ob .qt { font-size: 15px; font-weight: 700; color: #0b1b33; }
 .ob .qh { font-size: 13px; color: #4a5b73; line-height: 1.35; }
@@ -136,6 +138,42 @@
 /* One error style for every answer: red border on the box, the reason under it. */
 .ob .fi[aria-invalid="true"], .ob .pick:has([aria-invalid="true"]) [data-slot="combobox-chips"] { border-color: #b42318; }
 .ob .ferr { margin: 0; font-size: 13px; line-height: 1.4; color: #b42318; }
+
+/* Required and optional: a red asterisk after a required question's name (the CV's own mark on 1a), a
+   quiet grey "Optional" tag beside an optional one. A required chip group left empty gets the red line too. */
+.ob .rq { color: #b42318; font-weight: 800; }
+.ob .opt { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: #eef2f7; font-size: 11.5px; font-weight: 600; color: #4a5b73; }
+.ob .ch.need:not(.on) { border-color: #b42318; }
+/* "or" between the notice chips and the weeks box. */
+.ob .orw { font-size: 13px; font-weight: 600; color: #4a5b73; padding: 0 2px; }
+/* Where you live: country and city side by side, the street under them. */
+.ob .fit-cty { width: 14rem; }
+.ob .fit-city { width: 13rem; }
+/* References: one card per person. Closed, one line (name, how they know you, contact); open, a small form. */
+.ob .refl { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.ob .ref { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid #e1e8f0; background: #fff; transition: border-color var(--ob-ease), background-color var(--ob-ease); }
+.ob .ref:not(.edit):has(.add:hover) { border-color: #c9dcf5; }
+.ob .ref.bad { border-color: #b42318; }
+.ob .ref .si { width: 36px; height: 36px; border-radius: 10px; }
+.ob .refb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ob .refn { font-size: 14.5px; font-weight: 700; color: #0b1b33; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob .refm { font-size: 13px; color: #33445c; }
+.ob .refm:empty { display: none; }
+.ob .refc { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: #4a5b73; }
+.ob .refc:empty { display: none; }
+.ob .refc > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.ob .refc svg { color: var(--ob-cobalt); }
+.ob .ref.edit { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; background: #f7fafd; border-color: #c9dcf5; }
+.ob .refg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.ob .fld { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ob .fll { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #33445c; }
+.ob .refg .fi { max-width: none; height: 42px; }
+.ob .refg .ferr { font-size: 12.5px; }
+.ob .refa { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ob .refa > .qh { flex: 1 1 200px; font-size: 12.5px; }
+.ob .add.rm.refrm { width: auto; padding: 0 12px 0 10px; gap: 5px; }
+.ob .btn.refok { height: 36px; padding: 0 16px; border-radius: 10px; font-size: 14px; }
+.ob .add.refadd { align-self: flex-start; }
 
 /* One look for every box: each .fi (text, link, number, the dropdowns) and the country / language search
    boxes share the height, radius, border, hover, the cobalt focus ring, disabled and the red error state above. */
@@ -235,6 +273,8 @@
 }
 @media (max-width: 640px) {
   .ob .fit { width: 100%; }
+  .ob .refg { grid-template-columns: minmax(0, 1fr); }
+  .ob .ref:not(.edit) .add:not(.rm) { width: 44px; padding: 0; font-size: 0; gap: 0; }
   .ob .fis:has(> .fit-wk) { width: 100%; }
   .ob .fis .fit-num, .ob .fis .fit-per { flex: 1 1 8rem; }
   .ob .fit-dob { width: 100%; flex-wrap: nowrap; }
@@ -260,6 +300,8 @@
   .ob .pick.oth [data-slot="combobox-chips"] { min-height: 44px; }
   .ob .add { height: 44px; }
   .ob .add.rm { width: 44px; }
+  .ob .refg .fi { height: 44px; }
+  .ob .btn.refok { height: 44px; }
 }
 .ob-spin { animation: ob-spin 0.9s linear infinite; }
 @keyframes ob-spin { to { transform: rotate(360deg); } }

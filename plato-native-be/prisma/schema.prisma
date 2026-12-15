@@ -1531,6 +1531,9 @@ model JobSeeker {
   // Onboarding step 2 while it is being filled: the answers so far and the open section, saved as
   // the seeker types (PUT /job-seeker/preferences/answers/draft). Cleared by the real save.
   onboarding_draft  Json?
+  // Onboarding → References, one card per person: { people: [{ name, relation, company, email, phone }],
+  // legacy?: the free text saved before the cards }. apply_facts.references keeps the same as text for forms.
+  reference_people  Json?
   location     Json?
   website      String?
   birth_date   DateTime?

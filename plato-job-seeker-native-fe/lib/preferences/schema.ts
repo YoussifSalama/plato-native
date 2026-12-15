@@ -39,6 +39,8 @@ export type PreferenceEstimate = {
 
 // GET/PUT /job-seeker/preferences/answers: every saved answer in the screens' own labels (onboarding 1b asks 25 of them;
 // the job wishes are in Jobs → searches). '' is unanswered. The server maps them onto preferences, apply facts and languages.
+// One reference card (onboarding → References): relation is one of the list or their own words.
+export type Reference = { name: string; relation: string; company: string; email: string; phone: string }
 export type ProfileAnswers = {
   titles: string[]
   level: string[]
@@ -57,6 +59,9 @@ export type ProfileAnswers = {
   gender: string
   marital: string
   nationality: string[]
+  // Where you live: the country and city (also Profile → About you's city line) and the street.
+  country: string
+  city: string
   address: string
   photo: boolean
   degree: string
@@ -67,7 +72,8 @@ export type ProfileAnswers = {
   linkedin: string
   site: string
   refs: string
-  work: string
+  people: Reference[]
+  work: string[]
   visa: string
   military: string
   license: string
@@ -75,12 +81,11 @@ export type ProfileAnswers = {
   check: string
   notice: string
   relocate: string
+  relocate_to: string[]
   travel: string
   shifts: string
 }
-// The boxes "Other", "Add people" and "Specific places" open.
-export type OtherAnswers = { refs: string; work: string; notice: string; relocate: string }
-// skipped: questions answered "I don't have one" on Profile → Form answers (counted as answered).
-export type ProfileAnswersState = { answers: ProfileAnswers; other: OtherAnswers; skipped?: string[]; draft?: ProfileDraft }
+// skipped: optional questions answered "I don't have one" on Profile → Form answers (counted as answered).
+export type ProfileAnswersState = { answers: ProfileAnswers; skipped?: string[]; draft?: ProfileDraft }
 // Onboarding step 2 left half done: the answers as typed and the open section (autosaved, not confirmed).
-export type ProfileDraft = { answers: Partial<Omit<ProfileAnswers, "wish" | "photo">>; other: Partial<OtherAnswers>; skipped?: string[]; section?: number; saved_at?: string }
+export type ProfileDraft = { answers: Partial<Omit<ProfileAnswers, "wish" | "photo">>; skipped?: string[]; section?: number; saved_at?: string }

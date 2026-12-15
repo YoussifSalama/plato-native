@@ -32,10 +32,14 @@ import { checkSalary } from '../discovery/salary-sanity';
 import { metered } from '../usage/usage';
 import {
   ProfileAnswersError,
+  isRequiredAnswer,
   languageOf,
+  missingRequired,
   profileAnswersSchema,
   profileDraftSchema,
   readAnswers,
+  referenceStore,
+  upgradeDraft,
   writeAnswers,
   yearsFromExperience,
 } from './profile-answers';
@@ -198,6 +202,12 @@ export class PreferencesController {
     const jobSeekerId = await this.requireJobSeekerId(req.userId);
     const parsed = profileAnswersSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+    // The real Continue / Save needs every required answer. Profile's one-answer saves (confirm: false)
+    // don't, so a seeker who finished onboarding before a question became required is never stuck.
+    if (parsed.data.confirm !== false) {
+      const missing = missingRequired(parsed.data.answers);
+      if (missing.length) throw new BadRequestException(missing);
+    }
     const current = await this.preferenceService.get(jobSeekerId);
     let out: ReturnType<typeof writeAnswers>;
     try {
@@ -212,6 +222,8 @@ export class PreferencesController {
       where: { id: jobSeekerId },
       select: {
         apply_facts: true,
+        reference_people: true,
+        location: true,
         languages: { select: { id: true, language: true, proficiency: true } },
       },
     });
@@ -228,13 +240,33 @@ export class PreferencesController {
     const facts = {
       ...((seeker.apply_facts ?? {}) as Record<string, unknown>),
     };
+    // References as cards: the free text saved before them is kept aside once, never lost.
+    const store = referenceStore(seeker.reference_people);
+    const oldRefs =
+      typeof facts.references === 'string' ? facts.references.trim() : '';
+    const reference_people =
+      out.people === null
+        ? undefined
+        : {
+            people: out.people,
+            ...((store.legacy ??
+              (!store.people.length &&
+                oldRefs &&
+                oldRefs !== 'Available on request' &&
+                oldRefs !== out.facts.references)) && {
+              legacy: store.legacy ?? oldRefs,
+            }),
+          };
     for (const [k, v] of Object.entries(out.facts)) {
       if (v === null) delete facts[k];
       else facts[k] = v;
     }
-    // Only the questions this screen asks can be skipped; one answered since is no longer skipped.
+    const home = (seeker.location ?? {}) as Record<string, unknown>;
+    // Only the optional questions this screen asks can be skipped; one answered since is no longer skipped.
     const asked = new Set(
-      Object.keys(profileAnswersSchema.shape.answers.shape),
+      Object.keys(profileAnswersSchema.shape.answers.shape).filter(
+        (k) => !isRequiredAnswer(k),
+      ),
     );
     const skipped = parsed.data.skipped
       ?.filter((k) => asked.has(k))
@@ -253,6 +285,12 @@ export class PreferencesController {
           ? new Date(`${parsed.data.answers.dob}T00:00:00Z`)
           : null,
         ...(skipped && { skipped_questions: [...new Set(skipped)] }),
+        ...(reference_people && {
+          reference_people,
+        }),
+        ...(out.location && {
+          location: { ...home, ...out.location },
+        }),
         // Saved for real: the autosaved draft is done with.
         onboarding_draft: null,
       },
@@ -403,6 +441,8 @@ export class PreferencesController {
           educations: { select: { degree: true, end_date: true } },
           birth_date: true,
           onboarding_draft: true,
+          reference_people: true,
+          location: true,
           user: { select: { avatar_key: true } },
         },
       }),
@@ -426,7 +466,13 @@ export class PreferencesController {
           ) || null,
         hasPhoto: !!seeker.user.avatar_key,
         wish: alerts.map((a) => a.company).filter((c): c is string => !!c),
+        references: seeker.reference_people,
+        location: seeker.location as { city?: unknown; country?: unknown },
       },
+    );
+    // Required questions skipped before they became required count as unanswered again.
+    const skipped = (seeker.skipped_questions ?? []).filter(
+      (k) => !isRequiredAnswer(k),
     );
     // An autosaved draft (step 2 left half done), sent apart: only onboarding lays it over the saved
     // answers; Profile and its strength count what is really saved.
@@ -435,8 +481,14 @@ export class PreferencesController {
       .safeParse(seeker.onboarding_draft);
     return {
       ...read,
-      skipped: seeker.skipped_questions ?? [],
-      ...(seeker.onboarding_draft && d.success && { draft: d.data }),
+      skipped,
+      ...(seeker.onboarding_draft &&
+        d.success && {
+          draft: {
+            ...upgradeDraft(d.data),
+            ...(d.data.saved_at && { saved_at: d.data.saved_at }),
+          },
+        }),
     };
   }
 

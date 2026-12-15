@@ -12,9 +12,9 @@ import { getRun, runEventsUrl, type DiscoveryRun, type RunProgress, type RunStag
 // most of the time: about 20 seconds on 72 jobs, measured 15 Dec 2026). Nothing is estimated.
 
 const STAGES: { label: string; detail: string }[] = [
-  { label: "Reading the job index", detail: "Open jobs with your titles" },
-  { label: "Keeping what fits your search", detail: "Jobs that fit" },
-  { label: "Ranking against your CV", detail: "Ranked for you" },
+  { label: "Finding open jobs", detail: "Open jobs with your titles" },
+  { label: "Keeping the ones that fit", detail: "Jobs that fit" },
+  { label: "Scoring each one against your CV", detail: "Scored for you" },
 ]
 // The server's stages on the three steps: the index read, the rules (merging + filtering), the ranking.
 const STEP: Record<RunStage, number> = {
@@ -107,14 +107,16 @@ export function SearchProgressCard({ run, progress, onDone, onRetry, className }
       </p>
       <p className="mt-1 text-sm text-text-tertiary">
         {failed
-          ? "The search could not finish. Your search details are still here: try it again."
+          ? "The search couldn't finish. Your choices are kept: try it again."
           : done
             ? "Opening your results…"
             : slow
               ? "Taking longer than usual. You can leave this page; the search keeps going and shows up under Jobs."
               : at >= 2
                 ? "Scoring each job against your CV. This is the longest step, usually under half a minute."
-                : "Reading Plato's job index. This takes a second or two."}
+                : at === 1
+                  ? "Keeping the ones that fit your choices."
+                  : "Finding open jobs with your titles. This takes a second or two."}
       </p>
       {!done && !failed && (
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>

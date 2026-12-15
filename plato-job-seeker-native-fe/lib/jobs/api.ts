@@ -302,26 +302,8 @@ const sendThreadMessage = (id: string, content: string, context?: ChatUiContext)
   )
 
 const getRun = (id: string) => request<DiscoveryRun>(apiClient.get(`/job-seeker/discovery-runs/${id}`))
-// "New search" modal: one sentence fills the form (POST discover/parse), Start runs it on a thread (POST discover).
-export type ParsedSearch = {
-  polished: string // the sentence rewritten clearly, for the "Polish with AI" assistant
-  roles: string[]
-  seniority: "entry" | "mid" | "senior" | "lead" | null
-  jobTypes: string[]
-  countries: string[]
-  remoteTypes: ("remote" | "hybrid" | "onsite")[]
-  visaSponsorshipRequired: boolean | null
-  salary: { amount: number; currency: string; period: "MONTHLY" | "YEARLY" } | null
-  postedWithinDays: number | null
-  includeKeywords: string[]
-  excludeKeywords: string[]
-  excludeCompanies: string[]
-  salaryShownOnly: boolean
-  willingToRelocate: boolean | null
-}
-const parseSearch = (text: string, polish = false) => request<ParsedSearch>(apiClient.post("/job-seeker/discover/parse", { text, ...(polish && { polish }) }))
+// New search: Start runs the form on a thread (POST discover).
 export type StartSearch = SearchRules & { threadId: string; cvId?: string; sentence?: string; titles: string[]; strictTitles?: boolean; exact?: boolean; countries?: string[]; remoteTypes?: string[]; jobTypes?: string[]; visaSponsorshipRequired?: boolean }
-// On Start: does the search fit the profile? If not, why, and the closest search that does (one AI call).
 // New search rules, all enforced by the search on every job (server: fitsSearch).
 export type SearchRules = {
   level?: "entry" | "mid" | "senior" | null
@@ -335,32 +317,6 @@ export type SearchRules = {
   willingToRelocate?: boolean
   remoteAnywhere?: boolean // remote jobs abroad that hire from where the seeker lives
 }
-export type SearchDraft = {
-  sentence: string
-  roles: string[]
-  level: "entry" | "mid" | "senior" | null
-  employment: string[]
-  countries: string[]
-  remoteTypes: string[]
-  visaSponsorshipRequired: boolean
-  salary: { amount: number; currency: string; period: "MONTHLY" | "YEARLY" } | null
-  advanced?: Omit<SearchRules, "level" | "salary">
-  cvId?: string | null
-}
-// Plain checks before a search (server rules, the same answer every time): each answer changes the search in one tap.
-export type ReviewPatch = { level?: "entry" | "mid" | "senior"; remoteTypes?: string[]; visaSponsorshipRequired?: boolean; willingToRelocate?: boolean; residenceCountry?: string; clearSalary?: boolean }
-export type ReviewQuestion = { id: "residence" | "visa" | "relocate" | "level" | "salary"; title: string; why: string; options: { label: string; patch: ReviewPatch }[] }
-export type SearchFit = { fits: boolean; reasons: string[]; questions?: ReviewQuestion[]; suggestion: (Omit<SearchDraft, "advanced"> & { level: "entry" | "mid" | "senior"; postedWithinDays: number | null; includeKeywords: string[]; excludeKeywords: string[]; excludeCompanies: string[]; salaryShownOnly: boolean; willingToRelocate: boolean }) | null }
-const checkSearch = (body: SearchDraft) => request<SearchFit>(apiClient.post("/job-seeker/discover/check", body))
-// "Search with a different CV": read for searches only (paid, like reading the profile's CV); the profile and its CV
-// stay as they are. The search ranks against it and applications from that search send it.
-export type SearchCv = { id: string; name: string; roles: string[]; years: number | null; created_at: string }
-const uploadSearchCv = (file: File) => {
-  const form = new FormData()
-  form.append("file", file)
-  return request<SearchCv>(apiClient.post("/job-seeker/discover/cv", form))
-}
-const listSearchCvs = () => request<SearchCv[]>(apiClient.get("/job-seeker/discover/cvs"))
 // Live preview of the New search form over Plato's own index: what each rule removes, the best few left. No tokens.
 export type SearchPreview = { found: number; relocate: number; payBelow: number; noVisa: number; other: number; canTake: number; top: { id: string; title: string; company: string; location: string | null; fit: number }[] }
 const previewSearch = (body: SearchRules & { titles: string[]; countries: string[]; remoteTypes: string[]; jobTypes: string[]; visaSponsorshipRequired: boolean }) =>
@@ -548,8 +504,6 @@ const submitApplicationAnswers = (id: string, answers: Record<string, AnswerValu
 const markApplicationSubmitted = (id: string) => request<JobApplication>(apiClient.post(`/job-seeker/applications/${id}/mark-submitted`))
 
 export {
-  uploadSearchCv,
-  listSearchCvs,
   createThread,
   listThreads,
   getThread,
@@ -562,9 +516,7 @@ export {
   getFollowingCounts,
   getDiscoveryStats,
   getFacets,
-  parseSearch,
   previewSearch,
-  checkSearch,
   exportMatches,
   setSaved,
   setHidden,

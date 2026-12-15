@@ -37,3 +37,22 @@ describe('mergeDiscoveryQuery: the profile\'s "avoid" lists', () => {
     expect(asked.excludeCompanies).toEqual(['Acme']);
   });
 });
+
+describe('mergeDiscoveryQuery: places', () => {
+  const saved = { ...base, locations: ['Cairo, Egypt'] };
+
+  it('a search that says nothing (chat, alerts) keeps the saved places', () => {
+    const q = mergeDiscoveryQuery(saved, {});
+    expect([q.countries, q.locations]).toEqual([['EG'], ['Cairo, Egypt']]);
+  });
+
+  it('New search (exact) with no country picked searches anywhere, as its live count does', () => {
+    const q = mergeDiscoveryQuery(saved, { exact: true, countries: [] });
+    expect([q.countries, q.locations]).toEqual([[], []]);
+    const picked = mergeDiscoveryQuery(saved, {
+      exact: true,
+      countries: ['AE'],
+    });
+    expect(picked.countries).toEqual(['AE']);
+  });
+});

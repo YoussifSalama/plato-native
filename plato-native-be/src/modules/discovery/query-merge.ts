@@ -48,14 +48,20 @@ export function mergeDiscoveryQuery(
     next && next.length ? [...new Set(next)] : fallback;
   const avoid = (next?: string[], saved?: string[]) =>
     next?.length ? next : overrides.exact || !saved?.length ? undefined : saved;
-  const locations = pick(overrides.locations, base.locations);
+  // New search (exact): no country picked means anywhere the index covers (what its live count shows), never the
+  // saved places.
+  const locations = overrides.exact
+    ? [...new Set(overrides.locations ?? [])]
+    : pick(overrides.locations, base.locations);
   // An explicit country list wins. New places re-derive it (the saved
   // countries described the old places); otherwise the saved ones stand.
   const countries = overrides.countries?.length
     ? [...new Set(overrides.countries)]
     : overrides.locations?.length
       ? countriesOf(locations)
-      : base.countries;
+      : overrides.exact
+        ? []
+        : base.countries;
   return {
     ...base,
     titles: pick(overrides.titles, base.titles),

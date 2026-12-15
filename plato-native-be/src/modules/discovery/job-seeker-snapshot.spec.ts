@@ -1,4 +1,4 @@
-import { withCv, type JobSeekerSnapshot } from './job-seeker-snapshot';
+import { withCv, yearsOf, type JobSeekerSnapshot } from './job-seeker-snapshot';
 
 const profile: JobSeekerSnapshot = {
   skills: ['SQL'],
@@ -56,5 +56,36 @@ describe('withCv: a search with a different CV', () => {
       visaSponsorshipRequired: true,
       salary: profile.salary,
     });
+  });
+});
+
+describe('yearsOf: the saved band, else the CV dates with overlaps merged', () => {
+  it('reads the band', () =>
+    expect(yearsOf({ yearsExperience: '5-10', experiences: [] })).toBe(5));
+  it('counts dated roles once when they overlap', () => {
+    const now = new Date('2026-01-01');
+    const years = yearsOf(
+      {
+        yearsExperience: null,
+        experiences: [
+          {
+            title: 'A',
+            technologies: [],
+            description: null,
+            start: '2020-01-01',
+            end: '2023-01-01',
+          },
+          {
+            title: 'B',
+            technologies: [],
+            description: null,
+            start: '2022-01-01',
+            end: null,
+          },
+        ],
+      },
+      now,
+    );
+    expect(years).toBe(6);
   });
 });

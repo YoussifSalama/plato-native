@@ -72,10 +72,7 @@ import { companyMark, jobCompany, normalizeCompany } from './company';
 import { jobEligibility } from './job-eligibility';
 import { sourceLabel } from './source-label';
 import { previewSearch, type PreviewInput } from './search-preview';
-import { checkSearchFit, type SearchDraft } from './search-fit';
-import { reviewSearch } from './search-review';
 import type { CvAnalysis } from '../profile-extraction/cv-analysis.service';
-import { parseSearchSentence } from './search-sentence';
 import { recordUsage, withDiscoveryRun } from '../usage/usage';
 import { employmentOf, isBlueCollar, professionOf } from './classify';
 import { dedupeJobs, dedupeKey } from './dedupe';
@@ -663,41 +660,6 @@ export class DiscoveryService implements OnModuleInit {
   }
 
   /**
-   * "New search": the titles a search for these roles will cover, planned from the seeker's background (the same
-   * planner the search runs). Shown before Start so the seeker sees, and can trim, what gets searched.
-   */
-  async planSearchTitles(
-    jobSeekerId: string,
-    roles: string[],
-    cvId?: string | null,
-  ) {
-    const snapshot = await this.snapshotFor(jobSeekerId, cvId);
-    return planTitles(this.titlePlannerModel, {
-      requested: roles,
-      preferenceRoles: snapshot.roles,
-      skills: snapshot.skills,
-      seniority: snapshot.seniority,
-      yearsExperience: snapshot.yearsExperience,
-      experiences: snapshot.experiences,
-    });
-  }
-
-  /** "Polish with AI": the sentence made complete from the seeker's CV (level, skills, nearby roles). */
-  async polishSentence(jobSeekerId: string, text: string) {
-    const s = await buildJobSeekerSnapshot(
-      this.prisma,
-      this.preferenceService,
-      jobSeekerId,
-    );
-    return parseSearchSentence(this.titlePlannerModel, text, 15_000, {
-      roles: s.roles.slice(0, 6),
-      seniority: s.seniority,
-      yearsExperience: s.yearsExperience,
-      skills: s.skills.slice(0, 25),
-    });
-  }
-
-  /**
    * Which matches a run re-scores. A search with its own CV scores only its own jobs, against that CV; a profile
    * search scores the rest, leaving jobs last found by a different-CV search scored as that search scored them.
    */
@@ -724,22 +686,6 @@ export class DiscoveryService implements OnModuleInit {
           ],
         }
       : undefined;
-  }
-
-  /** "New search", on Start: does this search fit the seeker's profile? If not, the closest one that does. */
-  async checkSearch(
-    jobSeekerId: string,
-    draft: SearchDraft,
-    cvId?: string | null,
-  ) {
-    const snapshot = await this.snapshotFor(jobSeekerId, cvId);
-    // Rules first (free, the same answer every time), then the AI's one judgement: a role from another field.
-    const questions = reviewSearch(
-      { ...snapshot, workAuthorization: snapshot.workAuthorization ?? [] },
-      draft,
-    );
-    const fit = await checkSearchFit(this.titlePlannerModel, snapshot, draft);
-    return { ...fit, questions };
   }
 
   /**

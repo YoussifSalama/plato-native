@@ -28,12 +28,11 @@ import { JobSeekerService } from '../user/job-seeker.service';
 import { DiscoveryService } from './discovery.service';
 import { SearchCvService } from './search-cv.service';
 import { buildMatchesWorkbook } from './match-export';
-import { parseSearchSentence } from './search-sentence';
 import { monthlyUsd } from './salary-sanity';
 import { ApplyService } from '../apply/apply.service';
 import { TokensGuard } from '../credits/tokens.guard';
 
-// New search rules: every one is enforced on each job by the search gate (fitsSearch). Shared by start, preview, check.
+// New search rules: every one is enforced on each job by the search gate (fitsSearch). Shared by start and preview.
 const words = z.array(z.string().trim().min(1).max(60)).max(10);
 const searchRulesShape = {
   level: z.enum(['entry', 'mid', 'senior']).nullable().optional(),
@@ -220,50 +219,6 @@ export class DiscoveryController {
     return this.discoveryService.startRun(jobSeekerId, overrides);
   }
 
-  // "New search": one sentence fills the search form; the seeker edits it, then starts with POST discover.
-  @Post('discover/parse')
-  @HttpCode(200)
-  async parseSearch(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    const jobSeekerId = await this.requireJobSeekerId(req.userId);
-    const parsed = z
-      .object({
-        text: z.string().trim().min(3).max(600),
-        polish: z.boolean().optional(),
-      })
-      .safeParse(body);
-    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
-    // Polish: the CV fills what a short sentence leaves out (level, skills, nearby roles).
-    if (parsed.data.polish)
-      return this.discoveryService.polishSentence(
-        jobSeekerId,
-        parsed.data.text,
-      );
-    // ponytail: same env-chosen model as the title planner; one small structured call, metered.
-    return parseSearchSentence(
-      process.env.TITLE_PLANNER_MODEL ?? 'gpt-4.1-mini',
-      parsed.data.text,
-    );
-  }
-
-  // "New search": the titles the search will cover (planned from the profile), before Start.
-  @Post('discover/plan-titles')
-  @HttpCode(200)
-  async planTitles(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    const jobSeekerId = await this.requireJobSeekerId(req.userId);
-    const parsed = z
-      .object({
-        roles: z.array(z.string().trim().min(1).max(120)).min(1).max(8),
-        cvId,
-      })
-      .safeParse(body);
-    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
-    return this.discoveryService.planSearchTitles(
-      jobSeekerId,
-      parsed.data.roles,
-      parsed.data.cvId,
-    );
-  }
-
   // "Search with a different CV": read a CV for searches only; the profile and its CV stay as they are. Paid.
   @Post('discover/cv')
   @HttpCode(200)
@@ -288,57 +243,6 @@ export class DiscoveryController {
   @Get('discover/cvs')
   async searchCvList(@Req() req: AuthenticatedRequest) {
     return this.searchCvs.list(await this.requireJobSeekerId(req.userId));
-  }
-
-  // "New search", on Start: whether the search fits the profile, and if not the closest search that does.
-  // Paid (discovery.fit) and only ever followed by a paid search: guarded. parse and plan-titles are free (tokensFor).
-  @Post('discover/check')
-  @HttpCode(200)
-  @UseGuards(TokensGuard)
-  async checkSearch(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
-    const jobSeekerId = await this.requireJobSeekerId(req.userId);
-    const parsed = z
-      .object({
-        sentence: z.string().max(600).default(''),
-        roles: z.array(z.string().trim().min(1).max(120)).min(1).max(8),
-        level: z.enum(['entry', 'mid', 'senior']).nullable().default(null),
-        employment: z.array(z.string().max(30)).max(8).default([]),
-        countries: z.array(z.enum(COUNTRY_CODES)).max(30).default([]),
-        remoteTypes: z
-          .array(z.enum(['onsite', 'hybrid', 'remote']))
-          .default([]),
-        visaSponsorshipRequired: z.boolean().default(false),
-        cvId,
-        advanced: z
-          .object({
-            residenceCountry: z.enum(COUNTRY_CODES).nullable().optional(),
-            postedWithinDays: z
-              .number()
-              .int()
-              .min(1)
-              .max(60)
-              .nullable()
-              .optional(),
-            includeKeywords: words.optional(),
-            excludeKeywords: words.optional(),
-            excludeCompanies: words.optional(),
-            salaryShownOnly: z.boolean().optional(),
-            willingToRelocate: z.boolean().optional(),
-          })
-          .default({}),
-        salary: z
-          .object({
-            amount: z.number().positive(),
-            currency: z.string().length(3),
-            period: z.enum(['MONTHLY', 'YEARLY']),
-          })
-          .nullable()
-          .default(null),
-      })
-      .safeParse(body);
-    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
-    const { cvId: cv, ...draft } = parsed.data;
-    return this.discoveryService.checkSearch(jobSeekerId, draft, cv);
   }
 
   // "New search" live preview: what Plato's own index holds for the form as it stands, and what each rule removes.

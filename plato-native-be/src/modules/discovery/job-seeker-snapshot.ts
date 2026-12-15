@@ -142,3 +142,31 @@ export function withCv(
 ): JobSeekerSnapshot {
   return { ...s, ...cvFacts(cv), yearsExperience: null, seniority: null };
 }
+
+/** Years of experience: the saved band ("3-5" -> 3), else counted from the CV's dated roles (overlaps merged). */
+export function yearsOf(
+  p: Pick<JobSeekerSnapshot, 'yearsExperience' | 'experiences'>,
+  now = new Date(),
+): number | null {
+  const band = p.yearsExperience?.match(/^(\d+)/);
+  if (band) return Number(band[1]);
+  const spans = p.experiences
+    .map((e) => ({
+      s: e.start ? Date.parse(e.start) : NaN,
+      e: e.end ? Date.parse(e.end) : now.getTime(),
+    }))
+    .filter((x) => !Number.isNaN(x.s) && !Number.isNaN(x.e) && x.e > x.s)
+    .sort((a, b) => a.s - b.s);
+  if (!spans.length) return null;
+  let total = 0;
+  let [cur] = spans;
+  for (const x of spans.slice(1)) {
+    if (x.s <= cur.e) cur = { s: cur.s, e: Math.max(cur.e, x.e) };
+    else {
+      total += cur.e - cur.s;
+      cur = x;
+    }
+  }
+  total += cur.e - cur.s;
+  return Math.floor(total / (365.25 * 24 * 3600 * 1000));
+}

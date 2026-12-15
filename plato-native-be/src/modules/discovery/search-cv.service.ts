@@ -7,8 +7,7 @@ import {
   CvAnalysisService,
   type CvAnalysis,
 } from '../profile-extraction/cv-analysis.service';
-import { yearsOf } from './search-review';
-import { cvFacts } from './job-seeker-snapshot';
+import { cvFacts, yearsOf } from './job-seeker-snapshot';
 
 // "Search with a different CV" (New search): a CV read for one search, kept apart from the profile's documents so
 // the profile, its CV and onboarding never change. The run carries its id (query.cvId): the search ranks against

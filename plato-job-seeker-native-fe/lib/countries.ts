@@ -8,6 +8,9 @@ export const ALL_COUNTRIES = [...A]
   .flatMap((a) => [...A].map((b) => a + b))
   .flatMap((c) => (REGION.of(c) ? [{ code: c, name: c === "AE" ? "UAE" : REGION.of(c)! }] : []))
   .sort((x, y) => x.name.localeCompare(y.name))
+// The countries the job index covers (plato-native-be ingest-scope.ts): Egypt (every job), then remote jobs in the
+// Gulf and the six foreign countries, ordered by open jobs. Add a code here when ingest adds a country.
+export const COVERED_COUNTRIES = ["EG", "AE", "SA", "QA", "BH", "OM", "KW", "US", "CA", "GB", "DE", "NL", "IE"]
 export const nameOf = (code: string) => ALL_COUNTRIES.find((c) => c.code === code)?.name ?? code
 export const codeOf = (text: string | null | undefined) => {
   const t = (text ?? "").trim().toLowerCase()

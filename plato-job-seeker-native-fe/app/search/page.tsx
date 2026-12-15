@@ -11,6 +11,7 @@ import { PlatoMark } from "@/components/plato-orb"
 import { CompanyAvatar } from "@/components/company-avatar"
 import { OptionCombobox } from "@/components/option-combobox"
 import { useLeaveGuard } from "@/lib/use-leave-guard"
+import { COVERED_COUNTRIES } from "@/lib/countries"
 import { getGuest, getGuestSearch, OFFLINE, retryable, pickGuestJobs, startGuestSearch, uploadGuestCv, type GuestJob, type GuestPreviewJob, type GuestSearch, type GuestSearchInput, type GuestView } from "@/lib/jobs/guest"
 
 // The public first search (owner request 2026-11-26): CV first, then one "is this right?" screen, then the search
@@ -21,10 +22,8 @@ import { getGuest, getGuestSearch, OFFLINE, retryable, pickGuestJobs, startGuest
 
 const REGION = new Intl.DisplayNames(["en"], { type: "region" })
 const countryName = (c: string) => (c === "AE" ? "UAE" : (REGION.of(c) ?? c))
-// Only the countries the job index covers (plato-native-be ingest-scope.ts): Egypt (every job), then remote jobs
-// in the Gulf and the six foreign countries, ordered by open jobs. Add a code here when ingest adds a country.
-const FIRST = ["EG", "AE", "SA", "QA", "BH", "OM", "KW", "US", "CA", "GB", "DE", "NL", "IE"]
-const COUNTRY_OPTIONS = FIRST.map((c) => ({ value: c, label: countryName(c) }))
+// Only the countries the job index covers (the list is shared with the signed-in New search).
+const COUNTRY_OPTIONS = COVERED_COUNTRIES.map((c) => ({ value: c, label: countryName(c) }))
 const WORK = [
   { value: "remote", label: "Remote" },
   { value: "hybrid", label: "Hybrid" },

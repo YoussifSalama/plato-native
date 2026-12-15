@@ -321,7 +321,6 @@ export type ParsedSearch = {
 }
 const parseSearch = (text: string, polish = false) => request<ParsedSearch>(apiClient.post("/job-seeker/discover/parse", { text, ...(polish && { polish }) }))
 export type StartSearch = SearchRules & { threadId: string; cvId?: string; sentence?: string; titles: string[]; strictTitles?: boolean; exact?: boolean; countries?: string[]; remoteTypes?: string[]; jobTypes?: string[]; visaSponsorshipRequired?: boolean }
-const startSearch = (body: StartSearch) => request<DiscoveryRun>(apiClient.post("/job-seeker/discover", body))
 // On Start: does the search fit the profile? If not, why, and the closest search that does (one AI call).
 // New search rules, all enforced by the search on every job (server: fitsSearch).
 export type SearchRules = {
@@ -352,8 +351,6 @@ export type SearchDraft = {
 export type ReviewPatch = { level?: "entry" | "mid" | "senior"; remoteTypes?: string[]; visaSponsorshipRequired?: boolean; willingToRelocate?: boolean; residenceCountry?: string; clearSalary?: boolean }
 export type ReviewQuestion = { id: "residence" | "visa" | "relocate" | "level" | "salary"; title: string; why: string; options: { label: string; patch: ReviewPatch }[] }
 export type SearchFit = { fits: boolean; reasons: string[]; questions?: ReviewQuestion[]; suggestion: (Omit<SearchDraft, "advanced"> & { level: "entry" | "mid" | "senior"; postedWithinDays: number | null; includeKeywords: string[]; excludeKeywords: string[]; excludeCompanies: string[]; salaryShownOnly: boolean; willingToRelocate: boolean }) | null }
-// The titles a search will cover, planned from the profile (the same planner the search runs), with why.
-const planSearchTitles = (roles: string[]) => request<{ title: string; reason: string }[]>(apiClient.post("/job-seeker/discover/plan-titles", { roles }))
 const checkSearch = (body: SearchDraft) => request<SearchFit>(apiClient.post("/job-seeker/discover/check", body))
 // "Search with a different CV": read for searches only (paid, like reading the profile's CV); the profile and its CV
 // stay as they are. The search ranks against it and applications from that search send it.
@@ -566,10 +563,8 @@ export {
   getDiscoveryStats,
   getFacets,
   parseSearch,
-  startSearch,
   previewSearch,
   checkSearch,
-  planSearchTitles,
   exportMatches,
   setSaved,
   setHidden,

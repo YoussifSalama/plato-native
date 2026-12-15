@@ -47,6 +47,7 @@ import {
   windowEnd,
 } from './ingest-budget';
 import { PULLS, monthlyJobCap, requestParams, type Pull } from './ingest-scope';
+import { postedDay } from '../discovery/posted-day';
 
 // The job-ingestion engine: pulls Fantastic Jobs into our own `jobs` table.
 // Every row Fantastic returns is billed, every time, so the rules here are about
@@ -655,7 +656,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
               where: {
                 source_external_id: { source, external_id: data.external_id },
               },
-              create: data,
+              create: { ...data, posted_day: data.posted_day ?? postedDay() },
               // Fantastic lists it as active, so it is open: clear an old expiry.
               update: restore
                 ? data

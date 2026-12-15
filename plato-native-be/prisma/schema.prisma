@@ -758,6 +758,9 @@ model Job {
   salary_currency String?
 
   posted_at DateTime?
+  // The Jobs list's "newest first" key: the UTC day (days since 1970) of posted_at, else of created_at.
+  // Written with the job (discovery/posted-day.ts) and re-synced on boot, so the list sorts and pages in the DB.
+  posted_day Int?
   // For Fantastic rows: their job object without the description fields.
   raw       Json?
 

@@ -284,8 +284,8 @@ function placeLabel(job: HomeMatch["job"]) {
   return city ? (onsite ? `${city} · On-site` : city) : onsite ? "On-site" : ""
 }
 
-// Plato's take: the re-rank's reason, else the fit score's own reasons (newer servers), else the shared skills.
-const takeLine = (m: HomeMatch) => m.ai_reason || (m.match_reasons?.length ? m.match_reasons.slice(0, 2).join(" · ") : whyLine(m))
+// Plato's take: the fit score's own reasons first ("9 of 12 skills · Your level"), else the re-rank's reason, else the shared skills.
+const takeLine = (m: HomeMatch) => (m.match_reasons?.length ? m.match_reasons.slice(0, 2).join(" · ") : m.ai_reason || whyLine(m))
 
 export function MatchCard({ m, onApply, onSave }: { m: HomeMatch; onApply: () => void; onSave: () => void }) {
   const pct = Math.max(0, Math.min(100, m.match_percent))

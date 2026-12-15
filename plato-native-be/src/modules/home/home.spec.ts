@@ -236,6 +236,7 @@ describe('HomeService', () => {
       },
     };
     const discovery: any = {
+      newMatchCount: jest.fn(async () => 18),
       getMatches: jest.fn(async () => ({
         total: 122,
         items: [
@@ -306,13 +307,11 @@ describe('HomeService', () => {
     expect(calls['jobApplication.findMany'][0]).toMatchObject({
       where: { job_seeker_id: SEEKER },
     });
-    expect(calls['jobSeekerJobMatch.count'][0]).toMatchObject({
-      where: {
-        job_seeker_id: SEEKER,
-        shortlisted: true,
-        NOT: { hidden: true },
-      },
-    });
+    // "New matches" is the list's own count (DiscoveryService.newMatchCount), for this seeker.
+    expect(discovery.newMatchCount).toHaveBeenCalledWith(
+      SEEKER,
+      expect.any(Number),
+    );
     expect(calls['applyBatchItem.findMany'][0]).toMatchObject({
       where: { job_seeker_id: SEEKER },
     });

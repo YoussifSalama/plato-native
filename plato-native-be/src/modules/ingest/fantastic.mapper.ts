@@ -2,6 +2,7 @@ import { JobRemoteType, JobSource, Prisma } from '@prisma/client';
 import { employmentOf, professionOf } from '../discovery/classify';
 import { jobCompany } from '../discovery/company';
 import { dedupeKey } from '../discovery/dedupe';
+import { postedDayIfDated } from '../discovery/posted-day';
 import {
   FantasticAtsJob,
   FantasticFeed,
@@ -189,6 +190,8 @@ export function mapFantasticJob(
     org_domain,
 
     posted_at: dateOf(j.date_posted),
+    // A row with no posted date takes the day it is stored (set on create by the ingest).
+    posted_day: postedDayIfDated(dateOf(j.date_posted)),
     source_created_at: dateOf(j.date_created),
     source_modified_at: dateOf(ats?.date_modified),
 

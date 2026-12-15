@@ -5,6 +5,7 @@ import { ArrowRight, Check, FileText, LoaderCircle, Sparkles, X } from "lucide-r
 import { ExtensionApplyModal } from "@/components/extension-apply-modal"
 import { askExtension } from "@/components/extension-auto-link"
 import { createApplyBatch, getExtensionSettings, saveResumeAsk, saveResumeMode, type ResumeMode } from "@/lib/extension/api"
+import { isOutOfTokens } from "@/lib/credits/api"
 import { queueForExtension } from "@/lib/jobs/api"
 import "../jobs.css"
 
@@ -57,9 +58,12 @@ export function ApplyChoose({ jobIds, onClose, onStarted }: { jobIds: string[] |
         setPhase("choose")
         setHandoff({ ids, resume })
       }
-    } catch {
+    } catch (e) {
       setPhase("choose")
-      setError("Plato could not start applying. Check your connection and try again.")
+      // Out of tokens: the shared client opens the tokens dialog; say that here too, not "check your connection".
+      const res = (e as { response?: { status?: number; data?: unknown } })?.response
+      const body = res?.data
+      setError(isOutOfTokens(res?.status, body) ? body.message : "Plato could not start applying. Check your connection and try again.")
     }
   }
 
@@ -95,6 +99,8 @@ export function ApplyChoose({ jobIds, onClose, onStarted }: { jobIds: string[] |
   useEffect(() => {
     if (phase !== "done") return
     const t = window.setTimeout(() => {
+      // Back to the start, so the next opening never flashes this confirmation before it loads.
+      setPhase("load")
       started.current()
       window.dispatchEvent(new Event("plato:open-extension-progress"))
     }, DONE_MS)

@@ -80,6 +80,9 @@ export class JobListService {
     const runIds = threadId
       ? await this.discovery.runIdsForThread(jobSeekerId, threadId)
       : undefined;
+    // A search that is not the seeker's (or deleted, or never run) has no jobs; an empty run list must not
+    // fall through to "every search" (matchWhere reads an empty list as no search picked).
+    if (runIds && !runIds.length) return { total: 0, items: [] };
     const filters: MatchFilters = {
       ...base,
       tab,

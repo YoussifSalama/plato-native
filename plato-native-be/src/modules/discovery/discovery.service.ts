@@ -80,6 +80,7 @@ import { recordUsage, withDiscoveryRun } from '../usage/usage';
 import { employmentOf, isBlueCollar, professionOf } from './classify';
 import { dedupeJobs, dedupeKey } from './dedupe';
 import { mergeTitles, planTitles } from './title-planner';
+import { postedDay, postedDayIfDated, syncPostedDays } from './posted-day';
 import { roleKey } from '../apply/eligibility';
 import { runNotification } from '../notifications/notification-factory';
 import {
@@ -179,6 +180,12 @@ export class DiscoveryService implements OnModuleInit {
       },
     });
     if (count) this.logger.warn(`Marked ${count} orphaned run(s) as FAILED`);
+    // "Newest first" sorts on Job.posted_day: fill it on rows written before it existed (background).
+    void syncPostedDays(this.prisma)
+      .then((n) => n && this.logger.log(`Set posted_day on ${n} job(s)`))
+      .catch((err) =>
+        this.logger.warn(`posted_day backfill failed: ${String(err)}`),
+      );
     // Matches without the absolute match %, or scored with older weights, get it in the background.
     void this.refitAll(true).catch((err) =>
       this.logger.warn(`Fit backfill failed: ${String(err)}`),
@@ -851,6 +858,8 @@ export class DiscoveryService implements OnModuleInit {
       profession: professionOf(raw.title),
       employment: employmentOf(raw.title, raw.job_type),
       dedupe_key: dedupeKey(raw),
+      // An update keeps the row's own day when the source gives no date; a new row with none is stored today.
+      posted_day: postedDayIfDated(raw.posted_at),
     };
     // One posting, one row: the same job can arrive from two adapters with
     // different ids, but the URL is the same.
@@ -905,7 +914,7 @@ export class DiscoveryService implements OnModuleInit {
                 external_id: job.external_id,
               },
             },
-            create: job,
+            create: { ...job, posted_day: job.posted_day ?? postedDay() },
             // Listed again by a source: open, whatever an earlier check said.
             update: { ...job, expired_at: null },
           });
@@ -999,6 +1008,7 @@ export class DiscoveryService implements OnModuleInit {
         company,
         url: url.href,
         apply_url: url.href,
+        posted_day: postedDay(),
       },
       update: {},
     });
@@ -1186,11 +1196,8 @@ export class DiscoveryService implements OnModuleInit {
         skipped: byStatus(appsByStatus, 'SKIPPED'),
       },
       shortlisted: matches.length,
-      // Home's "New matches": found in the last 7 days, not hidden.
-      newThisWeek: matches.filter(
-        (m) =>
-          !m.hidden && m.discovered_at.getTime() > Date.now() - 7 * 86_400_000,
-      ).length,
+      // The Jobs "N new" and Home's "New matches": the list's own jobs found in the last 7 days.
+      newThisWeek: await this.newMatchCount(jobSeekerId),
       saved: matches.filter((m) => m.saved).length,
       hidden: matches.filter((m) => m.hidden).length,
       analyzed: runs.reduce((n, r) => n + r.fetched, 0),
@@ -1234,21 +1241,31 @@ export class DiscoveryService implements OnModuleInit {
 
   /**
    * Open matches in each search right now: the Discover list's own rules (shortlisted, still open, recent, not
-   * applied to, not hidden), with none of the seeker's list filters. The sidebar shows this, so it matches the list.
+   * applied to, not hidden) and, as the Jobs list and Home open, only jobs that take applicants from the seeker's
+   * country; none of the other list filters. The sidebar shows this, so it is the total a search opens with.
    */
   async openMatchCounts(jobSeekerId: string, threadIds: string[]) {
-    const reference = await this.referenceScore(jobSeekerId);
+    const [reference, seeker] = await Promise.all([
+      this.referenceScore(jobSeekerId),
+      this.prisma.jobSeeker.findUnique({
+        where: { id: jobSeekerId },
+        select: { location: true },
+      }),
+    ]);
+    const country =
+      (seeker?.location as { country?: string } | null)?.country || undefined;
     const counts = await Promise.all(
       threadIds.map(async (id) => {
         const runIds = await this.runIdsForThread(jobSeekerId, id);
         if (!runIds?.length) return [id, 0] as const;
+        const filters = await this.withCountryFilter(
+          jobSeekerId,
+          { runIds, tab: 'discover', acceptsCountry: country },
+          true,
+          reference,
+        );
         const n = await this.prisma.jobSeekerJobMatch.count({
-          where: this.matchWhere(
-            jobSeekerId,
-            { runIds, tab: 'discover' },
-            true,
-            reference,
-          ),
+          where: this.matchWhere(jobSeekerId, filters, true, reference),
         });
         return [id, n] as const;
       }),
@@ -1397,9 +1414,8 @@ export class DiscoveryService implements OnModuleInit {
 
   /**
    * Newest first, the guest search's order: by the day a job was posted (posted_at, else when Plato stored it),
-   * newest day first; jobs of one day keep the best-fit order (sortOrder('best')).
-   * ponytail: reads the ids and dates of every match the filters keep (a few thousand per seeker) and sorts them
-   * here, since Prisma cannot order by a computed day; a stored posted-day field if it grows.
+   * newest day first; jobs of one day keep the best-fit order (sortOrder('best')), then id so pages never overlap.
+   * One database page and one count: the day is stored on the job (Job.posted_day, posted-day.ts).
    */
   private async newestPage<I extends Prisma.JobSeekerJobMatchInclude>(
     where: Prisma.JobSeekerJobMatchWhereInput,
@@ -1407,30 +1423,38 @@ export class DiscoveryService implements OnModuleInit {
     skip: number,
     take: number,
   ) {
-    const all = await this.prisma.jobSeekerJobMatch.findMany({
-      where,
-      orderBy: sortOrder('best'),
-      select: {
-        id: true,
-        job: { select: { posted_at: true, created_at: true } },
-      },
+    return Promise.all([
+      this.prisma.jobSeekerJobMatch.findMany({
+        where,
+        include,
+        orderBy: [
+          { job: { posted_day: 'desc' } },
+          ...sortOrder('best'),
+          { id: 'desc' },
+        ],
+        skip,
+        take,
+      }),
+      this.prisma.jobSeekerJobMatch.count({ where }),
+    ]);
+  }
+
+  /**
+   * "N new" (the Jobs link, All jobs, Home's tile): jobs the list opens with (For you, only jobs that take applicants
+   * from the seeker's country) that Plato found in the last 7 days. It used to count every match found this week,
+   * applied to, closed or not, so it could be more than the list itself (119 new beside 117 jobs, 15 Dec).
+   */
+  async newMatchCount(jobSeekerId: string, now = Date.now()) {
+    const seeker = await this.prisma.jobSeeker.findUnique({
+      where: { id: jobSeekerId },
+      select: { location: true },
     });
-    const day = (m: (typeof all)[number]) =>
-      Math.floor((m.job.posted_at ?? m.job.created_at).getTime() / 86_400_000);
-    // Array.sort is stable: one day's jobs stay in best-fit order.
-    const ids = [...all]
-      .sort((a, b) => day(b) - day(a))
-      .slice(skip, skip + take)
-      .map((m) => m.id);
-    const rows = await this.prisma.jobSeekerJobMatch.findMany({
-      where: { id: { in: ids } },
-      include,
+    return this.countMatches(jobSeekerId, {
+      tab: 'discover',
+      acceptsCountry:
+        (seeker?.location as { country?: string } | null)?.country || undefined,
+      discoveredSince: new Date(now - 7 * 86_400_000),
     });
-    const at = new Map(ids.map((id, i) => [id, i]));
-    return [
-      rows.sort((a, b) => at.get(a.id)! - at.get(b.id)!),
-      all.length,
-    ] as const;
   }
 
   /** How many matches getMatches would list for these filters (shortlisted), without reading them. */

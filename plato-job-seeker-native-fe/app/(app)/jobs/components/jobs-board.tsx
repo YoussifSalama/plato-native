@@ -64,20 +64,13 @@ const POSTED_OPTS: [string, number][] = [
   ["Last month", 30],
 ]
 
-// "Filled in from this search": the search's own places, work style, level, job types and age.
-function fromSearch(t: ThreadSummary | undefined, egy: boolean): F {
-  const q = t?.discovery_runs[0]?.query
-  if (!q) return { ...EMPTY, egy }
-  const remote = (q.remoteTypes ?? []).map((r) => r.toLowerCase())
-  const styles = remote.includes("any") || remote.length >= 3 ? [] : STYLE_OPTS.map(([k]) => k).filter((k) => remote.includes(k === "ONSITE" ? "onsite" : k.toLowerCase()))
-  const types = TYPE_OPTS.map(([k]) => k).filter((k) => (q.jobTypes ?? []).some((j) => new RegExp(k === "freelance" ? "freelanc" : k, "i").test(j)))
-  const level = (q.level ?? "") as BoardLevel
-  return { places: q.locations ?? [], egy, styles, levels: LEVEL_OPTS.some(([k]) => k === level) ? [level] : [], types, days: q.postedWithinDays ?? 0, easy: false }
-}
-
 // The view lives in the URL, so refresh, back and a shared link open the same thing (owner, 15 Dec):
 // ?tab=saved|following (For you: none) &q= &page=2 &sel=<job ids> and, once the filters differ from the search's own,
 // &country=<code>|any &loc= &style= &lvl= &type= &days= &easy=1. Written with replace, never push.
+// A search opens on its own matches, as many as its number on the left: its level, places, work style, job types
+// and age were already applied by the search's own (looser) rules, so copying them in as board filters hid jobs
+// the search found (119 on the left, 34 in the list, 15 Dec). Only "jobs I can apply to from <country>" starts on.
+const seedOf = (country: string, alertId: string | undefined): F => ({ ...EMPTY, egy: !!country && !alertId })
 const csvOf = (v: string | null) => (v ? v.split(",").map((x) => x.trim()).filter(Boolean) : [])
 const pick = <T extends string>(opts: [T, string][], v: string | null) => csvOf(v).filter((x): x is T => opts.some(([k]) => k === x))
 function filtersFromUrl(p: URLSearchParams, country: string): F | null {
@@ -139,17 +132,15 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
       .finally(() => setCountry((c) => c ?? ""))
   }, [])
 
-  // Filters start from the picked search (or blank for All jobs), with "Only jobs I can apply to from <country>"
-  // on by default, as the list always opened.
-  const thread = threads?.find((t) => t.id === threadId)
+  // Filters start blank with "Only jobs I can apply to from <country>" on, as the list always opened (seedOf).
   useEffect(() => {
-    if (threads === null || country === null) return
+    if (country === null) return
     // One follow opens with every job it counted on the Following page, so the country switch starts off.
     // A link with its own filters (?country=…) opens with those.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- seeded once the search and the seeker's country are known
-    setF(filtersFromUrl(new URLSearchParams(window.location.search), country) ?? fromSearch(thread, !!country && !alertId))
-  }, [threads, country, thread, alertId])
-  const seedKey = threads !== null && country !== null ? JSON.stringify(fromSearch(thread, !!country && !alertId)) : null
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- seeded once the seeker's country is known
+    setF(filtersFromUrl(new URLSearchParams(window.location.search), country) ?? seedOf(country, alertId))
+  }, [country, alertId])
+  const seedKey = country !== null ? JSON.stringify(seedOf(country, alertId)) : null
 
   const query = useMemo<JobListQuery | null>(
     () =>
@@ -218,7 +209,13 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the list shows it is loading until the page arrives
     setLoading(true)
     getJobList({ ...query, skip, take: PAGE })
-      .then((r) => alive && (setData(r), setError(null)))
+      .then((r) => {
+        if (!alive) return
+        // A page past the end (an old link, or the last page emptied by an apply): show the last page instead.
+        if (!r.items.length && skip > 0 && r.total > 0) return setSkip(Math.floor((r.total - 1) / PAGE) * PAGE)
+        setData(r)
+        setError(null)
+      })
       .catch(() => alive && setError("Plato could not load your jobs. Check your connection and try again."))
       .finally(() => alive && setLoading(false))
     return () => {
@@ -253,11 +250,16 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
 
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
   const [topBusy, setTopBusy] = useState(false)
+  const liveKey = useRef(queryKey)
+  useEffect(() => {
+    liveKey.current = queryKey
+  }, [queryKey])
   const selectTop = () => {
     if (!query || topBusy) return
     setTopBusy(true)
+    const asked = queryKey
     void getJobList({ ...query, skip: 0, take: TOP })
-      .then((r) => setPicked(r.items.map((m) => m.job.id)))
+      .then((r) => liveKey.current === asked && setPicked(r.items.map((m) => m.job.id)))
       .catch(() => undefined)
       .finally(() => setTopBusy(false))
   }
@@ -283,7 +285,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const searches = (threads ?? []).filter((t) => t.discovery_runs.length > 0).sort((a, b) => +new Date(b.updated_at) - +new Date(a.updated_at))
   const firstEarlier = searches.findIndex((t) => !isToday(t.updated_at))
   const fresh = stats?.newThisWeek ?? 0
-  const subtitle = tab === "following" ? (data ? `${total} ${alertId ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this follow" : "the companies and job titles you follow"}, newest first.` : " ") : data ? `${total} matches from your searches, newest first. Tick jobs to apply.` : " "
+  const subtitle = tab === "following" ? (data ? `${total} ${alertId ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this follow" : "the companies and job titles you follow"}, newest first.` : " ") : data ? (tab === "saved" ? `${total} saved ${total === 1 ? "job" : "jobs"}, newest first. Tick jobs to apply.` : `${total} ${total === 1 ? "match" : "matches"} from ${threadId ? "this search" : "your searches"}, newest first. Tick jobs to apply.`) : " "
   const countryName = country ? nameOf(country) : ""
   const tabs: { id: BoardTab; label: string; badge: string }[] = [
     { id: "discover", label: "For you", badge: "" },
@@ -449,7 +451,8 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                 const warn = m.job.eligibility?.status === "relocation" ? "Needs relocation" : m.job.eligibility?.status === "restricted" ? m.job.eligibility.note : ""
                 const meta = [m.job.company, whereLabel(m.job)].filter(Boolean).join(" · ")
                 const reasons = m.match_reasons?.filter(Boolean) ?? []
-                const why = m.ai_reason || (reasons.length ? reasons.slice(0, 2).join(" · ") : whyLine(m))
+                // The fit score's reasons first ("9 of 12 skills · Your level"); the re-rank's sentence only when there are none.
+                const why = reasons.length ? reasons.slice(0, 2).join(" · ") : m.ai_reason || whyLine(m)
                 const view = m.job.url || m.job.apply_url
                 return (
                   <article key={m.id} id={`job-row-${skip + i + 1}`} className={`row jb-in${on ? " on" : ""}`} style={{ ["--i" as string]: i }} onClick={(e) => rowClick(e, m.job.id)}>
@@ -549,7 +552,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px 12px", borderBottom: "1px solid #EEF2F7" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               <span style={{ fontSize: 17, fontWeight: 800 }}>Filters</span>
-              <span style={{ fontSize: 13, color: "#4A5B73" }}>Filled in from this search. Change anything.</span>
+              <span style={{ fontSize: 13, color: "#4A5B73" }}>Narrow this list. Change anything.</span>
             </div>
             <button type="button" className="jc-x" onClick={() => setFOpen(false)} aria-label="Close filters">
               <X size={18} aria-hidden />
@@ -645,8 +648,11 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
         onStarted={() => {
           setChoose(null)
           setPicked([])
-          // Jobs with Plato leave For you; reload the page of the list.
-          if (query) void getJobList({ ...query, skip, take: PAGE }).then(setData).catch(() => undefined)
+          // Jobs with Plato leave For you; reload the page of the list (and the searches' numbers on the left).
+          setRetry((r) => r + 1)
+          listThreads()
+            .then(setThreads)
+            .catch(() => undefined)
         }}
       />
     </div>

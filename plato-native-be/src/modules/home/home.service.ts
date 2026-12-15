@@ -10,7 +10,6 @@ import { JobListService } from '../job-list/job-list.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   applicationStats,
-  DAY_MS,
   firstName,
   recentActivity,
   recentEvents,
@@ -107,15 +106,8 @@ export class HomeService {
           needs_input: true,
         },
       }) as Promise<AppRow[]>,
-      // The Jobs badge's "N new" (discovery-stats newThisWeek): shortlisted, not hidden, found in the last 7 days.
-      this.prisma.jobSeekerJobMatch.count({
-        where: {
-          job_seeker_id: id,
-          shortlisted: true,
-          NOT: { hidden: true },
-          discovered_at: { gt: new Date(now - WEEK_DAYS * DAY_MS) },
-        },
-      }),
+      // The Jobs badge's "N new" (discovery-stats newThisWeek): the list's own jobs found in the last 7 days.
+      this.discovery.newMatchCount(id, now),
       this.discovery.getMatches(id, {
         take: 3,
         filters: { tab: 'discover', sort: 'best', acceptsCountry: country },

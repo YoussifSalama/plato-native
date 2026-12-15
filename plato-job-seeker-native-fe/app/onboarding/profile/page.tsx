@@ -2,7 +2,8 @@
 
 import { Suspense, useEffect, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { OnboardingHeader, Ico, ICONS, fileSize } from "@/app/onboarding/components/onboarding-header"
+import { ArrowLeft, ArrowRight, BriefcaseBusiness, CalendarClock, Check, CloudAlert, CloudCheck, GraduationCap, ImagePlus, Link2, LoaderCircle, MapPin, Plus, ShieldCheck, UserRound, X, type LucideIcon } from "lucide-react"
+import { OnboardingHeader, fileSize } from "@/app/onboarding/components/onboarding-header"
 import { flushProfileDraft, getProfileAnswers, saveProfileAnswers, saveProfileDraft } from "@/lib/preferences/api"
 import type { OtherAnswers, ProfileAnswers, ProfileDraft } from "@/lib/preferences/schema"
 import { getMe, removePhoto, safeNext, uploadPhoto } from "@/lib/auth/api"
@@ -28,6 +29,8 @@ const DRAFT_DELAY = 800
 type DraftBody = Omit<ProfileDraft, "saved_at">
 // A salary as typed so far, currency or amount alone included (the real answer needs both).
 const draftMoney = (m: Money) => (m.amount || m.currency ? `${m.amount} ${m.currency} a ${m.period}` : "")
+// One icon per question group, in SECTIONS order: the tile beside the open group's title.
+const SECTION_ICONS: LucideIcon[] = [UserRound, GraduationCap, BriefcaseBusiness, ShieldCheck, CalendarClock]
 
 function ProfileStep() {
   const router = useRouter()
@@ -202,6 +205,7 @@ function ProfileStep() {
   const mcol = pctN >= 85 ? "#0F7A45" : "#0A57B8"
   const last = sec === SECTIONS.length - 1
   const S = SECTIONS[sec]
+  const SecIcon = SECTION_ICONS[sec]
   const set = <K extends keyof ProfileAnswers>(k: K, v: ProfileAnswers[K]) => setAns((cur) => (cur ? { ...cur, [k]: v } : cur))
   const errors: Errors = tried && ans ? checkAnswers(ans, other, money, grad) : {}
   const setMoneyPart = (k: "pay" | "cur", part: Partial<Money>) => {
@@ -225,17 +229,19 @@ function ProfileStep() {
             <h1 style={{ margin: 0, fontSize: 28, lineHeight: 1.15, fontWeight: 800, letterSpacing: "-.02em" }}>Set up your Plato profile</h1>
             <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: "#4A5B73" }}>The questions application forms ask. Answer once and Plato fills every form for you.</p>
           </div>
-          <div style={{ display: "flex", gap: 10, flex: "none", alignItems: "center" }}>
-            <span aria-live="polite" style={{ fontSize: 12.5, color: "#4A5B73", minWidth: 52, textAlign: "right" }}>
+          <div className="ob-acts" style={{ display: "flex", gap: 10, flex: "none", alignItems: "center" }}>
+            <span className={`draft ${draftState ?? ""}`} aria-live="polite">
+              {draftState === "saving" ? <LoaderCircle size={14} className="ob-spin" /> : draftState === "saved" ? <CloudCheck size={15} /> : draftState === "error" ? <CloudAlert size={15} /> : null}
               {draftState === "saving" ? "Saving…" : draftState === "saved" ? "Saved" : draftState === "error" ? "Not saved yet" : ""}
             </span>
             <button type="button" className="btn btn-s" onClick={leave} disabled={saving} style={{ height: 46 }}>
+              {!editing && <ArrowLeft size={18} className="back" />}
               {editing ? "Cancel" : "Back"}
             </button>
             <button type="button" className="btn btn-p" onClick={() => void save()} disabled={!ans || saving} style={{ height: 46, padding: "0 26px", fontSize: 15.5 }}>
-              {saving && <Ico d={ICONS.spinner} size={18} className="ob-spin" />}
+              {saving && <LoaderCircle size={18} className="ob-spin" />}
               {editing ? "Save" : "Continue"}
-              {!editing && <Ico d={ICONS.arrow} />}
+              {!editing && <ArrowRight size={18} className="go" />}
             </button>
           </div>
         </div>
@@ -266,9 +272,7 @@ function ProfileStep() {
                 const full = !!ans && d === x.qs.length
                 return (
                   <button key={x.name} type="button" className={`sec ${i === sec ? "on" : ""}`} aria-current={i === sec ? "step" : "false"} onClick={() => setSec(i)}>
-                    <span className="sn" style={{ background: full ? "#19A463" : i === sec ? "#0A57B8" : "#E1E8F0", color: full || i === sec ? "#fff" : "#33445C" }}>
-                      {full ? "✓" : i + 1}
-                    </span>
+                    <span className={`sn ${full ? "full" : ""}`}>{full ? <Check size={14} /> : i + 1}</span>
                     <span style={{ flex: 1, textAlign: "left" }}>{x.name}</span>
                     <span style={{ fontSize: 12, fontWeight: 700, color: "#4A5B73" }}>
                       {d}/{x.qs.length}
@@ -281,9 +285,14 @@ function ProfileStep() {
 
           <section className="card" aria-label={S.name} style={{ padding: "18px 24px", display: "flex", flexDirection: "column", gap: 6, minHeight: 0 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingBottom: 6 }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>{S.name}</h2>
-                <span style={{ fontSize: 13, color: "#4A5B73" }}>{S.hint}</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                <span className="si">
+                  <SecIcon size={20} />
+                </span>
+                <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>{S.name}</h2>
+                  <span style={{ fontSize: 13, color: "#4A5B73" }}>{S.hint}</span>
+                </div>
               </div>
               <span style={{ fontSize: 12.5, fontWeight: 700, color: "#4A5B73", whiteSpace: "nowrap" }}>
                 Section {sec + 1} of {SECTIONS.length}
@@ -312,16 +321,18 @@ function ProfileStep() {
                   />
                 ))
               ) : (
-                <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "#4A5B73" }}>{!error && <Ico d={ICONS.spinner} size={24} className="ob-spin" />}</div>
+                <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "#4A5B73" }}>{!error && <LoaderCircle size={24} className="ob-spin" style={{ color: "#0A57B8" }} />}</div>
               )}
             </div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 10, borderTop: "1px solid #EEF2F7" }}>
+            <div className="ob-foot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 10, borderTop: "1px solid #EEF2F7" }}>
               <button type="button" className="btn btn-s" onClick={() => setSec(Math.max(0, sec - 1))} disabled={sec === 0} style={{ height: 40 }}>
+                <ArrowLeft size={16} className="back" />
                 Previous
               </button>
               <span style={{ fontSize: 12.5, color: "#4A5B73", textAlign: "center" }}>{FOOT_TIP}</span>
               <button type="button" className="btn btn-p" onClick={() => (last ? void save() : setSec(sec + 1))} disabled={last && (!ans || saving)} style={{ height: 40 }}>
                 {last ? "All done" : `Next: ${SECTIONS[sec + 1].name}`}
+                {last ? <Check size={16} /> : <ArrowRight size={16} className="go" />}
               </button>
             </div>
           </section>
@@ -349,7 +360,7 @@ type RowProps = {
   dropPhoto: () => void
 }
 
-const X_ICON = <Ico d={ICONS.x} size={13} />
+const X_ICON = <X size={15} />
 
 // One question: label and hint on the left; tags, languages, a text box and/or chips on the right.
 function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBusy, photoMeta, set, setOther, pickPhoto, dropPhoto }: RowProps) {
@@ -376,7 +387,7 @@ function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBu
         <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
           {done && !err && (
             <span className="ok" aria-hidden="true">
-              <Ico d={ICONS.check} style={{ width: 11, height: 11, color: "#fff", strokeWidth: 3 }} />
+              <Check size={11} />
             </span>
           )}
           <span className="qt">{q.label}</span>
@@ -445,24 +456,29 @@ function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBu
           <input className="fi fit fit-date" aria-label={q.label} {...inv} type="date" data-empty={ans[k] ? undefined : ""} autoComplete="bday" min={birthRange().min} max={birthRange().max} value={(ans[k] as string) ?? ""} onChange={(e) => set("dob", e.target.value)} />
         )}
         {q.input && (q.kind === "url" || q.kind === "address") && (
-          <input
-            className="fi"
-            aria-label={q.label}
-            {...inv}
-            {...(q.kind === "url" ? { type: "url", inputMode: "url" as const, autoComplete: "url", spellCheck: false, maxLength: 300 } : { autoComplete: "street-address", minLength: 5, maxLength: 200 })}
-            value={(ans[k] as string) ?? ""}
-            placeholder={q.ph}
-            onChange={(e) => set(k as "address", e.target.value)}
-          />
+          <span className="fx has-ico fit-line">
+            <span className="fxi" aria-hidden="true">
+              {q.kind === "url" ? <Link2 size={16} /> : <MapPin size={16} />}
+            </span>
+            <input
+              className="fi"
+              aria-label={q.label}
+              {...inv}
+              {...(q.kind === "url" ? { type: "url", inputMode: "url" as const, autoComplete: "url", spellCheck: false, maxLength: 300 } : { autoComplete: "street-address", minLength: 5, maxLength: 200 })}
+              value={(ans[k] as string) ?? ""}
+              placeholder={q.ph}
+              onChange={(e) => set(k as "address", e.target.value)}
+            />
+          </span>
         )}
         <div className="cg" style={q.upload ? { alignItems: "center" } : undefined}>
           {q.upload && (
             <>
               {/* The real file input, visually hidden: the label after it is the button people see. */}
               <input id="photo-file" className="fin" type="file" accept="image/jpeg,image/png,image/webp" disabled={photoBusy} aria-label={ans.photo ? "Change your profile photo" : "Upload a profile photo"} onChange={(e) => (e.target.files?.[0] && pickPhoto(e.target.files[0]), (e.target.value = ""))} />
-              <label htmlFor="photo-file" className={`ch ${ans.photo ? "on" : ""}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                {photoBusy ? <Ico d={ICONS.spinner} size={15} className="ob-spin" /> : !ans.photo && <Ico d={ICONS.upload} size={15} />}
-                {photoBusy ? "Uploading…" : ans.photo ? "Photo added ✓ · Change" : "Upload a photo"}
+              <label htmlFor="photo-file" className={`ch ${ans.photo ? "on" : ""}`}>
+                {photoBusy ? <LoaderCircle size={16} className="ob-spin" /> : ans.photo ? <Check size={16} /> : <ImagePlus size={16} />}
+                {photoBusy ? "Uploading…" : ans.photo ? "Photo added · Change" : "Upload a photo"}
               </label>
               {ans.photo && !photoBusy && (
                 <>
@@ -516,7 +532,8 @@ function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBu
             <span style={{ fontSize: 12.5, color: "#4A5B73" }}>Quick add:</span>
             {sug.map((name) => (
               <button key={name} type="button" className="sug" onClick={() => addTag(name)}>
-                + {name}
+                <Plus size={14} />
+                {name}
               </button>
             ))}
           </div>

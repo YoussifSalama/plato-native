@@ -9,26 +9,73 @@
 }
 .ob * { box-sizing: border-box; }
 .ob a { color: #0a57b8; text-decoration: none; }
-.ob a:hover { color: #084a9c; }
-.ob .ico { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ob a:not(.btn):not(.lnk):hover { color: #084a9c; text-decoration: underline; text-underline-offset: 3px; }
+
+/* One interaction language for every control on these screens (buttons, chips, option chips, drop zone,
+   file rows, links, side bar): a cobalt tint on hover, a slightly deeper one while pressed, the same
+   cobalt focus ring for keyboard users, 160ms ease-out, no shadows, no scaling, nothing that moves layout. */
+.ob {
+  --ob-cobalt: #0a57b8;
+  --ob-cobalt-hover: #084a9c;
+  --ob-cobalt-press: #0a3f86;
+  --ob-soft: #e8f1fc;
+  --ob-tint: #f0f6fe;
+  --ob-line: #d5dfea;
+  --ob-line-brand: #9dbbe3;
+  --ob-ease: 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+.ob :is(.btn, .add, .ch, .sug, .lgx, .sec, .lnk, .drop, .drop-i, .si, .sn, .steps > span, .slot) {
+  transition: background-color var(--ob-ease), border-color var(--ob-ease), color var(--ob-ease), transform 120ms ease-out;
+}
+.ob .pbar > span { transition: width 300ms ease-out, background-color var(--ob-ease); }
+.ob :is(.btn, .add, .ch, .sug, .lgx, .sec, .lnk):focus-visible,
+.ob .fin:focus-visible + label,
+.ob a:focus-visible { outline: 2px solid var(--ob-cobalt); outline-offset: 2px; }
+/* Pressed: a one-pixel nudge (transform only, so nothing around it moves). */
+.ob :is(.btn, .add, .ch, .sug, .lgx):active:not(:disabled) { transform: translateY(1px); }
+
+/* Icons: lucide line icons on one scale. 14-16px inside buttons and chips at stroke 2, 18-24px at 1.75;
+   the tiny check badges at 3 so they stay legible. They take the text colour of what holds them. */
+.ob svg.lucide { flex: none; stroke-width: 1.75; }
+.ob svg.lucide:is([width="11"], [width="13"], [width="14"], [width="15"], [width="16"]) { stroke-width: 2; }
+.ob :is(.ok, .sn) svg.lucide { stroke-width: 3; }
+/* Arrows lead the eye: they slide 2px toward where the button goes. */
+.ob .btn svg.go, .ob .btn svg.back { transition: transform var(--ob-ease); }
+.ob .btn:hover:not(:disabled) svg.go { transform: translateX(2px); }
+.ob .btn:hover:not(:disabled) svg.back { transform: translateX(-2px); }
+
 .ob .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 20px; border-radius: 12px; font: 600 15px/1 var(--ob-sans); border: 1px solid transparent; cursor: pointer; white-space: nowrap; }
-.ob .btn-p, .ob a.btn-p { background: #0a57b8; color: #fff; }
-.ob .btn-p:hover, .ob a.btn-p:hover { background: #084a9c; color: #fff; }
-.ob .btn-s, .ob a.btn-s { background: #fff; color: #0b1b33; border-color: #d5dfea; }
-.ob .btn-s:hover, .ob a.btn-s:hover { background: #f3f7fb; color: #0b1b33; }
-.ob .btn:disabled { opacity: 0.45; cursor: default; }
-.ob .btn-p:disabled:hover { background: #0a57b8; }
-.ob .btn-s:disabled:hover { background: #fff; }
+.ob .btn-p, .ob a.btn-p { background: var(--ob-cobalt); color: #fff; }
+.ob .btn-p:hover, .ob a.btn-p:hover { background: var(--ob-cobalt-hover); color: #fff; }
+.ob .btn-p:active:not(:disabled) { background: var(--ob-cobalt-press); }
+.ob .btn-s, .ob a.btn-s { background: #fff; color: #0b1b33; border-color: var(--ob-line); }
+.ob .btn-s:hover, .ob a.btn-s:hover { background: var(--ob-tint); border-color: var(--ob-line-brand); color: var(--ob-cobalt-press); }
+.ob .btn-s:active:not(:disabled) { background: var(--ob-soft); }
+.ob .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.ob .btn-p:disabled:hover { background: var(--ob-cobalt); }
+.ob .btn-s:disabled:hover { background: #fff; border-color: var(--ob-line); color: #0b1b33; }
+/* Text links and link buttons (Skip for now, New code): cobalt, underline on hover. */
+.ob .lnk { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: 700 13.5px var(--ob-sans); color: var(--ob-cobalt); cursor: pointer; border-radius: 6px; text-underline-offset: 3px; }
+.ob .lnk:hover:not(:disabled) { color: var(--ob-cobalt-hover); text-decoration: underline; }
+.ob .lnk:disabled { opacity: 0.5; cursor: not-allowed; }
+/* Step bars in the header. */
+.ob .steps { display: flex; gap: 6px; }
+.ob .steps > span { width: 28px; height: 6px; border-radius: 3px; background: var(--ob-line); }
+.ob .steps > span.on { background: var(--ob-cobalt); }
 .ob .eyebrow { font: 500 11.5px/1 var(--ob-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #4f6079; }
 .ob .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* 1a · Your documents */
 .ob .slot { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: #fff; border: 1px solid #e1e8f0; }
 .ob .slot.done { border-color: #b5e0c8; background: #f6fbf8; }
-.ob .si { width: 40px; height: 40px; flex: none; border-radius: 12px; background: #e8f1fc; color: #0a57b8; display: inline-flex; align-items: center; justify-content: center; }
+.ob .si { width: 40px; height: 40px; flex: none; border-radius: 12px; background: var(--ob-soft); color: var(--ob-cobalt); display: inline-flex; align-items: center; justify-content: center; }
 .ob .slot.done .si { background: #e4f5ec; color: #19a463; }
-.ob .add { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #d5dfea; background: #fff; font: 600 14px var(--ob-sans); color: #0a57b8; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.ob .add:hover { background: #e8f1fc; }
+.ob .si.bad { background: #fdedec; color: #b42318; }
+/* A tile whose Add is hovered: the tile's border joins in, so the row reads as one target. */
+.ob .slot:not(.done):has(.add:hover) { border-color: #c9dcf5; }
+.ob .add { height: 36px; padding: 0 12px 0 10px; border-radius: 10px; border: 1px solid var(--ob-line); background: #fff; font: 600 14px var(--ob-sans); color: var(--ob-cobalt); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+.ob .add:hover { background: var(--ob-tint); border-color: var(--ob-line-brand); }
+.ob .add:active { background: var(--ob-soft); }
 .ob .add:disabled { opacity: 0.6; cursor: default; }
 
 /* 1b · Your Plato profile */
@@ -38,18 +85,29 @@
 .ob .fi { height: 46px; padding: 0 14px; border-radius: 12px; border: 1px solid #d5dfea; background: #fff; outline: none; font-size: 15px; width: 100%; min-width: 0; }
 .ob .cg { display: flex; flex-wrap: wrap; gap: 8px; }
 .ob .cg:empty { display: none; }
-.ob .ch { height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid #d5dfea; background: #fff; font: 600 14px var(--ob-sans); color: #33445c; cursor: pointer; white-space: nowrap; }
-.ob .ch:hover { border-color: #9dbbe3; }
-.ob .ch.on { background: #0a57b8; border-color: #0a57b8; color: #fff; }
+.ob .ch { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--ob-line); background: #fff; font: 600 14px var(--ob-sans); color: #33445c; cursor: pointer; white-space: nowrap; }
+.ob .ch:hover { border-color: var(--ob-line-brand); background: var(--ob-tint); color: var(--ob-cobalt-press); }
+.ob .ch:active { background: var(--ob-soft); }
+/* Picked: solid cobalt, white text. Hovering a picked chip only deepens the cobalt. */
+.ob .ch.on { background: var(--ob-cobalt); border-color: var(--ob-cobalt); color: #fff; }
+.ob .ch.on:hover { background: var(--ob-cobalt-hover); border-color: var(--ob-cobalt-hover); color: #fff; }
+.ob .ch.on:active { background: var(--ob-cobalt-press); }
 .ob .ch.sm { height: 32px; padding: 0 12px; font-size: 13px; }
-.ob .ok { width: 18px; height: 18px; flex: none; border-radius: 50%; background: #19a463; display: inline-flex; align-items: center; justify-content: center; }
+.ob .ok { width: 18px; height: 18px; flex: none; border-radius: 50%; background: #19a463; color: #fff; display: inline-flex; align-items: center; justify-content: center; }
 .ob .pbar { flex: 1; height: 8px; border-radius: 4px; background: #e1e8f0; overflow: hidden; }
 .ob .pbar > span { display: block; height: 100%; border-radius: 4px; }
 .ob .meter { display: flex; flex-direction: column; gap: 7px; padding: 12px 16px; border-radius: 18px; background: #f0f6fe; border: 1px solid #c9dcf5; }
 .ob .sec { flex: 0 0 60px; max-height: 88px; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 0; background: transparent; font: 600 14.5px var(--ob-sans); color: #33445c; cursor: pointer; }
-.ob .sec:hover { background: #f3f7fb; }
-.ob .sec.on { background: #e8f1fc; color: #0a3f86; font-weight: 800; }
-.ob .sn { width: 26px; height: 26px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; }
+.ob .sec:hover { background: var(--ob-tint); color: var(--ob-cobalt-press); }
+.ob .sec:hover .sn:not(.full) { background: var(--ob-soft); color: var(--ob-cobalt); }
+.ob .sec.on { background: var(--ob-soft); color: var(--ob-cobalt-press); font-weight: 800; }
+.ob .sn { width: 26px; height: 26px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; background: #e1e8f0; color: #33445c; }
+.ob .sec.on .sn:not(.full), .ob .sec.on:hover .sn:not(.full) { background: var(--ob-cobalt); color: #fff; }
+.ob .sn.full { background: #19a463; color: #fff; }
+/* Autosave line beside Back / Continue: an icon and the word, the same width whatever it says. */
+.ob .draft { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; min-width: 104px; font-size: 12.5px; color: #4a5b73; }
+.ob .draft.saved svg { color: #19a463; }
+.ob .draft.error { color: #b42318; }
 .ob .navh { display: block; padding: 8px 12px 2px; font: 500 10.5px/1 var(--ob-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #4f6079; }
 .ob .qrow { flex: 1; display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: center; column-gap: 20px; border-top: 1px solid #eef2f7; }
 .ob .qrow:first-child { border-top: 0; }
@@ -59,13 +117,17 @@
 .ob .qc { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ob .qc .fi { max-width: 420px; }
 .ob .fi.oth { max-width: 320px; height: 40px; }
-.ob .sug { height: 30px; padding: 0 11px; border-radius: 999px; border: 1px dashed #c3d2e3; background: #fff; font: 600 12.5px var(--ob-sans); color: #33445c; cursor: pointer; white-space: nowrap; }
+.ob .sug { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px 0 8px; border-radius: 999px; border: 1px dashed #c3d2e3; background: #fff; font: 600 12.5px var(--ob-sans); color: #33445c; cursor: pointer; white-space: nowrap; }
+.ob .sug svg { color: var(--ob-cobalt); }
+.ob .sug:hover { border-color: var(--ob-cobalt); background: var(--ob-tint); color: var(--ob-cobalt-press); }
+.ob .sug:active { background: var(--ob-soft); }
 .ob .lgl { display: flex; flex-direction: column; gap: 6px; }
 .ob .lg { display: flex; align-items: center; gap: 10px; }
 .ob .lgn { width: 92px; font-size: 14px; font-weight: 700; color: #0b1b33; }
 .ob .lgc { display: flex; flex-wrap: wrap; gap: 6px; }
-.ob .lgx { width: 28px; height: 28px; border-radius: 50%; border: 0; background: transparent; color: #4a5b73; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-.ob .lgx:hover { background: #eef2f7; }
+.ob .lgx { width: 32px; height: 32px; border-radius: 50%; border: 0; background: transparent; color: #4a5b73; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+/* Remove (a language, a file, the photo): the only red hover, because it takes something away. */
+.ob .lgx:hover { background: #fdedec; color: #b42318; }
 .ob .pick { max-width: 520px; }
 .ob .pick.lgi { max-width: 300px; }
 .ob .pick.oth { min-width: 260px; max-width: 420px; }
@@ -126,6 +188,12 @@
 .ob .fx > .fxu { position: absolute; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #4a5b73; pointer-events: none; }
 .ob .fx > .fxu.pre { left: 14px; }
 .ob .fx > .fxu.suf { right: 14px; }
+/* A leading icon inside the box: a link for web addresses, a pin for the street address. */
+.ob .fx > .fxi { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); display: inline-flex; color: #4a5b73; pointer-events: none; transition: color var(--ob-ease); }
+.ob .fx.has-ico > .fi { padding-left: 40px; }
+.ob .fx:focus-within > .fxi { color: var(--ob-cobalt); }
+.ob .fx:has(.fi[aria-invalid="true"]) > .fxi { color: #b42318; }
+.ob .fit-line { width: 100%; max-width: 420px; }
 .ob .fx.has-pre > .fi { padding-left: 54px; }
 .ob .fx.has-suf > .fi { padding-right: 62px; }
 .ob .fx:has(.fi:disabled) > .fxu { opacity: 0.6; }
@@ -150,20 +218,23 @@
    is the button or drop zone people see, with the cobalt ring when the input has keyboard focus. */
 .ob .fin { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; opacity: 0; }
 .ob .fin + label { cursor: pointer; user-select: none; }
-.ob .fin:focus-visible + label { outline: 2px solid #0a57b8; outline-offset: 2px; }
 .ob .fin:disabled + label { opacity: 0.6; cursor: default; pointer-events: none; }
-.ob .drop { transition: border-color 0.15s, background-color 0.15s; }
-.ob .drop:hover, .ob .drop.over { border-color: #0a57b8 !important; background: #f0f6fe !important; }
+/* The CV drop zone: dashed cobalt line; hover, a file dragged over it, or keyboard focus turn it tinted. */
+.ob .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 150px; padding: 24px; border: 2px dashed var(--ob-line-brand); border-radius: 20px; background: #fff; color: #0b1b33; text-align: center; font: inherit; }
+.ob .drop-i { width: 56px; height: 56px; border-radius: 16px; background: var(--ob-soft); color: var(--ob-cobalt); display: inline-flex; align-items: center; justify-content: center; }
+.ob .drop-link { color: var(--ob-cobalt); text-underline-offset: 3px; }
+.ob .drop:hover, .ob .drop.over, .ob .fin:focus-visible + .drop { border-color: var(--ob-cobalt); background: var(--ob-tint); }
+.ob .drop:hover .drop-i, .ob .drop.over .drop-i { background: var(--ob-cobalt); color: #fff; }
+.ob .drop:hover .drop-link { text-decoration: underline; }
+.ob .drop:active { background: var(--ob-soft); }
 .ob .fmeta { display: flex; gap: 4px; font-size: 13px; color: #4a5b73; white-space: nowrap; min-width: 0; }
 .ob .fmeta > span { flex: none; }
 .ob .fmeta > .fname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ob .add.rm { color: #33445c; width: 36px; padding: 0; justify-content: center; }
-.ob .add.rm:hover { background: #fdedec; border-color: #b42318; color: #b42318; }
-/* Buttons and chips: the same cobalt ring for keyboard users. */
-.ob .btn:focus-visible, .ob .add:focus-visible, .ob .ch:focus-visible, .ob .sug:focus-visible, .ob .lgx:focus-visible, .ob .sec:focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
+.ob .add.rm:hover, .ob .add.rm:active { background: #fdedec; border-color: #b42318; color: #b42318; }
 
 /* 1c · Connect Plato Apply */
-.ob .num { width: 32px; height: 32px; flex: none; border-radius: 50%; background: #e8f1fc; color: #0a57b8; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; }
+.ob .num { width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--ob-soft); color: var(--ob-cobalt); display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; }
 
 /* Narrow screens: the boards are 1440 wide; below that the columns stack and the page scrolls. */
 @media (max-width: 1023px) {
@@ -176,6 +247,16 @@
   .ob .fis .fit-num, .ob .fis .fit-per { flex: 1 1 8rem; }
   .ob .ob-docs { grid-template-columns: minmax(0, 1fr) !important; }
   .ob .ob-pad { padding-left: 16px !important; padding-right: 16px !important; }
+  /* Profile on a phone: Back and Continue share the width under the title (the saved line above them);
+     the footer tip goes on top and Previous / Next take a row of their own, so nothing runs off screen. */
+  .ob .ob-acts { width: 100%; flex-wrap: wrap; }
+  .ob .ob-acts > .draft { flex-basis: 100%; justify-content: flex-start; min-width: 0; min-height: 16px; }
+  .ob .ob-acts > .btn { flex: 1 1 0; }
+  .ob .ob-foot { flex-wrap: wrap; }
+  .ob .ob-foot > span { order: -1; flex-basis: 100%; }
+  .ob .ob-foot > .btn { flex: 1 1 auto; }
+  /* The CV row is tight on a phone: Replace drops its icon so the file name keeps the room. */
+  .ob svg.wide-only { display: none; }
 }
 /* Phones and tablets: 16px text in every box (iOS zooms into anything smaller), 44px touch targets. */
 @media (max-width: 1023px), (pointer: coarse) {
@@ -187,3 +268,10 @@
 }
 .ob-spin { animation: ob-spin 0.9s linear infinite; }
 @keyframes ob-spin { to { transform: rotate(360deg); } }
+/* Reduced motion: colour changes stay, nothing slides or nudges; spinners turn slowly. */
+@media (prefers-reduced-motion: reduce) {
+  .ob *, .ob *::before, .ob *::after { transition-duration: 0s !important; }
+  .ob :is(.btn, .add, .ch, .sug, .lgx):active:not(:disabled) { transform: none; }
+  .ob .btn:hover svg.go, .ob .btn:hover svg.back { transform: none; }
+  .ob-spin { animation-duration: 2.4s; }
+}

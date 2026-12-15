@@ -1,25 +1,26 @@
 "use client"
 
 import { Suspense, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react"
+import { ArrowRight, Award, BriefcaseBusiness, Car, Check, FilePlus2, FileText, FileUser, FileWarning, IdCard, LoaderCircle, LockKeyhole, Plus, RefreshCw, Stamp, Upload, X, type LucideIcon } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { PlatoMark } from "@/components/plato-orb"
-import { OnboardingHeader, Ico, ICONS, fileSize } from "@/app/onboarding/components/onboarding-header"
+import { OnboardingHeader, fileSize } from "@/app/onboarding/components/onboarding-header"
 import { analyzeProfile, deleteDocument, getDocumentsStatus, getProfile, listDocuments, replaceDocument, uploadDocument } from "@/lib/documents/api"
 import { acceptFor, type DocumentType, type JobSeekerDocument, type JobSeekerProfile } from "@/lib/documents/schema"
 import { getMe, safeNext } from "@/lib/auth/api"
 
 // Step 1 of 3, design board 1a "Your documents": the CV (required) on the left, every other file an
 // application might ask for on the right. Each tile is its own document type.
-type Tile = { id: string; name: string; hint: string; icon: string; type: DocumentType; also?: DocumentType[] }
+type Tile = { id: string; name: string; hint: string; icon: LucideIcon; type: DocumentType; also?: DocumentType[] }
 const TILES: Tile[] = [
-  { id: "cover", name: "Cover letter", hint: "Plato adapts it for each job", icon: ICONS.file, type: "COVER_LETTER" },
-  { id: "portfolio", name: "Portfolio", hint: "A file or a link", icon: "M3 7h18v13H3zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", type: "PORTFOLIO" },
-  { id: "certs", name: "Certificates", hint: "Degrees, courses, licenses", icon: "M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM8.5 14 7 22l5-3 5 3-1.5-8", type: "CERTIFICATE", also: ["DEGREE"] },
-  { id: "visa", name: "Work visa or permit", hint: "e.g. US visa, residence permit", icon: "M4 4h16v16H4zM8 9h8M8 13h5M8 17h3", type: "WORK_PERMIT" },
-  { id: "license", name: "Driver's license", hint: "Some jobs ask for it", icon: "M3 6h18v12H3zM7 10h4M7 14h6M16 10h2", type: "LICENSE" },
-  { id: "passport", name: "Passport or ID", hint: "Only if a job asks for it", icon: "M6 3h12v18H6zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 17h6", type: "ID_DOCUMENT" },
-  { id: "refs", name: "Reference letters", hint: "From past managers", icon: ICONS.file, type: "REFERENCE_LETTER" },
-  { id: "other", name: "Something else", hint: "Any file a job might need", icon: ICONS.plus, type: "OTHER" },
+  { id: "cover", name: "Cover letter", hint: "Plato adapts it for each job", icon: FileText, type: "COVER_LETTER" },
+  { id: "portfolio", name: "Portfolio", hint: "A file or a link", icon: BriefcaseBusiness, type: "PORTFOLIO" },
+  { id: "certs", name: "Certificates", hint: "Degrees, courses, licenses", icon: Award, type: "CERTIFICATE", also: ["DEGREE"] },
+  { id: "visa", name: "Work visa or permit", hint: "e.g. US visa, residence permit", icon: Stamp, type: "WORK_PERMIT" },
+  { id: "license", name: "Driver's license", hint: "Some jobs ask for it", icon: Car, type: "LICENSE" },
+  { id: "passport", name: "Passport or ID", hint: "Only if a job asks for it", icon: IdCard, type: "ID_DOCUMENT" },
+  { id: "refs", name: "Reference letters", hint: "From past managers", icon: FileUser, type: "REFERENCE_LETTER" },
+  { id: "other", name: "Something else", hint: "Any file a job might need", icon: FilePlus2, type: "OTHER" },
 ]
 // The server's limit (documents.controller.ts MAX_SIZE) and the types each slot takes, checked before uploading.
 const MAX_FILE = 10 * 1024 * 1024
@@ -207,9 +208,7 @@ function DocumentsStep() {
             {cv ? (
               <>
                 <div className={`slot ${cvReady ? "done" : ""}`} style={{ padding: 16 }}>
-                  <span className="si" style={failed ? { background: "#FDEDEC", color: "#B42318" } : undefined}>
-                    {cvReady ? <Ico d={ICONS.check} /> : failed ? <Ico d={ICONS.file} /> : <Ico d={ICONS.spinner} className="ob-spin" />}
-                  </span>
+                  <span className={`si ${failed ? "bad" : ""}`}>{cvReady ? <Check size={20} /> : failed ? <FileWarning size={20} /> : <LoaderCircle size={20} className="ob-spin" />}</span>
                   <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
                     <span style={{ fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={cv.name ?? undefined}>
                       {cv.name ?? "Your CV"}
@@ -225,11 +224,11 @@ function DocumentsStep() {
                   </div>
                   {cvFile}
                   <label htmlFor="cv-file" className="add" style={{ color: "#33445C" }}>
-                    {busy === "cv" && <Ico d={ICONS.spinner} size={14} className="ob-spin" />}
+                    {busy === "cv" ? <LoaderCircle size={15} className="ob-spin" /> : <RefreshCw size={15} className="wide-only" />}
                     Replace
                   </label>
                   <button type="button" className="add rm" onClick={() => void removeCv()} disabled={busy === "cv"} aria-label="Remove your CV" title="Remove">
-                    <Ico d={ICONS.x} size={14} />
+                    <X size={16} />
                   </button>
                 </div>
                 {cvReady && (
@@ -261,15 +260,12 @@ function DocumentsStep() {
                   onDragOver={(e) => (e.preventDefault(), setOver(true))}
                   onDragLeave={() => setOver(false)}
                   onDrop={onDrop}
-                  style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, minHeight: 150, border: "2px dashed #9DBBE3", borderRadius: 20, background: "#fff", color: "#0B1B33", textAlign: "center", padding: 24, font: "inherit" }}
                 >
-                <span style={{ width: 56, height: 56, borderRadius: 16, background: "#E8F1FC", color: "#0A57B8", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-                  {busy === "cv" ? <Ico d={ICONS.spinner} size={26} className="ob-spin" /> : <Ico d={ICONS.upload} size={26} />}
-                </span>
-                <span style={{ fontWeight: 700, fontSize: 17 }}>
-                  Drop your CV here or <span style={{ color: "#0A57B8" }}>choose a file</span>
-                </span>
-                <span style={{ fontSize: 14, color: "#4A5B73" }}>PDF or Word, up to 10 MB. Plato reads it in about 20 seconds.</span>
+                  <span className="drop-i">{busy === "cv" ? <LoaderCircle size={24} className="ob-spin" /> : <Upload size={24} />}</span>
+                  <span style={{ fontWeight: 700, fontSize: 17 }}>
+                    Drop your CV here or <span className="drop-link">choose a file</span>
+                  </span>
+                  <span style={{ fontSize: 14, color: "#4A5B73" }}>PDF or Word, up to 10 MB. Plato reads it in about 20 seconds.</span>
                 </label>
               </>
             )}
@@ -281,9 +277,9 @@ function DocumentsStep() {
           </section>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
             <button type="button" className="btn btn-p" onClick={() => void next()} disabled={!cvReady || reading} style={{ height: 50, padding: "0 28px", fontSize: 16 }}>
-              {reading && cvReady && <Ico d={ICONS.spinner} size={18} className="ob-spin" />}
+              {reading && cvReady && <LoaderCircle size={18} className="ob-spin" />}
               Continue to your profile
-              <Ico d={ICONS.arrow} />
+              <ArrowRight size={18} className="go" />
             </button>
             <span style={{ fontSize: 14, color: "#4A5B73" }}>Only the CV is needed to continue.</span>
           </div>
@@ -304,9 +300,7 @@ function DocumentsStep() {
                 const size = files.length === 1 ? sizes[files[0].id] : undefined
                 return (
                   <div key={t.id} className={`slot ${on ? "done" : ""}`}>
-                    <span className="si">
-                      <Ico d={on ? ICONS.check : t.icon} />
-                    </span>
+                    <span className="si">{on ? <Check size={20} /> : <t.icon size={20} />}</span>
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                       <span style={{ fontSize: 15, fontWeight: 700 }}>{t.name}</span>
                       {on ? (
@@ -321,13 +315,14 @@ function DocumentsStep() {
                     </div>
                     {on ? (
                       <button type="button" className="add rm" disabled={busy === t.id} aria-label={`Remove ${t.name}`} title="Remove" onClick={() => void removeTile(t)}>
-                        {busy === t.id ? <Ico d={ICONS.spinner} size={14} className="ob-spin" /> : <Ico d={ICONS.x} size={14} />}
+                        {busy === t.id ? <LoaderCircle size={16} className="ob-spin" /> : <X size={16} />}
                       </button>
                     ) : (
                       <>
                         <input id={`doc-${t.id}`} className="fin" type="file" accept={acceptFor(t.type)} disabled={busy === t.id || docs === null} aria-label={`Add ${t.name}`} onChange={(e) => picked(e, (f) => void uploadTile(t, f))} />
                         <label htmlFor={`doc-${t.id}`} className="add">
-                          {busy === t.id ? <Ico d={ICONS.spinner} size={14} className="ob-spin" /> : "+ Add"}
+                          {busy === t.id ? <LoaderCircle size={15} className="ob-spin" /> : <Plus size={15} />}
+                          Add
                         </label>
                       </>
                     )}
@@ -337,10 +332,7 @@ function DocumentsStep() {
             </div>
           </section>
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 14, background: "#fff", border: "1px solid #E1E8F0" }}>
-            <svg className="ico" style={{ color: "#0A57B8" }} aria-hidden="true" viewBox="0 0 24 24">
-              <rect x="4" y="10" width="16" height="11" rx="2" />
-              <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-            </svg>
+            <LockKeyhole size={20} style={{ flex: "none", color: "#0A57B8" }} />
             <span style={{ fontSize: 13.5, lineHeight: 1.5, color: "#33445C" }}>Your documents are encrypted and private. Plato only attaches one when an application asks for it, and you can delete any of them from your profile.</span>
           </div>
         </div>

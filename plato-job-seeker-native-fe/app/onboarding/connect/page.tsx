@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { OnboardingHeader, Ico, ICONS } from "@/app/onboarding/components/onboarding-header"
+import { ArrowLeft, ArrowRight, Check, Clock, Copy, KeyRound, LoaderCircle, Puzzle, RefreshCw } from "lucide-react"
+import { OnboardingHeader } from "@/app/onboarding/components/onboarding-header"
 import { ExtensionAutoLink } from "@/components/extension-auto-link"
 import { startPairing, type PairingCode } from "@/lib/extension/api"
 
@@ -68,12 +69,12 @@ export default function ConnectPage() {
             </div>
             {STORE_URL ? (
               <a className="btn btn-s" href={STORE_URL} target="_blank" rel="noreferrer" style={{ height: 42, fontSize: 14 }}>
-                <Ico d={ICONS.plus} size={16} />
+                <Puzzle size={16} />
                 Add to Chrome
               </a>
             ) : (
               <Link className="btn btn-s" href="/extension" style={{ height: 42, fontSize: 14 }}>
-                <Ico d={ICONS.plus} size={16} />
+                <Puzzle size={16} />
                 Add to Chrome
               </Link>
             )}
@@ -87,21 +88,26 @@ export default function ConnectPage() {
               </div>
               {!pairing ? (
                 <button type="button" className="btn btn-p" onClick={() => void getCode()} disabled={busy} style={{ alignSelf: "flex-start" }}>
-                  {busy && <Ico d={ICONS.spinner} size={18} className="ob-spin" />}
+                  {busy ? <LoaderCircle size={18} className="ob-spin" /> : <KeyRound size={18} />}
                   Get my code
                 </button>
               ) : (
                 <>
                   <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: "16px 18px", borderRadius: 14, background: "#F7FAFD", border: "1px solid #E1E8F0" }}>
                     <span style={{ font: "700 32px/1 var(--ob-mono)", letterSpacing: ".14em", userSelect: "all" }}>{pairing.code}</span>
-                    <button type="button" className="btn btn-p" onClick={() => void copy()} style={{ height: 42 }}>
+                    <button type="button" className="btn btn-p" onClick={() => void copy()} style={{ height: 42, minWidth: 136 }}>
+                      {copied ? <Check size={16} /> : <Copy size={16} />}
                       {copied ? "Copied" : "Copy code"}
                     </button>
-                    <button type="button" onClick={() => void getCode()} disabled={busy} style={{ border: 0, background: "none", padding: 0, font: "700 13.5px var(--ob-sans)", color: "#0A57B8", cursor: "pointer", marginLeft: "auto" }}>
+                    <button type="button" className="lnk" onClick={() => void getCode()} disabled={busy} style={{ marginLeft: "auto" }}>
+                      {busy ? <LoaderCircle size={15} className="ob-spin" /> : <RefreshCw size={15} />}
                       New code
                     </button>
                   </div>
-                  <span style={{ fontSize: 13.5, color: "#4A5B73" }}>Works once, for 10 minutes.</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, color: "#4A5B73" }}>
+                    <Clock size={14} />
+                    Works once, for 10 minutes.
+                  </span>
                 </>
               )}
               {error && (
@@ -116,11 +122,13 @@ export default function ConnectPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
           <Link className="btn btn-p" href="/" style={{ height: 52, padding: "0 28px", fontSize: 16 }}>
             Continue
+            <ArrowRight size={18} className="go" />
           </Link>
           <Link className="btn btn-s" href="/onboarding/profile" style={{ height: 52 }}>
+            <ArrowLeft size={18} className="back" />
             Back
           </Link>
-          <Link href="/" style={{ fontSize: 15, fontWeight: 700, marginLeft: "auto" }}>
+          <Link className="lnk" href="/" style={{ fontSize: 15, marginLeft: "auto" }}>
             Skip for now
           </Link>
         </div>

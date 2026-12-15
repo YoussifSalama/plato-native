@@ -7,7 +7,7 @@ import { CountryCode } from './countries';
 // ponytail: static FX and bands; move to a maintained dataset if it matters.
 
 // USD per 1 unit of currency.
-const USD_PER: Record<string, number> = {
+export const USD_PER: Record<string, number> = {
   USD: 1,
   EUR: 1.08,
   GBP: 1.27,

@@ -3,6 +3,7 @@ import {
   allSourcesFailed,
   applyAtsResult,
   applyFeedsResult,
+  fitPercent,
   initialProgress,
   matchLabel,
   toMatchPercent,
@@ -150,5 +151,20 @@ describe('index-only search (outside sources off)', () => {
         sources: { ...p.sources, index: { status: 'FAILED', fetched: 0 } },
       }),
     ).toBe(true);
+  });
+});
+
+describe('fitPercent / fit labels', () => {
+  it('shows the absolute fit; the old relative % only for rows without one', () => {
+    expect(fitPercent({ fit_score: 64, match_score: 9.5 }, 10)).toBe(64);
+    expect(fitPercent({ fit_score: 0, match_score: 9.5 }, 10)).toBe(0);
+    expect(fitPercent({ fit_score: null, match_score: 9.5 }, 10)).toBe(95);
+    expect(fitPercent(undefined, 10)).toBe(0);
+  });
+  it('85 and up excellent, 70 and up strong', () => {
+    expect(matchLabel(85)).toBe('Excellent match');
+    expect(matchLabel(84)).toBe('Strong match');
+    expect(matchLabel(70)).toBe('Strong match');
+    expect(matchLabel(69)).toBe('Match');
   });
 });

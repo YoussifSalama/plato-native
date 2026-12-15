@@ -2,7 +2,9 @@ import { Module } from '@nestjs/common';
 import { UserModule } from '../user/user.module';
 import { AuthModule } from '../auth/auth.module';
 import { ApplyModule } from '../apply/apply.module';
+import { AdminModule } from '../admin/admin.module';
 import { DiscoveryController } from './discovery.controller';
+import { MatchingAdminController } from './matching-admin.controller';
 import { DiscoveryService } from './discovery.service';
 import { OpenFeedsAdapter } from './adapters/open-feeds.adapter';
 import { JobFreshnessService } from './job-freshness.service';
@@ -23,8 +25,9 @@ import { SearchCvService } from './search-cv.service';
     CreditsModule,
     DocumentsModule,
     ProfileExtractionModule,
+    AdminModule,
   ],
-  controllers: [DiscoveryController],
+  controllers: [DiscoveryController, MatchingAdminController],
   providers: [
     DiscoveryService,
     OpenFeedsAdapter,

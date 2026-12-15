@@ -1,0 +1,961 @@
+import { countryName } from './countries';
+import { USD_PER } from './salary-sanity';
+
+// The match %: an absolute 0-100 fit of one job to one seeker, from facts both sides already have.
+// No AI, no relative scaling: 80 means the same for every seeker and every search.
+//
+// Parts (weights, out of 100): skills 35, role 25, experience 15, place & work rights 10,
+// salary 5, education & language 5, meaning 5 (only when the vector store gave a similarity).
+// A part with no data on either side is dropped and the rest share its weight: missing data never
+// costs points. Relevance gate: skills, role and meaning say whether this is the seeker's kind of job;
+// the context parts (level, place, pay, education) only count in full when that relevance is at
+// least RELEVANT (0.75), so a wrong job in the right city stays low. Fewer than 2 parts with data: low confidence,
+// capped at LOW_CONFIDENCE_CAP.
+
+export type FitPartKey =
+  | 'skills'
+  | 'title'
+  | 'experience'
+  | 'place'
+  | 'salary'
+  | 'education'
+  | 'meaning';
+
+export const FIT_WEIGHTS: Record<FitPartKey, number> = {
+  skills: 35,
+  title: 25,
+  experience: 15,
+  place: 10,
+  salary: 5,
+  education: 5,
+  meaning: 5,
+};
+const CORE: FitPartKey[] = ['skills', 'title', 'meaning'];
+export const LOW_CONFIDENCE_CAP = 60;
+// Bump on any change to the parts or weights: stored rows below it are re-scored on boot.
+export const FIT_VERSION = 3;
+// Relevance (skills, role, meaning) at which the context parts count in full; below it they count less.
+const RELEVANT = 0.75;
+
+export interface SeekerFacts {
+  // CV skills and the technologies of each job held.
+  skills: string[];
+  // Titles held (work history) and titles searched for (preferences + this search).
+  pastRoles: string[];
+  searchedTitles: string[];
+  // Years of experience (a point estimate) and how to say it ("3-5").
+  years: number | null;
+  yearsLabel?: string | null;
+  // ISO-2: where they live, and every country they may work in (residence included).
+  residence: string | null;
+  workCountries: string[];
+  needsVisa: boolean;
+  willingToRelocate: boolean;
+  // Expected pay.
+  salary: {
+    amount: number;
+    currency: string;
+    period: 'MONTHLY' | 'YEARLY';
+  } | null;
+  // Highest degree as a rank (degreeRank), and languages they speak (any case).
+  degree: number | null;
+  languages: string[];
+}
+
+export interface JobFacts {
+  title: string;
+  keySkills: string[];
+  // Fantastic: 0-2 | 2-5 | 5-10 | 10+
+  experienceLevel: string | null;
+  // LinkedIn's level text, in the posting's language.
+  seniority: string | null;
+  remoteType: string | null;
+  // ISO-2 of each place the job is in; `location` when there are none.
+  countryCodes: string[];
+  location?: string | null;
+  remoteLocations: string[];
+  visaSponsorship: boolean | null;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  salaryCurrency: string | null;
+  // HOUR | DAY | WEEK | MONTH | YEAR
+  salaryUnit: string | null;
+  education: string[];
+  language: string | null;
+  // jobEligibility's verdict for this seeker (stated regions vs where they may work), when known.
+  eligibility?: 'open' | 'restricted' | 'relocation' | 'unknown' | null;
+}
+
+export interface FitResult {
+  score: number;
+  // Each part with data, 0-100.
+  parts: Partial<Record<FitPartKey, number>>;
+  reasons: string[];
+  lowConfidence: boolean;
+}
+
+type Reason = { text: string; good: boolean; weight: number };
+type Part = { value: number; reasons: Reason[] } | null;
+
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+
+// ---------- skills ----------
+
+// One spelling per word ("NodeJS", "Node.js", "node" → nodejs; "APIs" → api).
+const TOKEN_ALIASES: Record<string, string> = {
+  js: 'javascript',
+  ecmascript: 'javascript',
+  es6: 'javascript',
+  ts: 'typescript',
+  k8s: 'kubernetes',
+  postgres: 'postgresql',
+  psql: 'postgresql',
+  mongo: 'mongodb',
+  golang: 'go',
+  node: 'nodejs',
+  nest: 'nestjs',
+  next: 'nextjs',
+  express: 'expressjs',
+  reactjs: 'react',
+  vuejs: 'vue',
+  angularjs: 'angular',
+  html5: 'html',
+  css3: 'css',
+  tailwindcss: 'tailwind',
+  oauth2: 'oauth',
+  restful: 'rest',
+  springboot: 'spring boot',
+  websockets: 'websocket',
+  apis: 'api',
+  microservices: 'microservice',
+  services: 'service',
+  systems: 'system',
+  databases: 'database',
+  tools: 'tool',
+  frameworks: 'framework',
+  languages: 'language',
+  platforms: 'platform',
+  actions: 'action',
+  tests: 'test',
+  applications: 'application',
+  containers: 'container',
+  pipelines: 'pipeline',
+  llms: 'llm',
+  models: 'model',
+  sockets: 'socket',
+  technologies: 'technology',
+  concepts: 'concept',
+  principles: 'principle',
+  structures: 'structure',
+  algorithms: 'algorithm',
+  skills: 'skill',
+  developers: 'developer',
+  engineers: 'engineer',
+};
+
+// One spelling per skill phrase, after the words are folded.
+const ALIASES: Record<string, string> = {
+  'ms excel': 'excel',
+  'microsoft excel': 'excel',
+  'ms office': 'office',
+  'microsoft office': 'office',
+  'ms word': 'word',
+  'microsoft word': 'word',
+  'amazon web service': 'aws',
+  'google cloud': 'gcp',
+  'google cloud platform': 'gcp',
+  'microsoft azure': 'azure',
+  rest: 'rest api',
+  'rest web service': 'rest api',
+  'restful web service': 'rest api',
+  'web api': 'rest api',
+  'ci cd': 'cicd',
+  'ci cd pipeline': 'cicd',
+  'continuous integration': 'cicd',
+  'spring framework': 'spring',
+  'tailwind css': 'tailwind',
+  'machine learning': 'ml',
+  'artificial intelligence': 'ai',
+  'large language model': 'llm',
+  'openai api': 'openai',
+  'oauth 2 0': 'oauth',
+  'oauth 2': 'oauth',
+  'socket io': 'websocket',
+  'web socket': 'websocket',
+  'agile scrum': 'agile',
+  'agile methodology': 'agile',
+  'scrum methodology': 'scrum',
+  'micro service': 'microservice',
+  'aws s3': 's3',
+  'amazon s3': 's3',
+  'version control': 'git',
+};
+
+// A skill on the CV that shows another (NestJS means Node and TypeScript).
+const IMPLIES: Record<string, string[]> = {
+  typescript: ['javascript'],
+  nestjs: ['nodejs', 'typescript', 'javascript', 'backend'],
+  expressjs: ['nodejs', 'javascript', 'backend'],
+  nodejs: ['javascript', 'backend'],
+  nextjs: ['react', 'javascript', 'frontend'],
+  react: ['javascript', 'html', 'css', 'frontend'],
+  vue: ['javascript', 'html', 'css', 'frontend'],
+  angular: ['typescript', 'javascript', 'html', 'css', 'frontend'],
+  tailwind: ['css', 'html'],
+  postgresql: ['sql', 'database'],
+  mysql: ['sql', 'database'],
+  'sql server': ['sql', 'database'],
+  oracle: ['sql', 'database'],
+  sql: ['database'],
+  mongodb: ['nosql', 'database'],
+  redis: ['nosql', 'caching'],
+  dynamodb: ['nosql', 'database'],
+  'github action': ['cicd', 'git'],
+  'gitlab ci': ['cicd', 'git'],
+  jenkins: ['cicd'],
+  github: ['git'],
+  gitlab: ['git'],
+  docker: ['container'],
+  kubernetes: ['container'],
+  aws: ['cloud'],
+  gcp: ['cloud'],
+  azure: ['cloud'],
+  s3: ['aws', 'cloud'],
+  graphql: ['api'],
+  'rest api': ['api'],
+  websocket: ['api'],
+  openai: ['llm', 'ai'],
+  llm: ['ai'],
+  ml: ['ai'],
+  scrum: ['agile'],
+  agile: ['scrum'],
+  prisma: ['orm'],
+  jwt: ['authentication'],
+  oauth: ['authentication'],
+};
+
+// Skills almost every posting in a field lists: count half, so they cannot carry a job on their own.
+const COMMODITY = new Set([
+  'git',
+  'sql',
+  'html',
+  'css',
+  'rest api',
+  'api',
+  'agile',
+  'scrum',
+  'jira',
+  'cicd',
+  'json',
+  'xml',
+  'linux',
+  'office',
+  'excel',
+  'word',
+  'communication',
+  'teamwork',
+  'problem solving',
+  'unit testing',
+  'testing',
+  'debugging',
+  'database',
+  'cloud',
+  // Generic words a posting lists as skills ("Software Engineering", "Application Development").
+  'software',
+  'software engineer',
+  'application',
+  'web',
+  'coding',
+  'oop',
+  'object oriented',
+  'data structure',
+  'algorithm',
+  'design pattern',
+  'system design',
+  'english',
+  'documentation',
+  'collaboration',
+  'troubleshooting',
+  'performance optimization',
+  'code review',
+]);
+const commodity = (c: string) =>
+  COMMODITY.has(c) || COMMODITY.has(c.replace(SKILL_FILLER, ''));
+
+// Words a skill phrase may end with that add nothing ("Backend Development" is "backend").
+const SKILL_FILLER =
+  /\s+(development|technologies|technology|programming|engineering|skills|frameworks|framework|languages|language|concepts|principles|tools|platforms|platform|services|service|systems|system)$/;
+
+// Work fields a role title shows ("Full Stack Developer" knows full-stack work).
+const DISCIPLINES = new Set([
+  'fullstack',
+  'backend',
+  'frontend',
+  'devops',
+  'mobile',
+  'android',
+  'ios',
+  'qa',
+  'data',
+  'cloud',
+  'security',
+  'ml',
+  'ai',
+  'embedded',
+  'web',
+]);
+
+/** One spelling for a skill or title fragment: case, punctuation, ".js", "Node.js"/"NodeJS", plurals. */
+export function canonSkill(raw: string): string {
+  const s = ` ${raw.toLowerCase().trim()} `
+    .replace(/c\+\+/g, ' cpp ')
+    .replace(/c#/g, ' csharp ')
+    .replace(/f#/g, ' fsharp ')
+    .replace(/\.net\b/g, ' dotnet ')
+    .replace(/full[\s-]?stack/g, 'fullstack')
+    .replace(/front[\s-]?end/g, 'frontend')
+    .replace(/back[\s-]?end/g, 'backend')
+    .replace(/\b(node|react|vue|next|nest|express|angular)\.?js\b/g, '$1')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+    .map((w) => TOKEN_ALIASES[w] ?? w)
+    .join(' ');
+  return ALIASES[s] ?? s;
+}
+
+const words = (s: string) => s.split(' ').filter(Boolean);
+const containsAll = (big: string[], small: string[]) =>
+  small.length > 0 && small.every((w) => big.includes(w));
+
+/** The seeker's skills as canonical names, with what each implies and the fields their roles show. */
+export function seekerSkillSet(skills: string[], roles: string[] = []) {
+  const set = new Set<string>();
+  const add = (s: string) => {
+    if (!s || set.has(s)) return;
+    set.add(s);
+    for (const t of IMPLIES[s] ?? []) add(t);
+  };
+  for (const raw of skills) {
+    const c = canonSkill(raw);
+    add(c);
+    const bare = c.replace(SKILL_FILLER, '');
+    if (bare !== c) add(bare);
+  }
+  for (const r of roles)
+    for (const w of words(canonTitle(r))) if (DISCIPLINES.has(w)) add(w);
+  return set;
+}
+
+/** How much of one job skill the seeker has: 1 the skill, 0.5 a near one ("AWS" for "AWS Lambda"), else 0. */
+function skillCredit(jobSkill: string, have: Set<string>): number {
+  const c = jobSkill;
+  const bare = c.replace(SKILL_FILLER, '');
+  if (have.has(c) || have.has(bare)) return 1;
+  const jw = words(bare);
+  for (const s of have) {
+    const sw = words(s);
+    if (containsAll(jw, sw) || containsAll(sw, jw)) return 0.5;
+  }
+  return 0;
+}
+
+function skillsPart(seeker: SeekerFacts, job: JobFacts): Part {
+  const list = [
+    ...new Map(
+      job.keySkills
+        .map((k) => [canonSkill(k), k.trim()] as const)
+        .filter(([c]) => c),
+    ),
+  ];
+  if (!list.length || !seeker.skills.length) return null;
+  const have = seekerSkillSet(seeker.skills, [
+    ...seeker.pastRoles,
+    ...seeker.searchedTitles,
+  ]);
+  let total = 0;
+  let got = 0;
+  let count = 0;
+  // The posting's main stack: its first three skills that are not commodity ones.
+  let main = 0;
+  const missedMain: string[] = [];
+  list.forEach(([c, label], i) => {
+    // Postings list their main skills first.
+    const w = (1 / (1 + i * 0.15)) * (commodity(c) ? 0.5 : 1);
+    const credit = skillCredit(c, have);
+    total += w;
+    got += w * credit;
+    if (credit > 0) count++;
+    if (!commodity(c) && main < 3) {
+      main++;
+      if (credit === 0) missedMain.push(label);
+    }
+  });
+  const share = got / total;
+  // Missing the main stack (a Java job for a Node developer) weighs more than the shared basics.
+  const stack = [1, 0.85, 0.65, 0.5][missedMain.length];
+  const value = clamp((share / 0.75) * stack);
+  const reasons: Reason[] = [
+    {
+      text: `${count} of ${list.length} skills`,
+      good: value >= 0.6,
+      weight: 0,
+    },
+  ];
+  if (missedMain.length && value < 0.6)
+    reasons.push({
+      text: `Needs ${missedMain.slice(0, 2).join(', ')}`,
+      good: false,
+      weight: 14,
+    });
+  return { value, reasons };
+}
+
+// ---------- title / role ----------
+
+const LEVEL_WORDS = new Set([
+  'senior',
+  'sr',
+  'junior',
+  'jr',
+  'lead',
+  'staff',
+  'principal',
+  'intern',
+  'internship',
+  'trainee',
+  'mid',
+  'level',
+  'intermediate',
+  'entry',
+  'graduate',
+  'associate',
+  'i',
+  'ii',
+  'iii',
+  'iv',
+  'l1',
+  'l2',
+  'l3',
+]);
+const STOP = new Set([
+  'and',
+  'or',
+  'of',
+  'the',
+  'a',
+  'an',
+  'for',
+  'with',
+  'in',
+  'at',
+  'to',
+  'on',
+  'remote',
+  'onsite',
+  'site',
+  'hybrid',
+  'based',
+  'egypt',
+  'cairo',
+  'ksa',
+  'riyadh',
+  'uae',
+  'dubai',
+  'saudi',
+  'arabia',
+  'project',
+  'contract',
+  'full',
+  'time',
+  'part',
+]);
+// Role nouns every title in a field shares: they say little about which job it is.
+const GENERIC: Record<string, number> = {
+  engineer: 0.35,
+  software: 0.35,
+  specialist: 0.35,
+  consultant: 0.35,
+  analyst: 0.5,
+  officer: 0.35,
+  executive: 0.35,
+  technical: 0.35,
+  technology: 0.35,
+};
+const MANAGES = new Set([
+  'manager',
+  'director',
+  'head',
+  'vp',
+  'chief',
+  'supervisor',
+]);
+// Specialties a title can name: a QA or security job is another job for a full-stack developer.
+const SPECIALTIES = new Set([
+  ...DISCIPLINES,
+  'security',
+  'design',
+  'sales',
+  'support',
+  'network',
+  'mechanical',
+  'electrical',
+  'civil',
+  'game',
+  'sap',
+  'salesforce',
+  'marketing',
+  'accounting',
+  'finance',
+  'hr',
+  'mlops',
+  'blockchain',
+]);
+const TITLE_SYNONYMS: Record<string, string> = {
+  developer: 'engineer',
+  dev: 'engineer',
+  programmer: 'engineer',
+  engineering: 'engineer',
+  mern: 'fullstack',
+  mean: 'fullstack',
+  tester: 'qa',
+  quality: 'qa',
+  test: 'qa',
+  testing: 'qa',
+  sre: 'devops',
+  ux: 'design',
+  ui: 'design',
+  designer: 'design',
+};
+
+/** A title's words that say what the job is: no level words, places or filler; developer = engineer. */
+export function titleWords(title: string): string[] {
+  return [
+    ...new Set(
+      words(canonTitle(title))
+        .map((w) => TITLE_SYNONYMS[w] ?? w)
+        .filter(
+          (w) =>
+            w.length > 1 &&
+            !LEVEL_WORDS.has(w) &&
+            !STOP.has(w) &&
+            !/^\d+$/.test(w),
+        ),
+    ),
+  ];
+}
+function canonTitle(title: string) {
+  return canonSkill(title.replace(/\b(sr|jr)\./gi, '$1 '));
+}
+const wordWeight = (w: string) => GENERIC[w] ?? 1;
+const sumW = (ws: string[]) => ws.reduce((n, w) => n + wordWeight(w), 0);
+
+function titlePart(seeker: SeekerFacts, job: JobFacts): Part {
+  const jw = titleWords(job.title);
+  const candidates = [
+    ...seeker.searchedTitles.map((t) => ({ t, searched: true })),
+    ...seeker.pastRoles.map((t) => ({ t, searched: false })),
+  ].filter((c) => titleWords(c.t).length);
+  if (!jw.length || !candidates.length) return null;
+  const have = seekerSkillSet(seeker.skills, [
+    ...seeker.pastRoles,
+    ...seeker.searchedTitles,
+  ]);
+  const skillWords = new Set([...have].flatMap((s) => words(s)));
+  const knows = (w: string) => have.has(w) || skillWords.has(w);
+  // Words of the job's own skills: a title word among them is the job's stack ("Python" in "Python Backend").
+  const jobSkillWords = new Set(
+    job.keySkills.flatMap((k) =>
+      words(canonSkill(k).replace(SKILL_FILLER, '')),
+    ),
+  );
+  let best = 0;
+  let bestSearched = false;
+  for (const { t, searched } of candidates) {
+    const sw = titleWords(t);
+    const shared = sw.filter((w) => jw.includes(w));
+    const seekerCov = sumW(shared) / sumW(sw);
+    // The job's own words the seeker covers, by role or by skill ("Backend Developer - Node.js").
+    const jobCov =
+      sumW(jw.filter((w) => sw.includes(w) || knows(w))) / sumW(jw);
+    let v = 0.75 * seekerCov + 0.25 * jobCov;
+    // A title they searched for, whole, in the job's title.
+    if (searched && seekerCov === 1) v = Math.max(v, 0.9);
+    // The title names a specialty they don't have ("Full-Stack QA Engineer"), or mostly a stack they
+    // don't know ("Backend Developer (Python Django)" for a Node developer).
+    const extra = jw.filter((w) => !sw.includes(w) && !knows(w) && !GENERIC[w]);
+    const tech = jw.filter(
+      (w) => jobSkillWords.has(w) && !GENERIC[w] && !SPECIALTIES.has(w),
+    );
+    const foreign = tech.filter((w) => !sw.includes(w) && !knows(w));
+    if (extra.some((w) => SPECIALTIES.has(w))) v *= 0.6;
+    else if (foreign.length && foreign.length * 2 >= tech.length) v *= 0.75;
+    // Managing people is another job than doing the work.
+    if (jw.some((w) => MANAGES.has(w)) && !sw.some((w) => MANAGES.has(w)))
+      v *= 0.6;
+    if (!searched) v *= 0.95;
+    if (v > best) {
+      best = v;
+      bestSearched = searched;
+    }
+  }
+  const value = clamp(best);
+  const reasons: Reason[] = [];
+  if (value >= 0.85)
+    reasons.push({
+      text: bestSearched ? 'Role you searched for' : "Role you've done",
+      good: true,
+      weight: 8,
+    });
+  else if (value < 0.35)
+    reasons.push({
+      text: 'Different role',
+      good: false,
+      weight: 17,
+    });
+  return { value, reasons };
+}
+
+// ---------- experience ----------
+
+type Band = [number, number];
+const LEVEL_BANDS: Record<string, Band> = {
+  '0-2': [0, 2],
+  '2-5': [2, 5],
+  '5-10': [5, 10],
+  '10+': [10, 40],
+};
+// LinkedIn's level text, in the languages it reaches us in.
+const SENIORITY_BANDS: [RegExp, Band][] = [
+  [/intern|ausbildung|praktikum|stagiair|فترة تدريب|tahap permulaan/i, [0, 1]],
+  [
+    /entry|junior|berufseinstieg|premier emploi|sin experiencia|instapniveau|المبتدئين/i,
+    [0, 2],
+  ],
+  [/^associate$|assistente|^medewerker$|βοηθός|مساعد/i, [1, 3]],
+  [
+    /mid-senior|متوسط الأقدمية|berufserfahren|confirmé|intermedio|medio-alto|senior medewerker|seniornivå|menengah|中高|กึ่งอาวุโส/i,
+    [3, 10],
+  ],
+  [
+    /director|directeur|direktor|مدير إداري|^management$|cadre|kadra/i,
+    [10, 40],
+  ],
+  [
+    /executive|ejecutivo|geschäftsleitung|مدير تنفيذي|高管|algemeen directeur/i,
+    [12, 40],
+  ],
+];
+const TITLE_BANDS: [RegExp, Band][] = [
+  [/\b(intern|internship|trainee)\b/i, [0, 1]],
+  [/\b(junior|jr|entry[\s-]level|graduate)\b/i, [0, 2]],
+  [/\b(principal|director|head of|vp)\b/i, [10, 40]],
+  [/\b(staff|lead)\b/i, [6, 15]],
+  [/\b(senior|sr)\b/i, [5, 10]],
+];
+
+/** The years a job asks for: its experience level, else LinkedIn's level, else its title's level words. */
+export function jobBand(job: JobFacts): Band | null {
+  const lvl = job.experienceLevel?.trim();
+  if (lvl && LEVEL_BANDS[lvl]) return LEVEL_BANDS[lvl];
+  const sen = job.seniority?.trim();
+  if (sen) for (const [rx, b] of SENIORITY_BANDS) if (rx.test(sen)) return b;
+  for (const [rx, b] of TITLE_BANDS) if (rx.test(job.title)) return b;
+  return null;
+}
+
+function experiencePart(seeker: SeekerFacts, job: JobFacts): Part {
+  const band = jobBand(job);
+  const y = seeker.years;
+  if (!band || y === null) return null;
+  const [lo, hi] = band;
+  const have = seeker.yearsLabel ?? String(Math.round(y));
+  if (y >= lo && y <= hi + 0.5)
+    return {
+      value: 1,
+      reasons: [{ text: 'Your level', good: true, weight: 10 }],
+    };
+  if (y < lo) {
+    const short = lo - y;
+    const value =
+      short <= 1 ? 0.7 : short <= 2.5 ? 0.45 : short <= 4 ? 0.25 : 0.1;
+    return {
+      value,
+      reasons: [
+        {
+          text: `Needs ${lo}+ years, you have ${have}`,
+          good: false,
+          weight: value < 0.5 ? 15 : 9,
+        },
+      ],
+    };
+  }
+  const over = y - hi;
+  const value = over <= 3 ? 0.8 : over <= 6 ? 0.55 : 0.35;
+  return {
+    value,
+    reasons:
+      value < 0.6 ? [{ text: 'Below your level', good: false, weight: 5 }] : [],
+  };
+}
+
+// ---------- place & work rights ----------
+
+function placePart(seeker: SeekerFacts, job: JobFacts): Part {
+  const home = seeker.residence;
+  const mine = new Set([...(home ? [home] : []), ...seeker.workCountries]);
+  // `weight`: how much the line is worth showing (remote and work rights say more than "in your country").
+  const say = (
+    text: string,
+    value: number,
+    good: boolean,
+    weight: number,
+  ): Part => ({
+    value,
+    reasons: [{ text, good, weight }],
+  });
+  if (job.eligibility === 'restricted') {
+    const where = job.remoteLocations[0];
+    return say(
+      where ? `Hires only in ${where}` : 'Not open to your country',
+      0.05,
+      false,
+      18,
+    );
+  }
+  if (job.remoteType === 'REMOTE') {
+    if (!mine.size) return null;
+    if (job.eligibility === 'open' || job.remoteLocations.length === 0)
+      return home
+        ? say(
+            `Remote from ${countryName(home)}`,
+            job.eligibility === 'open' ? 1 : 0.85,
+            true,
+            9,
+          )
+        : say('Remote', 0.85, true, 9);
+    return say('Remote', 0.85, true, 9);
+  }
+  const countries = job.countryCodes.filter(Boolean);
+  if (!countries.length || !mine.size) return null;
+  const mode = job.remoteType === 'HYBRID' ? 'Hybrid' : 'On-site';
+  if (home && countries.includes(home))
+    return say(`${mode} in ${countryName(home)}`, 1, true, 7);
+  const ok = countries.find((c) => mine.has(c));
+  if (ok)
+    return say(
+      `You can work in ${countryName(ok)}`,
+      seeker.willingToRelocate ? 0.85 : 0.6,
+      true,
+      9,
+    );
+  const where = countryName(countries[0]);
+  if (!seeker.needsVisa)
+    return say(
+      `Move to ${where}`,
+      seeker.willingToRelocate ? 0.6 : 0.3,
+      false,
+      8,
+    );
+  if (job.visaSponsorship)
+    return say(
+      'Sponsors visas',
+      seeker.willingToRelocate ? 0.6 : 0.35,
+      true,
+      10,
+    );
+  return say(
+    `Needs work rights in ${where}`,
+    seeker.willingToRelocate ? 0.2 : 0.1,
+    false,
+    16,
+  );
+}
+
+// ---------- salary ----------
+
+const PER_MONTH: Record<string, number> = {
+  HOUR: 168,
+  DAY: 21.7,
+  WEEK: 4.33,
+  MONTH: 1,
+  YEAR: 1 / 12,
+};
+
+/** Pay as US dollars a month; null when the currency is not in the table. */
+export function monthlyUsd(
+  amount: number,
+  currency: string,
+  unit: string | null,
+): number | null {
+  const fx = USD_PER[currency.toUpperCase()];
+  if (!fx || !(amount > 0)) return null;
+  const usd = amount * fx;
+  // No unit stated: a big number is a year's pay.
+  const per = unit ? PER_MONTH[unit.toUpperCase()] : usd >= 15000 ? 1 / 12 : 1;
+  return per ? usd * per : null;
+}
+
+function salaryPart(seeker: SeekerFacts, job: JobFacts): Part {
+  const s = seeker.salary;
+  const top = job.salaryMax ?? job.salaryMin;
+  if (!s || !top || !job.salaryCurrency) return null;
+  const ask = monthlyUsd(
+    s.amount,
+    s.currency,
+    s.period === 'YEARLY' ? 'YEAR' : 'MONTH',
+  );
+  const pays = monthlyUsd(top, job.salaryCurrency, job.salaryUnit);
+  if (!ask || !pays) return null;
+  const r = pays / ask;
+  const value =
+    r >= 1 ? 1 : r >= 0.9 ? 0.8 : r >= 0.75 ? 0.5 : r >= 0.6 ? 0.25 : 0.05;
+  const pct = Math.round(Math.abs(r - 1) * 100);
+  const text =
+    r >= 2
+      ? `Pays ${Math.floor(r * 10) / 10}x your ask`
+      : r >= 1.05
+        ? `Pays ${pct}% above your ask`
+        : r >= 0.95
+          ? 'Pays your ask'
+          : `Pays ${pct}% below your ask`;
+  const good = r >= 0.95;
+  return {
+    value,
+    reasons: [{ text, good, weight: good ? 11 : value <= 0.5 ? 12 : 6 }],
+  };
+}
+
+// ---------- education & language ----------
+
+/** Degree text → rank: 1 high school, 2 diploma/associate/certificate, 3 bachelor, 4 master, 5 doctorate. */
+export function degreeRank(text: string | null | undefined): number | null {
+  const t = (text ?? '').toLowerCase();
+  if (!t.trim()) return null;
+  if (/ph\.?\s?d|doctor|doctorate/.test(t)) return 5;
+  if (
+    /master|m\.?\s?sc\b|\bmba\b|m\.?\s?eng|\bm\.?a\.?\b|\bms\b|postgraduate|post-graduate/.test(
+      t,
+    )
+  )
+    return 4;
+  if (
+    /bachelor|b\.?\s?sc\b|\bbs\b|b\.?\s?eng|\bb\.?a\.?\b|\bbe\b|licen[cs]e|undergraduate/.test(
+      t,
+    )
+  )
+    return 3;
+  if (/diploma|associate|certificate|certification/.test(t)) return 2;
+  if (/high school|secondary|ged\b/.test(t)) return 1;
+  return null;
+}
+const DEGREE_NAME: Record<number, string> = {
+  1: 'high school diploma',
+  2: 'diploma',
+  3: "bachelor's degree",
+  4: "master's degree",
+  5: 'doctorate',
+};
+
+function educationPart(seeker: SeekerFacts, job: JobFacts): Part {
+  const subs: number[] = [];
+  const reasons: Reason[] = [];
+  const asked = job.education
+    .map((e) => degreeRank(e))
+    .filter((r): r is number => r !== null);
+  if (asked.length && seeker.degree !== null) {
+    const need = Math.min(...asked);
+    const v =
+      seeker.degree >= need ? 1 : seeker.degree === need - 1 ? 0.5 : 0.2;
+    subs.push(v);
+    if (v < 1)
+      reasons.push({
+        text: `Asks for a ${DEGREE_NAME[need]}`,
+        good: false,
+        weight: 6,
+      });
+  }
+  const lang = job.language?.trim();
+  if (lang && seeker.languages.length) {
+    const speaks = seeker.languages.some((l) =>
+      l.toLowerCase().includes(lang.toLowerCase()),
+    );
+    subs.push(speaks ? 1 : 0.1);
+    if (!speaks)
+      reasons.push({ text: `Needs ${lang}`, good: false, weight: 20 });
+  }
+  if (!subs.length) return null;
+  return { value: subs.reduce((a, b) => a + b, 0) / subs.length, reasons };
+}
+
+// ---------- meaning ----------
+
+/** Cosine similarity → 0..1 (0.15 → 0, 0.60 → 1), the same scale the ranking uses. */
+const meaningPart = (sim: number | null | undefined): Part =>
+  sim === null || sim === undefined
+    ? null
+    : { value: clamp((sim - 0.15) / 0.45), reasons: [] };
+
+// ---------- the score ----------
+
+export function fitScore(
+  seeker: SeekerFacts,
+  job: JobFacts,
+  similarity?: number | null,
+): FitResult {
+  const all: Record<FitPartKey, Part> = {
+    skills: skillsPart(seeker, job),
+    title: titlePart(seeker, job),
+    experience: experiencePart(seeker, job),
+    place: placePart(seeker, job),
+    salary: salaryPart(seeker, job),
+    education: educationPart(seeker, job),
+    meaning: meaningPart(similarity),
+  };
+  const keys = (Object.keys(all) as FitPartKey[]).filter((k) => all[k]);
+  const parts: Partial<Record<FitPartKey, number>> = {};
+  for (const k of keys) parts[k] = Math.round(all[k]!.value * 100);
+
+  const avg = (ks: FitPartKey[]) => {
+    const w = ks.reduce((n, k) => n + FIT_WEIGHTS[k], 0);
+    return {
+      w,
+      v: w ? ks.reduce((n, k) => n + FIT_WEIGHTS[k] * all[k]!.value, 0) / w : 0,
+    };
+  };
+  const lowConfidence = keys.length < 2;
+  let score: number;
+  if (!keys.length) score = 0;
+  else {
+    const core = avg(keys.filter((k) => CORE.includes(k)));
+    const context = avg(keys.filter((k) => !CORE.includes(k)));
+    const gate = core.w ? Math.min(1, core.v / RELEVANT) : 1;
+    score =
+      (core.w * core.v + context.w * context.v * gate) / (core.w + context.w);
+    score = Math.round(score * 100);
+    if (lowConfidence) score = Math.min(score, LOW_CONFIDENCE_CAP);
+  }
+
+  return { score, parts, reasons: pickReasons(all), lowConfidence };
+}
+
+// 1-3 reasons: the skills count first, then the biggest problem, then the strongest pluses.
+function pickReasons(all: Record<FitPartKey, Part>): string[] {
+  const list = Object.values(all).flatMap((p) => p?.reasons ?? []);
+  const out: string[] = [];
+  const skills = all.skills?.reasons[0];
+  if (skills) out.push(skills.text);
+  const bad = list
+    .filter((r) => !r.good && r !== skills)
+    .sort((a, b) => b.weight - a.weight);
+  const good = list
+    .filter((r) => r.good && r !== skills)
+    .sort((a, b) => b.weight - a.weight);
+  if (bad[0]) out.push(bad[0].text);
+  for (const r of [...good, ...bad.slice(1)]) {
+    if (out.length >= 3) break;
+    if (!out.includes(r.text)) out.push(r.text);
+  }
+  return out.slice(0, 3);
+}

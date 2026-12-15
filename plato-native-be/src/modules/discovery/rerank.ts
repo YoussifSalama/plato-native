@@ -58,7 +58,7 @@ export async function rerankRun(
         shortlisted: true,
         hidden: false,
       },
-      orderBy: { match_score: 'desc' },
+      orderBy: [{ fit_score: 'desc' }, { match_score: 'desc' }],
       take: TOP,
       select: {
         id: true,

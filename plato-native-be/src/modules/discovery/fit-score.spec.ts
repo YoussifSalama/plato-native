@@ -1,0 +1,438 @@
+import {
+  canonSkill,
+  degreeRank,
+  fitScore,
+  jobBand,
+  monthlyUsd,
+  seekerSkillSet,
+  titleWords,
+  type JobFacts,
+  type SeekerFacts,
+} from './fit-score';
+import { yearsFromHistory } from './fit-facts';
+
+const seeker = (o: Partial<SeekerFacts> = {}): SeekerFacts => ({
+  skills: [
+    'TypeScript',
+    'Node.js',
+    'NestJS',
+    'React.js',
+    'Next.js',
+    'PostgreSQL',
+    'MongoDB',
+    'Redis',
+    'Docker',
+    'AWS',
+    'GraphQL',
+    'REST APIs',
+    'GitHub Actions',
+  ],
+  pastRoles: ['Full Stack Developer', 'Backend Developer Intern'],
+  searchedTitles: ['Full Stack Developer', 'Backend Developer'],
+  years: 4,
+  yearsLabel: '3-5',
+  residence: 'EG',
+  workCountries: ['EG', 'SA', 'AE'],
+  needsVisa: true,
+  willingToRelocate: true,
+  salary: { amount: 45000, currency: 'EGP', period: 'MONTHLY' },
+  degree: 3,
+  languages: ['Arabic', 'English'],
+  ...o,
+});
+
+const job = (o: Partial<JobFacts> = {}): JobFacts => ({
+  title: 'Full Stack Developer',
+  keySkills: [
+    'Node.js',
+    'React',
+    'TypeScript',
+    'PostgreSQL',
+    'Docker',
+    'AWS',
+    'Git',
+    'REST APIs',
+  ],
+  experienceLevel: '2-5',
+  seniority: null,
+  remoteType: 'ONSITE',
+  countryCodes: ['EG'],
+  remoteLocations: [],
+  visaSponsorship: null,
+  salaryMin: null,
+  salaryMax: null,
+  salaryCurrency: null,
+  salaryUnit: null,
+  education: ['bachelor degree'],
+  language: 'English',
+  ...o,
+});
+
+describe('canonSkill: one spelling per skill', () => {
+  it.each([
+    ['Node.js', 'nodejs'],
+    ['NodeJS', 'nodejs'],
+    ['node', 'nodejs'],
+    ['JS', 'javascript'],
+    ['k8s', 'kubernetes'],
+    ['MS Excel', 'excel'],
+    ['React.js', 'react'],
+    ['ReactJS', 'react'],
+    ['REST APIs', 'rest api'],
+    ['RESTful API', 'rest api'],
+    ['CI/CD', 'cicd'],
+    ['.NET', 'dotnet'],
+    ['C#', 'csharp'],
+    ['C++', 'cpp'],
+    ['Postgres', 'postgresql'],
+    ['Full-Stack', 'fullstack'],
+    ['Agile/Scrum', 'agile'],
+    ['  Tailwind CSS ', 'tailwind'],
+  ])('%s → %s', (raw, out) => expect(canonSkill(raw)).toBe(out));
+
+  it('a CV skill brings what it implies', () => {
+    const s = seekerSkillSet(['NestJS', 'GitHub Actions', 'MongoDB']);
+    for (const k of [
+      'nodejs',
+      'typescript',
+      'javascript',
+      'cicd',
+      'git',
+      'nosql',
+    ])
+      expect(s.has(k)).toBe(true);
+  });
+  it('a role title brings its field', () => {
+    expect(seekerSkillSet([], ['Full Stack Developer']).has('fullstack')).toBe(
+      true,
+    );
+  });
+});
+
+describe('titleWords', () => {
+  it('drops level words, places and filler; developer = engineer', () => {
+    expect(titleWords('Senior Full-Stack Developer, Cairo')).toEqual([
+      'fullstack',
+      'engineer',
+    ]);
+    expect(titleWords('Sr. Backend Engineer II')).toEqual([
+      'backend',
+      'engineer',
+    ]);
+  });
+});
+
+describe('fitScore', () => {
+  it('a job that fits on every count scores high, with specific reasons', () => {
+    const r = fitScore(seeker(), job());
+    expect(r.score).toBeGreaterThanOrEqual(85);
+    expect(r.lowConfidence).toBe(false);
+    expect(r.reasons[0]).toMatch(/^\d+ of 8 skills$/);
+    expect(r.reasons).toContain('Your level');
+    expect(r.reasons.length).toBeLessThanOrEqual(3);
+  });
+
+  it('another profession scores low, however well place and level fit', () => {
+    const r = fitScore(
+      seeker(),
+      job({
+        title: 'Territory Manager',
+        keySkills: [
+          'Sales',
+          'Account Management',
+          'Negotiation',
+          'CRM',
+          'Excel',
+        ],
+      }),
+    );
+    expect(r.score).toBeLessThan(20);
+    expect(r.reasons).toContain('Different role');
+  });
+
+  it('the right title on another stack is a plain match, not a strong one', () => {
+    const r = fitScore(
+      seeker(),
+      job({
+        title: 'Senior Backend Developer (Python Django)',
+        keySkills: [
+          'Python',
+          'Django',
+          'PostgreSQL',
+          'Celery',
+          'REST APIs',
+          'Docker',
+          'Git',
+        ],
+      }),
+    );
+    expect(r.score).toBeLessThan(70);
+    expect(r.score).toBeGreaterThan(30);
+    expect(r.reasons).toContain('Needs Python, Django');
+  });
+
+  it('a specialty in the title (QA) is another role', () => {
+    const r = fitScore(
+      seeker(),
+      job({ title: 'Senior Full-Stack QA Engineer' }),
+    );
+    expect(r.parts.title).toBeLessThan(60);
+  });
+
+  it('managing people is another job than doing the work', () => {
+    const plain = fitScore(seeker(), job({ title: 'Full Stack Developer' }));
+    const manager = fitScore(
+      seeker(),
+      job({ title: 'Full Stack Development Manager' }),
+    );
+    expect(manager.parts.title!).toBeLessThan(plain.parts.title!);
+  });
+
+  describe('experience', () => {
+    it('exact band = full, one band off = partial, far = low', () => {
+      const s = seeker();
+      expect(
+        fitScore(s, job({ experienceLevel: '2-5' })).parts.experience,
+      ).toBe(100);
+      expect(
+        fitScore(s, job({ experienceLevel: '5-10' })).parts.experience,
+      ).toBe(70);
+      expect(
+        fitScore(
+          seeker({ years: 1, yearsLabel: '0-2' }),
+          job({ experienceLevel: '10+' }),
+        ).parts.experience,
+      ).toBeLessThanOrEqual(10);
+    });
+    it('says how far off', () => {
+      const r = fitScore(
+        seeker({ years: 1, yearsLabel: '0-2' }),
+        job({ experienceLevel: '5-10' }),
+      );
+      expect(r.reasons).toContain('Needs 5+ years, you have 0-2');
+    });
+    it('reads LinkedIn level text in other languages, then title words', () => {
+      expect(
+        jobBand(job({ experienceLevel: null, seniority: 'مستوى المبتدئين' })),
+      ).toEqual([0, 2]);
+      expect(
+        jobBand(job({ experienceLevel: null, seniority: 'Mid-Senior level' })),
+      ).toEqual([3, 10]);
+      expect(
+        jobBand(
+          job({
+            experienceLevel: null,
+            seniority: null,
+            title: 'Senior Engineer',
+          }),
+        ),
+      ).toEqual([5, 10]);
+      expect(
+        jobBand(
+          job({
+            experienceLevel: null,
+            seniority: 'Not Applicable',
+            title: 'Engineer',
+          }),
+        ),
+      ).toBeNull();
+    });
+  });
+
+  describe('place and work rights', () => {
+    it('remote open to where they live', () => {
+      const r = fitScore(
+        seeker(),
+        job({
+          remoteType: 'REMOTE',
+          countryCodes: [],
+          eligibility: 'open',
+          remoteLocations: ['Egypt'],
+        }),
+      );
+      expect(r.parts.place).toBe(100);
+      expect(r.reasons).toContain('Remote from Egypt');
+    });
+    it('remote only elsewhere is close to zero', () => {
+      const r = fitScore(
+        seeker(),
+        job({
+          remoteType: 'REMOTE',
+          countryCodes: [],
+          eligibility: 'restricted',
+          remoteLocations: ['United States'],
+        }),
+      );
+      expect(r.parts.place).toBe(5);
+      expect(r.reasons).toContain('Hires only in United States');
+    });
+    it('on-site in a country they may work in', () => {
+      expect(
+        fitScore(seeker(), job({ countryCodes: ['AE'] })).parts.place,
+      ).toBe(85);
+    });
+    it('on-site abroad without rights or sponsorship', () => {
+      const r = fitScore(
+        seeker(),
+        job({ countryCodes: ['DE'], visaSponsorship: false }),
+      );
+      expect(r.parts.place).toBe(20);
+      expect(r.reasons).toContain('Needs work rights in Germany');
+    });
+    it('a sponsor makes it possible', () => {
+      expect(
+        fitScore(seeker(), job({ countryCodes: ['DE'], visaSponsorship: true }))
+          .parts.place,
+      ).toBe(60);
+    });
+  });
+
+  describe('salary', () => {
+    it('compares after currency and period', () => {
+      // 45,000 EGP a month ≈ $900; $14,400 a year = $1,200 a month.
+      const r = fitScore(
+        seeker(),
+        job({ salaryMax: 14400, salaryCurrency: 'USD', salaryUnit: 'YEAR' }),
+      );
+      expect(r.parts.salary).toBe(100);
+      expect(r.reasons.join(' ')).toMatch(/Pays 33% above your ask/);
+    });
+    it('below the ask', () => {
+      const r = fitScore(
+        seeker(),
+        job({ salaryMax: 30000, salaryCurrency: 'EGP', salaryUnit: 'MONTH' }),
+      );
+      expect(r.parts.salary).toBe(25);
+      expect(r.reasons).toContain('Pays 33% below your ask');
+    });
+    it('an unknown currency drops the part', () => {
+      expect(
+        fitScore(
+          seeker(),
+          job({ salaryMax: 100, salaryCurrency: 'XYZ', salaryUnit: 'MONTH' }),
+        ).parts.salary,
+      ).toBeUndefined();
+    });
+    it('monthlyUsd', () => {
+      expect(monthlyUsd(120000, 'USD', 'YEAR')).toBe(10000);
+      expect(monthlyUsd(50, 'USD', 'HOUR')).toBe(8400);
+      expect(monthlyUsd(5000, 'USD', null)).toBe(5000);
+      expect(monthlyUsd(90000, 'USD', null)).toBe(7500);
+    });
+  });
+
+  describe('education and language', () => {
+    it('a language they do not speak', () => {
+      const r = fitScore(seeker(), job({ language: 'German' }));
+      expect(r.reasons).toContain('Needs German');
+    });
+    it('degree ranks', () => {
+      expect(degreeRank('B.Sc. in Computer Science')).toBe(3);
+      expect(degreeRank("Master's")).toBe(4);
+      expect(degreeRank('PhD')).toBe(5);
+      expect(degreeRank('Backend Engineering Diploma')).toBe(2);
+      expect(degreeRank('bachelor degree')).toBe(3);
+      expect(degreeRank('postgraduate degree')).toBe(4);
+    });
+    it('the lowest degree a job lists is what it asks', () => {
+      const r = fitScore(
+        seeker({ degree: 3 }),
+        job({ education: ['bachelor degree', 'postgraduate degree'] }),
+      );
+      expect(r.parts.education).toBe(100);
+    });
+  });
+
+  describe('missing data is never punished', () => {
+    it('a part with no data is dropped and the rest renormalised', () => {
+      const full = fitScore(seeker(), job());
+      const noEdu = fitScore(seeker({ degree: null, languages: [] }), job());
+      expect(noEdu.parts.education).toBeUndefined();
+      expect(noEdu.score).toBeGreaterThanOrEqual(full.score - 1);
+    });
+    it('fewer than 2 parts: low confidence, capped', () => {
+      const r = fitScore(
+        seeker({
+          years: null,
+          residence: null,
+          workCountries: [],
+          salary: null,
+          degree: null,
+          languages: [],
+          pastRoles: [],
+          searchedTitles: [],
+        }),
+        job(),
+      );
+      expect(r.lowConfidence).toBe(true);
+      expect(r.score).toBeLessThanOrEqual(60);
+    });
+    it('nothing at all scores 0', () => {
+      const r = fitScore(
+        seeker({
+          skills: [],
+          years: null,
+          residence: null,
+          workCountries: [],
+          salary: null,
+          degree: null,
+          languages: [],
+          pastRoles: [],
+          searchedTitles: [],
+        }),
+        job({ keySkills: [] }),
+      );
+      expect(r.score).toBe(0);
+    });
+  });
+
+  it('meaning counts only when given', () => {
+    expect(fitScore(seeker(), job()).parts.meaning).toBeUndefined();
+    expect(fitScore(seeker(), job(), 0.6).parts.meaning).toBe(100);
+  });
+
+  it('scores are whole numbers from 0 to 100', () => {
+    for (const j of [
+      job(),
+      job({ title: 'Nurse', keySkills: ['Patient care'] }),
+    ]) {
+      const { score } = fitScore(seeker(), j);
+      expect(Number.isInteger(score)).toBe(true);
+      expect(score).toBeGreaterThanOrEqual(0);
+      expect(score).toBeLessThanOrEqual(100);
+    }
+  });
+});
+
+describe('yearsFromHistory', () => {
+  const now = new Date('2026-12-15');
+  it('counts overlaps once and skips internships when there is real work', () => {
+    expect(
+      yearsFromHistory(
+        [
+          {
+            title: 'Backend Developer',
+            start: '2022-01-01',
+            end: '2024-01-01',
+          },
+          { title: 'Freelance', start: '2023-01-01', end: '2025-01-01' },
+          { title: 'Intern', start: '2020-01-01', end: '2021-01-01' },
+        ],
+        now,
+      ),
+    ).toBeCloseTo(3, 0);
+  });
+  it('internships only: they count', () => {
+    expect(
+      yearsFromHistory(
+        [{ title: 'Intern', start: '2026-06-15', end: null }],
+        now,
+      ),
+    ).toBeCloseTo(0.5, 1);
+  });
+  it('no dates: unknown', () => {
+    expect(
+      yearsFromHistory([{ title: 'Dev', start: null, end: null }], now),
+    ).toBeNull();
+  });
+});

@@ -535,8 +535,9 @@ export function JobCard({ app }: { app: ApplicationDetail }) {
           <p className="text-sm text-foreground">
             <span className="font-semibold tabular-nums"><CountUp value={`${Math.round(app.match.percent)}%`} /> match</span>
             <span className="text-text-tertiary"> · {app.match.label}</span>
-            <InfoTip className="ml-1.5" label="What match % means" text="How closely this posting fits your target roles and skills, scaled against your own best matches (your top 10% read as 100%). 90% and up is an excellent match, 75% and up a strong one." />
+            <InfoTip className="ml-1.5" label="What match % means" text="How well this job fits you, from 0 to 100: your skills, the role, your level, where it is, the pay and education. 85 and up is an excellent match, 70 and up a strong one." />
           </p>
+          {!!app.match.why?.length && <p className="text-sm text-text-secondary">{app.match.why.join(" · ")}</p>}
           {app.match.reasons.length > 0 && (
             <div className="flex flex-col gap-1.5">
               <p className="type-meta text-text-secondary">The posting mentions your</p>

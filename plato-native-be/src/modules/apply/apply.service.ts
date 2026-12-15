@@ -7,7 +7,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { matchLabel, toMatchPercent } from '../discovery/discovery-run.helpers';
+import { fitPercent, matchLabel } from '../discovery/discovery-run.helpers';
 import {
   matchReasons,
   seekerReferenceScore,
@@ -1635,21 +1635,24 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
             job_id: app.job_id,
           },
         },
-        select: { match_score: true },
+        select: { match_score: true, fit_score: true, fit_reasons: true },
       }),
       seekerReferenceScore(this.prisma, jobSeekerId),
       seekerTerms(this.prisma, jobSeekerId),
     ]);
-    const match = matchRow?.match_score
-      ? (() => {
-          const percent = toMatchPercent(matchRow.match_score, reference);
-          return {
-            percent,
-            label: matchLabel(percent),
-            reasons: matchReasons(app.job, terms),
-          };
-        })()
-      : null;
+    const match =
+      matchRow?.match_score || typeof matchRow?.fit_score === 'number'
+        ? (() => {
+            const percent = fitPercent(matchRow, reference);
+            return {
+              percent,
+              label: matchLabel(percent),
+              reasons: matchReasons(app.job, terms),
+              // Why the % is what it is ("7 of 9 skills", "Your level"), as on the job cards.
+              why: matchRow.fit_reasons ?? [],
+            };
+          })()
+        : null;
     // Drop the heavy fields the page never renders (raw payload, full text).
     // effective_ats_source: which ATS is actually handling this job, since
     // it may differ from job.source (a Dice-discovered Greenhouse job, say).

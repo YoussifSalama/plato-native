@@ -99,9 +99,12 @@ describe('keepJob', () => {
       }),
     ).toBe(true);
     expect(
-      keepJob(job({ location: 'Riyadh, Saudi Arabia', country_codes: ['SA', 'EG'] }), {
-        places: ['Egypt'],
-      }),
+      keepJob(
+        job({ location: 'Riyadh, Saudi Arabia', country_codes: ['SA', 'EG'] }),
+        {
+          places: ['Egypt'],
+        },
+      ),
     ).toBe(true);
   });
 });

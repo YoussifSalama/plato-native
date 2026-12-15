@@ -21,6 +21,7 @@ import {
   seekerReferenceScore,
   seekerTerms,
 } from './match-reasons';
+import { staleFit } from './fit-facts';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobSeekerPreferenceService } from '../user/job-seeker-preference.service';
 import { OpenFeedsAdapter } from './adapters/open-feeds.adapter';
@@ -37,7 +38,9 @@ import {
   matchLabel,
   postedCutoff,
   RunProgress,
-  toMatchPercent,
+  fitPercent,
+  EXCELLENT_FIT,
+  STRONG_FIT,
 } from './discovery-run.helpers';
 import {
   INDEX_FEEDS,
@@ -131,14 +134,27 @@ export function sortOrder(
 ): Prisma.JobSeekerJobMatchOrderByWithRelationInput[] {
   switch (sort) {
     case 'newest':
-      return [{ job: { posted_at: 'desc' } }, { match_score: 'desc' }];
-    case 'salary':
-      return [{ job: { salary_max: 'desc' } }, { match_score: 'desc' }];
-    case 'company':
-      return [{ job: { company: 'asc' } }, { match_score: 'desc' }];
-    default:
-      // Re-ranked jobs first, by the model's fit; the rest by keyword + meaning score.
       return [
+        { job: { posted_at: 'desc' } },
+        { fit_score: 'desc' },
+        { match_score: 'desc' },
+      ];
+    case 'salary':
+      return [
+        { job: { salary_max: 'desc' } },
+        { fit_score: 'desc' },
+        { match_score: 'desc' },
+      ];
+    case 'company':
+      return [
+        { job: { company: 'asc' } },
+        { fit_score: 'desc' },
+        { match_score: 'desc' },
+      ];
+    default:
+      // By the match % shown (the absolute fit); then the model's re-rank, then keyword + meaning score.
+      return [
+        { fit_score: 'desc' },
         { ai_fit: 'desc' },
         { match_score: 'desc' },
         { discovered_at: 'desc' },
@@ -163,6 +179,41 @@ export class DiscoveryService implements OnModuleInit {
       },
     });
     if (count) this.logger.warn(`Marked ${count} orphaned run(s) as FAILED`);
+    // Matches without the absolute match %, or scored with older weights, get it in the background.
+    void this.refitAll(true).catch((err) =>
+      this.logger.warn(`Fit backfill failed: ${String(err)}`),
+    );
+  }
+
+  /**
+   * Gives every seeker's matches the absolute fit (match %, parts, reasons): only those fields change, nothing
+   * is deleted. `onlyMissing`: rows never scored or scored with older weights (boot); false re-scores all (admin).
+   * One seeker at a time. Idempotent.
+   */
+  async refitAll(onlyMissing = true) {
+    const seekers = await this.prisma.jobSeekerJobMatch.findMany({
+      where: onlyMissing ? staleFit : {},
+      distinct: ['job_seeker_id'],
+      select: { job_seeker_id: true },
+    });
+    let rows = 0;
+    for (const { job_seeker_id } of seekers) {
+      const seeker = await this.prisma.jobSeeker.findUnique({
+        where: { id: job_seeker_id },
+        select: { id: true },
+      });
+      if (!seeker) continue;
+      rows += await this.matchingService.refitMatches(
+        job_seeker_id,
+        await this.snapshotFor(job_seeker_id),
+        onlyMissing,
+      );
+    }
+    if (rows)
+      this.logger.log(
+        `Fit scored ${rows} match(es) for ${seekers.length} seeker(s)`,
+      );
+    return { seekers: seekers.length, rows };
   }
 
   // Mongo documents written before a field was added simply lack the key, and
@@ -1031,6 +1082,7 @@ export class DiscoveryService implements OnModuleInit {
           where: { job_seeker_id: jobSeekerId, shortlisted: true },
           select: {
             match_score: true,
+            fit_score: true,
             saved: true,
             hidden: true,
             discovered_at: true,
@@ -1082,12 +1134,11 @@ export class DiscoveryService implements OnModuleInit {
       status: string,
     ) => rows.find((r) => r.status === status)?._count._all ?? 0;
 
-    const pct = (score: number | null) => toMatchPercent(score, reference);
     const quality = { excellent: 0, strong: 0, other: 0 };
     for (const m of matches) {
-      const p = pct(m.match_score);
-      if (p >= 90) quality.excellent++;
-      else if (p >= 75) quality.strong++;
+      const p = fitPercent(m, reference);
+      if (p >= EXCELLENT_FIT) quality.excellent++;
+      else if (p >= STRONG_FIT) quality.strong++;
       else quality.other++;
     }
 
@@ -1305,7 +1356,7 @@ export class DiscoveryService implements OnModuleInit {
     return {
       total,
       items: items.map((m) => {
-        const match_percent = toMatchPercent(m.match_score, maxScore);
+        const match_percent = fitPercent(m, maxScore);
         const { applications, ...rawJob } = m.job;
         const co = normalizeCompany(jobCompany(rawJob));
         // The source (board) stays on the row for apply routing and debugging;
@@ -1327,6 +1378,8 @@ export class DiscoveryService implements OnModuleInit {
           job,
           match_percent,
           match_label: matchLabel(match_percent),
+          // Why the % is what it is: "7 of 9 skills", "Your level", "Remote from Egypt" (fit-score.ts).
+          match_reasons: m.fit_reasons ?? [],
           // "Matches your SAP, ERP rollouts and presales" on the card.
           reasons: matchReasons(rawJob, terms),
           application_status: applications[0]?.status ?? null,
@@ -1471,7 +1524,7 @@ export class DiscoveryService implements OnModuleInit {
         const m = byJob.get(rawJob.id);
         const co = normalizeCompany(jobCompany(rawJob));
         const mark = companyMark(rawJob);
-        const match_percent = toMatchPercent(m?.match_score, maxScore);
+        const match_percent = fitPercent(m, maxScore);
         return {
           id: m?.id ?? rawJob.id,
           job_seeker_id: jobSeekerId,
@@ -1479,6 +1532,8 @@ export class DiscoveryService implements OnModuleInit {
           saved: m?.saved ?? false,
           hidden: m?.hidden ?? false,
           match_score: m?.match_score ?? null,
+          fit_score: m?.fit_score ?? null,
+          fit_parts: m?.fit_parts ?? null,
           ai_fit: m?.ai_fit ?? null,
           ai_reason: m?.ai_reason ?? null,
           discovered_at: rawJob.created_at,
@@ -1493,6 +1548,7 @@ export class DiscoveryService implements OnModuleInit {
           },
           match_percent,
           match_label: matchLabel(match_percent),
+          match_reasons: m?.fit_reasons ?? [],
           reasons: matchReasons(rawJob, terms),
           application_status: applications[0]?.status ?? null,
           application_id: applications[0]?.id ?? null,
@@ -1679,9 +1735,25 @@ export class DiscoveryService implements OnModuleInit {
       ...(filters.discoveredSince
         ? { discovered_at: { gte: filters.discoveredSince } }
         : {}),
-      // "Strong match" threshold (75% of the best score) across all searches.
-      ...(tab === 'recommended' && maxScore
-        ? { match_score: { gte: maxScore * 0.75 } }
+      // Strong or excellent fits across all searches; a row not yet given a fit keeps the old relative rule.
+      ...(tab === 'recommended'
+        ? {
+            AND: [
+              {
+                OR: [
+                  { fit_score: { gte: STRONG_FIT } },
+                  ...(maxScore
+                    ? [
+                        {
+                          fit_score: { isSet: false },
+                          match_score: { gte: maxScore * 0.75 },
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            ],
+          }
         : {}),
       ...pool,
       job,

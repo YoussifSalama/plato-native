@@ -50,7 +50,7 @@ export class SkillsService {
             OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
           },
         },
-        orderBy: { match_score: 'desc' },
+        orderBy: [{ fit_score: 'desc' }, { match_score: 'desc' }],
         take: JOBS,
         select: { job: { select: { title: true, description: true } } },
       }),

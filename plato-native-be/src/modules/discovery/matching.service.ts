@@ -4,6 +4,13 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobSeekerSnapshot } from './job-seeker-snapshot';
 import { SemanticService, minSimilarity } from '../semantic/semantic.service';
+import {
+  FIT_JOB_SELECT,
+  fitFields,
+  fitOf,
+  seekerFitFacts,
+  staleFit,
+} from './fit-facts';
 
 const DEFAULT_SHORTLIST_SIZE = 1000;
 
@@ -37,11 +44,7 @@ export class MatchingService {
     const matches = await this.prisma.jobSeekerJobMatch.findMany({
       where: { ...only, job_seeker_id: jobSeekerId },
       // Only what scoring reads: index rows carry large fields (description_html, raw) and a seeker can have thousands.
-      include: {
-        job: {
-          select: { id: true, title: true, company: true, description: true },
-        },
-      },
+      include: { job: { select: FIT_JOB_SELECT } },
     });
     if (!matches.length) return { ranked: 0, shortlisted: 0 };
 
@@ -67,20 +70,34 @@ export class MatchingService {
     const wanted = requested.map((t) => t.trim().toLowerCase()).filter(Boolean);
     const asked = (title: string) =>
       wanted.some((t) => title.toLowerCase().includes(t));
+    // The match % (absolute 0-100, fit-score.ts) from the same pass: it orders the shortlist, BM25 breaks ties.
+    const seeker = await seekerFitFacts(
+      this.prisma,
+      jobSeekerId,
+      snapshot,
+      requested,
+    );
     const ranked = matches
       .map((match, index) => {
         const sim = fit.get(match.job_id);
+        const absolute = fitOf(seeker, match.job, sim);
         if (sim === undefined)
-          return { match, score: scores[index], off: false };
+          return { match, score: scores[index], off: false, absolute };
         const s = Math.max(0, Math.min(1, (sim - 0.15) / 0.45)); // 0.15 → 0, 0.60 → 1
         return {
           match,
-          // Same scale as BM25, so match percentages stay comparable.
+          // Same scale as BM25 (the tie-break).
           score: scores[index] * (0.5 + s) + top * 0.25 * s,
           off: sim < minSimilarity() && !asked(match.job.title),
+          absolute,
         };
       })
-      .sort((a, b) => Number(a.off) - Number(b.off) || b.score - a.score);
+      .sort(
+        (a, b) =>
+          Number(a.off) - Number(b.off) ||
+          b.absolute.score - a.absolute.score ||
+          b.score - a.score,
+      );
 
     // Plain concurrent updates, not $transaction — this can be thousands of
     // rows and each write is independent, so there's no need to pay for
@@ -90,7 +107,7 @@ export class MatchingService {
     const perRun = new Map<string, number>();
     let shortlisted = 0;
     await Promise.all(
-      ranked.map(({ match, score, off }) => {
+      ranked.map(({ match, score, off, absolute }) => {
         const run = match.discovery_run_id ?? '';
         const n = perRun.get(run) ?? 0;
         const short = !off && n < shortlistSize;
@@ -100,12 +117,59 @@ export class MatchingService {
         }
         return this.prisma.jobSeekerJobMatch.update({
           where: { id: match.id },
-          data: { match_score: score, shortlisted: short },
+          data: {
+            match_score: score,
+            shortlisted: short,
+            ...fitFields(absolute),
+          },
         });
       }),
     );
 
     return { ranked: ranked.length, shortlisted };
+  }
+
+  /**
+   * Re-scores the fit (match %, parts, reasons) of a seeker's matches and writes only those fields: no shortlist,
+   * BM25 or anything else changes, nothing is deleted. `onlyMissing`: rows never scored or scored with older
+   * weights (FIT_VERSION). No meaning part here (it
+   * would embed the seeker: an AI call); the next search's ranking adds it. Idempotent.
+   */
+  async refitMatches(
+    jobSeekerId: string,
+    snapshot: JobSeekerSnapshot,
+    onlyMissing = true,
+  ) {
+    const seeker = await seekerFitFacts(this.prisma, jobSeekerId, snapshot);
+    const where: Prisma.JobSeekerJobMatchWhereInput = {
+      job_seeker_id: jobSeekerId,
+      ...(onlyMissing ? staleFit : {}),
+    };
+    let updated = 0;
+    let cursor: string | undefined;
+    // Pages of 200: a seeker can have thousands of matches, and this runs beside live traffic.
+    for (;;) {
+      // Keyset paging (id > last): rows leave the "missing" set as they are written.
+      const page = await this.prisma.jobSeekerJobMatch.findMany({
+        where: cursor ? { AND: [where, { id: { gt: cursor } }] } : where,
+        select: { id: true, job: { select: FIT_JOB_SELECT } },
+        orderBy: { id: 'asc' },
+        take: 200,
+      });
+      if (!page.length) break;
+      await Promise.all(
+        page.map((m) =>
+          this.prisma.jobSeekerJobMatch.update({
+            where: { id: m.id },
+            data: fitFields(fitOf(seeker, m.job)),
+          }),
+        ),
+      );
+      updated += page.length;
+      cursor = page[page.length - 1].id;
+      if (page.length < 200) break;
+    }
+    return updated;
   }
 
   // Cosine of each job to the seeker (CV roles, skills, recent work). Empty when the store is off.

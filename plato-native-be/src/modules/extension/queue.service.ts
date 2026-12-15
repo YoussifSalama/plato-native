@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { jobCompany } from '../discovery/company';
-import { toMatchPercent } from '../discovery/discovery-run.helpers';
+import { fitPercent } from '../discovery/discovery-run.helpers';
 import { PrismaService } from '../prisma/prisma.service';
 import { DISCOVERY_MATCHES, type MatchEngine } from './searches.service';
 
@@ -31,14 +31,14 @@ export class QueueService {
     const ids = items.map((i) => i.job_id);
     const [jobs, matches, ref] = await Promise.all([
       this.prisma.job.findMany({ where: { id: { in: ids } }, select: { id: true, company: true, org_domain: true, company_url: true, title: true } }),
-      this.prisma.jobSeekerJobMatch.findMany({ where: { job_seeker_id: jobSeekerId, job_id: { in: ids } }, select: { job_id: true, match_score: true } }),
+      this.prisma.jobSeekerJobMatch.findMany({ where: { job_seeker_id: jobSeekerId, job_id: { in: ids } }, select: { job_id: true, match_score: true, fit_score: true } }),
       this.discovery.referenceScore(jobSeekerId),
     ]);
     return items.map((i) => ({
       id: i.id,
       company: ((j) => (j ? jobCompany(j) : ''))(jobs.find((j) => j.id === i.job_id)),
       title: jobs.find((j) => j.id === i.job_id)?.title ?? '',
-      match: toMatchPercent(matches.find((m) => m.job_id === i.job_id)?.match_score, ref),
+      match: fitPercent(matches.find((m) => m.job_id === i.job_id), ref),
     }));
   }
 

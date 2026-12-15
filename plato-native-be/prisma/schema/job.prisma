@@ -204,6 +204,15 @@ model JobSeekerJobMatch {
   match_score Float?
   shortlisted Boolean @default(false)
 
+  // The match %: an absolute 0-100 fit (discovery/fit-score.ts) from skills, role, level, place, pay,
+  // education and meaning; the parts (0-100 each, only those with data) and 1-3 short reasons.
+  // Unset until ranked (or refit); match_score stays the BM25 tie-break.
+  fit_score   Int?
+  fit_parts   Json?
+  fit_reasons String[] @default([])
+  // FIT_VERSION the row was scored with: boot re-scores rows below it after a weight change.
+  fit_version Int?
+
   // Seeker actions on this match.
   saved    Boolean   @default(false)
   saved_at DateTime?

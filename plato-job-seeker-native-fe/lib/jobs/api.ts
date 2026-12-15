@@ -143,10 +143,13 @@ export type JobMatch = {
   id: string
   // null: a job listed without a match score (the Following tab), so it shows no %.
   match_score?: number | null
+  // The absolute fit 0-100 (skills, role, level, place, pay, education); older rows: relative until re-ranked.
   match_percent: number
   match_label: "Excellent match" | "Strong match" | "Match"
   // The seeker's skills and roles the posting mentions, title first (newer servers).
   reasons?: string[]
+  // Why the absolute fit score is what it is, short lines ("why this match"; newer servers).
+  match_reasons?: string[] | null
   saved: boolean
   hidden: boolean
   application_status: ApplicationStatus | null
@@ -499,7 +502,7 @@ export type ApplicationDetail = JobApplication & {
   // A tailored resume can be opened with getApplicationResume.
   has_tailored_resume?: boolean
   // Why this job matched: the same percent and reasons the job cards show (null when it never ranked).
-  match?: { percent: number; label: JobMatch["match_label"]; reasons: string[] } | null
+  match?: { percent: number; label: JobMatch["match_label"]; reasons: string[]; why?: string[] } | null
   thread: { id: string; title: string | null } | null
   events: ApplyEvent[]
   place: { position: number; etaSeconds: number } | null

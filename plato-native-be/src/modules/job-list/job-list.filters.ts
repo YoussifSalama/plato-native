@@ -49,7 +49,14 @@ export interface ListJob {
 // --- level -------------------------------------------------------------------------------------------------------
 // The title's own words decide first (director > lead > entry > senior); a title that says nothing takes the
 // index's years band (0-2 entry, 2-5 mid, 5-10 and 10+ senior), and with no band it is mid.
-const DIRECTOR = ['director', 'vice president', 'chief', 'head of', 'c-level', 'cxo'];
+const DIRECTOR = [
+  'director',
+  'vice president',
+  'chief',
+  'head of',
+  'c-level',
+  'cxo',
+];
 const LEAD = ['lead', 'manager', 'principal', 'supervisor'];
 const ENTRY = ['junior', 'entry', 'internship', 'graduate', 'trainee'];
 const SENIOR = ['senior', 'sr.', 'sr ', 'staff', 'architect'];
@@ -95,7 +102,9 @@ const TYPE_TEXT: Record<Exclude<BoardJobType, 'intern'>, [string, string?]> = {
   freelance: ['freelanc'],
 };
 
-const isIntern = (job: Pick<ListJob, 'title' | 'job_type' | 'employment_types'>) =>
+const isIntern = (
+  job: Pick<ListJob, 'title' | 'job_type' | 'employment_types'>,
+) =>
   lower(job.job_type).includes('intern') ||
   (job.employment_types ?? []).includes('INTERN') ||
   INTERN_RX.test(job.title);
@@ -122,7 +131,12 @@ export function boardJobTypesOf(
 
 // --- place -------------------------------------------------------------------------------------------------------
 const titleCase = (s: string) =>
-  s.toLowerCase().replace(/(^|[\s-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
+  s
+    .toLowerCase()
+    .replace(
+      /(^|[\s-])([a-z])/g,
+      (_, a: string, b: string) => a + b.toUpperCase(),
+    );
 
 // A country name ("Egypt", "UAE") also matches every job in that country, wherever its first place is.
 const countryOfPlace = (p: string) => (cityOf(p) ? null : resolveCountry(p));
@@ -170,7 +184,15 @@ const VP: W = {
 };
 const INTERN_TITLE: W = {
   OR: [
-    ...['internship', 'intern ', 'interns ', 'intern,', 'intern)', 'intern-', 'intern/'].map(titleHas),
+    ...[
+      'internship',
+      'intern ',
+      'interns ',
+      'intern,',
+      'intern)',
+      'intern-',
+      'intern/',
+    ].map(titleHas),
     { title: { endsWith: 'intern', mode: 'insensitive' } },
     { title: { endsWith: 'interns', mode: 'insensitive' } },
   ],
@@ -210,7 +232,13 @@ export function levelWhere(level: BoardLevel): W {
       return {
         AND: [
           plain,
-          { OR: [band(['2-5']), NO_BAND, { experience_level: { notIn: Object.keys(BAND_LEVEL) } }] },
+          {
+            OR: [
+              band(['2-5']),
+              NO_BAND,
+              { experience_level: { notIn: Object.keys(BAND_LEVEL) } },
+            ],
+          },
         ],
       };
   }

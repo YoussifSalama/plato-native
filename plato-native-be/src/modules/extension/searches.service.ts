@@ -10,7 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ExtensionPrincipal } from './extension.service';
 import { extensionProvider, policyFor } from './provider-policy';
 import { applyHistory } from './apply-history';
-import { toMatchPercent } from '../discovery/discovery-run.helpers';
+import { fitPercent } from '../discovery/discovery-run.helpers';
 import { sourceLabel } from '../discovery/source-label';
 
 export const DISCOVERY_MATCHES = 'DISCOVERY_MATCHES';
@@ -241,7 +241,7 @@ export class SearchesService {
         // never the raw source (the job index's vendor name must not reach the seeker).
         source_label: sourceLabel(job),
         site: source ?? null, // the site Plato fills (Greenhouse, Lever…), when it differs from the board
-        match: m.match_percent ?? toMatchPercent(m.match_score, reference),
+        match: m.match_percent ?? fitPercent(m, reference),
         queued: m.extension_queued === true, // added from the web: the wizard pre-ticks these
         // Only jobs whose site Plato may fill, and not in Plato's hands right now.
         applyable: !taken && !!source && policyFor(source) === 'FILL_ONLY',

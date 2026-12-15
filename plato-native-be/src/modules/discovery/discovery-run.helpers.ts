@@ -155,8 +155,8 @@ export function allSourcesFailed(p: RunProgress) {
   return keys.every((k) => p.sources[k].status === 'FAILED');
 }
 
-// BM25 scores are unbounded; express each match relative to the seeker's
-// best score so the UI can show "95% match".
+// The old, relative match %: BM25 against the seeker's reference score. Only for rows not yet given a fit
+// (fitPercent); the fit score is the real, absolute one.
 export function toMatchPercent(
   score: number | null | undefined,
   maxScore: number | null | undefined,
@@ -165,11 +165,27 @@ export function toMatchPercent(
   return Math.max(0, Math.min(100, Math.round((score / maxScore) * 100)));
 }
 
+/** The match % a seeker sees: the absolute fit (fit-score.ts), else the old relative % until the row is re-ranked. */
+export function fitPercent(
+  m:
+    | { fit_score?: number | null; match_score?: number | null }
+    | null
+    | undefined,
+  reference: number | null | undefined,
+): number {
+  if (typeof m?.fit_score === 'number') return m.fit_score;
+  return toMatchPercent(m?.match_score, reference);
+}
+
+// Fit thresholds: the "recommended" tab and the labels use the same numbers.
+export const STRONG_FIT = 70;
+export const EXCELLENT_FIT = 85;
+
 export function matchLabel(
   percent: number,
 ): 'Excellent match' | 'Strong match' | 'Match' {
-  if (percent >= 90) return 'Excellent match';
-  if (percent >= 75) return 'Strong match';
+  if (percent >= EXCELLENT_FIT) return 'Excellent match';
+  if (percent >= STRONG_FIT) return 'Strong match';
   return 'Match';
 }
 

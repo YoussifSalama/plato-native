@@ -59,4 +59,30 @@ describe('Profile → About you', () => {
     });
     expect(() => writeAbout(input, null)).toThrow('LinkedIn');
   });
+
+  it('takes the same links as the Form answers: LinkedIn on linkedin.com, WhatsApp a phone', () => {
+    const base = {
+      headline: '',
+      city: '',
+      linkedin: '',
+      website: '',
+      contact_email: '',
+      whatsapp: '',
+    };
+    const about = (patch: Partial<typeof base>) =>
+      writeAbout(aboutSchema.parse({ ...base, ...patch }), null);
+    expect(() => about({ linkedin: 'behance.net/raef' })).toThrow(
+      'linkedin.com',
+    );
+    expect(
+      about({ linkedin: 'www.linkedin.com/in/raef' }).prefs.linkedin_url,
+    ).toBe('https://www.linkedin.com/in/raef');
+    expect(() => about({ website: 'not a link' })).toThrow(
+      'Portfolio or website',
+    );
+    expect(() => about({ whatsapp: 'call me' })).toThrow('WhatsApp');
+    expect(about({ whatsapp: '+20 100 123 4567' }).whatsapp).toBe(
+      '+20 100 123 4567',
+    );
+  });
 });

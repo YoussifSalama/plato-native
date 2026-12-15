@@ -1,0 +1,117 @@
+/* Profile (board 4c): states, motion and small-screen polish on top of the .pb-prof rules in board.css.
+   Unlayered on purpose (like jobs.css): these win over board.css's components layer.
+   One interaction language with onboarding, Home, Jobs and Following: cobalt tint/border on hover, cards lift
+   2px, 1px press, the cobalt focus ring, 180ms ease-out. */
+
+/* Section change: the new section rises in, its blocks one after another. */
+@keyframes pf-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pf-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes pf-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pf-toast { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes pf-spin { to { transform: rotate(360deg); } }
+@keyframes pf-sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes pf-tick { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+
+.pb-prof .body > * { animation: pf-in 260ms ease-out both; }
+.pb-prof .body > :nth-child(2) { animation-delay: 40ms; }
+.pb-prof .body > :nth-child(3) { animation-delay: 80ms; }
+.pb-prof .body > :nth-child(4) { animation-delay: 120ms; }
+.pb-prof .body > :nth-child(5) { animation-delay: 160ms; }
+.pb-prof .body > :nth-child(n + 6) { animation-delay: 200ms; }
+.pb-prof .stg > * { animation: pf-in 260ms ease-out both; animation-delay: calc(var(--i, 0) * 45ms + 80ms); }
+
+/* Side bar and buttons */
+.pb-prof .pi { position: relative; transition: background-color 180ms ease-out, color 180ms ease-out; }
+.pb-prof .pi .pi-dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: #0a57b8; flex: none; }
+.pb-prof .btn { transition: background-color 180ms ease-out, border-color 180ms ease-out, color 180ms ease-out, transform 120ms ease-out, opacity 180ms ease-out; }
+.pb-prof .btn-s:hover:not(:disabled) { border-color: #9dbbe3; background: #f0f6fe; }
+.pb-prof :is(.btn, .pack, .drop, .pwb):active:not(:disabled) { transform: translateY(1px) scale(0.99); }
+.pb-prof :is(a, button, input, select, [tabindex]):focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
+.pb-prof .lk:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
+.pb-prof .btn.saved, .pb-prof .btn.saved:hover { background: #19a463; color: #fff; }
+.pb-prof .btn .tick { animation: pf-tick 320ms ease-out; }
+.pb-prof .spin { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: pf-spin 0.8s linear infinite; }
+
+/* Cards: the same lift as Following's company cards. */
+.pb-prof :is(.grow, .cvfile, .box, .erow) { transition: border-color 180ms ease-out, box-shadow 180ms ease-out, transform 180ms ease-out, background-color 180ms ease-out; }
+.pb-prof :is(.grow, .cvfile, .box):hover { border-color: #b8cde8; box-shadow: 0 10px 24px rgba(11, 27, 51, 0.07); transform: translateY(-2px); }
+.pb-prof .erow:hover { box-shadow: 0 8px 20px rgba(11, 27, 51, 0.06); }
+.pb-prof .pack { transition: border-color 180ms ease-out, background-color 180ms ease-out, box-shadow 180ms ease-out, transform 120ms ease-out; }
+.pb-prof .pack:hover:not(.on) { border-color: #9dbbe3; }
+.pb-prof .pack.on { box-shadow: 0 0 0 4px rgba(10, 87, 184, 0.08); }
+.pb-prof .rd { transition: border-width 160ms ease-out, border-color 160ms ease-out; }
+.pb-prof .drop { transition: border-color 180ms ease-out, background-color 180ms ease-out, transform 120ms ease-out; }
+.pb-prof .drop .dri { transition: transform 180ms ease-out; }
+.pb-prof .drop:hover .dri, .pb-prof .drop.over .dri { transform: translateY(-3px); }
+.pb-prof .drop:disabled { cursor: progress; opacity: 0.7; }
+.pb-prof .drop.over { box-shadow: 0 0 0 4px rgba(10, 87, 184, 0.1); }
+
+/* Inputs: hover, focus ring, and a red edge with its message under it. */
+.pb-prof .inp { transition: border-color 180ms ease-out, box-shadow 180ms ease-out; }
+.pb-prof .inp:hover:not(:focus):not([readonly]) { border-color: #9dbbe3; }
+.pb-prof .inp:focus { box-shadow: 0 0 0 3px rgba(10, 87, 184, 0.12); }
+.pb-prof .inp[readonly] { background: #f7fafd; color: #33445c; }
+.pb-prof .inp[aria-invalid="true"] { border-color: #b42318; }
+.pb-prof .inp[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.12); }
+.pb-prof .ferr { font-size: 12.5px; font-weight: 600; color: #b42318; animation: pf-fade 160ms ease-out; }
+.pb-prof .sw { transition: background-color 180ms ease-out; }
+.pb-prof .sw::after { transition: left 180ms ease-out; }
+.pb-prof .sw:disabled { opacity: 0.6; cursor: progress; }
+
+/* The strength bar and the answers bar grow to their value. */
+.pb-prof .bar > span { display: block; height: 100%; border-radius: inherit; transition: width 600ms cubic-bezier(0.22, 1, 0.36, 1), background-color 300ms ease-out; }
+.pb-prof .sstrip .btn { height: 40px; font-size: 13.5px; padding: 0 14px; }
+
+/* Choices in a row (How Plato sends your CV). */
+.pb-prof .seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 12px; background: #f1f5fa; border: 1px solid #e1e8f0; align-self: flex-start; }
+.pb-prof .seg button { height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; font: 600 13.5px var(--pb-sans); color: #4a5b73; cursor: pointer; white-space: nowrap; transition: background-color 180ms ease-out, color 180ms ease-out, box-shadow 180ms ease-out; }
+.pb-prof .seg button:hover { color: #0b1b33; }
+.pb-prof .seg button[aria-checked="true"] { background: #fff; color: #0a57b8; font-weight: 700; box-shadow: 0 1px 2px rgba(11, 27, 51, 0.1); }
+.pb-prof .seg button:disabled { cursor: progress; }
+
+/* Dialogs and the toast */
+.pb-prof .ov { animation: pf-fade 160ms ease-out; padding: 16px; }
+.pb-prof .md { animation: pf-pop 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.pb-prof .toast { animation: pf-toast 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.pb-prof .toast.bad .ico { color: #ff9b8f !important; }
+
+/* Loading: grey blocks in the final shape, with the soft sweep Home uses. Errors: a card with Try again. */
+.pb-prof .sk { display: block; border-radius: 8px; background: linear-gradient(90deg, #eef2f7 0%, #f6f8fb 40%, #eef2f7 80%); background-size: 200% 100%; animation: pf-sweep 1.3s ease-in-out infinite; }
+.pb-prof .pf-err { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 18px 20px; border-radius: 16px; background: #fff; border: 1px solid #f3c7c1; }
+.pb-prof .pf-err .ni { width: 40px; height: 40px; flex: none; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: #fdecea; color: #b42318; }
+.pb-prof .pf-err strong { display: block; font-size: 15px; font-weight: 800; }
+.pb-prof .pf-err span > span { display: block; margin-top: 2px; font-size: 13.5px; color: #4a5b73; }
+.pb-prof .note { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: #f7fafe; border: 1px solid #dce8f7; font-size: 13.5px; color: #0a3f86; }
+.pb-prof .note.warn { background: #fff7ed; border-color: #f7d9b5; color: #8a4b08; }
+.pb-prof .note.bad { background: #fdf3f2; border-color: #f3c7c1; color: #b42318; }
+
+/* Small screens: the side bar becomes a row of sections you can swipe; dialogs fit the phone. */
+@media (max-width: 1023px) {
+  .pb-prof .pn { flex-direction: row !important; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 8px; scrollbar-width: none; }
+  .pb-prof .pn::-webkit-scrollbar { display: none; }
+  .pb-prof .pn .pn-me { display: none !important; }
+  .pb-prof .pn .pi { width: auto; flex: none; white-space: nowrap; }
+  .pb-prof .pn .pb-signout { margin-top: 0 !important; margin-left: auto; }
+  .pb-prof .pg2 { overflow: visible; }
+  .pb-prof .sstrip { width: 100%; }
+}
+@media (max-width: 640px) {
+  .pb-prof .sstrip > :first-child { width: 100% !important; }
+  .pb-prof .sstrip .btn { flex: 1 1 auto; }
+  .pb-prof .pg2 { padding: 18px 16px; }
+  .pb-prof .hd .btn { width: 100%; }
+  .pb-prof .md { width: 100% !important; padding: 20px 18px; }
+  .pb-prof .grow > div:first-child { flex-wrap: wrap; row-gap: 8px; }
+  .pb-prof .grow > div:first-child > div { flex: 1 1 calc(100% - 40px) !important; }
+  .pb-prof .grow > div:first-child > span:nth-child(3) { margin-left: 40px; margin-right: auto; }
+  .pb-prof .ans-line { flex-wrap: wrap; padding-left: 0 !important; }
+  .pb-prof .ans-line > input { flex: 1 1 100%; }
+  .pb-prof .use-row { flex-wrap: wrap; }
+  .pb-prof .use-row > span:nth-child(3) { width: auto !important; }
+  .pb-prof .erow { flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pb-prof *, .pb-prof *::before, .pb-prof *::after { animation: none !important; transition: none !important; }
+  .pb-prof :is(.grow, .cvfile, .box):hover, .pb-prof :is(.btn, .pack, .drop, .pwb):active { transform: none !important; }
+}

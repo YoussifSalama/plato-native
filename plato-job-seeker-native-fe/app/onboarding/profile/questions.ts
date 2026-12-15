@@ -132,7 +132,7 @@ export const MAX_SALARY = 100_000_000
 export const weeksOf = (v: string) => v.match(/^(\d+) weeks?$/)?.[1] ?? ""
 
 // A link typed without https:// is fine; the server adds it.
-const urlOf = (v: string) => {
+export const urlOf = (v: string) => {
   try {
     const u = new URL(/^[a-z][a-z\d+.-]*:/i.test(v) ? v : `https://${v}`)
     return /^https?:$/.test(u.protocol) && u.hostname.includes(".") ? u : null

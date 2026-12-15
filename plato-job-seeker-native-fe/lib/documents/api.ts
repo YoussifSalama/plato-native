@@ -1,6 +1,6 @@
 import { AxiosError } from "axios"
 import { apiClient } from "@/lib/api-client"
-import type { DocumentType, EvaluationStatuses, JobSeekerDocument, JobSeekerProfile, SectionKey } from "./schema"
+import type { DocumentType, EvaluationStatuses, JobSeekerDocument, JobSeekerProfile } from "./schema"
 
 // The server's message: a string, or a list of validation issues (show the first,
 // naming the entry it is about: "Experience 2: Add the company").
@@ -56,30 +56,9 @@ function getProfile(): Promise<JobSeekerProfile> {
   return request(apiClient.get("/job-seeker/profile"))
 }
 
-type ProfileEditPayload = {
-  experiences: JobSeekerProfile["experiences"]
-  educations: JobSeekerProfile["educations"]
-  certifications: JobSeekerProfile["certifications"]
-  languages: JobSeekerProfile["languages"]
-  skills: string[]
-  location: JobSeekerProfile["location"]
-  editedSections: SectionKey[]
-}
-
-function saveProfile(
-  profile: ProfileEditPayload,
-): Promise<{ profile: JobSeekerProfile; evaluation: EvaluationStatuses }> {
-  return request(apiClient.patch("/job-seeker/profile", profile))
-}
-
-// Where the person lives, on its own (onboarding); the full edit is the Profile page's saveProfile.
-function saveLocation(location: { city: string; country: string }) {
-  return request(apiClient.patch("/job-seeker/profile/location", location))
-}
-
 // The file as uploaded, for a preview in a new tab.
 function getDocumentFile(id: string): Promise<Blob> {
   return request(apiClient.get(`/job-seeker/documents/${id}/file`, { responseType: "blob" }))
 }
 
-export { messageOf, getDocumentsStatus, getDocumentFile, uploadDocument, listDocuments, deleteDocument, replaceDocument, analyzeProfile, getProfile, saveProfile, saveLocation }
+export { messageOf, getDocumentsStatus, getDocumentFile, uploadDocument, listDocuments, deleteDocument, replaceDocument, analyzeProfile, getProfile }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { webUrl } from './preferences.schema';
+import { phoneOk } from './profile-answers';
 
 // Profile → About you (design board 4c). Name and phone are the account's (PATCH /auth/me); the rest is
 // here: the headline, where they live, their links, the email employers see and WhatsApp. Each goes
@@ -50,11 +51,15 @@ export function parsePlace(raw: string, current: Location) {
   };
 }
 
-const link = (v: string, what: string) => {
+// The same rules as the Form answers (profile-answers.ts): both write the same links, so a link About
+// accepts is never one Form answers then flags. LinkedIn must be on linkedin.com.
+const link = (v: string, what: string, host?: RegExp) => {
   const r = webUrl.safeParse(v);
-  if (!r.success)
+  if (!r.success || (r.data && host && !host.test(new URL(r.data).hostname)))
     throw new AboutError(
-      `${what}: enter a web link, like https://linkedin.com/in/you`,
+      host
+        ? `${what}: enter your linkedin.com link, like https://linkedin.com/in/you`
+        : `${what}: enter a web link, like https://yoursite.com`,
     );
   return r.data;
 };
@@ -66,6 +71,10 @@ export const showLink = (u: string | null | undefined) =>
     .replace(/\/$/, '');
 
 export function writeAbout(input: AboutInput, current: Location) {
+  if (input.whatsapp && !phoneOk(input.whatsapp))
+    throw new AboutError(
+      'WhatsApp: enter a valid number, like +20 100 123 4567',
+    );
   return {
     seeker: {
       headline: input.headline || null,
@@ -73,7 +82,7 @@ export function writeAbout(input: AboutInput, current: Location) {
       location: parsePlace(input.city, current),
     },
     prefs: {
-      linkedin_url: link(input.linkedin, 'LinkedIn'),
+      linkedin_url: link(input.linkedin, 'LinkedIn', /(^|\.)linkedin\.com$/i),
       portfolio_url: link(input.website, 'Portfolio or website'),
     },
     whatsapp: input.whatsapp || null,

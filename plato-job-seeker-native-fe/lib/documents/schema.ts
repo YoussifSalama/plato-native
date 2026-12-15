@@ -69,8 +69,7 @@ export type EvaluationStatuses = {
 }
 
 // `profile.profile_evaluation` (persisted) carries findings; the bare
-// `evaluation` returned alongside a fresh `profile` from analyze()/
-// saveProfile() is just the statuses.
+// `evaluation` returned alongside a fresh `profile` from analyze() is just the statuses.
 export type ProfileEvaluation = EvaluationStatuses & { findings: Finding[] }
 
 export type JobSeekerProfile = {

@@ -101,3 +101,7 @@ export function strengthSteps(x: StrengthInput): Step[] {
   ]
 }
 export const strengthOf = (steps: Step[]) => Math.round((steps.filter((s) => s.ok).length / steps.length) * 100)
+// D1 "one value everywhere": the shell's side-bar card keeps its copy while you move between pages, so
+// whatever changes a step (a CV, an answer, Chrome linked or not) says so and the card reads the API again.
+export const STRENGTH_CHANGED_EVENT = "plato:strength-changed"
+export const reportStrengthChanged = () => window.dispatchEvent(new Event(STRENGTH_CHANGED_EVENT))

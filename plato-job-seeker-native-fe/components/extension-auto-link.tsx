@@ -5,12 +5,12 @@ import { startPairing } from "@/lib/extension/api"
 
 // The Plato Apply extension id this page may talk to. The unpacked build pins the Web Store key, so both
 // builds share it (NEXT_PUBLIC_EXTENSION_IDS overrides, comma-separated).
-const IDS = (process.env.NEXT_PUBLIC_EXTENSION_IDS || "khlefnjhigieijnbjhgfedpmenobcope")
+export const EXTENSION_IDS = (process.env.NEXT_PUBLIC_EXTENSION_IDS || "khlefnjhigieijnbjhgfedpmenobcope")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean)
 
-type Reply = { installed: true; linked: boolean } | undefined
+type Reply = { installed: true; linked: boolean; error?: string } | undefined
 type ChromeRuntime = { sendMessage: (id: string, msg: unknown, cb: (r: Reply) => void) => void; lastError?: unknown }
 
 const ask = (rt: ChromeRuntime, id: string, msg: unknown) =>
@@ -29,7 +29,7 @@ const ask = (rt: ChromeRuntime, id: string, msg: unknown) =>
 export async function askExtension(msg: unknown): Promise<Reply> {
   const rt = (window as unknown as { chrome?: { runtime?: ChromeRuntime } }).chrome?.runtime
   if (!rt?.sendMessage) return undefined
-  for (const id of IDS) {
+  for (const id of EXTENSION_IDS) {
     const r = await ask(rt, id, msg)
     if (r?.installed) return r
   }
@@ -45,7 +45,7 @@ export function ExtensionAutoLink() {
     if (!rt?.sendMessage) return // no extension allows this site to message it
     let cancelled = false
     void (async () => {
-      for (const id of IDS) {
+      for (const id of EXTENSION_IDS) {
         const status = await ask(rt, id, { type: "plato:status" })
         if (cancelled || !status?.installed) continue
         if (status.linked) return

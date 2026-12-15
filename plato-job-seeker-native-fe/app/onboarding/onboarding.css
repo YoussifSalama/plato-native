@@ -264,7 +264,47 @@
 .ob .add.rm:hover, .ob .add.rm:active { background: #fdedec; border-color: #b42318; color: #b42318; }
 
 /* 1c · Connect Plato Apply */
-.ob .num { width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--ob-soft); color: var(--ob-cobalt); display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; }
+.ob .num { width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--ob-soft); color: var(--ob-cobalt); display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; transition: background-color var(--ob-ease), color var(--ob-ease); }
+.ob .num.fin-n { background: #19a463; color: #fff; }
+.ob .num.fin-n svg.lucide { stroke-width: 3; }
+/* The two cards side by side: the steps, and what Plato Apply does. Same white card, same height. */
+.ob .cx-card { background: #fff; border: 1px solid #e1e8f0; border-radius: 22px; padding: 8px 28px; display: flex; flex-direction: column; min-width: 0; }
+.ob .cx-steps { justify-content: center; }
+.ob .cstep { display: flex; gap: 16px; align-items: flex-start; padding: 24px 0; border-top: 1px solid #eef2f7; }
+.ob .cstep:first-of-type { border-top: 0; }
+.ob .cbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.ob .cbody > :nth-child(n + 3) { margin-top: 10px; }
+.ob .ctitle { font-size: 16.5px; font-weight: 700; color: #0b1b33; }
+.ob .csub { font-size: 14px; line-height: 1.45; color: #4a5b73; }
+.ob .cstep.done .csub { color: #0f5e3a; font-weight: 600; }
+/* A step that cannot start yet: muted, its button disabled. */
+.ob .cstep.idle .ctitle { color: #5e6e85; }
+.ob .cstep.idle .num { background: #eef2f7; color: #5e6e85; }
+.ob .cact { flex: none; display: flex; align-items: center; }
+.ob .cact-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.ob .tag-ok { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; background: #e4f5ec; color: #0f5e3a; font: 700 13.5px var(--ob-sans); }
+.ob .cx-code { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 14px; background: #f7fafd; border: 1px solid #e1e8f0; }
+.ob .cx-code-v { font: 700 28px/1 var(--ob-mono); letter-spacing: 0.12em; color: #0b1b33; user-select: all; }
+.ob .cx-note { margin: 0; display: flex; gap: 8px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--ob-tint); border: 1px solid #c9dcf5; font-size: 13.5px; line-height: 1.45; color: #0a3f86; }
+.ob .cx-note svg, .ob .cx-foot svg { margin-top: 2px; }
+.ob .cx-done { display: flex; gap: 14px; align-items: flex-start; margin: 4px 0 20px; padding: 16px 18px; border-radius: 16px; background: #f6fbf8; border: 1px solid #b5e0c8; }
+.ob .cx-done .si { background: #e4f5ec; color: #19a463; }
+.ob .cx-foot { margin: 4px 0 20px; display: flex; gap: 8px; align-items: flex-start; padding-top: 16px; border-top: 1px solid #eef2f7; font-size: 13.5px; line-height: 1.5; color: #4a5b73; }
+/* What it does: a small picture of Chrome's toolbar with the Plato icon, then three lines. */
+.ob .cx-why { padding: 24px 28px; gap: 16px; }
+.ob .tb { border: 1px solid #e1e8f0; border-radius: 14px; overflow: hidden; background: #f7fafd; }
+.ob .tb-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #fff; border-bottom: 1px solid #e1e8f0; }
+.ob .tb-dots { display: inline-flex; gap: 5px; }
+.ob .tb-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--ob-line); }
+.ob .tb-url { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; background: #f3f7fb; font-size: 12px; color: #4a5b73; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ob .tb-ico { width: 30px; height: 30px; flex: none; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #4a5b73; }
+.ob .tb-ico.on { box-shadow: 0 0 0 2px var(--ob-cobalt); background: var(--ob-tint); }
+.ob .tb-page { display: flex; flex-direction: column; gap: 8px; padding: 14px; }
+.ob .tb-f { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 10px; border-radius: 8px; background: #fff; border: 1px solid #e1e8f0; font-size: 12.5px; color: #33445c; }
+.ob .tb-f svg { color: #19a463; }
+.ob .tb-cap { font-size: 12.5px; line-height: 1.4; color: #4a5b73; padding-top: 2px; }
+.ob .why { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.ob .why li { display: flex; gap: 12px; align-items: flex-start; }
 
 /* Narrow screens: the boards are 1440 wide; below that the columns stack and the page scrolls. */
 @media (max-width: 1023px) {
@@ -292,6 +332,12 @@
   .ob .ob-foot > .btn { flex: 1 1 auto; }
   /* The CV row is tight on a phone: Replace drops its icon so the file name keeps the room. */
   .ob svg.wide-only { display: none; }
+  /* Connect on a phone-width window: each step's button takes its own full-width row under the text. */
+  .ob .cx-card { padding-left: 18px; padding-right: 18px; }
+  .ob .cstep { flex-wrap: wrap; }
+  .ob .cact { flex-basis: 100%; padding-left: 48px; }
+  .ob .cact > .btn, .ob .cact-row, .ob .cact-row > .btn { flex: 1 1 auto; }
+  .ob .cx-code-v { font-size: 24px; }
 }
 /* Phones and tablets: 16px text in every box (iOS zooms into anything smaller), 44px touch targets. */
 @media (max-width: 1023px), (pointer: coarse) {

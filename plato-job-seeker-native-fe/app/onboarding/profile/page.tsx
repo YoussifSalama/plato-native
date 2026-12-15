@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ArrowLeft, ArrowRight, BriefcaseBusiness, CalendarClock, Check, CloudAlert, CloudCheck, GraduationCap, ImagePlus, Link2, LoaderCircle, MapPin, Plus, ShieldCheck, UserRound, X, type LucideIcon } from "lucide-react"
-import { OnboardingHeader, fileSize } from "@/app/onboarding/components/onboarding-header"
+import { OnboardingHeader, StepTop, fileSize } from "@/app/onboarding/components/onboarding-header"
 import { flushProfileDraft, getProfileAnswers, saveProfileAnswers, saveProfileDraft } from "@/lib/preferences/api"
 import type { ProfileAnswers, ProfileDraft } from "@/lib/preferences/schema"
 import { getMe, removePhoto, safeNext, uploadPhoto } from "@/lib/auth/api"
@@ -262,30 +262,24 @@ function ProfileStep() {
 
   return (
     <div className="lg:h-dvh lg:overflow-hidden" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: "#F3F7FB" }}>
-      <OnboardingHeader step={2} padding="10px 40px" />
+      <OnboardingHeader step={2} />
 
       <main className="ob-pad" style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1360, margin: "0 auto", padding: "2px 40px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <h1 style={{ margin: 0, fontSize: 28, lineHeight: 1.15, fontWeight: 800, letterSpacing: "-.02em" }}>Set up your Plato profile</h1>
-            <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: "#4A5B73" }}>The questions application forms ask. Answer once and Plato fills every form for you.</p>
-          </div>
-          <div className="ob-acts" style={{ display: "flex", gap: 10, flex: "none", alignItems: "center" }}>
-            <span className={`draft ${draftState ?? ""}`} aria-live="polite">
-              {draftState === "saving" ? <LoaderCircle size={14} className="ob-spin" /> : draftState === "saved" ? <CloudCheck size={15} /> : draftState === "error" ? <CloudAlert size={15} /> : null}
-              {draftState === "saving" ? "Saving…" : draftState === "saved" ? "Saved" : draftState === "error" ? "Not saved yet" : ""}
-            </span>
-            <button type="button" className="btn btn-s" onClick={leave} disabled={saving} style={{ height: 46 }}>
-              {!editing && <ArrowLeft size={18} className="back" />}
-              {editing ? "Cancel" : "Back"}
-            </button>
-            <button type="button" className="btn btn-p" onClick={() => void save()} disabled={!ans || saving} style={{ height: 46, padding: "0 26px", fontSize: 15.5 }}>
-              {saving && <LoaderCircle size={18} className="ob-spin" />}
-              {editing ? "Save" : "Continue"}
-              {!editing && <ArrowRight size={18} className="go" />}
-            </button>
-          </div>
-        </div>
+        <StepTop title="Set up your Plato profile" sub="The questions application forms ask. Answer once and Plato fills every form for you.">
+          <span className={`draft ${draftState ?? ""}`} aria-live="polite">
+            {draftState === "saving" ? <LoaderCircle size={14} className="ob-spin" /> : draftState === "saved" ? <CloudCheck size={15} /> : draftState === "error" ? <CloudAlert size={15} /> : null}
+            {draftState === "saving" ? "Saving…" : draftState === "saved" ? "Saved" : draftState === "error" ? "Not saved yet" : ""}
+          </span>
+          <button type="button" className="btn btn-s" onClick={leave} disabled={saving} style={{ height: 46 }}>
+            {!editing && <ArrowLeft size={18} className="back" />}
+            {editing ? "Cancel" : "Back"}
+          </button>
+          <button type="button" className="btn btn-p" onClick={() => void save()} disabled={!ans || saving} style={{ height: 46, padding: "0 26px", fontSize: 15.5 }}>
+            {saving && <LoaderCircle size={18} className="ob-spin" />}
+            {editing ? "Save" : "Continue"}
+            {!editing && <ArrowRight size={18} className="go" />}
+          </button>
+        </StepTop>
         {(error || needN > 0) && (
           <p role="alert" style={{ margin: 0, fontSize: 13.5, color: "#B42318" }}>
             {error ?? (needN === 1 ? "One answer needs you. It is marked in red." : `${needN} answers need you. They are marked in red.`)}

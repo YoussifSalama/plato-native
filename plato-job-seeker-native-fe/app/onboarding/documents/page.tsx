@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState, type ChangeEvent, type DragEvent
 import { ArrowRight, Award, BriefcaseBusiness, Car, Check, FilePlus2, FileText, FileUser, FileWarning, IdCard, LoaderCircle, LockKeyhole, Plus, RefreshCw, Stamp, Upload, X, type LucideIcon } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { PlatoMark } from "@/components/plato-orb"
-import { OnboardingHeader, fileSize } from "@/app/onboarding/components/onboarding-header"
+import { OnboardingHeader, StepTop, fileSize } from "@/app/onboarding/components/onboarding-header"
 import { analyzeProfile, deleteDocument, getDocumentsStatus, getProfile, listDocuments, replaceDocument, uploadDocument } from "@/lib/documents/api"
 import { acceptFor, type DocumentType, type JobSeekerDocument, type JobSeekerProfile } from "@/lib/documents/schema"
 import { getMe, safeNext } from "@/lib/auth/api"
@@ -54,6 +54,8 @@ function DocumentsStep() {
   // Sizes of the files picked on this visit, by document id (the server keeps no size).
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [over, setOver] = useState(false)
+  // Continue pressed without a CV Plato has read: the CV box turns red and takes focus.
+  const [needCv, setNeedCv] = useState(false)
   const analyzedFor = useRef<string | null>(null)
 
   useEffect(() => {
@@ -72,6 +74,7 @@ function DocumentsStep() {
 
   const cv = docs?.find((d) => d.type === "CV_RESUME")
   const cvReady = cv?.status === "READY"
+  const failed = cv?.status === "FAILED"
 
   // A CV still being read: check again until it is ready or fails.
   useEffect(() => {
@@ -96,7 +99,16 @@ function DocumentsStep() {
   }, [cv, cvReady, profile, profileLoaded])
 
   // Documents added since Plato last read the profile (the server decides): read again, then go on.
+  // No CV Plato has read yet: the reason shows under the CV and the CV box takes focus instead.
   async function next() {
+    if (!cvReady) {
+      setNeedCv(true)
+      setError(!cv ? "Add your CV to continue. Plato fills every application from it." : failed ? "Plato could not read this CV. Replace it with a PDF to continue." : "Plato is still reading your CV. Continue once it is read.")
+      document.getElementById("cv-h")?.parentElement?.scrollIntoView({ block: "center", behavior: "smooth" })
+      document.getElementById("cv-file")?.focus({ preventScroll: true })
+      return
+    }
+    setNeedCv(false)
     const go = () => router.push(editing && back ? back : "/onboarding/profile")
     const fresh = await getDocumentsStatus().then((r) => r.needs_analysis, () => false)
     if (!fresh) return go()
@@ -117,6 +129,7 @@ function DocumentsStep() {
     if (bad) return setError(bad)
     setBusy("cv")
     setError(null)
+    setNeedCv(false)
     try {
       // No replacements left: a new CV starts a new batch, which Plato reads from scratch.
       const doc = cv && cv.remaining_replacements !== 0 ? await replaceDocument(cv.id, file) : await uploadDocument(file, "CV_RESUME")
@@ -189,151 +202,149 @@ function DocumentsStep() {
 
   const added = docs ? TILES.filter((t) => tileDocs(t, docs).length > 0).length : 0
   const summary = profile?.experiences?.length ? cvSummary(profile) : null
-  const failed = cv?.status === "FAILED"
+  const cvBad = needCv && !cvReady
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: "#F3F7FB" }}>
-      <OnboardingHeader step={1} padding="16px 40px" />
+      <OnboardingHeader step={1} />
 
-      <main className="ob-split ob-pad" style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1240, margin: "0 auto", padding: "12px 40px 56px", display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.1fr)", gap: 40, alignItems: "center", alignContent: "center" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 24, minWidth: 0 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <h1 style={{ margin: 0, fontSize: 34, lineHeight: 1.12, fontWeight: 800, letterSpacing: "-.02em", textWrap: "balance" }}>Give Plato everything an application might ask for</h1>
-            <p style={{ margin: 0, fontSize: 15.5, lineHeight: 1.55, color: "#4A5B73" }}>Start with your CV. Add any other documents now, and Plato attaches the right one whenever a job asks for it, so you never stop mid-application to look for a file.</p>
-          </div>
-          <section aria-labelledby="cv-h" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <h2 id="cv-h" style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
-              Resume / CV <span style={{ color: "#B42318" }}>*</span>
-            </h2>
-            {cv ? (
-              <>
-                <div className={`slot ${cvReady ? "done" : ""}`} style={{ padding: 16 }}>
-                  <span className={`si ${failed ? "bad" : ""}`}>{cvReady ? <Check size={20} /> : failed ? <FileWarning size={20} /> : <LoaderCircle size={20} className="ob-spin" />}</span>
-                  <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-                    <span style={{ fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={cv.name ?? undefined}>
-                      {cv.name ?? "Your CV"}
-                      {sizes[cv.id] ? <span style={{ fontWeight: 500, fontSize: 13.5, color: "#4A5B73" }}> · {fileSize(sizes[cv.id])}</span> : null}
-                    </span>
-                    {cvReady ? (
-                      <span style={{ fontSize: 13.5, color: "#0F5E3A", fontWeight: 600 }}>Read · {cv.page_count ? `${cv.page_count} ${cv.page_count === 1 ? "page" : "pages"} · ` : ""}experience, education and skills added to your profile</span>
-                    ) : failed ? (
-                      <span style={{ fontSize: 13.5, color: "#B42318", fontWeight: 600 }}>{cv.processing_error ?? "Plato could not read this file. Try a PDF."}</span>
-                    ) : (
-                      <span style={{ fontSize: 13.5, color: "#4A5B73", fontWeight: 600 }}>Reading your CV…</span>
-                    )}
-                  </div>
-                  {cvFile}
-                  <label htmlFor="cv-file" className="add" style={{ color: "#33445C" }}>
-                    {busy === "cv" ? <LoaderCircle size={15} className="ob-spin" /> : <RefreshCw size={15} className="wide-only" />}
-                    Replace
-                  </label>
-                  <button type="button" className="add rm" onClick={() => void removeCv()} disabled={busy === "cv"} aria-label="Remove your CV" title="Remove">
-                    <X size={16} />
-                  </button>
-                </div>
-                {cvReady && (
-                  <div style={{ display: "flex", gap: 14, alignItems: "flex-start", padding: "16px 18px", borderRadius: 16, background: "#F0F6FE", border: "1px solid #C9DCF5" }}>
-                    <PlatoMark size={30} />
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: "#0A57B8", letterSpacing: ".02em" }}>PLATO READ YOUR CV</span>
-                      {reading || (!summary && !error) ? (
-                        <span style={{ fontSize: 15, lineHeight: 1.5, color: "#4A5B73" }}>Reading your experience…</span>
-                      ) : !summary ? (
-                        <span style={{ fontSize: 15, lineHeight: 1.5, color: "#4A5B73" }}>Plato couldn&apos;t read it this time. Press Continue to try again.</span>
-                      ) : (
-                        <span style={{ fontSize: 15, lineHeight: 1.5 }}>
-                          {summary.lead && <strong>{summary.lead}</strong>}
-                          {summary.rest && `${summary.lead ? ", " : ""}${summary.rest}`}.{summary.strengths && ` Strongest areas: ${summary.strengths}.`}
-                        </span>
-                      )}
-                      <span style={{ fontSize: 13.5, color: "#33445C" }}>Next you’ll set your preferences, including expected salary and notice period, so Plato never has to stop and ask you mid-application.</span>
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                {cvFile}
-                <label
-                  htmlFor="cv-file"
-                  className={`drop ${over ? "over" : ""}`}
-                  onDragOver={(e) => (e.preventDefault(), setOver(true))}
-                  onDragLeave={() => setOver(false)}
-                  onDrop={onDrop}
-                >
-                  <span className="drop-i">{busy === "cv" ? <LoaderCircle size={24} className="ob-spin" /> : <Upload size={24} />}</span>
-                  <span style={{ fontWeight: 700, fontSize: 17 }}>
-                    Drop your CV here or <span className="drop-link">choose a file</span>
-                  </span>
-                  <span style={{ fontSize: 14, color: "#4A5B73" }}>PDF or Word, up to 10 MB. Plato reads it in about 20 seconds.</span>
-                </label>
-              </>
-            )}
-            {error && (
-              <p role="alert" style={{ margin: 0, fontSize: 13.5, color: "#B42318" }}>
-                {error}
-              </p>
-            )}
-          </section>
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-            <button type="button" className="btn btn-p" onClick={() => void next()} disabled={!cvReady || reading} style={{ height: 50, padding: "0 28px", fontSize: 16 }}>
-              {reading && cvReady && <LoaderCircle size={18} className="ob-spin" />}
-              Continue to your profile
-              <ArrowRight size={18} className="go" />
-            </button>
-            <span style={{ fontSize: 14, color: "#4A5B73" }}>Only the CV is needed to continue.</span>
-          </div>
-        </div>
+      <main className="ob-pad" style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1360, margin: "0 auto", padding: "2px 40px 56px", display: "flex", flexDirection: "column", gap: 14 }}>
+        <StepTop title="Give Plato everything an application might ask for" sub="Start with your CV. Add any other documents now, and Plato attaches the right one whenever a job asks for it, so you never stop mid-application to look for a file.">
+          <button type="button" className="btn btn-p" onClick={() => void next()} disabled={docs === null || reading} style={{ height: 46, padding: "0 26px", fontSize: 15.5 }}>
+            {reading && <LoaderCircle size={18} className="ob-spin" />}
+            {editing ? "Save" : "Continue"}
+            {!editing && <ArrowRight size={18} className="go" />}
+          </button>
+        </StepTop>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0, paddingTop: 6 }}>
-          <section aria-labelledby="more-h" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-              <h2 id="more-h" style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
-                Other documents <span style={{ fontWeight: 500, color: "#4A5B73" }}>(optional)</span>
+        <div className="ob-split" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.1fr)", gap: 40, alignItems: "start" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 24, minWidth: 0 }}>
+            <section aria-labelledby="cv-h" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <h2 id="cv-h" style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+                Resume / CV <span style={{ color: "#B42318" }}>*</span> <span style={{ fontWeight: 500, color: "#4A5B73" }}>(needed to continue)</span>
               </h2>
-              <span style={{ fontSize: 13.5, color: "#4A5B73" }}>{added} added</span>
-            </div>
-            <div className="ob-docs" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 10 }}>
-              {TILES.map((t) => {
-                const files = docs ? tileDocs(t, docs) : []
-                const on = files.length > 0
-                const size = files.length === 1 ? sizes[files[0].id] : undefined
-                return (
-                  <div key={t.id} className={`slot ${on ? "done" : ""}`}>
-                    <span className="si">{on ? <Check size={20} /> : <t.icon size={20} />}</span>
-                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                      <span style={{ fontSize: 15, fontWeight: 700 }}>{t.name}</span>
-                      {on ? (
-                        <span className="fmeta" title={files.map((f) => f.name ?? "").join(", ")}>
-                          <span className="fname">{files[0].name ?? "File added"}</span>
-                          {size ? <span>· {fileSize(size)}</span> : null}
-                          {files.length > 1 ? <span>+ {files.length - 1} more</span> : null}
-                        </span>
+              {cv ? (
+                <>
+                  <div className={`slot ${cvReady ? "done" : ""} ${cvBad ? "bad" : ""}`} style={{ padding: 16 }}>
+                    <span className={`si ${failed ? "bad" : ""}`}>{cvReady ? <Check size={20} /> : failed ? <FileWarning size={20} /> : <LoaderCircle size={20} className="ob-spin" />}</span>
+                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+                      <span style={{ fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={cv.name ?? undefined}>
+                        {cv.name ?? "Your CV"}
+                        {sizes[cv.id] ? <span style={{ fontWeight: 500, fontSize: 13.5, color: "#4A5B73" }}> · {fileSize(sizes[cv.id])}</span> : null}
+                      </span>
+                      {cvReady ? (
+                        <span style={{ fontSize: 13.5, color: "#0F5E3A", fontWeight: 600 }}>Read · {cv.page_count ? `${cv.page_count} ${cv.page_count === 1 ? "page" : "pages"} · ` : ""}experience, education and skills added to your profile</span>
+                      ) : failed ? (
+                        <span style={{ fontSize: 13.5, color: "#B42318", fontWeight: 600 }}>{cv.processing_error ?? "Plato could not read this file. Try a PDF."}</span>
                       ) : (
-                        <span style={{ fontSize: 13, color: "#4A5B73" }}>{t.hint}</span>
+                        <span style={{ fontSize: 13.5, color: "#4A5B73", fontWeight: 600 }}>Reading your CV…</span>
                       )}
                     </div>
-                    {on ? (
-                      <button type="button" className="add rm" disabled={busy === t.id} aria-label={`Remove ${t.name}`} title="Remove" onClick={() => void removeTile(t)}>
-                        {busy === t.id ? <LoaderCircle size={16} className="ob-spin" /> : <X size={16} />}
-                      </button>
-                    ) : (
-                      <>
-                        <input id={`doc-${t.id}`} className="fin" type="file" accept={acceptFor(t.type)} disabled={busy === t.id || docs === null} aria-label={`Add ${t.name}`} onChange={(e) => picked(e, (f) => void uploadTile(t, f))} />
-                        <label htmlFor={`doc-${t.id}`} className="add">
-                          {busy === t.id ? <LoaderCircle size={15} className="ob-spin" /> : <Plus size={15} />}
-                          Add
-                        </label>
-                      </>
-                    )}
+                    {cvFile}
+                    <label htmlFor="cv-file" className="add" style={{ color: "#33445C" }}>
+                      {busy === "cv" ? <LoaderCircle size={15} className="ob-spin" /> : <RefreshCw size={15} className="wide-only" />}
+                      Replace
+                    </label>
+                    <button type="button" className="add rm" onClick={() => void removeCv()} disabled={busy === "cv"} aria-label="Remove your CV" title="Remove">
+                      <X size={16} />
+                    </button>
                   </div>
-                )
-              })}
+                  {cvReady && (
+                    <div style={{ display: "flex", gap: 14, alignItems: "flex-start", padding: "16px 18px", borderRadius: 16, background: "#F0F6FE", border: "1px solid #C9DCF5" }}>
+                      <PlatoMark size={30} />
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: "#0A57B8", letterSpacing: ".02em" }}>PLATO READ YOUR CV</span>
+                        {reading || (!summary && !error) ? (
+                          <span style={{ fontSize: 15, lineHeight: 1.5, color: "#4A5B73" }}>Reading your experience…</span>
+                        ) : !summary ? (
+                          <span style={{ fontSize: 15, lineHeight: 1.5, color: "#4A5B73" }}>Plato couldn&apos;t read it this time. Press Continue to try again.</span>
+                        ) : (
+                          <span style={{ fontSize: 15, lineHeight: 1.5 }}>
+                            {summary.lead && <strong>{summary.lead}</strong>}
+                            {summary.rest && `${summary.lead ? ", " : ""}${summary.rest}`}.{summary.strengths && ` Strongest areas: ${summary.strengths}.`}
+                          </span>
+                        )}
+                        <span style={{ fontSize: 13.5, color: "#33445C" }}>Next you’ll set your preferences, including expected salary and notice period, so Plato never has to stop and ask you mid-application.</span>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {cvFile}
+                  <label
+                    htmlFor="cv-file"
+                    className={`drop ${over ? "over" : ""} ${cvBad ? "bad" : ""}`}
+                    onDragOver={(e) => (e.preventDefault(), setOver(true))}
+                    onDragLeave={() => setOver(false)}
+                    onDrop={onDrop}
+                  >
+                    <span className="drop-i">{busy === "cv" ? <LoaderCircle size={24} className="ob-spin" /> : <Upload size={24} />}</span>
+                    <span style={{ fontWeight: 700, fontSize: 17 }}>
+                      Drop your CV here or <span className="drop-link">choose a file</span>
+                    </span>
+                    <span style={{ fontSize: 14, color: "#4A5B73" }}>PDF or Word, up to 10 MB. Plato reads it in about 20 seconds.</span>
+                  </label>
+                </>
+              )}
+              {error && (
+                <p role="alert" style={{ margin: 0, fontSize: 13.5, color: "#B42318" }}>
+                  {error}
+                </p>
+              )}
+            </section>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+            <section aria-labelledby="more-h" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <h2 id="more-h" style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+                  Other documents <span style={{ fontWeight: 500, color: "#4A5B73" }}>(optional)</span>
+                </h2>
+                <span style={{ fontSize: 13.5, color: "#4A5B73" }}>{added} added</span>
+              </div>
+              <div className="ob-docs" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 10 }}>
+                {TILES.map((t) => {
+                  const files = docs ? tileDocs(t, docs) : []
+                  const on = files.length > 0
+                  const size = files.length === 1 ? sizes[files[0].id] : undefined
+                  return (
+                    <div key={t.id} className={`slot ${on ? "done" : ""}`}>
+                      <span className="si">{on ? <Check size={20} /> : <t.icon size={20} />}</span>
+                      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                        <span style={{ fontSize: 15, fontWeight: 700 }}>{t.name}</span>
+                        {on ? (
+                          <span className="fmeta" title={files.map((f) => f.name ?? "").join(", ")}>
+                            <span className="fname">{files[0].name ?? "File added"}</span>
+                            {size ? <span>· {fileSize(size)}</span> : null}
+                            {files.length > 1 ? <span>+ {files.length - 1} more</span> : null}
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: 13, color: "#4A5B73" }}>{t.hint}</span>
+                        )}
+                      </div>
+                      {on ? (
+                        <button type="button" className="add rm" disabled={busy === t.id} aria-label={`Remove ${t.name}`} title="Remove" onClick={() => void removeTile(t)}>
+                          {busy === t.id ? <LoaderCircle size={16} className="ob-spin" /> : <X size={16} />}
+                        </button>
+                      ) : (
+                        <>
+                          <input id={`doc-${t.id}`} className="fin" type="file" accept={acceptFor(t.type)} disabled={busy === t.id || docs === null} aria-label={`Add ${t.name}`} onChange={(e) => picked(e, (f) => void uploadTile(t, f))} />
+                          <label htmlFor={`doc-${t.id}`} className="add">
+                            {busy === t.id ? <LoaderCircle size={15} className="ob-spin" /> : <Plus size={15} />}
+                            Add
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 14, background: "#fff", border: "1px solid #E1E8F0" }}>
+              <LockKeyhole size={20} style={{ flex: "none", color: "#0A57B8" }} />
+              <span style={{ fontSize: 13.5, lineHeight: 1.5, color: "#33445C" }}>Your documents are encrypted and private. Plato only attaches one when an application asks for it, and you can delete any of them from your profile.</span>
             </div>
-          </section>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 14, background: "#fff", border: "1px solid #E1E8F0" }}>
-            <LockKeyhole size={20} style={{ flex: "none", color: "#0A57B8" }} />
-            <span style={{ fontSize: 13.5, lineHeight: 1.5, color: "#33445C" }}>Your documents are encrypted and private. Plato only attaches one when an application asks for it, and you can delete any of them from your profile.</span>
           </div>
         </div>
       </main>

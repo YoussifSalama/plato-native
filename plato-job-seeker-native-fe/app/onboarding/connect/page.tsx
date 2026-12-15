@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode 
 import Link from "next/link"
 import { AxiosError } from "axios"
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Copy, Info, KeyRound, LoaderCircle, Lock, MessageCircleQuestion, Monitor, MousePointerClick, Plug, Puzzle, RefreshCw, ShieldCheck } from "lucide-react"
-import { OnboardingHeader } from "@/app/onboarding/components/onboarding-header"
+import { OnboardingHeader, StepTop } from "@/app/onboarding/components/onboarding-header"
 import { PlatoMark } from "@/components/plato-orb"
 import { askExtension, EXTENSION_IDS } from "@/components/extension-auto-link"
 import { listDevices, startPairing, type ExtensionDevice, type PairingCode } from "@/lib/extension/api"
@@ -194,32 +194,25 @@ export default function ConnectPage() {
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: "#F3F7FB" }}>
-      <OnboardingHeader step={3} padding="16px 40px" />
+      <OnboardingHeader step={3} />
 
-      <main className="ob-pad" style={{ flex: 1, width: "100%", maxWidth: 1240, margin: "0 auto", padding: "12px 40px 48px", display: "flex", flexDirection: "column", gap: 24 }}>
-        {/* Title on the left, Back and the way forward on the right: the same bar as the profile step. */}
-        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 640 }}>
-            <h1 style={{ margin: 0, fontSize: 30, lineHeight: 1.15, fontWeight: 800, letterSpacing: "-.02em" }}>Connect Plato Apply</h1>
-            <p style={{ margin: 0, fontSize: 15.5, lineHeight: 1.55, color: "#4A5B73" }}>Plato applies to jobs through its free Chrome extension. Connect it once and it applies for you from then on.</p>
-          </div>
-          <div className="ob-acts" style={{ display: "flex", gap: 10, flex: "none", alignItems: "center" }}>
-            <Link className="btn btn-s" href="/onboarding/profile" style={{ height: 46 }}>
-              <ArrowLeft size={18} className="back" />
-              Back
+      <main className="ob-pad" style={{ flex: 1, width: "100%", maxWidth: 1360, margin: "0 auto", padding: "2px 40px 48px", display: "flex", flexDirection: "column", gap: 14 }}>
+        <StepTop title="Connect Plato Apply" sub="Plato applies to jobs through its free Chrome extension. Connect it once and it applies for you from then on.">
+          <Link className="btn btn-s" href="/onboarding/profile" style={{ height: 46 }}>
+            <ArrowLeft size={18} className="back" />
+            Back
+          </Link>
+          {connected || (support !== null && !canInstall) ? (
+            <Link className="btn btn-p" href="/" style={{ height: 46, padding: "0 26px", fontSize: 15.5 }}>
+              {connected ? "Finish" : "Continue"}
+              <ArrowRight size={18} className="go" />
             </Link>
-            {connected || (support !== null && !canInstall) ? (
-              <Link className="btn btn-p" href="/" style={{ height: 46, padding: "0 26px", fontSize: 15.5 }}>
-                {connected ? "Finish" : "Continue"}
-                <ArrowRight size={18} className="go" />
-              </Link>
-            ) : (
-              <Link className="btn btn-s" href="/" style={{ height: 46 }}>
-                Skip for now
-              </Link>
-            )}
-          </div>
-        </div>
+          ) : (
+            <Link className="btn btn-s" href="/" style={{ height: 46 }}>
+              Skip for now
+            </Link>
+          )}
+        </StepTop>
 
         <div className="ob-split" style={{ display: "grid", gridTemplateColumns: "minmax(0,1.15fr) minmax(0,1fr)", gap: 24, alignItems: "stretch" }}>
           <section aria-labelledby="cx-h" className="cx-card cx-steps" aria-busy={!ready}>

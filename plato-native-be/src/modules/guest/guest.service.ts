@@ -34,7 +34,10 @@ import { JobSeekerDocumentService } from '../user/job-seeker-document.service';
 import { JobSeekerDocumentVersionService } from '../user/job-seeker-document-version.service';
 import { JobSeekerPreferenceService } from '../user/job-seeker-preference.service';
 import { JobSeekerProfileService } from '../user/job-seeker-profile.service';
-import { LocalIndexAdapter } from '../discovery/adapters/local-index.adapter';
+import {
+  INDEX_FEEDS,
+  LocalIndexAdapter,
+} from '../discovery/adapters/local-index.adapter';
 import { DiscoveryQuery } from '../discovery/adapters/types';
 import { countryName, resolveCountry } from '../discovery/countries';
 import { fitsSearch } from '../discovery/discovery-run.helpers';
@@ -158,8 +161,9 @@ export function guestPreferences(
     seniority_levels: level ? [level] : [],
     seniority: level,
     years_experience: years && valid(yearsExperienceEnum)(years) ? years : null,
-    // The visitor chose these on the public search: confirmed, so onboarding is not asked again.
-    source: 'USER_CONFIRMED' as const,
+    // Not confirmed: a claimed guest still walks through onboarding, which opens with these filled in and
+    // confirms them on its Continue.
+    source: 'AI_SUGGESTED' as const,
   };
 }
 
@@ -620,6 +624,25 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private indexCount = { n: 0, at: 0 };
+  /** Open jobs in Plato's own index (same rule as the search: index feed, not expired), counted at most every 10 min; 0 when unknown. */
+  private async indexTotal() {
+    if (Date.now() - this.indexCount.at < 10 * 60_000)
+      return this.indexCount.n;
+    try {
+      const n = await this.prisma.job.count({
+        where: {
+          feed: { in: INDEX_FEEDS },
+          OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
+        },
+      });
+      this.indexCount = { n, at: Date.now() };
+      return n;
+    } catch {
+      return 0;
+    }
+  }
+
   /** Two open jobs, and only a count for the rest: no titles, no companies, no ids, nothing a page could unblur. */
   async searchView(row: GuestSearch) {
     const query = row.query as unknown as DiscoveryQuery;
@@ -664,6 +687,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
     return {
       ...base,
       total: row.job_ids.length,
+      index_total: await this.indexTotal(),
       open,
       locked: Math.max(0, row.job_ids.length - open.length),
       preview,
@@ -687,7 +711,8 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * After signup or login on the same device: the guest becomes the account's own. A new account takes the CV, the
-   * profile read from it and the search choices as its preferences (so there is no onboarding to redo). An account
+   * profile read from it and the search choices as its preferences, unconfirmed: onboarding still runs, prefilled
+   * with them, and the search stays on the account. An account
    * that already has a CV keeps its own profile and only gains the search. The guest row is then deleted.
    */
   async claim(token: string | undefined, jobSeekerId: string) {

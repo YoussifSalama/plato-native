@@ -1,18 +1,28 @@
 "use client"
 
-import { Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react"
+import { Suspense, useEffect, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { OnboardingHeader, Ico, ICONS } from "@/app/onboarding/components/onboarding-header"
 import { getProfileAnswers, saveProfileAnswers } from "@/lib/preferences/api"
 import type { OtherAnswers, ProfileAnswers } from "@/lib/preferences/schema"
 import { getMe, safeNext, uploadPhoto } from "@/lib/auth/api"
-import { FOCUS_SECTION, SECTIONS, type Question } from "./questions"
+import { OptionCombobox } from "@/components/option-combobox"
+import { ALL_COUNTRIES } from "@/lib/countries"
+import { ALL_LANGUAGES } from "@/lib/languages"
+import { CURRENCIES } from "@/lib/preference-options"
+import { FOCUS_SECTION, SECTIONS, GRAD_YEARS, MAX_SALARY, birthRange, checkAnswers, joinGrad, joinMoney, splitGrad, splitMoney, weeksOf, type Errors, type Grad, type Money, type Question } from "./questions"
 
 // Step 2 of 3, design board 1b "Your Plato profile": one page with a side bar, only the questions
 // application forms ask (5 groups, 25 questions). Everything saves on Continue; the photo uploads when
 // picked. The answers this screen no longer asks (what jobs to look for) are sent back as loaded.
 const cnt = (v: unknown) => (Array.isArray(v) ? v.length : typeof v === "boolean" ? (v ? 1 : 0) : v && String(v).trim() ? 1 : 0)
 const FOOT_TIP = 'Plato always writes cover letters and answers "Why us?" questions for you.'
+// By name, once each (old codes like "DD" share their country's name).
+const COUNTRY_OPTS = [...new Set(ALL_COUNTRIES.map((c) => c.name))].map((n) => ({ value: n, label: n }))
+const LANGUAGE_OPTS = ALL_LANGUAGES.map((n) => ({ value: n, label: n }))
+const splitList = (v: string) => v.split(/\s*,\s*/).filter(Boolean)
+// Photos the server takes: JPG, PNG or WebP up to 5 MB.
+const PHOTO_MAX = 5 * 1024 * 1024
 
 function ProfileStep() {
   const router = useRouter()
@@ -30,12 +40,19 @@ function ProfileStep() {
   const [error, setError] = useState<string | null>(null)
   const photoInput = useRef<HTMLInputElement>(null)
   const [photoBusy, setPhotoBusy] = useState(false)
+  // Salaries and graduation are edited as parts; the answer is their joined text.
+  const [money, setMoney] = useState<Record<"pay" | "cur", Money>>({ pay: splitMoney(""), cur: splitMoney("") })
+  const [grad, setGrad] = useState<Grad>({ year: "", gpa: "" })
+  // Errors show once Continue was pressed, then follow every change.
+  const [tried, setTried] = useState(false)
 
   useEffect(() => {
     getProfileAnswers()
       .then((r) => {
         setAns(r.answers)
         setOther(r.other)
+        setMoney({ pay: splitMoney(r.answers.pay), cur: splitMoney(r.answers.cur) })
+        setGrad(splitGrad(r.answers.grad))
         setSkipped(r.skipped ?? [])
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load your profile"))
@@ -46,6 +63,13 @@ function ProfileStep() {
 
   async function save() {
     if (!ans) return
+    const errs = checkAnswers(ans, other, money, grad)
+    if (Object.keys(errs).length) {
+      setTried(true)
+      setSec(SECTIONS.findIndex((x) => x.qs.some((q) => errs[q.k])))
+      setError("Some answers need fixing. They are marked in red.")
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -61,6 +85,10 @@ function ProfileStep() {
   const leave = () => router.push(editing && back ? back : "/onboarding/documents")
 
   async function pickPhoto(file: File) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > PHOTO_MAX) {
+      setError("The photo must be a JPG, PNG or WebP image up to 5 MB.")
+      return
+    }
     setPhotoBusy(true)
     setError(null)
     try {
@@ -82,6 +110,17 @@ function ProfileStep() {
   const last = sec === SECTIONS.length - 1
   const S = SECTIONS[sec]
   const set = <K extends keyof ProfileAnswers>(k: K, v: ProfileAnswers[K]) => setAns((cur) => (cur ? { ...cur, [k]: v } : cur))
+  const errors: Errors = tried && ans ? checkAnswers(ans, other, money, grad) : {}
+  const setMoneyPart = (k: "pay" | "cur", part: Partial<Money>) => {
+    const m = { ...money[k], ...part }
+    setMoney((cur) => ({ ...cur, [k]: m }))
+    set(k, joinMoney(m))
+  }
+  const setGradPart = (part: Partial<Grad>) => {
+    const g = { ...grad, ...part }
+    setGrad(g)
+    set("grad", joinGrad(g))
+  }
 
   return (
     <div className="lg:h-dvh lg:overflow-hidden" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: "#F3F7FB" }}>
@@ -158,7 +197,22 @@ function ProfileStep() {
             <div key={sec} style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
               {ans ? (
                 S.qs.map((q) => (
-                  <Row key={q.k} q={q} ans={ans} other={other} done={isDone(q)} photoBusy={photoBusy} set={set} setOther={(k, v) => setOther((o) => ({ ...o, [k]: v }))} pickPhoto={() => photoInput.current?.click()} />
+                  <Row
+                    key={q.k}
+                    q={q}
+                    ans={ans}
+                    other={other}
+                    done={isDone(q)}
+                    err={errors[q.k]}
+                    money={q.k === "pay" || q.k === "cur" ? money[q.k] : undefined}
+                    grad={grad}
+                    setMoney={(part) => setMoneyPart(q.k as "pay" | "cur", part)}
+                    setGrad={setGradPart}
+                    photoBusy={photoBusy}
+                    set={set}
+                    setOther={(k, v) => setOther((o) => ({ ...o, [k]: v }))}
+                    pickPhoto={() => photoInput.current?.click()}
+                  />
                 ))
               ) : (
                 <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: "#4A5B73" }}>{!error && <Ico d={ICONS.spinner} size={24} className="ob-spin" />}</div>
@@ -185,6 +239,11 @@ type RowProps = {
   ans: ProfileAnswers
   other: OtherAnswers
   done: boolean
+  err?: string
+  money?: Money
+  grad: Grad
+  setMoney: (part: Partial<Money>) => void
+  setGrad: (part: Partial<Grad>) => void
   photoBusy: boolean
   set: <K extends keyof ProfileAnswers>(k: K, v: ProfileAnswers[K]) => void
   setOther: (k: keyof OtherAnswers, v: string) => void
@@ -194,7 +253,7 @@ type RowProps = {
 const X_ICON = <Ico d={ICONS.x} size={13} />
 
 // One question: label and hint on the left; tags, languages, a text box and/or chips on the right.
-function Row({ q, ans, other, done, photoBusy, set, setOther, pickPhoto }: RowProps) {
+function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBusy, set, setOther, pickPhoto }: RowProps) {
   const k = q.k
   const ok = (q.optKey ?? k) as keyof ProfileAnswers
   const ov = ans[ok]
@@ -209,21 +268,14 @@ function Row({ q, ans, other, done, photoBusy, set, setOther, pickPhoto }: RowPr
     if (k === "langs2") return set("langs2", [...ans.langs2, { name: t, level: "" }])
     set("nationality", [...ans.nationality, t].slice(0, 5))
   }
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const t = e.currentTarget.value.trim()
-    if (e.key !== "Enter" || !t) return
-    e.preventDefault()
-    addTag(t)
-    e.currentTarget.value = ""
-  }
-  const removeTag = (j: number) => set("nationality", ans.nationality.filter((_, x) => x !== j))
 
   const opts = (q.opts ?? []).filter((n) => !showOther || n === q.otherOpt)
+  const inv = err ? { "aria-invalid": true as const, "aria-describedby": `${k}-err` } : {}
   return (
     <div className="qrow">
       <div className="ql">
         <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
-          {done && (
+          {done && !err && (
             <span className="ok" aria-hidden="true">
               <Ico d={ICONS.check} style={{ width: 11, height: 11, color: "#fff", strokeWidth: 3 }} />
             </span>
@@ -234,16 +286,8 @@ function Row({ q, ans, other, done, photoBusy, set, setOther, pickPhoto }: RowPr
       </div>
       <div className="qc">
         {q.tags && (
-          <div className="tf">
-            {names.map((name, j) => (
-              <span key={`${name}-${j}`} className="tag">
-                {name}
-                <button type="button" aria-label={`Remove ${name}`} onClick={() => removeTag(j)}>
-                  {X_ICON}
-                </button>
-              </span>
-            ))}
-            <input aria-label={q.label} placeholder={q.ph} onKeyDown={onKey} />
+          <div className="pick">
+            <OptionCombobox id={k} options={COUNTRY_OPTS} value={names} max={5} onChange={(v) => set("nationality", v)} placeholder={names.length ? "Add another" : q.ph} />
           </div>
         )}
         {q.langs && (
@@ -263,10 +307,48 @@ function Row({ q, ans, other, done, photoBusy, set, setOther, pickPhoto }: RowPr
                 </button>
               </div>
             ))}
-            <input className="fi lgi" aria-label="Add a language" placeholder={q.ph} onKeyDown={onKey} />
+            <div className="pick lgi">
+              <OptionCombobox id={k} options={LANGUAGE_OPTS.filter((o) => !names.some((n) => n.toLowerCase() === o.value.toLowerCase()))} value={[]} onChange={(v) => v[0] && addTag(v[0])} placeholder={q.ph} />
+            </div>
           </div>
         )}
-        {q.input && <input className="fi" aria-label={q.label} value={(ans[k] as string) ?? ""} placeholder={q.ph} onChange={(e) => set(k as "pay", e.target.value)} />}
+        {q.input && q.kind === "money" && money && (
+          <div className="fis">
+            <input className="fi" style={{ width: 150 }} aria-label={`${q.label}: amount`} {...inv} type="number" inputMode="decimal" min={1} max={MAX_SALARY} step="any" value={money.amount} placeholder={q.ph} onChange={(e) => setMoney({ amount: e.target.value })} />
+            <select className="fi" style={{ width: 200 }} aria-label={`${q.label}: currency`} {...inv} value={money.currency} onChange={(e) => setMoney({ currency: e.target.value })}>
+              <option value="">Currency</option>
+              {CURRENCIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <select className="fi" style={{ width: 130 }} aria-label={`${q.label}: per`} value={money.period} onChange={(e) => setMoney({ period: e.target.value as Money["period"] })}>
+              <option value="month">a month</option>
+              <option value="year">a year</option>
+            </select>
+          </div>
+        )}
+        {q.input && q.kind === "grad" && (
+          <div className="fis">
+            <input className="fi" style={{ width: 150 }} aria-label="Graduation year" {...inv} type="number" inputMode="numeric" min={GRAD_YEARS.min} max={GRAD_YEARS.max} step={1} value={grad.year} placeholder="Year, e.g. 2024" onChange={(e) => setGrad({ year: e.target.value })} />
+            <input className="fi" style={{ width: 170 }} aria-label="GPA" {...inv} type="number" inputMode="decimal" min={0.01} max={100} step="any" value={grad.gpa} placeholder="GPA, e.g. 3.4" onChange={(e) => setGrad({ gpa: e.target.value })} />
+          </div>
+        )}
+        {q.input && q.kind === "date" && (
+          <input className="fi" style={{ width: 220 }} aria-label={q.label} {...inv} type="date" autoComplete="bday" min={birthRange().min} max={birthRange().max} value={(ans[k] as string) ?? ""} onChange={(e) => set("dob", e.target.value)} />
+        )}
+        {q.input && (q.kind === "url" || q.kind === "address") && (
+          <input
+            className="fi"
+            aria-label={q.label}
+            {...inv}
+            {...(q.kind === "url" ? { type: "url", inputMode: "url" as const, autoComplete: "url", spellCheck: false, maxLength: 300 } : { autoComplete: "street-address", minLength: 5, maxLength: 200 })}
+            value={(ans[k] as string) ?? ""}
+            placeholder={q.ph}
+            onChange={(e) => set(k as "address", e.target.value)}
+          />
+        )}
         <div className="cg">
           {opts.map((name) => {
             const on = q.upload ? ans.photo : ov === name
@@ -287,8 +369,24 @@ function Row({ q, ans, other, done, photoBusy, set, setOther, pickPhoto }: RowPr
               </button>
             )
           })}
-          {showOther && <input className="fi oth" aria-label={`${q.label}: specify`} value={other[otherKey] ?? ""} placeholder={q.otherPh} onChange={(e) => setOther(otherKey, e.target.value)} />}
+          {showOther && q.otherKind === "countries" && (
+            <div className="pick oth">
+              <OptionCombobox id={`${k}-other`} options={COUNTRY_OPTS} value={splitList(other[otherKey] ?? "")} max={20} onChange={(v) => setOther(otherKey, v.join(", "))} placeholder={q.otherPh} />
+            </div>
+          )}
+          {showOther && q.otherKind === "weeks" && (
+            <span className="fis" style={{ alignItems: "center" }}>
+              <input className="fi oth" style={{ width: 110 }} aria-label={`${q.label}: weeks`} {...inv} type="number" inputMode="numeric" min={1} max={52} step={1} value={weeksOf(other[otherKey] ?? "")} placeholder={q.otherPh} onChange={(e) => setOther(otherKey, e.target.value ? `${e.target.value} week${e.target.value === "1" ? "" : "s"}` : "")} />
+              <span style={{ fontSize: 14, color: "#33445C" }}>weeks</span>
+            </span>
+          )}
+          {showOther && !q.otherKind && <input className="fi oth" aria-label={`${q.label}: specify`} {...inv} maxLength={300} value={other[otherKey] ?? ""} placeholder={q.otherPh} onChange={(e) => setOther(otherKey, e.target.value)} />}
         </div>
+        {err && (
+          <p id={`${k}-err`} className="ferr" role="alert">
+            {err}
+          </p>
+        )}
         {sug.length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             <span style={{ fontSize: 12.5, color: "#4A5B73" }}>Quick add:</span>

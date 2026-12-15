@@ -119,6 +119,13 @@ for (const code of COUNTRY_CODES) {
   if (n && !BY_NAME.has(n)) BY_NAME.set(n, code);
 }
 
+/** A country's name, alias or ISO code ("Egypt", "uae", "EG") → its code; anything else (a city, a typo) → null. */
+export function countryCodeOfName(text: string): CountryCode | null {
+  const t = text.trim().toLowerCase();
+  if (t.length === 2 && isCountryCode(t)) return t.toUpperCase();
+  return BY_NAME.get(t) ?? null;
+}
+
 // Big cities people type in chat, beyond the onboarding list below.
 const EXTRA_CITIES: Record<CountryCode, string[]> = {
   CA: [
@@ -457,4 +464,3 @@ export function countryPattern(codes: string[]): string {
   ];
   return names.join('|');
 }
-

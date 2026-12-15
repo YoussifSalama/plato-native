@@ -32,9 +32,11 @@ import { checkSalary } from '../discovery/salary-sanity';
 import { metered } from '../usage/usage';
 import {
   ProfileAnswersError,
+  languageOf,
   profileAnswersSchema,
   readAnswers,
   writeAnswers,
+  yearsFromExperience,
 } from './profile-answers';
 import {
   AboutError,
@@ -116,7 +118,10 @@ export class PreferencesController {
         salary_max: suggestion.salary_max,
         salary_currency: suggestion.salary_currency,
         seniority: suggestion.seniority,
-        years_experience: suggestion.years_experience,
+        // Counted from the CV's dates, like step 1's "about N years"; the model's guess only without dates.
+        years_experience:
+          yearsFromExperience(profile.experiences) ??
+          suggestion.years_experience,
         source: 'AI_SUGGESTED',
       });
     })().finally(() => suggesting.delete(jobSeekerId));
@@ -145,9 +150,11 @@ export class PreferencesController {
     // winning; the same level sent back with the rest of the form (Profile > Links) leaves the list alone.
     const level = parsed.data.seniority;
     const levels = level
-      ? ((await this.preferenceService.get(jobSeekerId)) as {
-          seniority_levels?: string[];
-        }).seniority_levels ?? []
+      ? ((
+          (await this.preferenceService.get(jobSeekerId)) as {
+            seniority_levels?: string[];
+          }
+        ).seniority_levels ?? [])
       : [];
     return this.preferenceService.upsert(jobSeekerId, {
       ...parsed.data,
@@ -190,6 +197,16 @@ export class PreferencesController {
         languages: { select: { id: true, language: true, proficiency: true } },
       },
     });
+    // Languages come from the list; a CV's own wording already saved may stay.
+    const key = (s: string) => s.trim().toLowerCase();
+    const had = new Set(seeker.languages.map((l) => key(l.language)));
+    const unknown = out.languages.find(
+      (l) => !languageOf(l.name) && !had.has(key(l.name)),
+    );
+    if (unknown)
+      throw new BadRequestException(
+        `Languages: pick "${unknown.name}" from the list`,
+      );
     const facts = {
       ...((seeker.apply_facts ?? {}) as Record<string, unknown>),
     };
@@ -213,12 +230,15 @@ export class PreferencesController {
       where: { id: jobSeekerId },
       data: {
         apply_facts: facts as Prisma.InputJsonValue,
+        // The date itself (apply_facts keeps the same day as text for the form filler).
+        birth_date: parsed.data.answers.dob
+          ? new Date(`${parsed.data.answers.dob}T00:00:00Z`)
+          : null,
         ...(skipped && { skipped_questions: [...new Set(skipped)] }),
       },
     });
 
     // Languages: a level picked here replaces the CV's wording; one removed here goes.
-    const key = (s: string) => s.trim().toLowerCase();
     const kept = new Set(out.languages.map((l) => key(l.name)));
     const gone = seeker.languages.filter((l) => !kept.has(key(l.language)));
     if (gone.length)
@@ -360,7 +380,8 @@ export class PreferencesController {
             select: { language: true, proficiency: true },
             orderBy: { created_at: 'asc' },
           },
-          educations: { select: { degree: true } },
+          educations: { select: { degree: true, end_date: true } },
+          birth_date: true,
           user: { select: { avatar_key: true } },
         },
       }),
@@ -376,6 +397,12 @@ export class PreferencesController {
       {
         languages: seeker.languages,
         degrees: seeker.educations.map((e) => e.degree),
+        birthDate: seeker.birth_date,
+        gradYear:
+          Math.max(
+            0,
+            ...seeker.educations.map((e) => e.end_date?.getUTCFullYear() ?? 0),
+          ) || null,
         hasPhoto: !!seeker.user.avatar_key,
         wish: alerts.map((a) => a.company).filter((c): c is string => !!c),
       },

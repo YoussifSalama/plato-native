@@ -41,6 +41,8 @@ const MAX_MB = 10
 const ACCEPT = ".pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 const ACCOUNT_NEEDED = /create a free account/i
 const jobsWord = (n: number) => `${n.toLocaleString("en-US")} job${n === 1 ? "" : "s"}`
+// The index size, rounded down: 41,237 -> "41,000+". Small counts stay exact.
+const roughly = (n: number) => (n >= 1000 ? `${(Math.floor(n / 1000) * 1000).toLocaleString("en-US")}+` : n >= 100 ? `${Math.floor(n / 100) * 100}+` : `${n}`)
 const INDETERMINATE = "h-full w-1/3 animate-[indeterminate_1.5s_ease-in-out_infinite] rounded-full bg-[linear-gradient(90deg,var(--primary),var(--azure))] motion-reduce:w-full motion-reduce:animate-none"
 
 // ---------- Shell ----------
@@ -848,7 +850,7 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
           <section ref={gate} aria-labelledby="gate-title" tabIndex={-1} className="relative z-10 -mt-40 overflow-hidden rounded-3xl border border-primary-line bg-card p-5 pt-6 shadow-[0_24px_60px_-30px_rgb(0_91_167/0.45)] outline-none focus-visible:ring-4 focus-visible:ring-primary/20 sm:p-7 sm:pt-8">
             <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,var(--primary),var(--azure))]" />
             <h2 id="gate-title" className="text-xl font-semibold tracking-tight">
-              See all {jobsWord(search.total)} and apply
+              See all {jobsWord(search.total)}{search.index_total ? ` from ${roughly(search.index_total)} open jobs` : ""} and apply
             </h2>
             <p className="mt-1.5 text-sm text-text-secondary">
               Create your free account to open the other {locked.toLocaleString("en-US")}. Your CV, search and {picked.length ? `${picked.length} picked job${picked.length === 1 ? "" : "s"}` : "picked jobs"} move to your account, so there&apos;s nothing to upload again.

@@ -206,7 +206,8 @@ describe('GuestService', () => {
         work_setup: ['remote'],
         preferred_locations: ['UAE'],
         seniority_levels: [],
-        source: 'USER_CONFIRMED',
+        // Unconfirmed: the claimed account still walks through onboarding, prefilled.
+        source: 'AI_SUGGESTED',
       }),
     );
     expect(upserts.map((u) => u.job_id)).toEqual(ids);
@@ -282,7 +283,7 @@ describe('guestPreferences', () => {
       preferred_job_types: ['full_time'],
       salary_max: 3000,
       salary_currency: 'USD',
-      source: 'USER_CONFIRMED',
+      source: 'AI_SUGGESTED',
     });
   });
 

@@ -13,6 +13,7 @@ import { formatTokens, getTokenPrices, getTokens, reportTokensChanged, startChec
 import { getAbout, getProfileAnswers, saveAbout, saveEmailMe, saveProfileAnswers, type About } from "@/lib/preferences/api"
 import type { ProfileAnswersState } from "@/lib/preferences/schema"
 import { ANSWER_GROUPS, ANSWER_TOTAL, answeredCount, missingOf, strengthOf, strengthSteps, type Step } from "@/lib/profile-strength"
+import { GRAD_YEARS, birthRange } from "@/app/onboarding/profile/questions"
 
 // Design board 4c "Profile: your profile and settings": a side bar of five sections (About you, Your CV,
 // Form answers, Plan and tokens, Settings) and Sign out, with Profile strength at the top. Every text,
@@ -57,13 +58,14 @@ const CoinIco = () => (
 )
 
 // Questions Form answers can answer in a line ("Answer"); the rest open the full form at their group.
-const INLINE: Partial<Record<string, { ph: string; skip: boolean }>> = {
-  site: { ph: "Portfolio link, e.g. behance.net/raef", skip: true },
-  linkedin: { ph: "LinkedIn link, e.g. linkedin.com/in/you", skip: true },
-  cur: { ph: "Current salary, e.g. 30,000 EGP a month", skip: true },
-  grad: { ph: "Graduation year and GPA, e.g. 2024 · GPA 3.4", skip: true },
-  pay: { ph: "Expected salary, e.g. 4,500 USD a month", skip: false },
-  dob: { ph: "Date of birth, e.g. 14 March 1999", skip: false },
+// The box gets the answer's input type; the server checks the same rules as the full form.
+const INLINE: Partial<Record<string, { ph: string; skip: boolean; type?: "url" | "date" | "number" }>> = {
+  site: { ph: "Portfolio link, e.g. https://behance.net/raef", skip: true, type: "url" },
+  linkedin: { ph: "LinkedIn link, e.g. https://linkedin.com/in/you", skip: true, type: "url" },
+  cur: { ph: "Current salary, e.g. 30000 EGP a month", skip: true },
+  grad: { ph: "Graduation year, e.g. 2024", skip: true, type: "number" },
+  pay: { ph: "Expected salary, e.g. 4500 USD a month", skip: false },
+  dob: { ph: "Date of birth", skip: false, type: "date" },
   address: { ph: "Full address, e.g. 12 Street 9, Maadi", skip: false },
 }
 const editAnswers = (focus?: string | null) => `/onboarding/profile?return=${encodeURIComponent("/profile?tab=answers")}${focus ? `&focus=${focus}` : ""}`
@@ -662,6 +664,9 @@ function ProfileContent() {
                             className="inp"
                             style={{ height: 38 }}
                             placeholder={q.ph}
+                            type={q.type}
+                            {...(q.type === "date" && birthRange())}
+                            {...(q.type === "number" && { min: GRAD_YEARS.min, max: GRAD_YEARS.max, step: 1 })}
                             value={ansDraft}
                             autoFocus
                             onChange={(e) => setAnsDraft(e.target.value)}

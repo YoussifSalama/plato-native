@@ -21,6 +21,10 @@ const TILES: Tile[] = [
   { id: "refs", name: "Reference letters", hint: "From past managers", icon: ICONS.file, type: "REFERENCE_LETTER" },
   { id: "other", name: "Something else", hint: "Any file a job might need", icon: ICONS.plus, type: "OTHER" },
 ]
+// The server's limit (documents.controller.ts MAX_SIZE) and the types each slot takes, checked before uploading.
+const MAX_FILE = 10 * 1024 * 1024
+const badFile = (file: File, accept: string) =>
+  file.size > MAX_FILE ? "That file is over 10 MB. Pick a smaller one." : !accept.split(",").some((ext) => file.name.toLowerCase().endsWith(ext)) ? `Pick a ${accept.replaceAll(".", "").toUpperCase().split(",").join(", ").replace(/, (\w+)$/, " or $1")} file.` : null
 const tileDocs = (t: Tile, docs: JobSeekerDocument[]) => docs.filter((d) => d.type === t.type || !!t.also?.includes(d.type))
 
 // "Senior SCM & ERP Consultant, about 7 years, based in Cairo. Strongest areas: …"
@@ -108,6 +112,8 @@ function DocumentsStep() {
   }
 
   async function uploadCv(file: File) {
+    const bad = badFile(file, ".pdf,.docx")
+    if (bad) return setError(bad)
     setBusy("cv")
     setError(null)
     try {
@@ -122,6 +128,8 @@ function DocumentsStep() {
     }
   }
   async function uploadTile(t: Tile, file: File) {
+    const bad = badFile(file, acceptFor(t.type))
+    if (bad) return setError(bad)
     setBusy(t.id)
     setError(null)
     try {

@@ -59,12 +59,6 @@
 .ob .qc { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ob .qc .fi { max-width: 420px; }
 .ob .fi.oth { max-width: 320px; height: 40px; }
-.ob .tf { flex: 0 0 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 42px; padding: 4px 6px; border: 1px solid #d5dfea; border-radius: 12px; background: #fff; max-width: 520px; }
-.ob .tf:focus-within { border-color: #0a57b8; }
-.ob .tf input { flex: 1 1 160px; min-width: 0; height: 32px; padding: 0 6px; border: 0; outline: none; background: transparent; font: 500 14px var(--ob-sans); color: #0b1b33; }
-.ob .tag { display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 4px 0 11px; border-radius: 999px; background: #e8f1fc; color: #0a3f86; font-size: 13px; font-weight: 600; border: 1px solid #c9dcf5; white-space: nowrap; }
-.ob .tag button { width: 22px; height: 22px; border-radius: 50%; border: 0; background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-.ob .tag.no { background: #fdedec; color: #8a1c14; border-color: #f4c7c3; }
 .ob .sug { height: 30px; padding: 0 11px; border-radius: 999px; border: 1px dashed #c3d2e3; background: #fff; font: 600 12.5px var(--ob-sans); color: #33445c; cursor: pointer; white-space: nowrap; }
 .ob .lgl { display: flex; flex-direction: column; gap: 6px; }
 .ob .lg { display: flex; align-items: center; gap: 10px; }
@@ -72,7 +66,14 @@
 .ob .lgc { display: flex; flex-wrap: wrap; gap: 6px; }
 .ob .lgx { width: 28px; height: 28px; border-radius: 50%; border: 0; background: transparent; color: #4a5b73; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .ob .lgx:hover { background: #eef2f7; }
-.ob .fi.lgi { max-width: 300px; height: 38px; font-size: 14px; }
+.ob .pick { max-width: 520px; }
+.ob .pick.lgi { max-width: 300px; }
+.ob .pick.oth { min-width: 260px; max-width: 420px; }
+.ob .fis { display: flex; flex-wrap: wrap; gap: 8px; }
+.ob .fis .fi { max-width: 100%; }
+/* One error style for every answer: red border on the box, the reason under it. */
+.ob .fi[aria-invalid="true"], .ob .pick:has([aria-invalid="true"]) { border-color: #b42318; }
+.ob .ferr { margin: 0; font-size: 13px; line-height: 1.4; color: #b42318; }
 
 /* 1c · Connect Plato Apply */
 .ob .num { width: 32px; height: 32px; flex: none; border-radius: 50%; background: #e8f1fc; color: #0a57b8; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; }

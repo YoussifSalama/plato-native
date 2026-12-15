@@ -127,20 +127,20 @@ function SignupForm() {
     },
   })
 
-  // Where to go after the welcome: the search made before signing up (public /search), else onboarding.
-  const [next, setNext] = useState("/onboarding")
+  // After the welcome a new account always walks through onboarding; a search made before signing up (public
+  // /search) is claimed first, so onboarding opens with its CV and choices filled in and the search stays on the account.
   useEffect(() => {
     if (!success) return
-    const timeout = setTimeout(() => router.push(next), 1400)
+    const timeout = setTimeout(() => router.push("/onboarding"), 1400)
     return () => clearTimeout(timeout)
-  }, [success, router, next])
+  }, [success, router])
 
   async function onSubmit(values: SignupFormValues) {
     setFormError(null)
     setIsSubmitting(true)
     try {
       await signup(values)
-      setNext((await claimGuest()) ?? "/onboarding")
+      await claimGuest()
       setSuccess(true)
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Something went wrong")
@@ -226,7 +226,7 @@ function SignupForm() {
         </Field>
       </AuthFormShell>
 
-      <SuccessModal open={success} title="Welcome to Plato!" description={next === "/onboarding" ? "Your account is ready. Next: tell Plato what you're looking for…" : "Your account is ready. Opening your search, with your CV already on it…"} />
+      <SuccessModal open={success} title="Welcome to Plato!" description="Your account is ready. Next: tell Plato what you're looking for…" />
     </>
   )
 }
@@ -256,9 +256,11 @@ function LoginForm() {
     try {
       await login(values)
       const me = await getMe()
-      // A search made before logging in (public /search) opens first, then the page they were sent here from.
+      // Onboarding not finished: it comes first (a claimed guest's CV and choices are already filled in). Else a search
+      // made before logging in (public /search) opens, then the page they were sent here from.
       const next = safeNext(new URLSearchParams(window.location.search).get("next"))
-      router.push((await claimGuest()) ?? (!me.onboarding_completed ? "/onboarding" : (next ?? "/")))
+      const claimed = await claimGuest()
+      router.push(!me.onboarding_completed ? "/onboarding" : (claimed ?? next ?? "/"))
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Something went wrong")
       // Only on failure: on success the button stays busy until the next page takes over.

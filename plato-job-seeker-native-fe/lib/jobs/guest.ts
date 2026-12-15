@@ -42,6 +42,8 @@ export type GuestSearch = {
   remoteTypes?: GuestSearchInput["remoteTypes"]
   level?: GuestSearchInput["level"]
   total: number
+  // Open jobs in Plato's whole job index (cached count); 0 or absent = unknown.
+  index_total?: number
   open: GuestJob[]
   locked: number
   progress?: GuestSearchProgress | null

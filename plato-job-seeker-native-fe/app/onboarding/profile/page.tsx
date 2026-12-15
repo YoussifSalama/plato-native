@@ -7,7 +7,9 @@ import { OnboardingHeader, fileSize } from "@/app/onboarding/components/onboardi
 import { flushProfileDraft, getProfileAnswers, saveProfileAnswers, saveProfileDraft } from "@/lib/preferences/api"
 import type { OtherAnswers, ProfileAnswers, ProfileDraft } from "@/lib/preferences/schema"
 import { getMe, removePhoto, safeNext, uploadPhoto } from "@/lib/auth/api"
-import { OptionCombobox } from "@/components/option-combobox"
+import { OptionCombobox, SearchSelect } from "@/components/option-combobox"
+import { FormSelect } from "@/components/form-select"
+import { DateSelect, isFullDate } from "@/components/date-select"
 import { ALL_COUNTRIES } from "@/lib/countries"
 import { ALL_LANGUAGES } from "@/lib/languages"
 import { CURRENCIES } from "@/lib/preference-options"
@@ -31,6 +33,12 @@ type DraftBody = Omit<ProfileDraft, "saved_at">
 const draftMoney = (m: Money) => (m.amount || m.currency ? `${m.amount} ${m.currency} a ${m.period}` : "")
 // One icon per question group, in SECTIONS order: the tile beside the open group's title.
 const SECTION_ICONS: LucideIcon[] = [UserRound, GraduationCap, BriefcaseBusiness, ShieldCheck, CalendarClock]
+const PERIODS = [
+  { value: "month", label: "a month" },
+  { value: "year", label: "a year" },
+]
+// The open lists are drawn outside the page (a portal), so they carry their own onboarding class.
+const POP = "ob-pop"
 
 function ProfileStep() {
   const router = useRouter()
@@ -197,7 +205,8 @@ function ProfileStep() {
     }
   }
 
-  const isDone = (q: Question) => !!ans && (cnt(ans[q.k]) > 0 || skipped.includes(q.k))
+  // A date counts once day, month and year are all picked.
+  const isDone = (q: Question) => !!ans && ((q.kind === "date" ? isFullDate(ans[q.k]) : cnt(ans[q.k]) > 0) || skipped.includes(q.k))
   const all = SECTIONS.flatMap((s) => s.qs)
   const doneN = all.filter(isDone).length
   const totalN = all.length
@@ -432,18 +441,8 @@ function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBu
               )}
               <input className="fi" aria-label={`${q.label}: amount`} {...inv} type="number" inputMode="decimal" min={1} max={MAX_SALARY} step="any" value={money.amount} placeholder={q.ph} onChange={(e) => setMoney({ amount: e.target.value })} />
             </span>
-            <select className="fi fit fit-cur" aria-label={`${q.label}: currency`} {...inv} value={money.currency} onChange={(e) => setMoney({ currency: e.target.value })}>
-              <option value="">Currency</option>
-              {CURRENCIES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-            <select className="fi fit fit-per" aria-label={`${q.label}: per`} value={money.period} onChange={(e) => setMoney({ period: e.target.value as Money["period"] })}>
-              <option value="month">a month</option>
-              <option value="year">a year</option>
-            </select>
+            <SearchSelect label={`${q.label}: currency`} placeholder="Currency" options={CURRENCIES} value={money.currency} onChange={(v) => setMoney({ currency: v })} invalid={!!err} describedBy={err ? `${k}-err` : undefined} className="fit fit-cur" inputClassName="fi" popupClassName={POP} />
+            <FormSelect label={`${q.label}: per`} value={money.period} options={PERIODS} onChange={(v) => setMoney({ period: v as Money["period"] })} className="fi fit fit-per" contentClassName={POP} alignItemWithTrigger={false} />
           </div>
         )}
         {q.input && q.kind === "grad" && (
@@ -453,7 +452,7 @@ function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBu
           </div>
         )}
         {q.input && q.kind === "date" && (
-          <input className="fi fit fit-date" aria-label={q.label} {...inv} type="date" data-empty={ans[k] ? undefined : ""} autoComplete="bday" min={birthRange().min} max={birthRange().max} value={(ans[k] as string) ?? ""} onChange={(e) => set("dob", e.target.value)} />
+          <DateSelect label={q.label} value={(ans[k] as string) ?? ""} onChange={(v) => set("dob", v)} {...birthRange()} invalid={!!err} describedBy={err ? `${k}-err` : undefined} className="fis fit-dob" classNames={{ day: "fi fit fit-dd", month: "fi fit fit-mm", year: "fi fit fit-yy" }} contentClassName={POP} clearClassName="lgx dclr" />
         )}
         {q.input && (q.kind === "url" || q.kind === "address") && (
           <span className="fx has-ico fit-line">

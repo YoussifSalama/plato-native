@@ -14,6 +14,7 @@ import { getAbout, getProfileAnswers, saveAbout, saveEmailMe, saveProfileAnswers
 import type { ProfileAnswersState } from "@/lib/preferences/schema"
 import { ANSWER_GROUPS, ANSWER_TOTAL, answeredCount, missingOf, strengthOf, strengthSteps, type Step } from "@/lib/profile-strength"
 import { GRAD_YEARS, birthRange } from "@/app/onboarding/profile/questions"
+import { DateSelect, isFullDate } from "@/components/date-select"
 
 // Design board 4c "Profile: your profile and settings": a side bar of five sections (About you, Your CV,
 // Form answers, Plan and tokens, Settings) and Sign out, with Profile strength at the top. Every text,
@@ -660,20 +661,23 @@ function ProfileContent() {
                       </div>
                       {q && (
                         <div style={{ display: "flex", gap: 8, padding: "10px 0 0 40px" }}>
-                          <input
-                            className="inp"
-                            style={{ height: 38 }}
-                            placeholder={q.ph}
-                            type={q.type}
-                            {...(q.type === "date" && birthRange())}
-                            {...(q.type === "number" && { min: GRAD_YEARS.min, max: GRAD_YEARS.max, step: 1 })}
-                            value={ansDraft}
-                            autoFocus
-                            onChange={(e) => setAnsDraft(e.target.value)}
-                            onKeyDown={(e) => e.key === "Enter" && ansDraft.trim() && void writeAnswer(ansDraft.trim())}
-                            aria-label={q.name[0].toUpperCase() + q.name.slice(1)}
-                          />
-                          <button type="button" className="btn btn-p" style={{ height: 38, padding: "0 14px", fontSize: 13 }} disabled={busy} onClick={() => ansDraft.trim() && void writeAnswer(ansDraft.trim())}>
+                          {q.type === "date" ? (
+                            <DateSelect label={q.name[0].toUpperCase() + q.name.slice(1)} value={ansDraft} onChange={setAnsDraft} {...birthRange()} classNames={{ day: "h-[38px]", month: "h-[38px]", year: "h-[38px]" }} />
+                          ) : (
+                            <input
+                              className="inp"
+                              style={{ height: 38 }}
+                              placeholder={q.ph}
+                              type={q.type}
+                              {...(q.type === "number" && { min: GRAD_YEARS.min, max: GRAD_YEARS.max, step: 1 })}
+                              value={ansDraft}
+                              autoFocus
+                              onChange={(e) => setAnsDraft(e.target.value)}
+                              onKeyDown={(e) => e.key === "Enter" && ansDraft.trim() && void writeAnswer(ansDraft.trim())}
+                              aria-label={q.name[0].toUpperCase() + q.name.slice(1)}
+                            />
+                          )}
+                          <button type="button" className="btn btn-p" style={{ height: 38, padding: "0 14px", fontSize: 13 }} disabled={busy || (q.type === "date" && !isFullDate(ansDraft))} onClick={() => ansDraft.trim() && void writeAnswer(ansDraft.trim())}>
                             Save
                           </button>
                           {q.skip && (

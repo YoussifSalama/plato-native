@@ -1,6 +1,7 @@
 "use client"
 
 import { useRef, useState, type KeyboardEvent } from "react"
+import { cn } from "cn"
 import {
   Combobox,
   ComboboxChips,
@@ -10,6 +11,8 @@ import {
   ComboboxSearchIcon,
   ComboboxContent,
   ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxTrigger,
 } from "@/components/ui/combobox"
 
 type Option = { value: string; label: string }
@@ -102,4 +105,59 @@ function OptionCombobox({
   )
 }
 
-export { OptionCombobox }
+// One value from a long list, typed to search (code or name) and picked with the arrow keys and Enter:
+// the app's own list, never the browser's. "" is no pick yet (the placeholder shows).
+function SearchSelect({
+  options,
+  value,
+  onChange,
+  placeholder,
+  label,
+  id,
+  invalid,
+  describedBy,
+  className,
+  inputClassName,
+  popupClassName,
+}: {
+  options: readonly Option[]
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  label?: string
+  id?: string
+  invalid?: boolean
+  describedBy?: string
+  // The outer box (width), the text box itself (height, border) and the open list.
+  className?: string
+  inputClassName?: string
+  popupClassName?: string
+}) {
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const selected = options.find((o) => o.value === value) ?? null
+  return (
+    <Combobox items={options} value={selected} onValueChange={(item: Option | null) => onChange(item?.value ?? "")} isItemEqualToValue={(a: Option, b: Option) => a.value === b.value} autoHighlight>
+      <div ref={anchorRef} data-slot="search-select" className={cn("relative flex w-full items-center", className)}>
+        <ComboboxInput
+          id={id}
+          aria-label={label}
+          placeholder={placeholder}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          className={cn("h-10 w-full min-w-0 flex-none rounded-lg border border-input bg-background px-3.5 pr-10 transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 aria-invalid:border-destructive", inputClassName)}
+        />
+        <ComboboxTrigger aria-label={label ? `${label}: show the list` : "Show the list"} tabIndex={-1} />
+      </div>
+      <ComboboxContent<Option> anchor={anchorRef} empty="No matches" className={popupClassName}>
+        {(item) => (
+          <ComboboxItem key={item.value} value={item}>
+            {item.label}
+            <ComboboxItemIndicator />
+          </ComboboxItem>
+        )}
+      </ComboboxContent>
+    </Combobox>
+  )
+}
+
+export { OptionCombobox, SearchSelect }

@@ -8,7 +8,14 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { PlatoMark } from "@/components/plato-orb"
 import { FilterChip } from "@/components/filter-controls"
+import { DateSelect, isFullDate } from "@/components/date-select"
 import { continueApplication, markApplicationSubmitted, submitApplicationAnswers, type AnswerValue, type JobApplication, type PendingQuestion } from "@/lib/jobs/api"
+
+// Dates employers ask for (a birth date, a start date): a century back to ten years ahead.
+const thisYear = new Date().getFullYear()
+const DATE_RANGE = { min: `${thisYear - 100}-01-01`, max: `${thisYear + 10}-12-31` }
+// A date with its day, month or year still missing counts as not answered.
+const empty = (v: AnswerValue | undefined, q: PendingQuestion) => v === undefined || v === "" || (Array.isArray(v) && !v.length) || (q.type === "date" && !isFullDate(v))
 
 function QuestionField({ q, value, onChange }: { q: PendingQuestion; value: AnswerValue | undefined; onChange: (v: AnswerValue) => void }) {
   if (q.type === "boolean")
@@ -35,7 +42,7 @@ function QuestionField({ q, value, onChange }: { q: PendingQuestion; value: Answ
   }
   const text = typeof value === "string" ? value : ""
   if (q.type === "number") return <Input type="number" inputMode="decimal" min={0} value={text} onChange={(e) => onChange(e.target.value)} className="h-10 max-w-48 text-sm" placeholder="One number" />
-  if (q.type === "date") return <Input type="date" value={text} onChange={(e) => onChange(e.target.value)} className="h-10 max-w-48 text-sm" />
+  if (q.type === "date") return <DateSelect label={q.label} value={text} onChange={onChange} {...DATE_RANGE} />
   if (q.type === "url") return <Input type="url" value={text} onChange={(e) => onChange(e.target.value)} className="h-10 text-sm" placeholder="https://" />
   return q.type === "paragraph" ? (
     <Textarea value={text} onChange={(e) => onChange(e.target.value)} className="min-h-24 text-sm" />
@@ -55,7 +62,9 @@ function ApplicationReview({ app, live = false, onDone }: { app: JobApplication;
   const [note, setNote] = useState<string | null>(null)
   if (!needs) return null
 
-  const unanswered = needs.questions.filter((q) => q.required && (values[q.id] === undefined || values[q.id] === "" || (Array.isArray(values[q.id]) && !(values[q.id] as string[]).length)))
+  const unanswered = needs.questions.filter((q) => q.required && empty(values[q.id], q))
+  // Half-picked dates on optional questions go as no answer.
+  const answers = () => Object.fromEntries(Object.entries(values).map(([id, v]) => [id, needs.questions.some((q) => q.id === id && q.type === "date" && !isFullDate(v)) ? "" : v]))
 
   async function run(action: () => Promise<JobApplication>) {
     setBusy(true)
@@ -157,7 +166,7 @@ function ApplicationReview({ app, live = false, onDone }: { app: JobApplication;
             ))}
           </ol>
           <div className="flex flex-wrap items-center gap-3">
-            <Button size="sm" disabled={busy || unanswered.length > 0} onClick={() => void run(() => submitApplicationAnswers(app.id, values))}>
+            <Button size="sm" disabled={busy || unanswered.length > 0} onClick={() => void run(() => submitApplicationAnswers(app.id, answers()))}>
               {busy && <Loader2 className="size-3.5 animate-spin" />}
               Save and apply
             </Button>

@@ -139,7 +139,9 @@ export type Errors = Partial<Record<Key, string>>
 export function checkAnswers(a: ProfileAnswers, o: OtherAnswers, money: Record<"pay" | "cur", Money>, grad: Grad): Errors {
   const e: Errors = {}
   const { min, max } = birthRange()
-  if (a.dob && (!isDay(a.dob) || a.dob < min || a.dob > max)) e.dob = "Pick a date between 16 and 80 years ago."
+  // Day / Month / Year are picked apart: "1995--" is a date still missing its day and month.
+  if (a.dob && !/^\d{4}-\d{2}-\d{2}$/.test(a.dob)) e.dob = "Pick the day, month and year."
+  else if (a.dob && (!isDay(a.dob) || a.dob < min || a.dob > max)) e.dob = "Pick a date between 16 and 80 years ago."
   if (a.address && (a.address.trim().length < 5 || !/\p{L}/u.test(a.address))) e.address = "Enter at least 5 characters: the street and area."
   const gpa = Number(grad.gpa)
   if (grad.gpa && !grad.year) e.grad = "Add the graduation year."

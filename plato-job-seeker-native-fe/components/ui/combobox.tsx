@@ -3,7 +3,7 @@
 import * as React from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
 import { cn } from "cn"
-import { ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from "lucide-react"
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, SearchIcon, XIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 
 const Combobox = ComboboxPrimitive.Root
@@ -159,13 +159,39 @@ function ComboboxContent<Item>({
   )
 }
 
+// The chevron button at the end of a one-value box (SearchSelect): opens the list, like SelectTrigger's icon.
+function ComboboxTrigger({ className, ...props }: ComboboxPrimitive.Trigger.Props) {
+  return (
+    <ComboboxPrimitive.Trigger
+      data-slot="combobox-trigger"
+      className={cn("absolute top-1/2 right-2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none data-popup-open:text-primary", className)}
+      {...props}
+    >
+      <ChevronDownIcon className="pointer-events-none size-4" />
+    </ComboboxPrimitive.Trigger>
+  )
+}
+
+// The tick beside the picked row, same place and colour as SelectItem's.
+function ComboboxItemIndicator({ className, ...props }: ComboboxPrimitive.ItemIndicator.Props) {
+  return (
+    <ComboboxPrimitive.ItemIndicator
+      data-slot="combobox-item-indicator"
+      className={cn("pointer-events-none absolute right-2 flex size-4 items-center justify-center", className)}
+      {...props}
+    >
+      <CheckIcon className="size-4 text-primary" />
+    </ComboboxPrimitive.ItemIndicator>
+  )
+}
+
 // Same row metrics as SelectItem (components/ui/select.tsx).
 function ComboboxItem({ className, children, ...props }: ComboboxPrimitive.Item.Props) {
   return (
     <ComboboxPrimitive.Item
       data-slot="combobox-item"
       className={cn(
-        "relative flex w-full cursor-default items-center gap-1.5 rounded-md py-2 pr-8 pl-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50",
+        "relative flex w-full cursor-default items-center gap-1.5 rounded-md py-2 pr-8 pl-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-selected:font-semibold data-selected:text-primary data-disabled:pointer-events-none data-disabled:opacity-50",
         className
       )}
       {...props}
@@ -194,5 +220,7 @@ export {
   ComboboxSearchIcon,
   ComboboxContent,
   ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxTrigger,
   ComboboxEmpty,
 }

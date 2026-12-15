@@ -1,10 +1,16 @@
-import type { AppPage, DiscoveryRun } from "@/lib/jobs/api"
+import type { AppPage, BoardTab, DiscoveryRun } from "@/lib/jobs/api"
 
 // One place that knows how a run/thread deep-links into the Jobs pages.
 export const JOBS_HOME = "/jobs"
 
 // Where the assistant's `navigate` events go.
 export const PAGE_PATH: Record<AppPage, string> = { home: "/", jobs: JOBS_HOME, applications: "/applications", career: "/career", messages: "/messages", notifications: "/notifications", profile: "/profile", following: "/following", tokens: "/tokens", extension: "/extension" }
+
+// The Jobs tabs in the URL: ?tab=saved | ?tab=following; For you is the default and has none.
+// Old links (?tab=discover, ?tab=apply, ?tab=for-you) open For you.
+export function tabFromParam(v: string | null): BoardTab {
+  return v === "saved" || v === "following" ? v : "discover"
+}
 
 export function threadHref(threadId: string) {
   return `/jobs/${threadId}`

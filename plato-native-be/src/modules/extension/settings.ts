@@ -15,11 +15,12 @@ export const settingsPatchSchema = z
     customMessage: z.string().trim().max(600), // the seeker's own note, worked into cover letters / messages
     resumeMode: z.enum(['profile', 'tailored']), // what goes into resume upload fields: the profile's, or one built per job
     createAccounts: z.boolean(), // the extension may create and sign in to job-site accounts (password made and kept in the browser); off = none, and the saved ones are wiped
+    resumeAsk: z.boolean(), // Jobs (2c) asks "Tailor my CV or send it as it is" before each batch; off = "Do this every time": resumeMode is used without asking
   })
   .partial()
   .strict();
 export type ExtensionSettings = Required<z.infer<typeof settingsPatchSchema>>;
-export const DEFAULT_SETTINGS: ExtensionSettings = { autoSubmit: false, submitMode: 'review', coverLetter: true, speed: 'smart', customMessage: '', resumeMode: 'profile', createAccounts: true }; // createAccounts on by default (owner, 2026-11-23): Plato makes the job-site account itself
+export const DEFAULT_SETTINGS: ExtensionSettings = { autoSubmit: false, submitMode: 'review', coverLetter: true, speed: 'smart', customMessage: '', resumeMode: 'profile', createAccounts: true, resumeAsk: true }; // createAccounts on by default (owner, 2026-11-23): Plato makes the job-site account itself
 
 export const readSettings = (raw: unknown): ExtensionSettings => {
   const p = settingsPatchSchema.safeParse(raw ?? {});

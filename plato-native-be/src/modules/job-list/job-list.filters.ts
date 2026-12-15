@@ -171,8 +171,11 @@ export function keepJob(job: ListJob, f: ListFilters): boolean {
 
 // --- the same rules as database conditions -----------------------------------------------------------------------
 type W = Prisma.JobWhereInput;
+// Prisma on Mongo sends an insensitive `contains` as a regex without escaping it: "intern)" was an invalid regex and
+// every Entry / Mid / Senior filter failed with a 500 (15 Dec). Escape the words so they match as plain text.
+const escapeRx = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const titleHas = (w: string): W => ({
-  title: { contains: w, mode: 'insensitive' },
+  title: { contains: escapeRx(w), mode: 'insensitive' },
 });
 const anyTitle = (words: string[]): W => ({ OR: words.map(titleHas) });
 const VP: W = {
@@ -269,7 +272,7 @@ export function placeWhere(place: string): W {
   const code = countryOfPlace(p);
   return {
     OR: [
-      { location: { contains: p, mode: 'insensitive' } },
+      { location: { contains: escapeRx(p), mode: 'insensitive' } },
       { cities: { has: p } },
       { cities: { has: titleCase(p) } },
       ...(code ? [{ country_codes: { has: code } }] : []),

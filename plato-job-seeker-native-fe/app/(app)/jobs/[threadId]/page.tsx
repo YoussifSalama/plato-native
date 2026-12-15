@@ -21,7 +21,7 @@ import {
   type UiCommand,
   type ChatUiContext,
 } from "@/lib/jobs/api"
-import { JOBS_HOME, PAGE_PATH, threadHref } from "@/lib/jobs/links"
+import { JOBS_HOME, PAGE_PATH, tabFromParam, threadHref } from "@/lib/jobs/links"
 import { runPageEvent } from "@/lib/page-map"
 import { cursorTo } from "@/components/agent-cursor"
 import { setSearchHost, type SearchHost } from "@/lib/assistant/search-host"
@@ -32,12 +32,6 @@ const SearchingView = dynamic(() => import("../components/searching-view").then(
 import { useJourneyLog } from "../components/journey/use-journey-log"
 import { JobsBoard } from "../components/jobs-board"
 
-// The board's tabs (JobsBoard reads the same ?tab=).
-const TABS: { key: BoardTab; label: string }[] = [
-  { key: "discover", label: "For you" },
-  { key: "saved", label: "Saved" },
-  { key: "following", label: "Following" },
-]
 const POLL_MS = 4000
 // The live flow diagram of the job sites being read; hidden for now (owner, 2026-11-13), not deleted.
 const SHOW_JOURNEY = false
@@ -64,14 +58,16 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
   const reportScreen = useCallback((s: { items: JobMatch[]; filters: MatchFilters; sort: MatchSort }) => {
     onScreen.current = s
   }, [])
-  // The active tab lives in the URL: /jobs/<id>?tab=saved
-  const tabParam = searchParams.get("tab")
-  const tab: BoardTab = TABS.some((t) => t.key === tabParam) ? (tabParam as BoardTab) : "discover"
+  // The active tab lives in the URL: /jobs/<id>?tab=saved; For you has none (old ?tab=discover / ?tab=apply open For you).
+  const tab: BoardTab = tabFromParam(searchParams.get("tab"))
   const setTab = useCallback(
     (next: BoardTab) => {
       const params = new URLSearchParams(searchParams.toString())
-      params.set("tab", next)
-      router.replace(`${threadHref(threadId)}?${params.toString()}`, {
+      if (next === "discover") params.delete("tab")
+      else params.set("tab", next)
+      for (const k of ["page", "sel"]) params.delete(k)
+      const qs = params.toString()
+      router.replace(qs ? `${threadHref(threadId)}?${qs}` : threadHref(threadId), {
         scroll: false,
       })
     },
@@ -157,9 +153,6 @@ export default function ThreadPage({ params }: { params: Promise<{ threadId: str
   useEffect(() => {
     if (elsewhere) router.replace(run ? `/jobs/search?thread=${threadId}&run=${run.id}` : `/jobs/search?thread=${threadId}`)
   }, [elsewhere, run, router, threadId])
-  useEffect(() => {
-    if (view === "results" && !tabParam) setTab("discover")
-  }, [view, tabParam, setTab])
   const messages = thread?.messages ?? []
   // Which screen the page tour explains: the first chat, the chat under way, the live search, or the results (by tab, or failed).
   const screen = !thread ? undefined : view === "chat" ? (messages.some((m) => m.role === "USER") ? "search.chat" : "search.start") : view === "searching" ? "search.running" : run?.status === "FAILED" ? "search.failed" : tab === "discover" ? "search.results" : `search.${tab}`

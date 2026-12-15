@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { BoardMark, CompanyTile, Ico, ICONS, JobsIco } from "@/components/board-ui"
+import { ArrowRight, Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, ExternalLink, Plus, RotateCw, Search, SearchX, SlidersHorizontal, Sparkles, X } from "lucide-react"
+import { BoardMark, CompanyTile, JobsIco } from "@/components/board-ui"
 import { getProfile } from "@/lib/documents/api"
 import { nameOf } from "@/lib/countries"
 import {
@@ -23,15 +24,15 @@ import {
   type ThreadSummary,
   type UiCommand,
 } from "@/lib/jobs/api"
-import { runTitle, searchHref, timeAgo } from "@/lib/jobs/links"
+import { runTitle, searchHref, tabFromParam, timeAgo } from "@/lib/jobs/links"
 import { ApplyChoose } from "./apply-choose"
 import { whereLabel, whyLine, withinDays } from "./job-text"
+import "../jobs.css"
 
 // Board 2b "All jobs: your searches on the left, tick jobs or Apply to top N", with the 2c choice on Apply.
 // /jobs shows every search; /jobs/<threadId> the same page with that search picked on the left.
 const PAGE = 6
 const TOP = 10
-const TAB_KEYS: BoardTab[] = ["discover", "saved", "following"]
 
 type F = { places: string[]; egy: boolean; styles: BoardStyle[]; levels: BoardLevel[]; types: BoardJobType[]; days: number; easy: boolean }
 const EMPTY: F = { places: [], egy: false, styles: [], levels: [], types: [], days: 0, easy: false }
@@ -74,19 +75,31 @@ function fromSearch(t: ThreadSummary | undefined, egy: boolean): F {
   return { places: q.locations ?? [], egy, styles, levels: LEVEL_OPTS.some(([k]) => k === level) ? [level] : [], types, days: q.postedWithinDays ?? 0, easy: false }
 }
 
+// The view lives in the URL, so refresh, back and a shared link open the same thing (owner, 15 Dec):
+// ?tab=saved|following (For you: none) &q= &page=2 &sel=<job ids> and, once the filters differ from the search's own,
+// &country=<code>|any &loc= &style= &lvl= &type= &days= &easy=1. Written with replace, never push.
+const csvOf = (v: string | null) => (v ? v.split(",").map((x) => x.trim()).filter(Boolean) : [])
+const pick = <T extends string>(opts: [T, string][], v: string | null) => csvOf(v).filter((x): x is T => opts.some(([k]) => k === x))
+function filtersFromUrl(p: URLSearchParams, country: string): F | null {
+  const c = p.get("country")
+  if (c === null) return null
+  const days = Math.round(Number(p.get("days")) || 0)
+  return { places: csvOf(p.get("loc")).slice(0, 10), egy: c !== "any" && !!country, styles: pick(STYLE_OPTS, p.get("style")), levels: pick(LEVEL_OPTS, p.get("lvl")), types: pick(TYPE_OPTS, p.get("type")), days: Math.min(60, Math.max(0, days)), easy: p.get("easy") === "1" }
+}
+
 const daysLabel = (d: number) => (!d ? "Any time" : d === 1 ? "Last 24 hours" : `Last ${d} days`)
 const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString()
 
 export function JobsBoard({ threadId, command, onState, tourState }: { threadId?: string; command?: UiCommand | null; onState?: (s: { items: JobMatch[]; filters: MatchFilters; sort: MatchSort }) => void; tourState?: string }) {
   const router = useRouter()
   const params = useSearchParams()
-  const tab: BoardTab = TAB_KEYS.find((t) => t === params.get("tab")) ?? "discover"
+  const tab: BoardTab = tabFromParam(params.get("tab"))
   const setTab = (next: BoardTab) => {
     const p = new URLSearchParams(params.toString())
     if (next === "discover") p.delete("tab")
     else p.set("tab", next)
-    // A Following card's link opens one follow; changing tab goes back to everything.
-    for (const k of ["alert", "since", "company"]) p.delete(k)
+    // A Following card's link opens one follow; changing tab goes back to everything, on its first page.
+    for (const k of ["alert", "since", "company", "page", "sel"]) p.delete(k)
     const base = threadId ? `/jobs/${threadId}` : "/jobs"
     router.replace(p.toString() ? `${base}?${p}` : base, { scroll: false })
   }
@@ -102,10 +115,12 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const [country, setCountry] = useState<string | null>(null)
   const [f, setF] = useState<F | null>(null)
   const [fOpen, setFOpen] = useState(false)
-  const [skip, setSkip] = useState(0)
+  const [skip, setSkip] = useState(() => Math.max(0, Math.round(Number(params.get("page")) || 1) - 1) * PAGE)
   const [data, setData] = useState<{ total: number; items: JobMatch[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [picked, setPicked] = useState<string[]>([])
+  const [loading, setLoading] = useState(true)
+  const [retry, setRetry] = useState(0)
+  const [picked, setPicked] = useState<string[]>(() => csvOf(params.get("sel")).filter((x) => /^[0-9a-f]{24}$/i.test(x)).slice(0, 50))
   const [choose, setChoose] = useState<string[] | null>(null)
 
   useEffect(() => {
@@ -130,9 +145,11 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   useEffect(() => {
     if (threads === null || country === null) return
     // One follow opens with every job it counted on the Following page, so the country switch starts off.
+    // A link with its own filters (?country=…) opens with those.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- seeded once the search and the seeker's country are known
-    setF(fromSearch(thread, !!country && !alertId))
+    setF(filtersFromUrl(new URLSearchParams(window.location.search), country) ?? fromSearch(thread, !!country && !alertId))
   }, [threads, country, thread, alertId])
+  const seedKey = threads !== null && country !== null ? JSON.stringify(fromSearch(thread, !!country && !alertId)) : null
 
   const query = useMemo<JobListQuery | null>(
     () =>
@@ -154,25 +171,61 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
     [f, tab, threadId, q, country, alertId, since],
   )
   const queryKey = JSON.stringify(query)
+  // The first list keeps the page and ticks the URL opened with; later changes start over.
+  const firstList = useRef(true)
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- a new list starts on its first page
-    setSkip(0)
+    if (!query) return
+    if (firstList.current) {
+      firstList.current = false
+      return
+    }
+    setSkip(0) // a new list starts on its first page
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- queryKey stands for query
   }, [queryKey])
+  const listKey = `${tab}|${threadId ?? ""}`
+  const lastList = useRef(listKey)
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the board clears the ticks when the list changes
-    setPicked([])
-  }, [tab, threadId])
+    if (lastList.current === listKey) return
+    lastList.current = listKey
+    setPicked([]) // the board clears the ticks when the list changes
+  }, [listKey])
+
+  // Mirror the view into the URL (replace, so typing and paging never fill the history).
+  useEffect(() => {
+    if (!f || seedKey === null) return
+    const p = new URLSearchParams(window.location.search)
+    const put = (k: string, v: string) => (v ? p.set(k, v) : p.delete(k))
+    const custom = JSON.stringify(f) !== seedKey
+    put("q", q.trim())
+    put("country", custom ? (f.egy && country ? country : "any") : "")
+    put("loc", custom ? f.places.join(",") : "")
+    put("style", custom ? f.styles.join(",") : "")
+    put("lvl", custom ? f.levels.join(",") : "")
+    put("type", custom ? f.types.join(",") : "")
+    put("days", custom && f.days ? String(f.days) : "")
+    put("easy", custom && f.easy ? "1" : "")
+    put("page", skip ? String(Math.floor(skip / PAGE) + 1) : "")
+    put("sel", picked.join(","))
+    // Old tab names (?tab=discover, ?tab=apply, ?tab=for-you) are For you: dropped from the URL.
+    if (p.has("tab") && p.get("tab") !== "saved" && p.get("tab") !== "following") p.delete("tab")
+    const next = p.toString()
+    if (next === window.location.search.replace(/^\?/, "")) return
+    router.replace(next ? `${window.location.pathname}?${next}` : window.location.pathname, { scroll: false })
+  }, [f, seedKey, q, skip, picked, country, router])
   useEffect(() => {
     if (!query) return
     let alive = true
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the list shows it is loading until the page arrives
+    setLoading(true)
     getJobList({ ...query, skip, take: PAGE })
       .then((r) => alive && (setData(r), setError(null)))
-      .catch((e) => alive && setError(e instanceof Error ? e.message : "Could not load jobs"))
+      .catch(() => alive && setError("Plato could not load your jobs. Check your connection and try again."))
+      .finally(() => alive && setLoading(false))
     return () => {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- queryKey stands for query
-  }, [queryKey, skip])
+  }, [queryKey, skip, retry])
 
   // What the list shows, for the Plato AI panel on a search's page.
   useEffect(() => {
@@ -199,11 +252,15 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   }, [command, data, query])
 
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
-  const selectTop = () =>
-    query &&
+  const [topBusy, setTopBusy] = useState(false)
+  const selectTop = () => {
+    if (!query || topBusy) return
+    setTopBusy(true)
     void getJobList({ ...query, skip: 0, take: TOP })
       .then((r) => setPicked(r.items.map((m) => m.job.id)))
       .catch(() => undefined)
+      .finally(() => setTopBusy(false))
+  }
   const save = (m: JobMatch) => {
     const flip = (v: boolean) => setData((d) => d && { ...d, items: d.items.map((x) => (x.id === m.id ? { ...x, saved: v } : x)) })
     flip(!m.saved)
@@ -249,16 +306,16 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   )
 
   return (
-    <div className="pb pb-jobs pb-fill" data-tour-state={tourState ?? (data ? `jobs.${tab}${items.length ? "" : ".empty"}` : undefined)} style={{ position: "relative", display: "flex", flexDirection: "column" }}>
+    <div className="pb pb-jobs" data-tour-state={tourState ?? (data ? `jobs.${tab}${items.length ? "" : ".empty"}` : undefined)} style={{ position: "relative", display: "flex", flexDirection: "column" }}>
       <main className="pb-pad" style={{ flex: 1, minWidth: 0, minHeight: 0, padding: "18px 32px", display: "flex", flexDirection: "column", gap: 14 }}>
         <div className="pb-head" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
             <h1 style={{ margin: 0, fontSize: 26, fontWeight: 800, letterSpacing: "-.02em" }}>Jobs</h1>
-            <p style={{ margin: 0, fontSize: 14.5, color: "#4A5B73", whiteSpace: "pre" }}>{subtitle}</p>
+            <p style={{ margin: 0, fontSize: 14.5, color: "#4A5B73", whiteSpace: "pre-wrap" }}>{subtitle}</p>
           </div>
-          <div className="pb-head" style={{ display: "flex", alignItems: "center", gap: 10, flex: "none" }}>
+          <div className="pb-head jb-tools" style={{ display: "flex", alignItems: "center", gap: 10, flex: "none" }}>
             <label className="pb-search" style={{ display: "flex", alignItems: "center", gap: 10, width: 420, height: 46, padding: "0 6px 0 14px", borderRadius: 14, background: "#fff", border: "1px solid #D5DFEA", color: "#4A5B73" }}>
-              <Ico d={ICONS.search} size={18} />
+              <Search size={18} aria-hidden />
               <span className="sr">Search jobs</span>
               <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submitSearch()} placeholder="Search, e.g. partnerships manager in Dubai" style={{ flex: 1, minWidth: 0, border: 0, outline: "none", background: "transparent" }} />
               <button type="button" className="btn btn-p" onClick={submitSearch} style={{ height: 36, padding: "0 14px", fontSize: 13.5 }}>
@@ -266,17 +323,17 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
               </button>
             </label>
             <button type="button" className={`btn btn-s${fCount > 0 ? " fon" : ""}`} onClick={() => setFOpen((o) => !o)} aria-expanded={fOpen} aria-controls="fpanel" style={{ height: 46 }}>
-              <Ico d={ICONS.filters} size={18} />
+              <SlidersHorizontal size={18} aria-hidden />
               Filters
               {fCount > 0 && <span style={{ minWidth: 22, height: 22, padding: "0 6px", borderRadius: 999, background: "#0A57B8", color: "#fff", fontSize: 12, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{fCount}</span>}
             </button>
           </div>
         </div>
 
-        <div className="pb-split" style={{ flex: 1, minHeight: 0, display: "flex", gap: 18 }}>
+        <div className="pb-split jb-split" style={{ display: "flex", gap: 18 }}>
           <nav className="spn" aria-label="Your searches">
             <Link href="/jobs/new" className="btn btn-p" style={{ height: 44, width: "100%", flex: "none" }}>
-              <Ico d={ICONS.plus} size={17} />
+              <Plus size={17} aria-hidden />
               New search
             </Link>
             <Link href="/jobs" className={`sit${threadId ? "" : " on"}`} aria-current={threadId ? "false" : "page"}>
@@ -292,18 +349,28 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                 </span>
               )}
             </Link>
-            <div style={{ height: 1, background: "#EEF2F7", margin: "4px 0", flex: "none" }} />
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 4px" }}>
+            <div className="jb-hide-m" style={{ height: 1, background: "#EEF2F7", margin: "4px 0", flex: "none" }} />
+            <div className="jb-hide-m" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 4px" }}>
               <span className="eyebrow">Your searches</span>
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: "#4A5B73" }}>{searches.length}</span>
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: "#4A5B73" }}>{threads ? searches.length : ""}</span>
             </div>
+            {!threads &&
+              [0, 1, 2].map((k) => (
+                <span key={k} aria-hidden style={{ display: "flex", flexDirection: "column", gap: 6, padding: "9px 10px", minWidth: 150 }}>
+                  <span className="sk" style={{ height: 13, width: "80%" }} />
+                  <span className="sk" style={{ height: 10, width: "50%" }} />
+                </span>
+              ))}
+            {threads && !searches.length && (
+              <p className="jb-hide-m" style={{ margin: 0, padding: "2px 4px", fontSize: 13, lineHeight: 1.5, color: "#4A5B73" }}>Your searches show here. Each one keeps its own matches.</p>
+            )}
             {searches.map((t, i) => {
               const run = t.discovery_runs[0]!
               const place = run.query.locations?.[0] || (run.query.countries?.[0] ? nameOf(run.query.countries[0]) : run.query.remoteTypes?.includes("remote") ? "Remote" : "")
               const day = i === 0 && isToday(t.updated_at) ? "Today" : i === firstEarlier ? "Earlier" : ""
               return (
                 <span key={t.id} style={{ display: "contents" }}>
-                  {day && <span style={{ padding: "4px 4px 0", fontSize: 12.5, color: "#4A5B73" }}>{day}</span>}
+                  {day && <span className="jb-hide-m" style={{ padding: "4px 4px 0", fontSize: 12.5, color: "#4A5B73" }}>{day}</span>}
                   <Link href={searchHref(t)} className={`sit${t.id === threadId ? " on" : ""}`} aria-current={t.id === threadId ? "page" : undefined}>
                     <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                       <span style={{ fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{runTitle(run)}</span>
@@ -316,7 +383,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
             })}
           </nav>
 
-          <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div className="jb-col">
             <div role="tablist" aria-label="Job lists" style={{ display: "flex", alignItems: "center", gap: 4, borderBottom: "1px solid #E1E8F0" }}>
               {tabs.map((t) => (
                 <button key={t.id} type="button" className={`utab${tab === t.id ? " on" : ""}`} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
@@ -327,32 +394,73 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
               <span style={{ marginLeft: "auto", fontSize: 13, color: "#4A5B73", paddingBottom: 8 }}>Newest first</span>
             </div>
 
-            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-              {error && (
-                <p role="alert" style={{ margin: 0, padding: "12px 18px", borderRadius: 14, background: "#fff", border: "1px solid #E1E8F0", fontSize: 14, color: "#B42318" }}>
-                  {error}
-                </p>
+            <div className="jb-list" aria-busy={loading} style={{ opacity: loading && data ? 0.6 : 1, transition: "opacity .2s ease" }}>
+              {error && !loading && (
+                <div role="alert" className="jb-note err">
+                  <span className="ni">
+                    <RotateCw size={20} aria-hidden />
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <strong>Jobs did not load</strong>
+                    <p>{error}</p>
+                  </span>
+                  <button type="button" className="btn btn-s" onClick={() => setRetry((r) => r + 1)} style={{ height: 40 }}>
+                    <RotateCw size={16} aria-hidden />
+                    Try again
+                  </button>
+                </div>
               )}
+              {!data &&
+                !error &&
+                Array.from({ length: PAGE }, (_, k) => (
+                  <div key={k} className="row sk-row" aria-hidden>
+                    <span className="sk" style={{ width: 19, height: 19, borderRadius: 5 }} />
+                    <span className="sk" style={{ width: 40, height: 40, borderRadius: 11 }} />
+                    <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+                      <span className="sk" style={{ height: 14, width: `${58 - k * 4}%` }} />
+                      <span className="sk" style={{ height: 11, width: `${40 + k * 3}%` }} />
+                    </span>
+                    <span className="sk" style={{ width: 52, height: 28, borderRadius: 999 }} />
+                    <span className="sk" style={{ width: 82, height: 38, borderRadius: 12 }} />
+                  </div>
+                ))}
               {data && !items.length && !error && (
-                <p style={{ margin: 0, padding: "12px 18px", borderRadius: 14, background: "#fff", border: "1px solid #E1E8F0", fontSize: 14, color: "#4A5B73" }}>
-                  {tab === "saved" ? "No saved jobs yet. Tap the bookmark on a job to keep it here." : tab === "following" ? "No new roles from the companies you follow yet." : fCount || q ? "No jobs match these filters. Change or clear them." : "No matches yet. Start a new search and Plato ranks every job for you."}
-                </p>
+                <div className="jb-note">
+                  <span className="ni">{tab === "saved" ? <Bookmark size={20} aria-hidden /> : <SearchX size={20} aria-hidden />}</span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <strong>{tab === "saved" ? "No saved jobs yet" : tab === "following" ? "Nothing new from who you follow" : fCount || q ? "No jobs match" : "No matches yet"}</strong>
+                    <p>{tab === "saved" ? "Tap the bookmark on a job to keep it here." : tab === "following" ? "New roles from the companies and job titles you follow show up here." : fCount || q ? "Change or clear the filters to see more jobs." : "Start a new search and Plato ranks every job for you."}</p>
+                  </span>
+                  {tab === "discover" && (fCount || q ? (
+                    <button type="button" className="btn btn-s" onClick={() => (setF(EMPTY), setText(""), setQ(""))} style={{ height: 40 }}>
+                      Clear filters
+                    </button>
+                  ) : (
+                    <Link href="/jobs/new" className="btn btn-p" style={{ height: 40 }}>
+                      <Plus size={16} aria-hidden />
+                      New search
+                    </Link>
+                  ))}
+                </div>
               )}
               {items.map((m, i) => {
                 const on = picked.includes(m.job.id)
                 const isNew = tab === "following" && !!m.discovered_at && withinDays(m.discovered_at, 7)
                 const warn = m.job.eligibility?.status === "relocation" ? "Needs relocation" : m.job.eligibility?.status === "restricted" ? m.job.eligibility.note : ""
                 const meta = [m.job.company, whereLabel(m.job)].filter(Boolean).join(" · ")
+                const reasons = m.match_reasons?.filter(Boolean) ?? []
+                const why = m.ai_reason || (reasons.length ? reasons.slice(0, 2).join(" · ") : whyLine(m))
+                const view = m.job.url || m.job.apply_url
                 return (
-                  <article key={m.id} className={`row${on ? " on" : ""}`} onClick={(e) => rowClick(e, m.job.id)}>
+                  <article key={m.id} id={`job-row-${skip + i + 1}`} className={`row jb-in${on ? " on" : ""}`} style={{ ["--i" as string]: i }} onClick={(e) => rowClick(e, m.job.id)}>
                     <label className="sr" htmlFor={`cb${i}`}>
                       Select {m.job.title}
                     </label>
                     <input id={`cb${i}`} type="checkbox" checked={on} onChange={() => toggle(m.job.id)} style={{ width: 19, height: 19, margin: 0, accentColor: "#0A57B8", flex: "none", cursor: "pointer" }} />
                     <CompanyTile name={m.job.company} logo={m.job.org_logo || m.job.company_logo} domain={m.job.org_domain || m.job.company_domain} style={{ background: "#fff" }} />
-                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
+                    <div className="jb-main" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
                       <span style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0, whiteSpace: "nowrap" }}>
-                        <button type="button" onClick={() => toggle(m.job.id)} style={{ border: 0, background: "none", padding: 0, textAlign: "left", font: "700 15.5px/1.3 var(--pb-sans)", color: "#0B1B33", cursor: "pointer", flex: "none", maxWidth: "70%", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        <button type="button" className="jb-title" onClick={() => toggle(m.job.id)} aria-pressed={on}>
                           {m.job.title}
                         </button>
                         <span style={{ fontSize: 13.5, color: "#4A5B73", overflow: "hidden", textOverflow: "ellipsis" }}>{meta}</span>
@@ -360,54 +468,75 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                       </span>
                       <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, fontSize: 13, color: "#33445C", whiteSpace: "nowrap" }}>
                         <BoardMark size={17} radius={5} />
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{whyLine(m)}</span>
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{why}</span>
                         {warn && <span style={{ flex: "none", fontSize: 12, fontWeight: 600, color: "#8A5200", background: "#FFF4DD", padding: "3px 8px", borderRadius: 7 }}>{warn}</span>}
                       </span>
                     </div>
-                    {m.match_score === null ? (
-                      <span className="ring" style={{ visibility: "hidden" }} aria-hidden />
-                    ) : (
-                      <span className="ring" style={{ background: `conic-gradient(#0A57B8 ${Math.round(m.match_percent * 3.6)}deg, #E1E8F0 0)` }} aria-label={`${m.match_percent}% match`}>
-                        <span>{m.match_percent}%</span>
+                    {m.match_score === null ? null : (
+                      <span className="mpill" tabIndex={reasons.length ? 0 : undefined} aria-label={`${m.match_percent}% match${reasons.length ? `: ${reasons.join(", ")}` : ""}`}>
+                        {m.match_percent}%
+                        {reasons.length > 0 && (
+                          <span className="tip" role="tooltip">
+                            <strong style={{ fontWeight: 800 }}>Why this match</strong>
+                            <ul>
+                              {reasons.slice(0, 5).map((r) => (
+                                <li key={r}>{r}</li>
+                              ))}
+                            </ul>
+                          </span>
+                        )}
                       </span>
                     )}
-                    <button type="button" className="iconbtn" aria-label={m.saved ? "Saved job" : "Save job"} aria-pressed={m.saved} onClick={() => save(m)} style={{ width: 38, height: 38 }}>
-                      <Ico d={ICONS.bookmark} size={17} />
-                    </button>
-                    <button type="button" className="btn btn-p" onClick={() => setChoose([m.job.id])} style={{ height: 38, padding: "0 18px", fontSize: 13.5, flex: "none" }}>
-                      Apply
-                    </button>
+                    <span className="jb-acts">
+                      <button type="button" className="iconbtn" aria-label={m.saved ? `Saved: ${m.job.title}` : `Save ${m.job.title}`} aria-pressed={m.saved} title={m.saved ? "Saved" : "Save job"} onClick={() => save(m)} style={{ width: 38, height: 38 }}>
+                        {m.saved ? <BookmarkCheck size={17} aria-hidden /> : <Bookmark size={17} aria-hidden />}
+                      </button>
+                      {view && (
+                        <a href={view} target="_blank" rel="noopener noreferrer" className="btn btn-s" aria-label={`View ${m.job.title} at ${m.job.company} (opens the job post)`} style={{ height: 38, padding: "0 14px", fontSize: 13.5 }}>
+                          View
+                          <ExternalLink size={14} aria-hidden />
+                        </a>
+                      )}
+                      <button type="button" className="btn btn-p" onClick={() => setChoose([m.job.id])} aria-label={`Apply to ${m.job.title}`} style={{ height: 38, padding: "0 18px", fontSize: 13.5 }}>
+                        Apply
+                      </button>
+                    </span>
                   </article>
                 )
               })}
             </div>
 
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14, padding: "10px 12px 10px 16px", borderRadius: 16, background: "#fff", border: "1px solid #D5DFEA", boxShadow: "0 8px 24px rgba(11,27,51,.08)" }}>
+            <div className={`jb-bar${n ? " on" : ""}`} role="region" aria-label="Selected jobs">
               {n > 0 ? (
                 <>
-                  <span style={{ width: 28, height: 28, flex: "none", borderRadius: "50%", background: "#0A57B8", color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 13.5, fontWeight: 800 }}>{n}</span>
-                  <span style={{ fontSize: 14.5, fontWeight: 700 }}>selected</span>
-                  <button type="button" onClick={() => setPicked([])} style={{ border: 0, background: "none", padding: 0, font: "600 14px var(--pb-sans)", color: "#4A5B73", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }}>
+                  <span key={n} className="jb-count" aria-hidden>
+                    {n}
+                  </span>
+                  <span style={{ fontSize: 14.5, fontWeight: 700 }} aria-live="polite">
+                    <span className="sr">{n} </span>selected
+                  </span>
+                  <button type="button" className="jb-link muted" onClick={() => setPicked([])}>
                     Clear
                   </button>
                   <button type="button" className="btn btn-p" onClick={() => setChoose(picked)} style={{ height: 40 }}>
                     Apply to {n} {jobWord}
-                    <Ico d={ICONS.arrow} size={16} />
+                    <ArrowRight size={16} aria-hidden />
                   </button>
                 </>
               ) : (
                 <span style={{ fontSize: 14, color: "#4A5B73" }}>Tick jobs to apply to several at once.</span>
               )}
-              <button type="button" onClick={selectTop} style={{ border: 0, background: "none", padding: 0, font: "700 14px var(--pb-sans)", color: "#0A57B8", cursor: "pointer" }}>
-                Select my top {TOP}
+              <button type="button" className="jb-link" onClick={selectTop} disabled={topBusy || !total}>
+                <Sparkles size={15} aria-hidden />
+                Select my top {Math.min(TOP, total || TOP)}
               </button>
-              <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 13, color: "#4A5B73" }}>{data ? `${total ? skip + 1 : 0}–${skip + items.length} of ${total}` : ""}</span>
-                <button type="button" className="pg" aria-label="Previous page" disabled={skip === 0} onClick={() => setSkip((s) => Math.max(0, s - PAGE))}>
-                  <Ico d={ICONS.left} size={16} />
+              <span className="jb-pages">
+                <span className="jb-range" style={{ fontSize: 13, color: "#4A5B73" }}>{data ? `${total ? skip + 1 : 0}–${skip + items.length} of ${total}` : ""}</span>
+                <button type="button" className="pg" aria-label="Previous page" disabled={skip === 0 || loading} onClick={() => setSkip((s) => Math.max(0, s - PAGE))}>
+                  <ChevronLeft size={16} aria-hidden />
                 </button>
-                <button type="button" className="pg" aria-label="Next page" disabled={skip + PAGE >= total} onClick={() => setSkip((s) => s + PAGE)}>
-                  <Ico d={ICONS.right} size={16} />
+                <button type="button" className="pg" aria-label="Next page" disabled={skip + PAGE >= total || loading} onClick={() => setSkip((s) => s + PAGE)}>
+                  <ChevronRight size={16} aria-hidden />
                 </button>
               </span>
             </div>
@@ -422,8 +551,8 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
               <span style={{ fontSize: 17, fontWeight: 800 }}>Filters</span>
               <span style={{ fontSize: 13, color: "#4A5B73" }}>Filled in from this search. Change anything.</span>
             </div>
-            <button type="button" onClick={() => setFOpen(false)} aria-label="Close filters" style={{ width: 34, height: 34, border: 0, borderRadius: 10, background: "#F1F5FA", cursor: "pointer", fontSize: 18, color: "#33445C" }}>
-              ×
+            <button type="button" className="jc-x" onClick={() => setFOpen(false)} aria-label="Close filters">
+              <X size={18} aria-hidden />
             </button>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: "18px 24px", padding: "16px 20px" }}>
@@ -435,7 +564,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                     <span key={`${name}-${i}`} style={{ display: "inline-flex", alignItems: "center", gap: 2, height: 28, padding: "0 4px 0 10px", borderRadius: 999, background: "#E8F1FC", color: "#0A3F86", fontSize: 13, fontWeight: 600, border: "1px solid #C9DCF5" }}>
                       {name}
                       <button type="button" aria-label={`Remove ${name}`} onClick={() => set("places", f.places.filter((_, j) => j !== i))} style={{ width: 22, height: 22, border: 0, background: "transparent", color: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-                        <Ico d={ICONS.x} size={12} />
+                        <X size={12} aria-hidden />
                       </button>
                     </span>
                   ))}

@@ -9,9 +9,11 @@ export const startPairing = async () => (await apiClient.post<PairingCode>("/ext
 // kept encrypted in that browser only; Plato stores where the account is, never the password.
 export type SiteAccount = { id: string; host: string; browser: string; device: string | null; device_linked: boolean; created_at: string }
 export type ResumeMode = "profile" | "tailored"
-export const getExtensionSettings = async () => (await apiClient.get<{ createAccounts: boolean; resumeMode: ResumeMode }>("/extension/settings")).data
+// resumeAsk false = "Do this every time" on the Jobs apply choice (2c): resumeMode is used without asking (newer servers).
+export const getExtensionSettings = async () => (await apiClient.get<{ createAccounts: boolean; resumeMode: ResumeMode; resumeAsk?: boolean }>("/extension/settings")).data
 // The same saved choice as the extension's "Resume to upload" (its default for every job without its own)
-export const saveResumeMode = async (resumeMode: ResumeMode) => (await apiClient.post("/extension/settings", { resumeMode })).data
+export const saveResumeMode = async (resumeMode: ResumeMode, resumeAsk?: boolean) => (await apiClient.post("/extension/settings", { resumeMode, resumeAsk })).data
+export const saveResumeAsk = async (resumeAsk: boolean) => (await apiClient.post("/extension/settings", { resumeAsk })).data
 export const setCreateAccounts = async (createAccounts: boolean) => (await apiClient.post<{ createAccounts: boolean }>("/extension/settings", { createAccounts })).data
 export const listSiteAccounts = async () => (await apiClient.get<SiteAccount[]>("/extension/site-accounts")).data
 export const listDevices = async () => (await apiClient.get<ExtensionDevice[]>("/extension/devices")).data

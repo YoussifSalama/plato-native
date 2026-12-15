@@ -1,0 +1,128 @@
+/* Jobs (board 2b) and the apply choice (board 2c): states, motion and small-screen polish on top of the
+   .pb-jobs rules in board.css. Unlayered on purpose: these win over board.css's components layer. */
+
+/* The page scrolls with the window; the searches column and the bulk bar stay in view (SPEC 06: sticky bulk bar). */
+.pb-jobs .jb-split { align-items: flex-start; }
+.pb-jobs .jb-split > .spn { position: sticky; top: 16px; max-height: calc(100dvh - 110px); }
+.pb-jobs .jb-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.pb-jobs .jb-list { display: flex; flex-direction: column; gap: 10px; min-height: 120px; }
+
+/* Rows: lift on hover, a soft cobalt wash when ticked, staggered arrival on each new page. */
+.pb-jobs .row { flex: none; min-height: 76px; max-height: none; transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, background-color 0.18s ease; }
+.pb-jobs .row:hover { border-color: #b8cde8; box-shadow: 0 6px 18px rgba(11, 27, 51, 0.07); transform: translateY(-1px); }
+.pb-jobs .row.on { background: #fbfdff; }
+.pb-jobs .row:focus-within { border-color: #9dbbe3; }
+.pb-jobs .row input[type="checkbox"]:focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
+.pb-jobs .jb-in { animation: jb-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 35ms); }
+@keyframes jb-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.pb-jobs .jb-title { border: 0; background: none; padding: 0; text-align: left; font: 700 15.5px/1.3 var(--pb-sans); color: #0b1b33; cursor: pointer; flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
+.pb-jobs .row:hover .jb-title { color: #0a57b8; }
+.pb-jobs .jb-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.pb-jobs .jb-acts .iconbtn, .pb-jobs .jb-acts .btn { transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease; }
+.pb-jobs .jb-acts .iconbtn:hover { border-color: #9dbbe3; color: #0a57b8; background: #f7fafe; }
+.pb-jobs .jb-acts :is(.btn, .iconbtn):active { transform: scale(0.97); }
+.pb-jobs :is(.btn, .iconbtn, .pg, .sit, .utab, .fpc, .opt, .jb-link):focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
+
+/* Match % as a cobalt-soft pill in rows (SPEC U5), with "why this match" on hover / focus. */
+.pb-jobs .mpill { position: relative; flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 999px; background: #e8f1fc; color: #0a57b8; font-size: 13px; font-weight: 800; letter-spacing: -0.01em; cursor: default; }
+.pb-jobs .mpill:focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
+.pb-jobs .mpill .tip { position: absolute; right: 0; top: calc(100% + 8px); z-index: 12; width: 260px; padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid #d5dfea; box-shadow: 0 16px 40px rgba(11, 27, 51, 0.16); color: #0b1b33; font-size: 13px; font-weight: 500; letter-spacing: 0; line-height: 1.45; opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity 0.15s ease, transform 0.15s ease; }
+.pb-jobs .mpill:is(:hover, :focus-visible) .tip { opacity: 1; transform: none; }
+.pb-jobs .mpill .tip ul { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; color: #33445c; }
+
+/* Searches column */
+.pb-jobs .sit { transition: background-color 0.15s ease, border-color 0.15s ease; }
+.pb-jobs .utab { transition: color 0.15s ease, border-color 0.2s ease; }
+.pb-jobs .utab:not(.on):hover { color: #0b1b33; border-bottom-color: #c9dcf5; }
+
+/* Bulk bar: sticks to the bottom of the window while the list scrolls. */
+.pb-jobs .jb-bar { position: sticky; bottom: 16px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 16px; background: #fff; border: 1px solid #d5dfea; box-shadow: 0 8px 24px rgba(11, 27, 51, 0.08); transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.pb-jobs .jb-bar.on { border-color: #9dbbe3; box-shadow: 0 12px 30px rgba(10, 87, 184, 0.14); }
+.pb-jobs .jb-count { width: 28px; height: 28px; flex: none; border-radius: 50%; background: #0a57b8; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13.5px; font-weight: 800; animation: jb-pop 0.25s ease; }
+@keyframes jb-pop { from { transform: scale(0.6); } 60% { transform: scale(1.12); } to { transform: none; } }
+.pb-jobs .jb-link { border: 0; background: none; padding: 0; font: 700 14px var(--pb-sans); color: #0a57b8; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; border-radius: 6px; }
+.pb-jobs .jb-link:hover { color: #084a9c; text-decoration: underline; text-underline-offset: 3px; }
+.pb-jobs .jb-link.muted { font-weight: 600; color: #4a5b73; text-decoration: underline; text-underline-offset: 3px; }
+.pb-jobs .jb-link:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
+.pb-jobs .jb-pages { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.pb-jobs .pg { transition: background-color 0.15s ease, border-color 0.15s ease; }
+.pb-jobs .pg:not(:disabled):hover { background: #f0f6fe; border-color: #9dbbe3; color: #0a57b8; }
+
+/* Loading, empty and error states */
+.pb-jobs .sk { background: linear-gradient(90deg, #eef2f7 0%, #f6f9fc 40%, #eef2f7 80%); background-size: 200% 100%; animation: jb-sh 1.3s linear infinite; border-radius: 8px; }
+@keyframes jb-sh { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.pb-jobs .row.sk-row { cursor: default; pointer-events: none; }
+.pb-jobs .jb-note { display: flex; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 16px; background: #fff; border: 1px solid #e1e8f0; animation: jb-in 0.3s ease both; }
+.pb-jobs .jb-note .ni { width: 44px; height: 44px; flex: none; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: #e8f1fc; color: #0a57b8; }
+.pb-jobs .jb-note.err .ni { background: #fdecea; color: #b42318; }
+.pb-jobs .jb-note strong { display: block; font-size: 15px; font-weight: 800; color: #0b1b33; }
+.pb-jobs .jb-note p { margin: 2px 0 0; font-size: 13.5px; color: #4a5b73; }
+
+/* 2c: the choice dialog */
+.pb-jobs.jc-back { animation: jc-fade 0.2s ease both; }
+.pb-jobs .jc-dlg { animation: jc-rise 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes jc-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes jc-rise { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
+.pb-jobs .opt { transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.2s ease, transform 0.15s ease; }
+.pb-jobs .opt:not(.on):hover { background: #fbfdff; transform: translateY(-1px); box-shadow: 0 6px 16px rgba(11, 27, 51, 0.06); }
+.pb-jobs .opt .radio { transition: border-width 0.15s ease, border-color 0.15s ease; }
+.pb-jobs .jc-x { width: 34px; height: 34px; flex: none; border: 0; border-radius: 10px; background: #f1f5fa; cursor: pointer; color: #33445c; display: inline-flex; align-items: center; justify-content: center; transition: background-color 0.15s ease; }
+.pb-jobs .jc-x:hover { background: #e4ebf3; color: #0b1b33; }
+.pb-jobs .jc-x:focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
+.pb-jobs .jc-rem { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: #33445c; cursor: pointer; }
+.pb-jobs .jc-rem input { width: 18px; height: 18px; margin: 0; accent-color: #0a57b8; cursor: pointer; }
+.pb-jobs .jc-rem input:focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
+.pb-jobs .jc-foot { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
+.pb-jobs .jc-spin { animation: jc-spin 0.9s linear infinite; }
+@keyframes jc-spin { to { transform: rotate(360deg); } }
+.pb-jobs .jc-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 18px 8px 8px; }
+.pb-jobs .jc-done .ok { width: 60px; height: 60px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #e8f1fc; color: #0a57b8; animation: jb-pop 0.35s ease both; }
+
+/* Phones and small tablets */
+@media (max-width: 1023px) {
+  .pb-jobs .jb-split > .spn { position: static; max-height: none; width: 100%; }
+  .pb-jobs .jb-split { align-items: stretch; }
+  .pb-jobs .jb-bar { bottom: 88px; } /* above the app's floating bottom nav (12px + 64px) */
+  .pb-jobs .jb-tools { flex: 1 1 100% !important; }
+  .pb-jobs .jb-tools .pb-search { flex: 1; min-width: 0; }
+}
+@media (max-width: 640px) {
+  /* The searches become one swipeable line of chips above the list. */
+  .pb-jobs .jb-split > .spn { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 8px; gap: 8px; border-radius: 14px; scrollbar-width: none; }
+  .pb-jobs .jb-split > .spn > * { flex: none; }
+  .pb-jobs .jb-split > .spn > .btn { width: auto !important; height: 42px !important; padding: 0 14px; }
+  .pb-jobs .spn .sit { width: auto; max-width: 220px; border-color: #e1e8f0; }
+  .pb-jobs .spn .jb-hide-m { display: none !important; }
+  .pb-jobs .jb-tools { flex-wrap: wrap; }
+  .pb-jobs .jb-tools .pb-search { flex: 1 1 100%; }
+  .pb-jobs [role="tablist"] { overflow-x: auto; scrollbar-width: none; }
+  .pb-jobs [role="tablist"] > span:last-child { display: none; }
+  .pb-jobs .row { gap: 10px 12px; padding: 12px 14px; align-items: flex-start; }
+  .pb-jobs .row.on { padding: 11px 13px; }
+  .pb-jobs .row > input[type="checkbox"] { margin-top: 11px !important; }
+  .pb-jobs .row .jb-main { flex: 1 1 calc(100% - 90px) !important; }
+  .pb-jobs .row .jb-main > span:first-child { flex-wrap: wrap; white-space: normal !important; }
+  .pb-jobs .row .jb-main > span:last-child { align-items: flex-start !important; flex-wrap: wrap; white-space: normal !important; }
+  .pb-jobs .row .jb-main > span:last-child > span:nth-child(2) { flex: 1 1 0; min-width: 0; }
+  .pb-jobs .jb-title { max-width: 100%; white-space: normal; }
+  .pb-jobs .row .mpill { margin-left: 30px; }
+  .pb-jobs .jb-acts { margin-left: auto; }
+  .pb-jobs .mpill .tip { left: 0; right: auto; }
+  .pb-jobs .jb-bar { gap: 10px; padding: 10px 12px; }
+  .pb-jobs .jb-bar:not(.on) > span:first-child { display: none; }
+  .pb-jobs .jb-bar .btn-p { flex: 1 1 100%; order: 5; }
+  .pb-jobs .jb-pages { margin-left: auto; }
+  .pb-jobs .jc-dlg { padding: 20px 18px !important; border-radius: 20px !important; max-height: calc(100dvh - 24px); overflow-y: auto; }
+  .pb-jobs .jc-dlg h2 { font-size: 19px !important; }
+  .pb-jobs .opt { padding: 14px; gap: 12px; }
+  .pb-jobs .opt.on { padding: 13.5px; }
+  .pb-jobs .opt .oico { display: none; }
+  .pb-jobs .jc-foot { flex-wrap: wrap; }
+  .pb-jobs .jc-foot .btn { flex: 1 1 100%; }
+  .pb-jobs.jc-back { align-items: flex-end !important; padding: 12px !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pb-jobs *, .pb-jobs *::before, .pb-jobs *::after, .pb-jobs.jc-back { animation: none !important; transition: none !important; }
+  .pb-jobs .row:hover, .pb-jobs .opt:not(.on):hover, .pb-jobs :is(.btn, .iconbtn):active { transform: none !important; }
+}

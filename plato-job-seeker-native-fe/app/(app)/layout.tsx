@@ -18,7 +18,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     <AppShell>
       {children}
       <GlobalAssistant />
-      <PageTour />
+      {/* ponytail: page guide hidden on owner's request (15 Dec); put <PageTour /> back to show it again. */}
+      {false && <PageTour />}
       <CommandPalette />
       <AgentCursor />
       <OutOfTokensDialog />

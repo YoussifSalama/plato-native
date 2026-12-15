@@ -54,7 +54,7 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
         { target: '[data-tour="next-steps"]', title: "Your next steps", body: "What is left of the setup. The highlighted step is the one to do now; it ticks itself off when done." },
         { target: '[data-tour="home-top-matches"]', title: "Your best matches", body: "The top jobs for you right now, with why each one fits. Apply sends it to the extension; the bookmark saves it. See all opens Jobs." },
         { target: '[data-tour="home-recent"]', title: "Your applications", body: "What Plato sent lately and what came of it. Open one for every step." },
-        { target: '[data-tour="home-following"]', title: "Companies you follow", body: "New roles from your latest digest at companies you follow." },
+        { target: '[data-tour="home-following"]', title: "Companies you follow", body: "The newest open roles at companies you follow, with how well each fits you." },
         ...SHELL,
       ],
     },

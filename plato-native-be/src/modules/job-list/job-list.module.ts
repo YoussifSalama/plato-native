@@ -10,5 +10,6 @@ import { JobListService } from './job-list.service';
   imports: [AuthModule, UserModule, DiscoveryModule],
   controllers: [JobListController],
   providers: [JobListService],
+  exports: [JobListService],
 })
 export class JobListModule {}

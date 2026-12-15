@@ -1545,6 +1545,8 @@ model JobSeeker {
   // later applications. Keyed by normalised question text.
   apply_answers Json?
   // Intake facts employers ask for that live nowhere else in the profile
+  // Home → "This week's goal": applications the seeker wants sent per week (null: the default, 10).
+  weekly_goal  Int?
   // (current salary, English level, country, optional sensitive ones...).
   // Keyed by the intake bank's keys (src/modules/apply/intake.ts).
   apply_facts   Json?

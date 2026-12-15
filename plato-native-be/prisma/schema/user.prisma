@@ -49,6 +49,8 @@ model JobSeeker {
   website      String?
   birth_date   DateTime?
   skills       String[] @default([])
+  // Home → "This week's goal": applications the seeker wants sent per week (null: the default, 10).
+  weekly_goal  Int?
 
   current_document_version_id String? @db.ObjectId
 

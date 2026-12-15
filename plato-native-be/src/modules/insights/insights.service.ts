@@ -1,17 +1,14 @@
-import { seekerReferenceScore } from '../discovery/match-reasons';
-import { toMatchPercent } from '../discovery/discovery-run.helpers';
 import {
   ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { AlertCadence, JobRemoteType } from '@prisma/client';
+import { AlertCadence } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import {
   companyMark,
   isPlaceholderCompany,
-  jobCompany,
   normalizeCompany,
 } from '../discovery/company';
 import { companySpellings } from '../discovery/company-spellings';
@@ -407,53 +404,6 @@ export class InsightsService {
       data: patch,
     });
     return { cadence: s.cadence, email: s.email, in_app: s.in_app };
-  }
-
-  /** Recent digests and their jobs. A job that has closed since is marked, not hidden. */
-  async digests(userId: string, limit = 10) {
-    const id = await this.seekerId(userId);
-    const digests = await this.prisma.alertDigest.findMany({
-      where: { job_seeker_id: id },
-      orderBy: { created_at: 'desc' },
-      take: Math.min(Math.max(limit, 1), 30),
-    });
-    const ids = digests.flatMap((d) => d.job_ids);
-    const [jobs, matches, reference] = await Promise.all([
-      this.prisma.job.findMany({ where: { id: { in: ids } } }),
-      // The seeker's own match for a digest job, when Plato ranked it for them.
-      this.prisma.jobSeekerJobMatch.findMany({
-        where: { job_seeker_id: id, job_id: { in: ids } },
-        select: { job_id: true, match_score: true },
-      }),
-      seekerReferenceScore(this.prisma, id),
-    ]);
-    const byId = new Map(jobs.map((j) => [j.id, j]));
-    const marks = await this.marks(jobs.map((j) => jobCompany(j)));
-    const scoreOf = new Map(matches.map((m) => [m.job_id, m.match_score]));
-    return digests.map((d) => ({
-      id: d.id,
-      headline: d.headline,
-      at: d.created_at,
-      emailed: d.emailed,
-      jobs: d.job_ids
-        .map((jid) => byId.get(jid))
-        .filter((j) => !!j)
-        .map((j) => ({
-          id: j.id,
-          title: j.title,
-          company: jobCompany(j),
-          company_logo: this.markOf(marks, jobCompany(j)).logo,
-          company_domain: this.markOf(marks, jobCompany(j)).domain,
-          location: j.location,
-          remote: j.remote_type === JobRemoteType.REMOTE,
-          posted_at: j.posted_at,
-          url: j.apply_url || j.url,
-          closed: !!j.expired_at,
-          match_percent: scoreOf.has(j.id)
-            ? toMatchPercent(scoreOf.get(j.id), reference)
-            : null,
-        })),
-    }));
   }
 
   /**

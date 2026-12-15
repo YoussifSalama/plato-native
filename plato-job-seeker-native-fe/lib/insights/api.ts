@@ -17,8 +17,6 @@ export type InsightsOverview = {
   nextDigestAt: string | null
   newSince?: string
 }
-export type DigestJob = { id: string; title: string; company: string; company_logo?: string | null; company_domain?: string | null; location: string | null; remote: boolean; posted_at: string | null; url: string; closed: boolean; match_percent?: number | null }
-export type Digest = { id: string; headline: string; at: string; emailed: boolean; jobs: DigestJob[] }
 // basis "fit": `jobs` = open roles matching the seeker's titles, level and places; "hiring": all its open roles.
 export type CompanySuggestion = { name: string; key: string; jobs: number; example?: string | null; logo?: string | null; domain?: string | null; basis?: "fit" | "hiring" }
 export type TitleSuggestion = { title: string; location: string | null; remote_only: boolean; open: number }
@@ -35,7 +33,6 @@ export const createAlert = async (a: NewAlert) => (await apiClient.post<JobAlert
 export const updateAlert = async (id: string, patch: Partial<Pick<JobAlert, "paused" | "title" | "location" | "remote_only">>) => (await apiClient.patch<JobAlert>(`/job-seeker/insights/alerts/${id}`, patch)).data
 export const deleteAlert = async (id: string) => (await apiClient.delete(`/job-seeker/insights/alerts/${id}`)).data
 export const saveAlertSettings = async (patch: Partial<Omit<AlertSettings, "emailAvailable">>) => (await apiClient.patch<AlertSettings>("/job-seeker/insights/settings", patch)).data
-export const getDigests = async (limit = 10) => (await apiClient.get<Digest[]>("/job-seeker/insights/digests", { params: { limit } })).data
 // "More companies to follow": the companies behind most of the seeker's own matches, not followed yet.
 export const getSuggestedCompanies = async (skip = 0, take = 12) => (await apiClient.get<CompanySuggestion[]>("/job-seeker/insights/companies/suggested", { params: { skip, take } })).data
 export const searchCompanies = async (q: string, skip = 0, take = 12) => (await apiClient.get<CompanySuggestion[]>("/job-seeker/insights/companies", { params: { q, skip, take } })).data

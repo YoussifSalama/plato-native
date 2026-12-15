@@ -94,12 +94,6 @@ export class InsightsController {
     );
   }
 
-  /** Digests already sent, with their jobs. */
-  @Get('digests')
-  digests(@Req() req: AuthenticatedRequest, @Query('limit') limit = '10') {
-    return this.insights.digests(req.userId, Number(limit) || 10);
-  }
-
   /** "Suggested for you": companies whose open roles fit the seeker's titles, level and places, not followed yet. */
   @Get('companies/suggested')
   suggested(

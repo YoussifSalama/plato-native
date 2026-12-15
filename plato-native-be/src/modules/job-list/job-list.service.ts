@@ -113,6 +113,25 @@ export class JobListService {
   }
 
   /**
+   * Home's "Companies you follow are hiring" (board 2a): the newest open roles at the companies the seeker follows
+   * (followed job titles are left out: the card is about companies), with the same rules as the Following tab.
+   * `companies` = how many companies they follow, so Home can tell "follow some" from "none hiring right now".
+   */
+  async followedCompanyJobs(jobSeekerId: string, take = 3) {
+    const [where, companies] = await Promise.all([
+      this.followingWhere(jobSeekerId, undefined, undefined, 'COMPANY'),
+      this.prisma.jobAlert.count({
+        where: { job_seeker_id: jobSeekerId, kind: 'COMPANY' },
+      }),
+    ]);
+    if (!where) return { companies, total: 0, items: [] };
+    const page = await this.discovery.listJobsAsMatches(jobSeekerId, where, {
+      take,
+    });
+    return { companies, ...page };
+  }
+
+  /**
    * Open index jobs from what the seeker follows (or from one follow): every spelling of a followed company, and the
    * jobs a followed title's alert rule takes (titleAlertJobs). The Following page counts with the same rules.
    */
@@ -120,9 +139,14 @@ export class JobListService {
     jobSeekerId: string,
     alertId?: string,
     since?: Date,
+    kind?: 'COMPANY' | 'FIELD',
   ): Promise<Prisma.JobWhereInput | null> {
     const alerts = await this.prisma.jobAlert.findMany({
-      where: { job_seeker_id: jobSeekerId, ...(alertId && { id: alertId }) },
+      where: {
+        job_seeker_id: jobSeekerId,
+        ...(alertId && { id: alertId }),
+        ...(kind && { kind }),
+      },
     });
     const names = alerts
       .filter((a) => a.kind === 'COMPANY' && a.company)

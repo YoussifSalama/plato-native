@@ -1,7 +1,7 @@
 import { AxiosError } from "axios"
 import { apiClient } from "@/lib/api-client"
 import { messageOf } from "@/lib/documents/api"
-import type { PreferenceEstimate, Preferences, PreferencesEditPayload, ProfileAnswers, ProfileAnswersState } from "./schema"
+import type { PreferenceEstimate, Preferences, PreferencesEditPayload, ProfileAnswers, ProfileAnswersState, ProfileDraft } from "./schema"
 
 async function request<T>(promise: Promise<{ data: T }>): Promise<T> {
   try {
@@ -36,6 +36,16 @@ function saveProfileAnswers(data: { answers: Omit<ProfileAnswers, "wish" | "phot
   return request(apiClient.put("/job-seeker/preferences/answers", data))
 }
 
+// Step 2's autosave while the seeker types: kept apart on the server, confirms nothing.
+const DRAFT_PATH = "/job-seeker/preferences/answers/draft"
+function saveProfileDraft(draft: Omit<ProfileDraft, "saved_at">): Promise<{ saved_at: string }> {
+  return request(apiClient.put(DRAFT_PATH, draft))
+}
+// The same save as the page goes away (refresh, tab closed): a keepalive request outlives the page.
+function flushProfileDraft(draft: Omit<ProfileDraft, "saved_at">) {
+  void fetch(`${apiClient.defaults.baseURL}${DRAFT_PATH}`, { method: "PUT", keepalive: true, credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(draft) }).catch(() => undefined)
+}
+
 // Profile → About you (design board 4c): name and phone are the account's (PATCH /auth/me), the rest is here.
 export type About = { headline: string; city: string; linkedin: string; website: string; contact_email: string; whatsapp: string; summary: string; email_me: boolean }
 const getAbout = () => request<About>(apiClient.get("/job-seeker/preferences/about"))
@@ -43,4 +53,4 @@ const saveAbout = (data: Omit<About, "summary" | "email_me">) => request<About>(
 // Profile → Settings → Notifications: "Email me when something needs me".
 const saveEmailMe = (email_me: boolean) => request<{ email_me: boolean }>(apiClient.put("/job-seeker/preferences/notifications", { email_me }))
 
-export { getPreferences, savePreferences, estimatePreferences, getProfileAnswers, saveProfileAnswers, getAbout, saveAbout, saveEmailMe }
+export { getPreferences, savePreferences, estimatePreferences, getProfileAnswers, saveProfileAnswers, saveProfileDraft, flushProfileDraft, getAbout, saveAbout, saveEmailMe }

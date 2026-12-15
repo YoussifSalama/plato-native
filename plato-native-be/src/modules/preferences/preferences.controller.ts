@@ -34,6 +34,7 @@ import {
   ProfileAnswersError,
   languageOf,
   profileAnswersSchema,
+  profileDraftSchema,
   readAnswers,
   writeAnswers,
   yearsFromExperience,
@@ -175,6 +176,23 @@ export class PreferencesController {
     );
   }
 
+  // Step 2's autosave while the seeker types: kept apart, so nothing is confirmed (onboarding stays
+  // open) and nothing reaches forms until Continue saves for real.
+  @Put('answers/draft')
+  async saveDraft(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const jobSeekerId = await this.requireJobSeekerId(req.userId);
+    const parsed = profileDraftSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+    const saved_at = new Date().toISOString();
+    await this.prisma.jobSeeker.update({
+      where: { id: jobSeekerId },
+      data: {
+        onboarding_draft: { ...parsed.data, saved_at },
+      },
+    });
+    return { saved_at };
+  }
+
   @Put('answers')
   async saveAnswers(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const jobSeekerId = await this.requireJobSeekerId(req.userId);
@@ -235,6 +253,8 @@ export class PreferencesController {
           ? new Date(`${parsed.data.answers.dob}T00:00:00Z`)
           : null,
         ...(skipped && { skipped_questions: [...new Set(skipped)] }),
+        // Saved for real: the autosaved draft is done with.
+        onboarding_draft: null,
       },
     });
 
@@ -382,6 +402,7 @@ export class PreferencesController {
           },
           educations: { select: { degree: true, end_date: true } },
           birth_date: true,
+          onboarding_draft: true,
           user: { select: { avatar_key: true } },
         },
       }),
@@ -407,7 +428,16 @@ export class PreferencesController {
         wish: alerts.map((a) => a.company).filter((c): c is string => !!c),
       },
     );
-    return { ...read, skipped: seeker.skipped_questions ?? [] };
+    // An autosaved draft (step 2 left half done), sent apart: only onboarding lays it over the saved
+    // answers; Profile and its strength count what is really saved.
+    const d = profileDraftSchema
+      .extend({ saved_at: z.string().optional() })
+      .safeParse(seeker.onboarding_draft);
+    return {
+      ...read,
+      skipped: seeker.skipped_questions ?? [],
+      ...(seeker.onboarding_draft && d.success && { draft: d.data }),
+    };
   }
 
   // Onboarding, while the seeker edits (owner screen 02): "With these settings

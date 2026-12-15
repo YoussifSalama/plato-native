@@ -227,3 +227,65 @@ describe('PreferencesController.savePreferences: only a real Continue confirms',
     expect(upsert.mock.calls[0][1]).not.toHaveProperty('confirm');
   });
 });
+
+describe('PreferencesController.saveDraft: onboarding step 2 autosave', () => {
+  const setup = () => {
+    const update = jest.fn(async () => ({}));
+    const upsert = jest.fn();
+    const ctrl = new PreferencesController(
+      {} as never,
+      { upsert, get: jest.fn() } as never,
+      {} as never,
+      {} as never,
+      { jobSeeker: { update } } as never,
+    );
+    (
+      ctrl as unknown as { requireJobSeekerId: () => Promise<string> }
+    ).requireJobSeekerId = () => Promise.resolve('js');
+    return { ctrl, update, upsert };
+  };
+
+  it('keeps half-typed answers and the open section, and confirms nothing', async () => {
+    const { ctrl, update, upsert } = setup();
+    const out = await ctrl.saveDraft({ userId: 'u' } as never, {
+      answers: {
+        dob: '2020-01-01',
+        pay: '30000  a month',
+        nationality: ['Egy'],
+      },
+      other: { notice: '60 weeks' },
+      section: 2,
+    });
+    expect(typeof out.saved_at).toBe('string');
+    expect(upsert).not.toHaveBeenCalled();
+    const { data } = (
+      update.mock.calls[0] as unknown as [
+        {
+          data: {
+            onboarding_draft: { section: number; answers: { dob: string } };
+          };
+        },
+      ]
+    )[0];
+    expect(Object.keys(data)).toEqual(['onboarding_draft']);
+    expect(data.onboarding_draft.section).toBe(2);
+    expect(data.onboarding_draft.answers.dob).toBe('2020-01-01');
+  });
+
+  it('rejects keys the screen does not have, wrong types and oversized values', async () => {
+    const { ctrl, update } = setup();
+    const bad = [
+      { answers: { admin: 'yes' }, other: {} },
+      { answers: { dob: 42 }, other: {} },
+      { answers: { address: 'x'.repeat(301) }, other: {} },
+      { answers: { titles: Array(31).fill('a') }, other: {} },
+      { answers: {}, other: {}, section: 99 },
+      { answers: {}, other: {}, extra: true },
+    ];
+    for (const body of bad)
+      await expect(
+        ctrl.saveDraft({ userId: 'u' } as never, body),
+      ).rejects.toThrow();
+    expect(update).not.toHaveBeenCalled();
+  });
+});

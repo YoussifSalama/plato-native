@@ -39,6 +39,9 @@ model JobSeeker {
   contact_email String?
   // Form answers the seeker said they don't have ("I don't have one"): counted as answered, left empty on forms.
   skipped_questions String[] @default([])
+  // Onboarding step 2 while it is being filled: the answers so far and the open section, saved as
+  // the seeker types (PUT /job-seeker/preferences/answers/draft). Cleared by the real save.
+  onboarding_draft  Json?
   location     Json?
   website      String?
   birth_date   DateTime?

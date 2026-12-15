@@ -72,8 +72,95 @@
 .ob .fis { display: flex; flex-wrap: wrap; gap: 8px; }
 .ob .fis .fi { max-width: 100%; }
 /* One error style for every answer: red border on the box, the reason under it. */
-.ob .fi[aria-invalid="true"], .ob .pick:has([aria-invalid="true"]) { border-color: #b42318; }
+.ob .fi[aria-invalid="true"], .ob .pick:has([aria-invalid="true"]) [data-slot="combobox-chips"] { border-color: #b42318; }
 .ob .ferr { margin: 0; font-size: 13px; line-height: 1.4; color: #b42318; }
+
+/* Native controls, one look for all of them: every .fi box (text, link, number, date, select) and the
+   country / language search boxes share the height, radius, border, hover, the cobalt focus ring,
+   disabled and the red error state above. Still the browser's own controls, only restyled. */
+.ob .fi { color: #0b1b33; transition: border-color 0.15s, box-shadow 0.15s; }
+.ob .fi:hover { border-color: #9dbbe3; }
+.ob .fi:focus { border-color: #0a57b8; box-shadow: 0 0 0 3px rgba(10, 87, 184, 0.18); }
+.ob .fi[aria-invalid="true"]:focus { border-color: #b42318; box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.14); }
+.ob .fi:disabled { background-color: #f3f7fb; border-color: #e1e8f0; color: #5e6e85; cursor: not-allowed; opacity: 0.75; }
+/* Select: no browser arrow; the boards' chevron, cobalt while open. "Currency" (empty) reads as a placeholder. */
+.ob select.fi {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 40px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a5b73' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center / 18px;
+}
+.ob select.fi:focus { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a57b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+.ob select.fi:disabled { background-color: #f3f7fb; cursor: not-allowed; }
+.ob select.fi:has(option[value=""]:checked) { color: #5e6e85; }
+.ob select.fi option { color: #0b1b33; background: #fff; }
+.ob select.fi option[value=""] { color: #5e6e85; }
+.ob select.fi::-ms-expand { display: none; }
+/* Date: a cobalt calendar button at the end of the box, the empty mm/dd/yyyy muted (data-empty). */
+.ob .fi[type="date"] { cursor: text; }
+.ob .fi[type="date"][data-empty]:not(:focus) { color: #5e6e85; }
+.ob .fi[type="date"]::-webkit-datetime-edit { padding: 0; }
+.ob .fi[type="date"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+.ob .fi[type="date"]::-webkit-calendar-picker-indicator {
+  width: 20px;
+  height: 20px;
+  padding: 5px;
+  margin-right: -6px;
+  border-radius: 8px;
+  cursor: pointer;
+  opacity: 1;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a57b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2.5'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E") no-repeat center / 20px;
+  box-sizing: content-box;
+}
+.ob .fi[type="date"]::-webkit-calendar-picker-indicator:hover { background-color: #e8f1fc; }
+.ob .fi[type="date"]:disabled::-webkit-calendar-picker-indicator { cursor: not-allowed; opacity: 0.5; background-color: transparent; }
+/* Number: no spin arrows (typing is faster; inputMode brings the number pad on phones). */
+.ob .fi[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+.ob .fi[type="number"]::-webkit-inner-spin-button,
+.ob .fi[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appearance: none; margin: 0; }
+/* A unit inside the box: "USD" before an amount, "weeks" after the count. */
+.ob .fx { position: relative; display: inline-flex; align-items: center; flex: none; max-width: 100%; }
+.ob .fx > .fi { width: 100%; max-width: 100%; }
+.ob .fx > .fxu { position: absolute; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #4a5b73; pointer-events: none; }
+.ob .fx > .fxu.pre { left: 14px; }
+.ob .fx > .fxu.suf { right: 14px; }
+.ob .fx.has-pre > .fi { padding-left: 54px; }
+.ob .fx.has-suf > .fi { padding-right: 62px; }
+.ob .fx:has(.fi:disabled) > .fxu { opacity: 0.6; }
+/* Short answers sized to what they hold, not stretched: a date, a year or GPA, an amount, a currency,
+   per month/year, a number of weeks. Full width on phones, where each answer takes its own line. */
+.ob .fit-date { width: 10.75rem; }
+.ob .fit-num { width: 9.25rem; }
+.ob .fit-amt { width: 10rem; }
+.ob .fit-cur { width: 17rem; }
+.ob .fit-per { width: 8rem; }
+.ob .fit-wk { width: 8.5rem; }
+/* The country / language search boxes: the same box as .fi. */
+.ob .pick [data-slot="combobox-chips"] { min-height: 46px; padding: 6px 14px; border-radius: 12px; border-color: #d5dfea; background: #fff; gap: 6px; box-shadow: none; transition: border-color 0.15s, box-shadow 0.15s; }
+.ob .pick.oth [data-slot="combobox-chips"] { min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
+.ob .pick [data-slot="combobox-chips"]:hover { border-color: #9dbbe3; }
+.ob .pick [data-slot="combobox-chips"]:focus-within { border-color: #0a57b8; box-shadow: 0 0 0 3px rgba(10, 87, 184, 0.18); }
+.ob .pick:has([aria-invalid="true"]) [data-slot="combobox-chips"]:focus-within { border-color: #b42318; box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.14); }
+.ob .pick [data-slot="combobox-chips"] svg { color: #4a5b73; }
+.ob .pick [data-slot="combobox-input"] { height: 30px; font-size: 15px; color: #0b1b33; }
+.ob .pick [data-slot="combobox-input"]::placeholder { color: #5e6e85; }
+/* File: the real <input type=file> stays, visually hidden and keyboard-reachable; the <label> after it
+   is the button or drop zone people see, with the cobalt ring when the input has keyboard focus. */
+.ob .fin { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; opacity: 0; }
+.ob .fin + label { cursor: pointer; user-select: none; }
+.ob .fin:focus-visible + label { outline: 2px solid #0a57b8; outline-offset: 2px; }
+.ob .fin:disabled + label { opacity: 0.6; cursor: default; pointer-events: none; }
+.ob .drop { transition: border-color 0.15s, background-color 0.15s; }
+.ob .drop:hover, .ob .drop.over { border-color: #0a57b8 !important; background: #f0f6fe !important; }
+.ob .fmeta { display: flex; gap: 4px; font-size: 13px; color: #4a5b73; white-space: nowrap; min-width: 0; }
+.ob .fmeta > span { flex: none; }
+.ob .fmeta > .fname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ob .add.rm { color: #33445c; width: 36px; padding: 0; justify-content: center; }
+.ob .add.rm:hover { background: #fdedec; border-color: #b42318; color: #b42318; }
+/* Buttons and chips: the same cobalt ring for keyboard users. */
+.ob .btn:focus-visible, .ob .add:focus-visible, .ob .ch:focus-visible, .ob .sug:focus-visible, .ob .lgx:focus-visible, .ob .sec:focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
 
 /* 1c · Connect Plato Apply */
 .ob .num { width: 32px; height: 32px; flex: none; border-radius: 50%; background: #e8f1fc; color: #0a57b8; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; }
@@ -84,8 +171,19 @@
   .ob .qrow { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 12px 0; }
 }
 @media (max-width: 640px) {
+  .ob .fit { width: 100%; }
+  .ob .fis:has(> .fit-wk) { width: 100%; }
+  .ob .fis .fit-num, .ob .fis .fit-per { flex: 1 1 8rem; }
   .ob .ob-docs { grid-template-columns: minmax(0, 1fr) !important; }
   .ob .ob-pad { padding-left: 16px !important; padding-right: 16px !important; }
+}
+/* Phones and tablets: 16px text in every box (iOS zooms into anything smaller), 44px touch targets. */
+@media (max-width: 1023px), (pointer: coarse) {
+  .ob input, .ob select, .ob .fi, .ob .pick [data-slot="combobox-input"] { font-size: 16px; }
+  .ob .fi.oth { height: 44px; }
+  .ob .pick.oth [data-slot="combobox-chips"] { min-height: 44px; }
+  .ob .add { height: 44px; }
+  .ob .add.rm { width: 44px; }
 }
 .ob-spin { animation: ob-spin 0.9s linear infinite; }
 @keyframes ob-spin { to { transform: rotate(360deg); } }

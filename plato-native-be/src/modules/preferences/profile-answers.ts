@@ -448,6 +448,49 @@ export const profileAnswersSchema = z
   });
 export type ProfileAnswersInput = z.infer<typeof profileAnswersSchema>;
 
+// Onboarding step 2's autosave: half-typed answers are kept as they are (no rules yet, Continue
+// checks them), but only the screen's own keys, as plain text or lists of a sane size.
+const draftText = z.string().max(300);
+const draftValue = z.union([draftText, z.array(z.string().max(120)).max(30)]);
+const answerKeys = Object.keys(profileAnswersSchema.shape.answers.shape);
+export const profileDraftSchema = z
+  .object({
+    answers: z
+      .object(
+        Object.fromEntries(
+          answerKeys.map((k) => [
+            k,
+            k === 'langs2'
+              ? z
+                  .array(
+                    z.object({
+                      name: z.string().max(40),
+                      level: z.string().max(10),
+                    }),
+                  )
+                  .max(15)
+              : draftValue,
+          ]),
+        ),
+      )
+      .partial()
+      .strict(),
+    other: z
+      .object({
+        refs: draftText,
+        work: draftText,
+        notice: z.string().max(60),
+        relocate: z.string().max(120),
+      })
+      .partial()
+      .strict(),
+    skipped: z.array(z.string().trim().max(20)).max(40).optional(),
+    // The section open when it was saved (0-based).
+    section: z.number().int().min(0).max(9).optional(),
+  })
+  .strict();
+export type ProfileDraft = z.infer<typeof profileDraftSchema>;
+
 // --- money: "4,500 USD a month", "$60k a year", "30,000 EGP" ---
 
 const CURRENCIES = new Set(onboardingOptions.currencies.map((c) => c.value));

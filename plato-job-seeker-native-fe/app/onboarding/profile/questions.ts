@@ -111,12 +111,13 @@ const isDay = (v: string) => {
 export type Money = { amount: string; currency: string; period: "month" | "year" }
 export type Grad = { year: string; gpa: string }
 export const splitMoney = (s: string): Money => {
-  const m = s.match(/^(\d+(?:\.\d+)?) ([A-Z]{3}) a (month|year)$/)
-  return m ? { amount: m[1], currency: m[2], period: m[3] as Money["period"] } : { amount: "", currency: "", period: "month" }
+  // In an autosaved draft the amount or the currency may still be missing ("30000  a month", " USD a month").
+  const m = s.match(/^(\d+(?:\.\d+)?)? ?([A-Z]{3})? ?a (month|year)$/)
+  return m ? { amount: m[1] ?? "", currency: m[2] ?? "", period: m[3] as Money["period"] } : { amount: "", currency: "", period: "month" }
 }
 export const joinMoney = (m: Money) => (m.amount.trim() ? `${m.amount.trim()} ${m.currency} a ${m.period}` : "")
 export const splitGrad = (s: string): Grad => {
-  const m = s.match(/^(\d{4})?(?: · GPA (.+))?$/)
+  const m = s.match(/^(\d{4})?(?:(?:^| · )GPA (.+))?$/)
   return { year: m?.[1] ?? "", gpa: m?.[2] ?? "" }
 }
 export const joinGrad = (g: Grad) => [g.year.trim(), g.gpa.trim() && `GPA ${g.gpa.trim()}`].filter(Boolean).join(" · ")

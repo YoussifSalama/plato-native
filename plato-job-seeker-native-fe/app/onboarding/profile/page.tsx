@@ -2,10 +2,10 @@
 
 import { Suspense, useEffect, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { OnboardingHeader, Ico, ICONS } from "@/app/onboarding/components/onboarding-header"
-import { getProfileAnswers, saveProfileAnswers } from "@/lib/preferences/api"
-import type { OtherAnswers, ProfileAnswers } from "@/lib/preferences/schema"
-import { getMe, safeNext, uploadPhoto } from "@/lib/auth/api"
+import { OnboardingHeader, Ico, ICONS, fileSize } from "@/app/onboarding/components/onboarding-header"
+import { flushProfileDraft, getProfileAnswers, saveProfileAnswers, saveProfileDraft } from "@/lib/preferences/api"
+import type { OtherAnswers, ProfileAnswers, ProfileDraft } from "@/lib/preferences/schema"
+import { getMe, removePhoto, safeNext, uploadPhoto } from "@/lib/auth/api"
 import { OptionCombobox } from "@/components/option-combobox"
 import { ALL_COUNTRIES } from "@/lib/countries"
 import { ALL_LANGUAGES } from "@/lib/languages"
@@ -23,6 +23,11 @@ const LANGUAGE_OPTS = ALL_LANGUAGES.map((n) => ({ value: n, label: n }))
 const splitList = (v: string) => v.split(/\s*,\s*/).filter(Boolean)
 // Photos the server takes: JPG, PNG or WebP up to 5 MB.
 const PHOTO_MAX = 5 * 1024 * 1024
+// Autosave: this long after the last change (a section change saves at once).
+const DRAFT_DELAY = 800
+type DraftBody = Omit<ProfileDraft, "saved_at">
+// A salary as typed so far, currency or amount alone included (the real answer needs both).
+const draftMoney = (m: Money) => (m.amount || m.currency ? `${m.amount} ${m.currency} a ${m.period}` : "")
 
 function ProfileStep() {
   const router = useRouter()
@@ -38,24 +43,91 @@ function ProfileStep() {
   const [sec, setSec] = useState(() => (focus && FOCUS_SECTION[focus]) || 0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const photoInput = useRef<HTMLInputElement>(null)
   const [photoBusy, setPhotoBusy] = useState(false)
+  // Name and size of the photo picked on this visit (the server keeps only the image).
+  const [photoMeta, setPhotoMeta] = useState<{ name: string; size: number } | null>(null)
   // Salaries and graduation are edited as parts; the answer is their joined text.
   const [money, setMoney] = useState<Record<"pay" | "cur", Money>>({ pay: splitMoney(""), cur: splitMoney("") })
   const [grad, setGrad] = useState<Grad>({ year: "", gpa: "" })
   // Errors show once Continue was pressed, then follow every change.
   const [tried, setTried] = useState(false)
+  // Autosave of the answers so far (a draft on the server, nothing confirmed): survives a refresh,
+  // a closed tab and another device. Continue still checks everything and saves for real.
+  const [draftState, setDraftState] = useState<"saving" | "saved" | "error" | null>(null)
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const lastDraft = useRef<string | null>(null)
+  const pendingDraft = useRef<DraftBody | null>(null)
+  const draftInFlight = useRef<Promise<unknown>>(Promise.resolve())
+  const stopDrafts = useRef(false)
+  const draftSec = useRef(sec)
+  const focusSec = focus ? FOCUS_SECTION[focus] : undefined
 
   useEffect(() => {
     getProfileAnswers()
       .then((r) => {
-        setAns(r.answers)
-        setOther(r.other)
-        setMoney({ pay: splitMoney(r.answers.pay), cur: splitMoney(r.answers.cur) })
-        setGrad(splitGrad(r.answers.grad))
-        setSkipped(r.skipped ?? [])
+        // A draft left half done goes over what is saved, answer by answer, and reopens its section.
+        const d = r.draft
+        const a = d ? { ...r.answers, ...d.answers } : r.answers
+        const m = { pay: splitMoney(a.pay), cur: splitMoney(a.cur) }
+        const g = splitGrad(a.grad)
+        setAns({ ...a, pay: joinMoney(m.pay), cur: joinMoney(m.cur), grad: joinGrad(g) })
+        setOther(d ? { ...r.other, ...d.other } : r.other)
+        setMoney(m)
+        setGrad(g)
+        setSkipped(d?.skipped ?? r.skipped ?? [])
+        if (d && focusSec === undefined && typeof d.section === "number") setSec(Math.min(d.section, SECTIONS.length - 1))
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load your profile"))
+  }, [focusSec])
+
+  // Each change saves the draft DRAFT_DELAY later; moving to another section saves at once.
+  useEffect(() => {
+    if (!ans || stopDrafts.current) return
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- changed through their own APIs
+    const { wish, photo, ...answers } = ans
+    const body: DraftBody = { answers: { ...answers, pay: draftMoney(money.pay), cur: draftMoney(money.cur) }, other, skipped, section: sec }
+    const json = JSON.stringify(body)
+    // The first one is what was just loaded: nothing to save yet.
+    if (lastDraft.current === null) {
+      lastDraft.current = json
+      draftSec.current = sec
+      return
+    }
+    if (json === lastDraft.current) return
+    const now = draftSec.current !== sec
+    draftSec.current = sec
+    pendingDraft.current = body
+    clearTimeout(draftTimer.current)
+    draftTimer.current = setTimeout(
+      () => {
+        if (stopDrafts.current) return
+        lastDraft.current = json
+        pendingDraft.current = null
+        setDraftState("saving")
+        draftInFlight.current = saveProfileDraft(body).then(
+          () => !stopDrafts.current && setDraftState("saved"),
+          () => {
+            lastDraft.current = ""
+            setDraftState("error")
+          }
+        )
+      },
+      now ? 0 : DRAFT_DELAY
+    )
+  }, [ans, other, skipped, sec, money])
+
+  // Leaving before the delay ran out (refresh, tab closed, Back): the last change still goes.
+  useEffect(() => {
+    const flush = () => {
+      clearTimeout(draftTimer.current)
+      if (pendingDraft.current && !stopDrafts.current) flushProfileDraft(pendingDraft.current)
+      pendingDraft.current = null
+    }
+    window.addEventListener("pagehide", flush)
+    return () => {
+      window.removeEventListener("pagehide", flush)
+      flush()
+    }
   }, [])
   useEffect(() => {
     if (back) getMe().then((me) => setEditing(me.onboarding_completed !== false), () => undefined)
@@ -72,12 +144,19 @@ function ProfileStep() {
     }
     setSaving(true)
     setError(null)
+    // No draft after the real save (it clears the draft on the server); one already sent lands first.
+    stopDrafts.current = true
+    clearTimeout(draftTimer.current)
+    pendingDraft.current = null
     try {
+      await draftInFlight.current
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- changed through their own APIs
       const { wish, photo, ...answers } = ans
       await saveProfileAnswers({ answers, other, skipped })
       router.push(editing && back ? back : "/onboarding/connect")
     } catch (e) {
+      stopDrafts.current = false
+      lastDraft.current = ""
       setError(e instanceof Error ? e.message : "Something went wrong")
       setSaving(false)
     }
@@ -94,8 +173,22 @@ function ProfileStep() {
     try {
       await uploadPhoto(file)
       setAns((cur) => (cur ? { ...cur, photo: true } : cur))
+      setPhotoMeta({ name: file.name, size: file.size })
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not upload the photo")
+    } finally {
+      setPhotoBusy(false)
+    }
+  }
+  async function dropPhoto() {
+    setPhotoBusy(true)
+    setError(null)
+    try {
+      await removePhoto()
+      setAns((cur) => (cur ? { ...cur, photo: false } : cur))
+      setPhotoMeta(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not remove the photo")
     } finally {
       setPhotoBusy(false)
     }
@@ -125,7 +218,6 @@ function ProfileStep() {
   return (
     <div className="lg:h-dvh lg:overflow-hidden" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: "#F3F7FB" }}>
       <OnboardingHeader step={2} padding="10px 40px" />
-      <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => (e.target.files?.[0] && void pickPhoto(e.target.files[0]), (e.target.value = ""))} />
 
       <main className="ob-pad" style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1360, margin: "0 auto", padding: "2px 40px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 24, flexWrap: "wrap" }}>
@@ -133,7 +225,10 @@ function ProfileStep() {
             <h1 style={{ margin: 0, fontSize: 28, lineHeight: 1.15, fontWeight: 800, letterSpacing: "-.02em" }}>Set up your Plato profile</h1>
             <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: "#4A5B73" }}>The questions application forms ask. Answer once and Plato fills every form for you.</p>
           </div>
-          <div style={{ display: "flex", gap: 10, flex: "none" }}>
+          <div style={{ display: "flex", gap: 10, flex: "none", alignItems: "center" }}>
+            <span aria-live="polite" style={{ fontSize: 12.5, color: "#4A5B73", minWidth: 52, textAlign: "right" }}>
+              {draftState === "saving" ? "Saving…" : draftState === "saved" ? "Saved" : draftState === "error" ? "Not saved yet" : ""}
+            </span>
             <button type="button" className="btn btn-s" onClick={leave} disabled={saving} style={{ height: 46 }}>
               {editing ? "Cancel" : "Back"}
             </button>
@@ -209,9 +304,11 @@ function ProfileStep() {
                     setMoney={(part) => setMoneyPart(q.k as "pay" | "cur", part)}
                     setGrad={setGradPart}
                     photoBusy={photoBusy}
+                    photoMeta={photoMeta}
                     set={set}
                     setOther={(k, v) => setOther((o) => ({ ...o, [k]: v }))}
-                    pickPhoto={() => photoInput.current?.click()}
+                    pickPhoto={(f) => void pickPhoto(f)}
+                    dropPhoto={() => void dropPhoto()}
                   />
                 ))
               ) : (
@@ -245,15 +342,17 @@ type RowProps = {
   setMoney: (part: Partial<Money>) => void
   setGrad: (part: Partial<Grad>) => void
   photoBusy: boolean
+  photoMeta: { name: string; size: number } | null
   set: <K extends keyof ProfileAnswers>(k: K, v: ProfileAnswers[K]) => void
   setOther: (k: keyof OtherAnswers, v: string) => void
-  pickPhoto: () => void
+  pickPhoto: (file: File) => void
+  dropPhoto: () => void
 }
 
 const X_ICON = <Ico d={ICONS.x} size={13} />
 
 // One question: label and hint on the left; tags, languages, a text box and/or chips on the right.
-function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBusy, set, setOther, pickPhoto }: RowProps) {
+function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBusy, photoMeta, set, setOther, pickPhoto, dropPhoto }: RowProps) {
   const k = q.k
   const ok = (q.optKey ?? k) as keyof ProfileAnswers
   const ov = ans[ok]
@@ -314,8 +413,15 @@ function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBu
         )}
         {q.input && q.kind === "money" && money && (
           <div className="fis">
-            <input className="fi" style={{ width: 150 }} aria-label={`${q.label}: amount`} {...inv} type="number" inputMode="decimal" min={1} max={MAX_SALARY} step="any" value={money.amount} placeholder={q.ph} onChange={(e) => setMoney({ amount: e.target.value })} />
-            <select className="fi" style={{ width: 200 }} aria-label={`${q.label}: currency`} {...inv} value={money.currency} onChange={(e) => setMoney({ currency: e.target.value })}>
+            <span className={`fx fit fit-amt ${money.currency ? "has-pre" : ""}`}>
+              {money.currency && (
+                <span className="fxu pre" aria-hidden="true">
+                  {money.currency}
+                </span>
+              )}
+              <input className="fi" aria-label={`${q.label}: amount`} {...inv} type="number" inputMode="decimal" min={1} max={MAX_SALARY} step="any" value={money.amount} placeholder={q.ph} onChange={(e) => setMoney({ amount: e.target.value })} />
+            </span>
+            <select className="fi fit fit-cur" aria-label={`${q.label}: currency`} {...inv} value={money.currency} onChange={(e) => setMoney({ currency: e.target.value })}>
               <option value="">Currency</option>
               {CURRENCIES.map((c) => (
                 <option key={c.value} value={c.value}>
@@ -323,7 +429,7 @@ function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBu
                 </option>
               ))}
             </select>
-            <select className="fi" style={{ width: 130 }} aria-label={`${q.label}: per`} value={money.period} onChange={(e) => setMoney({ period: e.target.value as Money["period"] })}>
+            <select className="fi fit fit-per" aria-label={`${q.label}: per`} value={money.period} onChange={(e) => setMoney({ period: e.target.value as Money["period"] })}>
               <option value="month">a month</option>
               <option value="year">a year</option>
             </select>
@@ -331,12 +437,12 @@ function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBu
         )}
         {q.input && q.kind === "grad" && (
           <div className="fis">
-            <input className="fi" style={{ width: 150 }} aria-label="Graduation year" {...inv} type="number" inputMode="numeric" min={GRAD_YEARS.min} max={GRAD_YEARS.max} step={1} value={grad.year} placeholder="Year, e.g. 2024" onChange={(e) => setGrad({ year: e.target.value })} />
-            <input className="fi" style={{ width: 170 }} aria-label="GPA" {...inv} type="number" inputMode="decimal" min={0.01} max={100} step="any" value={grad.gpa} placeholder="GPA, e.g. 3.4" onChange={(e) => setGrad({ gpa: e.target.value })} />
+            <input className="fi fit fit-num" aria-label="Graduation year" {...inv} type="number" inputMode="numeric" min={GRAD_YEARS.min} max={GRAD_YEARS.max} step={1} value={grad.year} placeholder="Year, e.g. 2024" onChange={(e) => setGrad({ year: e.target.value })} />
+            <input className="fi fit fit-num" aria-label="GPA" {...inv} type="number" inputMode="decimal" min={0.01} max={100} step="any" value={grad.gpa} placeholder="GPA, e.g. 3.4" onChange={(e) => setGrad({ gpa: e.target.value })} />
           </div>
         )}
         {q.input && q.kind === "date" && (
-          <input className="fi" style={{ width: 220 }} aria-label={q.label} {...inv} type="date" autoComplete="bday" min={birthRange().min} max={birthRange().max} value={(ans[k] as string) ?? ""} onChange={(e) => set("dob", e.target.value)} />
+          <input className="fi fit fit-date" aria-label={q.label} {...inv} type="date" data-empty={ans[k] ? undefined : ""} autoComplete="bday" min={birthRange().min} max={birthRange().max} value={(ans[k] as string) ?? ""} onChange={(e) => set("dob", e.target.value)} />
         )}
         {q.input && (q.kind === "url" || q.kind === "address") && (
           <input
@@ -349,35 +455,53 @@ function Row({ q, ans, other, done, err, money, grad, setMoney, setGrad, photoBu
             onChange={(e) => set(k as "address", e.target.value)}
           />
         )}
-        <div className="cg">
-          {opts.map((name) => {
-            const on = q.upload ? ans.photo : ov === name
-            const label = q.upload ? (photoBusy ? "Uploading…" : on ? "Photo added ✓ · Change" : "Upload a photo") : name === q.otherOpt && !showOther ? `${name}…` : name
-            return (
-              <button
-                key={name}
-                type="button"
-                className={`ch ${on ? "on" : ""}`}
-                aria-pressed={on}
-                disabled={q.upload && photoBusy}
-                onClick={() => {
-                  if (q.upload) return pickPhoto()
-                  set(ok as "gender", on ? "" : name)
-                }}
-              >
-                {label}
-              </button>
-            )
-          })}
+        <div className="cg" style={q.upload ? { alignItems: "center" } : undefined}>
+          {q.upload && (
+            <>
+              {/* The real file input, visually hidden: the label after it is the button people see. */}
+              <input id="photo-file" className="fin" type="file" accept="image/jpeg,image/png,image/webp" disabled={photoBusy} aria-label={ans.photo ? "Change your profile photo" : "Upload a profile photo"} onChange={(e) => (e.target.files?.[0] && pickPhoto(e.target.files[0]), (e.target.value = ""))} />
+              <label htmlFor="photo-file" className={`ch ${ans.photo ? "on" : ""}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                {photoBusy ? <Ico d={ICONS.spinner} size={15} className="ob-spin" /> : !ans.photo && <Ico d={ICONS.upload} size={15} />}
+                {photoBusy ? "Uploading…" : ans.photo ? "Photo added ✓ · Change" : "Upload a photo"}
+              </label>
+              {ans.photo && !photoBusy && (
+                <>
+                  {photoMeta && (
+                    <span className="fmeta" title={photoMeta.name}>
+                      <span className="fname">{photoMeta.name}</span>
+                      <span>· {fileSize(photoMeta.size)}</span>
+                    </span>
+                  )}
+                  <button type="button" className="add rm" aria-label="Remove your profile photo" title="Remove" onClick={dropPhoto}>
+                    {X_ICON}
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          {!q.upload &&
+            opts.map((name) => {
+              const on = ov === name
+              const label = name === q.otherOpt && !showOther ? `${name}…` : name
+              return (
+                <button key={name} type="button" className={`ch ${on ? "on" : ""}`} aria-pressed={on} onClick={() => set(ok as "gender", on ? "" : name)}>
+                  {label}
+                </button>
+              )
+            })}
           {showOther && q.otherKind === "countries" && (
             <div className="pick oth">
-              <OptionCombobox id={`${k}-other`} options={COUNTRY_OPTS} value={splitList(other[otherKey] ?? "")} max={20} onChange={(v) => setOther(otherKey, v.join(", "))} placeholder={q.otherPh} />
+              <OptionCombobox id={`${k}-other`} options={COUNTRY_OPTS} value={splitList(other[otherKey] ?? "")} max={20} onChange={(v) => setOther(otherKey, v.join(", "))} placeholder={q.otherPh} invalid={!!err} describedBy={err ? `${k}-err` : undefined} />
             </div>
           )}
           {showOther && q.otherKind === "weeks" && (
             <span className="fis" style={{ alignItems: "center" }}>
-              <input className="fi oth" style={{ width: 110 }} aria-label={`${q.label}: weeks`} {...inv} type="number" inputMode="numeric" min={1} max={52} step={1} value={weeksOf(other[otherKey] ?? "")} placeholder={q.otherPh} onChange={(e) => setOther(otherKey, e.target.value ? `${e.target.value} week${e.target.value === "1" ? "" : "s"}` : "")} />
-              <span style={{ fontSize: 14, color: "#33445C" }}>weeks</span>
+              <span className="fx has-suf fit fit-wk">
+                <input className="fi oth" aria-label={`${q.label}: weeks`} {...inv} type="number" inputMode="numeric" min={1} max={52} step={1} value={weeksOf(other[otherKey] ?? "")} placeholder={q.otherPh} onChange={(e) => setOther(otherKey, e.target.value ? `${e.target.value} week${e.target.value === "1" ? "" : "s"}` : "")} />
+                <span className="fxu suf" aria-hidden="true">
+                  weeks
+                </span>
+              </span>
             </span>
           )}
           {showOther && !q.otherKind && <input className="fi oth" aria-label={`${q.label}: specify`} {...inv} maxLength={300} value={other[otherKey] ?? ""} placeholder={q.otherPh} onChange={(e) => setOther(otherKey, e.target.value)} />}

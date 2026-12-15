@@ -22,6 +22,8 @@ function OptionCombobox({
   max,
   creatable = false,
   id,
+  invalid,
+  describedBy,
 }: {
   options: Option[]
   value: string[]
@@ -30,6 +32,9 @@ function OptionCombobox({
   max?: number
   creatable?: boolean
   id?: string
+  // Marks the box as wrong (red border) and points screen readers at the message.
+  invalid?: boolean
+  describedBy?: string
 }) {
   const anchorRef = useRef<HTMLDivElement>(null)
   const [inputValue, setInputValue] = useState("")
@@ -79,6 +84,8 @@ function OptionCombobox({
           placeholder={atMax ? `Max ${max} selected` : placeholder}
           readOnly={atMax} // not disabled: disabled fades the chips and their remove buttons
           onKeyDown={handleKeyDown}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
         />
       </ComboboxChips>
       <ComboboxContent<Option>

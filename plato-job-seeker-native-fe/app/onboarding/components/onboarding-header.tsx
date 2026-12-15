@@ -47,4 +47,7 @@ const ICONS = {
   spinner: "M12 3a9 9 0 1 0 9 9",
 }
 
-export { OnboardingHeader, Ico, ICONS }
+// "245 KB", "1.4 MB": the size shown next to a picked file's name.
+const fileSize = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
+
+export { OnboardingHeader, Ico, ICONS, fileSize }

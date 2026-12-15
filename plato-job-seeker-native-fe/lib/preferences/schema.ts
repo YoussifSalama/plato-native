@@ -81,4 +81,6 @@ export type ProfileAnswers = {
 // The boxes "Other", "Add people" and "Specific places" open.
 export type OtherAnswers = { refs: string; work: string; notice: string; relocate: string }
 // skipped: questions answered "I don't have one" on Profile → Form answers (counted as answered).
-export type ProfileAnswersState = { answers: ProfileAnswers; other: OtherAnswers; skipped?: string[] }
+export type ProfileAnswersState = { answers: ProfileAnswers; other: OtherAnswers; skipped?: string[]; draft?: ProfileDraft }
+// Onboarding step 2 left half done: the answers as typed and the open section (autosaved, not confirmed).
+export type ProfileDraft = { answers: Partial<Omit<ProfileAnswers, "wish" | "photo">>; other: Partial<OtherAnswers>; skipped?: string[]; section?: number; saved_at?: string }

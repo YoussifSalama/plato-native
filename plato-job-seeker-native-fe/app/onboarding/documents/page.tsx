@@ -1,9 +1,9 @@
 "use client"
 
-import { Suspense, useEffect, useRef, useState, type DragEvent } from "react"
+import { Suspense, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { PlatoMark } from "@/components/plato-orb"
-import { OnboardingHeader, Ico, ICONS } from "@/app/onboarding/components/onboarding-header"
+import { OnboardingHeader, Ico, ICONS, fileSize } from "@/app/onboarding/components/onboarding-header"
 import { analyzeProfile, deleteDocument, getDocumentsStatus, getProfile, listDocuments, replaceDocument, uploadDocument } from "@/lib/documents/api"
 import { acceptFor, type DocumentType, type JobSeekerDocument, type JobSeekerProfile } from "@/lib/documents/schema"
 import { getMe, safeNext } from "@/lib/auth/api"
@@ -50,9 +50,9 @@ function DocumentsStep() {
   const [reading, setReading] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const cvInput = useRef<HTMLInputElement>(null)
-  const tileInput = useRef<HTMLInputElement>(null)
-  const [tileFor, setTileFor] = useState<Tile | null>(null)
+  // Sizes of the files picked on this visit, by document id (the server keeps no size).
+  const [sizes, setSizes] = useState<Record<string, number>>({})
+  const [over, setOver] = useState(false)
   const analyzedFor = useRef<string | null>(null)
 
   useEffect(() => {
@@ -120,6 +120,7 @@ function DocumentsStep() {
       // No replacements left: a new CV starts a new batch, which Plato reads from scratch.
       const doc = cv && cv.remaining_replacements !== 0 ? await replaceDocument(cv.id, file) : await uploadDocument(file, "CV_RESUME")
       analyzedFor.current = "new"
+      setSizes((cur) => ({ ...cur, [doc.id]: file.size }))
       setDocs((prev) => [...(prev ?? []).filter((d) => d.id !== doc.id && d.type !== "CV_RESUME"), doc])
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed")
@@ -134,6 +135,7 @@ function DocumentsStep() {
     setError(null)
     try {
       const doc = await uploadDocument(file, t.type)
+      setSizes((cur) => ({ ...cur, [doc.id]: file.size }))
       setDocs((prev) => [...(prev ?? []), doc])
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed")
@@ -156,8 +158,30 @@ function DocumentsStep() {
       setBusy(null)
     }
   }
+  async function removeCv() {
+    if (!cv) return
+    setBusy("cv")
+    setError(null)
+    try {
+      await deleteDocument(cv.id)
+      setDocs((prev) => (prev ?? []).filter((d) => d.id !== cv.id))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not remove the CV")
+    } finally {
+      setBusy(null)
+    }
+  }
+  // One picked file from a file input; the input is emptied so the same file can be picked again.
+  const picked = (e: ChangeEvent<HTMLInputElement>, then: (f: File) => void) => {
+    const f = e.target.files?.[0]
+    e.target.value = ""
+    if (f) then(f)
+  }
+  // The CV's real file input (visually hidden): the drop zone or the Replace label after it opens it.
+  const cvFile = <input id="cv-file" className="fin" type="file" accept=".pdf,.docx" disabled={busy === "cv" || docs === null} aria-label={cv ? "Replace your CV (PDF or Word, up to 10 MB)" : "Choose your CV (PDF or Word, up to 10 MB)"} onChange={(e) => picked(e, (f) => void uploadCv(f))} />
   function onDrop(e: DragEvent) {
     e.preventDefault()
+    setOver(false)
     const f = e.dataTransfer.files?.[0]
     if (f && busy !== "cv") void uploadCv(f)
   }
@@ -169,8 +193,6 @@ function DocumentsStep() {
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: "#F3F7FB" }}>
       <OnboardingHeader step={1} padding="16px 40px" />
-      <input ref={cvInput} type="file" accept=".pdf,.docx" hidden onChange={(e) => (e.target.files?.[0] && void uploadCv(e.target.files[0]), (e.target.value = ""))} />
-      <input ref={tileInput} type="file" accept={acceptFor("OTHER")} hidden onChange={(e) => (e.target.files?.[0] && tileFor && void uploadTile(tileFor, e.target.files[0]), (e.target.value = ""))} />
 
       <main className="ob-split ob-pad" style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1240, margin: "0 auto", padding: "12px 40px 56px", display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.1fr)", gap: 40, alignItems: "center", alignContent: "center" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 24, minWidth: 0 }}>
@@ -189,7 +211,10 @@ function DocumentsStep() {
                     {cvReady ? <Ico d={ICONS.check} /> : failed ? <Ico d={ICONS.file} /> : <Ico d={ICONS.spinner} className="ob-spin" />}
                   </span>
                   <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-                    <span style={{ fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cv.name ?? "Your CV"}</span>
+                    <span style={{ fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={cv.name ?? undefined}>
+                      {cv.name ?? "Your CV"}
+                      {sizes[cv.id] ? <span style={{ fontWeight: 500, fontSize: 13.5, color: "#4A5B73" }}> · {fileSize(sizes[cv.id])}</span> : null}
+                    </span>
                     {cvReady ? (
                       <span style={{ fontSize: 13.5, color: "#0F5E3A", fontWeight: 600 }}>Read · {cv.page_count ? `${cv.page_count} ${cv.page_count === 1 ? "page" : "pages"} · ` : ""}experience, education and skills added to your profile</span>
                     ) : failed ? (
@@ -198,9 +223,13 @@ function DocumentsStep() {
                       <span style={{ fontSize: 13.5, color: "#4A5B73", fontWeight: 600 }}>Reading your CV…</span>
                     )}
                   </div>
-                  <button type="button" className="add" onClick={() => cvInput.current?.click()} disabled={busy === "cv"} style={{ color: "#33445C" }}>
+                  {cvFile}
+                  <label htmlFor="cv-file" className="add" style={{ color: "#33445C" }}>
                     {busy === "cv" && <Ico d={ICONS.spinner} size={14} className="ob-spin" />}
                     Replace
+                  </label>
+                  <button type="button" className="add rm" onClick={() => void removeCv()} disabled={busy === "cv"} aria-label="Remove your CV" title="Remove">
+                    <Ico d={ICONS.x} size={14} />
                   </button>
                 </div>
                 {cvReady && (
@@ -224,14 +253,16 @@ function DocumentsStep() {
                 )}
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => cvInput.current?.click()}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={onDrop}
-                disabled={busy === "cv" || docs === null}
-                style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, minHeight: 150, border: "2px dashed #9DBBE3", borderRadius: 20, background: "#fff", color: "#0B1B33", textAlign: "center", padding: 24, cursor: "pointer", font: "inherit" }}
-              >
+              <>
+                {cvFile}
+                <label
+                  htmlFor="cv-file"
+                  className={`drop ${over ? "over" : ""}`}
+                  onDragOver={(e) => (e.preventDefault(), setOver(true))}
+                  onDragLeave={() => setOver(false)}
+                  onDrop={onDrop}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, minHeight: 150, border: "2px dashed #9DBBE3", borderRadius: 20, background: "#fff", color: "#0B1B33", textAlign: "center", padding: 24, font: "inherit" }}
+                >
                 <span style={{ width: 56, height: 56, borderRadius: 16, background: "#E8F1FC", color: "#0A57B8", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                   {busy === "cv" ? <Ico d={ICONS.spinner} size={26} className="ob-spin" /> : <Ico d={ICONS.upload} size={26} />}
                 </span>
@@ -239,7 +270,8 @@ function DocumentsStep() {
                   Drop your CV here or <span style={{ color: "#0A57B8" }}>choose a file</span>
                 </span>
                 <span style={{ fontSize: 14, color: "#4A5B73" }}>PDF or Word, up to 10 MB. Plato reads it in about 20 seconds.</span>
-              </button>
+                </label>
+              </>
             )}
             {error && (
               <p role="alert" style={{ margin: 0, fontSize: 13.5, color: "#B42318" }}>
@@ -267,7 +299,9 @@ function DocumentsStep() {
             </div>
             <div className="ob-docs" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 10 }}>
               {TILES.map((t) => {
-                const on = !!docs && tileDocs(t, docs).length > 0
+                const files = docs ? tileDocs(t, docs) : []
+                const on = files.length > 0
+                const size = files.length === 1 ? sizes[files[0].id] : undefined
                 return (
                   <div key={t.id} className={`slot ${on ? "done" : ""}`}>
                     <span className="si">
@@ -275,24 +309,28 @@ function DocumentsStep() {
                     </span>
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                       <span style={{ fontSize: 15, fontWeight: 700 }}>{t.name}</span>
-                      <span style={{ fontSize: 13, color: "#4A5B73" }}>{t.hint}</span>
+                      {on ? (
+                        <span className="fmeta" title={files.map((f) => f.name ?? "").join(", ")}>
+                          <span className="fname">{files[0].name ?? "File added"}</span>
+                          {size ? <span>· {fileSize(size)}</span> : null}
+                          {files.length > 1 ? <span>+ {files.length - 1} more</span> : null}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: 13, color: "#4A5B73" }}>{t.hint}</span>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      className="add"
-                      disabled={busy === t.id || docs === null}
-                      aria-label={(on ? "Remove " : "Add ") + t.name}
-                      onClick={() => {
-                        if (on) return void removeTile(t)
-                        setTileFor(t)
-                        if (tileInput.current) {
-                          tileInput.current.accept = acceptFor(t.type)
-                          tileInput.current.click()
-                        }
-                      }}
-                    >
-                      {busy === t.id ? <Ico d={ICONS.spinner} size={14} className="ob-spin" /> : on ? "Added" : "+ Add"}
-                    </button>
+                    {on ? (
+                      <button type="button" className="add rm" disabled={busy === t.id} aria-label={`Remove ${t.name}`} title="Remove" onClick={() => void removeTile(t)}>
+                        {busy === t.id ? <Ico d={ICONS.spinner} size={14} className="ob-spin" /> : <Ico d={ICONS.x} size={14} />}
+                      </button>
+                    ) : (
+                      <>
+                        <input id={`doc-${t.id}`} className="fin" type="file" accept={acceptFor(t.type)} disabled={busy === t.id || docs === null} aria-label={`Add ${t.name}`} onChange={(e) => picked(e, (f) => void uploadTile(t, f))} />
+                        <label htmlFor={`doc-${t.id}`} className="add">
+                          {busy === t.id ? <Ico d={ICONS.spinner} size={14} className="ob-spin" /> : "+ Add"}
+                        </label>
+                      </>
+                    )}
                   </div>
                 )
               })}

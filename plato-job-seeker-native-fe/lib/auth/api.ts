@@ -8,6 +8,8 @@ export type AuthUser = {
   email: string
   phone: string
   onboarding_completed?: boolean
+  // Where /onboarding resumes: the furthest step reached.
+  onboarding_step?: "documents" | "profile" | "connect"
   // Confirmed through the link in the welcome email.
   email_verified?: boolean
   has_photo?: boolean

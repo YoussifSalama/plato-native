@@ -39,6 +39,7 @@ import {
 } from './jwt-auth.guard';
 import { IEnvParams } from '../../types/config/env.types';
 import { JobSeekerService } from '../user/job-seeker.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { JobSeekerPreferenceService } from '../user/job-seeker-preference.service';
 import { RateLimiter } from '../extension/extension-token';
 
@@ -70,6 +71,7 @@ export class AuthController {
     private readonly jobSeekerService: JobSeekerService,
     private readonly preferenceService: JobSeekerPreferenceService,
     private readonly account: AccountService,
+    private readonly prisma: PrismaService,
   ) {}
 
   private cookieDomain() {
@@ -168,12 +170,25 @@ export class AuthController {
       this.authService.me(req.userId),
       this.jobSeekerService.getByUserId(req.userId),
     ]);
-    const preferences = jobSeeker
-      ? await this.preferenceService.get(jobSeeker.id)
-      : null;
+    const [preferences, cv] = jobSeeker
+      ? await Promise.all([
+          this.preferenceService.get(jobSeeker.id),
+          this.prisma.jobSeekerDocument.findFirst({
+            where: {
+              job_seeker_id: jobSeeker.id,
+              type: 'CV_RESUME',
+              status: 'READY',
+            },
+            select: { id: true },
+          }),
+        ])
+      : [null, null];
+    const done = preferences?.source === 'USER_CONFIRMED';
     return {
       ...user,
-      onboarding_completed: preferences?.source === 'USER_CONFIRMED',
+      onboarding_completed: done,
+      // Where /onboarding resumes: the furthest step reached (a CV opens step 2, a confirmed profile step 3).
+      onboarding_step: done ? 'connect' : cv ? 'profile' : 'documents',
     };
   }
 

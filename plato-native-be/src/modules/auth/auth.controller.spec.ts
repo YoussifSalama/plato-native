@@ -19,6 +19,7 @@ describe('AuthController rate limits', () => {
     {} as never,
     {} as never,
     { sendVerification: jest.fn(async () => ({ sent: false })) } as never,
+    {} as never,
   );
   const res = { cookie: jest.fn() } as never;
   const req = (ip: string) => ({ ip }) as never;

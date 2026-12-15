@@ -367,6 +367,32 @@ describe('fitScore', () => {
       expect(r.lowConfidence).toBe(true);
       expect(r.score).toBeLessThanOrEqual(60);
     });
+    it('a posting with no skills: low confidence, capped at 75, says why', () => {
+      // Title, level and place all fit (the Workora case): 92 before the cap.
+      const r = fitScore(
+        seeker(),
+        job({ title: 'Senior Full-Stack Developer', keySkills: [] }),
+      );
+      expect(r.parts.skills).toBeUndefined();
+      expect(r.lowConfidence).toBe(true);
+      expect(r.score).toBeLessThanOrEqual(75);
+      expect(r.reasons[0]).toBe('Posting lists no skills');
+      // It never ranks above the same job scored on skills.
+      expect(r.score).toBeLessThan(fitScore(seeker(), job()).score);
+    });
+    it('a seeker with no skills: the same cap, another reason', () => {
+      const r = fitScore(seeker({ skills: [] }), job());
+      expect(r.lowConfidence).toBe(true);
+      expect(r.score).toBeLessThanOrEqual(75);
+      expect(r.reasons[0]).toBe('No CV skills to compare');
+    });
+    it('a posting with skills is unchanged: no cap, no flag', () => {
+      const r = fitScore(seeker(), job());
+      expect(r.parts.skills).toBeDefined();
+      expect(r.lowConfidence).toBe(false);
+      expect(r.score).toBeGreaterThan(75);
+      expect(r.reasons).not.toContain('Posting lists no skills');
+    });
     it('nothing at all scores 0', () => {
       const r = fitScore(
         seeker({

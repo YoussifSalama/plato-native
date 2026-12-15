@@ -10,7 +10,8 @@ import { USD_PER } from './salary-sanity';
 // costs points. Relevance gate: skills, role and meaning say whether this is the seeker's kind of job;
 // the context parts (level, place, pay, education) only count in full when that relevance is at
 // least RELEVANT (0.75), so a wrong job in the right city stays low. Fewer than 2 parts with data: low confidence,
-// capped at LOW_CONFIDENCE_CAP.
+// capped at LOW_CONFIDENCE_CAP. No skills to compare (the posting lists none): low confidence, capped at NO_SKILLS_CAP,
+// so a job scored on title, level and place alone never ranks above one scored on skills.
 
 export type FitPartKey =
   | 'skills'
@@ -32,8 +33,9 @@ export const FIT_WEIGHTS: Record<FitPartKey, number> = {
 };
 const CORE: FitPartKey[] = ['skills', 'title', 'meaning'];
 export const LOW_CONFIDENCE_CAP = 60;
+export const NO_SKILLS_CAP = 75;
 // Bump on any change to the parts or weights: stored rows below it are re-scored on boot.
-export const FIT_VERSION = 3;
+export const FIT_VERSION = 4;
 // Relevance (skills, role, meaning) at which the context parts count in full; below it they count less.
 const RELEVANT = 0.75;
 
@@ -924,7 +926,9 @@ export function fitScore(
       v: w ? ks.reduce((n, k) => n + FIT_WEIGHTS[k] * all[k]!.value, 0) / w : 0,
     };
   };
-  const lowConfidence = keys.length < 2;
+  // No skills part: the posting lists none, or the seeker has none to compare.
+  const noSkills = !all.skills;
+  const lowConfidence = keys.length < 2 || noSkills;
   let score: number;
   if (!keys.length) score = 0;
   else {
@@ -934,18 +938,29 @@ export function fitScore(
     score =
       (core.w * core.v + context.w * context.v * gate) / (core.w + context.w);
     score = Math.round(score * 100);
-    if (lowConfidence) score = Math.min(score, LOW_CONFIDENCE_CAP);
+    if (keys.length < 2) score = Math.min(score, LOW_CONFIDENCE_CAP);
+    else if (noSkills) score = Math.min(score, NO_SKILLS_CAP);
   }
+  const why = !noSkills
+    ? null
+    : job.keySkills.some((k) => canonSkill(k))
+      ? 'No CV skills to compare'
+      : 'Posting lists no skills';
 
-  return { score, parts, reasons: pickReasons(all), lowConfidence };
+  return { score, parts, reasons: pickReasons(all, why), lowConfidence };
 }
 
-// 1-3 reasons: the skills count first, then the biggest problem, then the strongest pluses.
-function pickReasons(all: Record<FitPartKey, Part>): string[] {
+// 1-3 reasons: the skills count (or why there is none) first, then the biggest problem, then the strongest pluses.
+// `noSkills`: why there is no skills count; it takes the count's place.
+function pickReasons(
+  all: Record<FitPartKey, Part>,
+  noSkills: string | null = null,
+): string[] {
   const list = Object.values(all).flatMap((p) => p?.reasons ?? []);
   const out: string[] = [];
   const skills = all.skills?.reasons[0];
   if (skills) out.push(skills.text);
+  if (noSkills) out.push(noSkills);
   const bad = list
     .filter((r) => !r.good && r !== skills)
     .sort((a, b) => b.weight - a.weight);

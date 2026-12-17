@@ -4,6 +4,7 @@ import { stopwords } from 'natural/lib/natural/util';
 import { proven, skillsIn } from '../terms';
 import { Fact } from '../truth-extractor';
 import { PickedFact } from './pick';
+import { factPhrase } from './phrase';
 
 // The Cover Letter Engine's QA, in code (0 AI). A letter that fails any check is blocked, never sent.
 
@@ -48,11 +49,13 @@ export const GENERIC = [
   'aligned with',
   'enhance user experience',
   'make a difference',
+  'for the requirement',
 ];
 const SUPPORT_INNOVATION =
   /\b(support|contribut)\w*\s+(?:\S+\s+){0,4}(innovation|initiatives|goals|success)\b/i;
 export const P1_START = 'I am applying for';
-export const P3_START = 'In an interview, I can walk through how I built';
+export const P3_START = 'In an interview, I can walk through how I';
+export const P2_START = 'In my recent';
 
 // Claims the old engine invented: allowed only when the CV says them.
 const CLAIMS = ['consult', 'multicultural', 'multinational', 'well-versed'];
@@ -135,6 +138,7 @@ export interface QaInput {
   company_specific: string | null;
   used: PickedFact[]; // the facts the letter was written from
   facts: Fact[]; // all of the seeker's facts (skills proven anywhere in the CV)
+  posting?: string[]; // other words the letter quotes from the posting (role, requirement names)
 }
 export interface QaResult {
   passed: boolean;
@@ -150,6 +154,7 @@ export function qaLetter({
   company_specific,
   used,
   facts,
+  posting = [],
 }: QaInput): QaResult {
   const reasons: string[] = [];
   const paras = paragraphsOf(letter);
@@ -193,7 +198,8 @@ export function qaLetter({
       `third paragraph does not follow "${P3_START} ... the same approach to ..."`,
     );
   let body = letter;
-  for (const s of [title, company]) body = body.split(s).join(' ');
+  for (const s of [title, company, ...posting].filter(Boolean))
+    body = body.split(s).join(' ');
   for (const c of CLAIMS)
     if (new RegExp(`\\b${c}`, 'i').test(body) && !cvText.includes(c))
       reasons.push(`claim not in facts: "${c}"`);
@@ -237,17 +243,35 @@ export function qaLetter({
 
   // P2 answers each requirement, with the fact's number when it has one; P3 asks for an interview.
   const p2 = paras[1] ?? '';
+  if (!p2.startsWith(P2_START))
+    reasons.push(`second paragraph does not open "${P2_START}"`);
   for (const u of used) {
-    const named = u.requirement
-      .split(' / ')
-      .some((r) => p2.toLowerCase().includes(r.toLowerCase()));
-    if (!named)
-      reasons.push(
-        `second paragraph does not name the requirement "${u.requirement}"`,
-      );
+    if (!p2.toLowerCase().includes(factPhrase(u.value).full.toLowerCase()))
+      reasons.push(`second paragraph does not keep fact ${u.fact_id} verbatim`);
     const nums = numberValues(u.numbers.join(' '), true);
     if (nums.length && !numberValues(p2, true).some((n) => nums.includes(n)))
       reasons.push(`second paragraph drops the number of fact ${u.fact_id}`);
+  }
+  if (/software solutions/i.test(paras[2] ?? ''))
+    reasons.push('third paragraph says "software solutions"');
+  // Never widen a fact: a fact with a scope ("about 70% of the backend") is never "built <Project>",
+  // and every sentence naming its project carries that scope.
+  for (const u of used) {
+    const { project, scope } = factPhrase(u.value);
+    if (!project || !scope.length) continue;
+    const esc = project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`\\bbuilt\\s+(?:the\\s+)?${esc}\\b`, 'i').test(letter))
+      reasons.push(
+        `"built ${project}" widens fact ${u.fact_id} (${scope.join(', ')})`,
+      );
+    for (const sentence of letter.split(/(?<=[.!?])\s+/))
+      if (
+        sentence.includes(project) &&
+        !scope.some((x) => sentence.includes(x))
+      )
+        reasons.push(
+          `"${project}" without its scope (${scope.join(', ')}): "${sentence.slice(0, 80)}"`,
+        );
   }
   if (!/\binterview\b/i.test(paras[2] ?? ''))
     reasons.push('third paragraph has no interview ask');

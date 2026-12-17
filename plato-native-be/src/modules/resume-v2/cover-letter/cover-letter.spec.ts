@@ -1,5 +1,6 @@
 import { JdAnalysis } from '../jd-analyzer';
 import { Fact } from '../truth-extractor';
+import { factPhrase } from './phrase';
 import { pickFacts } from './pick';
 import { cleanTitle, qaLetter } from './qa';
 
@@ -30,7 +31,7 @@ const skills = [
 ].map((s) => fact('skill', s, null));
 const nest = fact(
   'experience',
-  'Built about 70% of the NestJS backend across 10 modules: trips, payments and notifications.',
+  'Acme Fleet, a logistics marketplace (NestJS, Redis): Built about 70% of the NestJS backend across 10 modules: trips, payments and notifications.',
 );
 const course = fact(
   'experience',
@@ -111,11 +112,11 @@ describe('qaLetter', () => {
       facts,
     });
 
-  const p1 = `I am applying for ${title} at PwC because your software and product innovation team connects to how I built a NestJS backend across 10 modules.`;
+  const p1 = `I am applying for ${title} at PwC because your software and product innovation team connects to how I built about 70% of the NestJS backend across 10 modules for Acme Fleet.`;
   const p2 =
-    'For the Node.js requirement, I built about 70% of a NestJS backend across 10 modules covering trips, payments and notifications. For CI/CD, I set up deployments with GitHub Actions and Docker, cutting deployment time from 2 hours to 10 minutes.';
+    'In my recent project, Acme Fleet, I built about 70% of the NestJS backend across 10 modules: trips, payments and notifications. I set up deployments with GitHub Actions and Docker, cutting deployment time from 2 hours to 10 minutes.';
   const p3 =
-    'In an interview, I can walk through how I built a NestJS backend across 10 modules and faster GitHub Actions deployments, and how I would apply the same approach to your software and product innovation team.';
+    'In an interview, I can walk through how I built about 70% of the NestJS backend across 10 modules for Acme Fleet and set up deployments with GitHub Actions and Docker, and how I would apply the same approach to Full Stack Developer (Node.js + React) work at PwC, specifically Node.js and CI/CD.';
   const good = [p1, p2, p3].join('\n\n');
 
   it('passes a letter built only from the facts', () => {
@@ -215,6 +216,74 @@ describe('qaLetter', () => {
     expect(r.reasons).not.toContain(
       `third paragraph does not name fact ${used[0].fact_id}`,
     );
+  });
+
+  it('blocks a widened fact: "built Acme Fleet" when the fact is "about 70% of the NestJS backend"', () => {
+    const r = qa(
+      [
+        `I am applying for ${title} at PwC because your software and product innovation team connects to how I built Acme Fleet.`,
+        p2,
+        p3,
+      ].join('\n\n'),
+    );
+    expect(r.reasons).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^"built Acme Fleet" widens fact/),
+        expect.stringMatching(/^"Acme Fleet" without its scope \(about 70%\)/),
+      ]),
+    );
+  });
+
+  it('blocks a paragraph 2 off its template ("For the requirement", reworded facts)', () => {
+    const r = qa(
+      [
+        p1,
+        'For the requirement "Node.js," I built about 70% of a NestJS backend across 10 modules. For CI/CD, I set up deployments with GitHub Actions and Docker, cutting deployment time from 2 hours to 10 minutes.',
+        p3,
+      ].join('\n\n'),
+    );
+    expect(r.reasons).toEqual(
+      expect.arrayContaining([
+        'generic phrase: "for the requirement"',
+        'second paragraph does not open "In my recent"',
+        `second paragraph does not keep fact ${used[0].fact_id} verbatim`,
+      ]),
+    );
+  });
+
+  it('blocks "software solutions" in paragraph 3', () => {
+    const r = qa([p1, p2, `${p3} I build software solutions.`].join('\n\n'));
+    expect(r.reasons).toContain('third paragraph says "software solutions"');
+  });
+});
+
+describe('factPhrase', () => {
+  it("keeps a fact's scope and project, never widening it", () => {
+    const f = factPhrase(nest.value);
+    expect(f.project).toBe('Acme Fleet');
+    expect(f.short).toBe(
+      'built about 70% of the NestJS backend across 10 modules',
+    );
+    expect(f.full).toBe(
+      'built about 70% of the NestJS backend across 10 modules: trips, payments and notifications',
+    );
+    expect(f.scope).toEqual(['about 70%']);
+  });
+
+  it('turns a role opener into a clause and keeps "sole"', () => {
+    const f = factPhrase(
+      'Sole developer of the 45–50-page Next.js operations dashboard, and of the bilingual marketing site.',
+    );
+    expect(f.project).toBeNull();
+    expect(f.short).toBe(
+      'was the sole developer of the 45–50-page Next.js operations dashboard',
+    );
+    expect(f.full).toBe(
+      'was the sole developer of the 45–50-page Next.js operations dashboard, and of the bilingual marketing site',
+    );
+    expect(
+      factPhrase('Reduced latency: cut API time by 25%.').project,
+    ).toBeNull();
   });
 });
 

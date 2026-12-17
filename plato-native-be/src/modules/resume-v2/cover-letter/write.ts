@@ -3,42 +3,33 @@ import { metered } from '../../usage/usage';
 import { JdAnalysis } from '../jd-analyzer';
 import { Fact } from '../truth-extractor';
 import { PickedFact, pickFacts } from './pick';
+import { factPhrase } from './phrase';
 import {
-  BANNED,
   cleanTitle,
   GENERIC,
   P1_START,
+  P2_START,
   P3_START,
   qaLetter,
-  paragraphsOf,
   QaResult,
 } from './qa';
 
-// COVER LETTER ENGINE. Code picks the 2 facts (pick.ts), fixes paragraphs 1 and 3 to templates the
-// model only fills in, adds the signature, and checks the letter (qa.ts). The model sees the 2 facts +
-// the title, company and company line, nothing else (no CV, no posting, no name or contact).
-// Budget: 800 tokens in and out for the whole engine, a retry included.
+// COVER LETTER ENGINE. Code picks the 2 facts (pick.ts), writes all 3 paragraphs on the owner's
+// templates from the facts' own words (phrase.ts), adds the signature, and checks the letter (qa.ts).
+// The small model does one thing: pick the phrase of the company line that paragraph 1 quotes. It sees
+// that line only (no facts, no CV, no name or contact), and every word it returns must be the line's.
+// Budget: 800 tokens in and out, a retry included.
 
 export const COVER_MODEL = 'gpt-4o-mini';
 export const BUDGET = 800;
-const MAX_OUT = 300; // 220 words is about 290 tokens
-const MIN_OUT = 230; // less room than this cannot hold a full letter: no call
+const MAX_OUT = 40;
 const est = (chars: number) => Math.ceil(chars / 4.2) + 20; // tokens for a prompt (English runs ~4 chars a token), with message overhead
 
+// Puff words left out of the company line before the model sees it.
 const PUFF =
   /\b(cutting[- ]edge|evolving|innovative|state-of-the-art|world-class|industry-leading)\s+/gi;
 
-// Paragraphs 1 and 3 are templates: the model fills each <...> from the given text, keeps the rest.
-const instructions = (hasNote: boolean) =>
-  `Write a cover letter body: plain text, first person, exactly 3 paragraphs split by a blank line, 120-180 words. No greeting or sign-off. In P1 and P3 keep the template words exactly and fill each <...> from the given text only.
-P1: "${P1_START} <role title> at <company> because ${
-    hasNote
-      ? 'your <one specific thing the company note says, 4-12 words> connects to how I built <fact 1, 5-12 words>.'
-      : 'how I built <fact 1, 5-12 words> directly matches your <requirement 1> requirement.'
-  }"
-P2: each fact in 1-2 sentences, naming the requirement it answers; keep its numbers exactly.
-P3: "${P3_START} <fact 1, 5-12 words> and <fact 2, 5-12 words>, and how I would apply the same approach to <${hasNote ? 'the team or work the company note names' : 'the role'}>."
-Add no employer, tool, skill, number, years or claim beyond the facts. Never write: ${[...BANNED, ...GENERIC.slice(0, 3), 'mission', 'contribute to'].join(', ')}.`;
+const INSTRUCTIONS = `From the company note, copy one specific thing it says the company's people or team do, 4-12 words, as a phrase that reads after "your" (e.g. "focus on X"). Use only the note's own words. Never: ${GENERIC.slice(0, 13).join(', ')}. Reply with the phrase only.`;
 
 export interface Contact {
   email?: string | null;
@@ -129,30 +120,38 @@ export async function coverLetter(
     };
 
   const title = cleanTitle(jd.title);
-  // The company line without its puff words, so the model cannot copy them into paragraph 1.
   const note = jd.company_specific
     ?.replace(PUFF, '')
     .replace(/\s+/g, ' ')
     .trim();
-  const prompt = [
-    `Role title: ${title}`,
-    `Company: ${jd.company}`,
-    note ? `Company note: ${cut(note, 320)}` : '',
-    ...used.map(
-      (u, i) =>
-        `Fact ${i + 1}, answers the requirement "${u.requirement}": ${cut(u.value, 360)}`,
-    ),
-  ]
-    .filter(Boolean)
-    .join('\n');
+  // "ETIC, Full Stack Developer (Node.js + React), Senior Associate" -> "Full Stack Developer (Node.js + React)".
+  const roleTitle =
+    title.split(/,\s+/).find((p) => jd.role && p.includes(jd.role)) ??
+    jd.role ??
+    title;
+  const [f1, f2] = used.map((u) => factPhrase(u.value));
+  const at = (p: { project: string | null }) =>
+    p.project ? ` for ${p.project}` : '';
 
-  const INSTRUCTIONS = instructions(!!note);
-  const write = async (input: string, maxTokens: number) => {
+  // P2 (locked): "In my recent project, [Project], I [Fact 1]. [Fact 2]." Each fact as written.
+  const p2 = [
+    f1.project
+      ? `${P2_START} project, ${f1.project}, I ${f1.full}.`
+      : `${P2_START} work, I ${f1.full}.`,
+    f2.project && f2.project !== f1.project
+      ? `In ${f2.project}, I ${f2.full}.`
+      : `I ${f2.full}.`,
+  ].join(' ');
+  // P3: both facts by their own (short) words, then the role and the top 2 requirements. The JD
+  // Analysis names no team, so none is invented.
+  const p3 = `${P3_START} ${f1.short}${at(f1)} and ${f2.short}${at(f2)}, and how I would apply the same approach to ${roleTitle} work at ${jd.company}, specifically ${used[0].requirement} and ${used[1].requirement}.`;
+
+  const call = async (input: string) => {
     const agent = new Agent({
-      name: 'Cover letter',
+      name: 'Cover letter company point',
       instructions: INSTRUCTIONS,
       model: COVER_MODEL,
-      modelSettings: { temperature: 0, maxTokens },
+      modelSettings: { temperature: 0, maxTokens: MAX_OUT },
     });
     const result = metered(
       'resume_v2.cover_letter',
@@ -165,54 +164,77 @@ export async function coverLetter(
     }
     usage.calls++;
     usage.total_tokens = usage.input_tokens + usage.output_tokens;
-    // Quotes the model may copy from the templates.
-    return paragraphsOf(String(result.finalOutput ?? ''))
-      .map((p) => p.replace(/^"|"$/g, ''))
-      .join('\n\n');
+    return String(result.finalOutput ?? '')
+      .trim()
+      .replace(/^["']|["'.]+$/g, '')
+      .replace(/^your\s+/i, '');
   };
-  const check = (body: string) =>
-    qaLetter({
-      letter: body,
-      title,
-      company: jd.company,
-      company_specific: jd.company_specific,
-      used,
-      facts,
-    });
+  // The point must be the note's own words (every word of 4+ letters is in the note).
+  const noteWords = new Set(
+    (note ?? '').toLowerCase().match(/[a-z][a-z-]+/g) ?? [],
+  );
+  const pointReasons = (point: string) => {
+    const foreign = (
+      point.toLowerCase().match(/[a-z][a-z-]{3,}/g) ?? []
+    ).filter((w) => !noteWords.has(w));
+    const n = point.split(/\s+/).length;
+    return [
+      ...(foreign.length
+        ? [`point words not in the company line: ${foreign.join(', ')}`]
+        : []),
+      ...(n < 3 || n > 14 ? [`point is ${n} words, want 4-12`] : []),
+      ...GENERIC.filter((g) => point.toLowerCase().includes(g)).map(
+        (g) => `generic phrase: "${g}"`,
+      ),
+    ];
+  };
 
-  const first = est(INSTRUCTIONS.length + prompt.length);
-  if (BUDGET - first < MIN_OUT)
-    return {
-      status: 'blocked',
-      reasons: ['prompt does not fit the 800-token budget'],
-      facts_used,
-      qa: null,
-      usage,
-    };
-  let body = await write(prompt, Math.min(MAX_OUT, BUDGET - first));
-  let qa = check(body);
+  const p1For = (point: string | null) =>
+    point
+      ? `${P1_START} ${title} at ${jd.company} because your ${point} connects to how I ${f1.short}${at(f1)}.`
+      : `${P1_START} ${title} at ${jd.company} because how I ${f1.short}${at(f1)} directly matches your ${used[0].requirement} requirement.`;
 
-  // One retry with the QA reasons, only if it still fits the budget.
-  if (!qa.passed) {
-    const again = `${prompt}\n\nYour last draft failed: ${qa.reasons.join('; ')}. Write it again.`;
-    const room =
-      BUDGET - usage.total_tokens - est(INSTRUCTIONS.length + again.length);
-    if (room >= MIN_OUT) {
-      body = await write(again, Math.min(MAX_OUT, room));
-      qa = check(body);
+  let point: string | null = null;
+  let pointWhy: string[] = [];
+  if (note) {
+    const prompt = `Company note: ${cut(note, 400)}`;
+    if (est(INSTRUCTIONS.length + prompt.length) + MAX_OUT > BUDGET)
+      return {
+        status: 'blocked',
+        reasons: ['prompt does not fit the 800-token budget'],
+        facts_used,
+        qa: null,
+        usage,
+      };
+    point = await call(prompt);
+    pointWhy = pointReasons(point);
+    // One retry with the reasons, only if it fits the budget.
+    const again = `${prompt}\nYour last answer failed: ${pointWhy.join('; ')}.`;
+    if (
+      pointWhy.length &&
+      usage.total_tokens + est(INSTRUCTIONS.length + again.length) + MAX_OUT <=
+        BUDGET
+    ) {
+      point = await call(again);
+      pointWhy = pointReasons(point);
     }
   }
+
+  const body = [p1For(point), p2, p3].join('\n\n');
+  const r = qaLetter({
+    letter: body,
+    title,
+    company: jd.company,
+    company_specific: jd.company_specific,
+    used,
+    facts,
+    posting: [roleTitle],
+  });
+  const reasons = [...pointWhy, ...r.reasons];
   if (usage.total_tokens > BUDGET)
-    qa = {
-      ...qa,
-      passed: false,
-      reasons: [
-        ...qa.reasons,
-        `tokens: ${usage.total_tokens}, budget ${BUDGET}`,
-      ],
-    };
-  if (!qa.passed)
-    return { status: 'blocked', reasons: qa.reasons, facts_used, qa, usage };
+    reasons.push(`tokens: ${usage.total_tokens}, budget ${BUDGET}`);
+  const qa: QaResult = { ...r, reasons, passed: reasons.length === 0 };
+  if (!qa.passed) return { status: 'blocked', reasons, facts_used, qa, usage };
   return {
     status: 'ok',
     letter: `${body}\n\n${signature}`,

@@ -285,6 +285,8 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
       if (firstAnswerable >= 0) startAnswer(firstAnswerable)
       return
     }
+    // Connect Chrome: straight to the page that installs Plato Apply and links it.
+    if (s.id === "chrome") return router.push("/extension")
     go("settings")
     if (s.id === "email") setModal("email")
   }

@@ -8,7 +8,7 @@ import { factPhrase } from './phrase';
 
 // The Cover Letter Engine's QA, in code (0 AI). A letter that fails any check is blocked, never sent.
 
-export const MAX_WORDS = 220;
+export const MAX_WORDS = 180; // the owner's limit (the contract's is 220)
 export const BANNED = [
   'results-driven',
   'team player',
@@ -254,17 +254,25 @@ export function qaLetter({
   }
   if (/software solutions/i.test(paras[2] ?? ''))
     reasons.push('third paragraph says "software solutions"');
-  // Never widen a fact: a fact with a scope ("about 70% of the backend") is never "built <Project>",
-  // and every sentence naming its project carries that scope.
+  // Never widen a fact: in P1 and P2 a fact with a scope ("about 70% of the backend") is never
+  // "built <Project>", and every sentence naming its project carries that scope. P3 names the facts
+  // only ("the Acme Fleet backend"), the owner's exception: P2 carries the scope.
+  const p12 = paras.slice(0, 2).join('\n');
+  const p3Text = paras[2] ?? '';
   for (const u of used) {
-    const { project, scope } = factPhrase(u.value);
-    if (!project || !scope.length) continue;
+    const { project, scope, name } = factPhrase(u.value);
+    if (!project) continue;
+    if (p3Text.split(name).join(' ').includes(project))
+      reasons.push(
+        `third paragraph names "${project}" outside the fact name "${name}"`,
+      );
+    if (!scope.length) continue;
     const esc = project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`\\bbuilt\\s+(?:the\\s+)?${esc}\\b`, 'i').test(letter))
+    if (new RegExp(`\\bbuilt\\s+(?:the\\s+)?${esc}\\b`, 'i').test(p12))
       reasons.push(
         `"built ${project}" widens fact ${u.fact_id} (${scope.join(', ')})`,
       );
-    for (const sentence of letter.split(/(?<=[.!?])\s+/))
+    for (const sentence of p12.split(/(?<=[.!?])\s+/))
       if (
         sentence.includes(project) &&
         !scope.some((x) => sentence.includes(x))
@@ -291,6 +299,58 @@ export function qaLetter({
     if (!own.some((w) => p3.has(w)))
       reasons.push(`third paragraph does not name fact ${u.fact_id}`);
   });
+
+  // No repetition (the owner's rule): the full facts live in P2 only.
+  const [f1, f2] = used.map((u) => factPhrase(u.value));
+  const p1Text = paras[0] ?? '';
+  if (f1) {
+    // P1: one short reference to fact 1. No number beyond it, no detail of fact 1 (its list,
+    // "across 10 modules"), nothing only fact 2 says.
+    const okNums = new Set(numberValues(`${f1.ref} ${title}`, true));
+    const extra = numberValues(p1Text, true).filter((n) => !okNums.has(n));
+    if (extra.length)
+      reasons.push(`first paragraph repeats fact detail: ${extra.join(', ')}`);
+    const known = termsOf(
+      `${f1.ref} ${f1.project ?? ''} ${company_specific ?? ''} ${title} ${company}`,
+    );
+    const p1Terms = termsOf(p1Text);
+    const detail = [...termsOf(f1.full)].filter(
+      (w) => !known.has(w) && p1Terms.has(w),
+    );
+    if (detail.length)
+      reasons.push(`first paragraph repeats fact detail: ${detail.join(', ')}`);
+    const f2Only = f2
+      ? [...termsOf(f2.full)].filter(
+          (w) => !termsOf(f1.full).has(w) && !known.has(w) && p1Terms.has(w),
+        )
+      : [];
+    if (f2Only.length)
+      reasons.push(`first paragraph uses fact 2: ${f2Only.join(', ')}`);
+  }
+  // P3: fact names only: no number, no scope, no fact sentence; each fact's name present.
+  let p3Rest = p3Text;
+  for (const s of [title, ...posting]) p3Rest = p3Rest.split(s).join(' ');
+  if (numberValues(p3Rest, true).length)
+    reasons.push(
+      `third paragraph repeats numbers: ${numberValues(p3Rest, true).join(', ')}`,
+    );
+  for (const f of [f1, f2].filter(Boolean)) {
+    if (!p3Text.includes(f.name))
+      reasons.push(`third paragraph lacks the fact name "${f.name}"`);
+    for (const x of [...f.scope, f.ref, f.short])
+      if (x && p3Text.toLowerCase().includes(x.toLowerCase()))
+        reasons.push(`third paragraph repeats the fact: "${x}"`);
+  }
+  // "specifically ...": the facts' own skills, never the title's ("Node.js and React").
+  const after = p3Text.split(/\bspecifically\b/i)[1] ?? '';
+  const factSkills = new Set(used.flatMap((u) => skillsIn(u.value)));
+  const titleSkills = skillsIn(title);
+  for (const sk of skillsIn(after)) {
+    if (titleSkills.includes(sk))
+      reasons.push(`"specifically" repeats the title's skill ${sk}`);
+    else if (!factSkills.has(sk))
+      reasons.push(`"specifically" names ${sk}, not in the facts`);
+  }
 
   return {
     passed: reasons.length === 0,

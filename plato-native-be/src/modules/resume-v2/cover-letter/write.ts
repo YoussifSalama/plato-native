@@ -3,7 +3,8 @@ import { metered } from '../../usage/usage';
 import { JdAnalysis } from '../jd-analyzer';
 import { Fact } from '../truth-extractor';
 import { PickedFact, pickFacts } from './pick';
-import { factPhrase } from './phrase';
+import { areaOf, factPhrase } from './phrase';
+import { skillsIn } from '../terms';
 import {
   cleanTitle,
   GENERIC,
@@ -29,7 +30,7 @@ const est = (chars: number) => Math.ceil(chars / 4.2) + 20; // tokens for a prom
 const PUFF =
   /\b(cutting[- ]edge|evolving|innovative|state-of-the-art|world-class|industry-leading)\s+/gi;
 
-const INSTRUCTIONS = `From the company note, copy one specific thing it says the company's people or team do, 4-12 words, as a phrase that reads after "your" (e.g. "focus on X"). Use only the note's own words. Never: ${GENERIC.slice(0, 13).join(', ')}. Reply with the phrase only.`;
+const INSTRUCTIONS = `From the company note, copy one specific thing it says the company's people or team do, 4-12 words, as a noun phrase that reads after "your" (e.g. "focus on X"), never starting with a verb. Use only the note's own words. Never: ${GENERIC.slice(0, 13).join(', ')}. Reply with the phrase only.`;
 
 export interface Contact {
   email?: string | null;
@@ -142,9 +143,13 @@ export async function coverLetter(
       ? `In ${f2.project}, I ${f2.full}.`
       : `I ${f2.full}.`,
   ].join(' ');
-  // P3: both facts by their own (short) words, then the role and the top 2 requirements. The JD
-  // Analysis names no team, so none is invented.
-  const p3 = `${P3_START} ${f1.short}${at(f1)} and ${f2.short}${at(f2)}, and how I would apply the same approach to ${roleTitle} work at ${jd.company}, specifically ${used[0].requirement} and ${used[1].requirement}.`;
+  // P3: the facts by NAME only (no scope, no numbers, no fact sentence: P2 has those), then the role
+  // and the facts' own skill areas, never the title's skills. The JD Analysis names no team: none is invented.
+  const titleSkills = skillsIn(title);
+  const areas = [
+    ...new Set(used.map((u) => areaOf(u.value, u.requirement, titleSkills))),
+  ];
+  const p3 = `${P3_START} built ${f1.name} and ${f2.name}, and how I would apply the same approach to ${roleTitle} work at ${jd.company}, specifically ${areas.join(' and ')}.`;
 
   const call = async (input: string) => {
     const agent = new Agent({
@@ -183,6 +188,11 @@ export async function coverLetter(
         ? [`point words not in the company line: ${foreign.join(', ')}`]
         : []),
       ...(n < 3 || n > 14 ? [`point is ${n} words, want 4-12`] : []),
+      ...(/^\w+ing\b/i.test(point)
+        ? [
+            'point starts with a verb; want a noun phrase after "your" (e.g. "focus on ...")',
+          ]
+        : []),
       ...GENERIC.filter((g) => point.toLowerCase().includes(g)).map(
         (g) => `generic phrase: "${g}"`,
       ),
@@ -191,8 +201,8 @@ export async function coverLetter(
 
   const p1For = (point: string | null) =>
     point
-      ? `${P1_START} ${title} at ${jd.company} because your ${point} connects to how I ${f1.short}${at(f1)}.`
-      : `${P1_START} ${title} at ${jd.company} because how I ${f1.short}${at(f1)} directly matches your ${used[0].requirement} requirement.`;
+      ? `${P1_START} ${title} at ${jd.company} because your ${point} connects to how I ${f1.ref}${at(f1)}.`
+      : `${P1_START} ${title} at ${jd.company} because how I ${f1.ref}${at(f1)} directly matches your ${used[0].requirement} requirement.`;
 
   let point: string | null = null;
   let pointWhy: string[] = [];

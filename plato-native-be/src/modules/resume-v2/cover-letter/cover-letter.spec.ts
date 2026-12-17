@@ -1,6 +1,6 @@
 import { JdAnalysis } from '../jd-analyzer';
 import { Fact } from '../truth-extractor';
-import { factPhrase } from './phrase';
+import { areaOf, factPhrase } from './phrase';
 import { pickFacts } from './pick';
 import { cleanTitle, qaLetter } from './qa';
 
@@ -112,11 +112,11 @@ describe('qaLetter', () => {
       facts,
     });
 
-  const p1 = `I am applying for ${title} at PwC because your software and product innovation team connects to how I built about 70% of the NestJS backend across 10 modules for Acme Fleet.`;
+  const p1 = `I am applying for ${title} at PwC because your software and product innovation team connects to how I built about 70% of the NestJS backend for Acme Fleet.`;
   const p2 =
     'In my recent project, Acme Fleet, I built about 70% of the NestJS backend across 10 modules: trips, payments and notifications. I set up deployments with GitHub Actions and Docker, cutting deployment time from 2 hours to 10 minutes.';
   const p3 =
-    'In an interview, I can walk through how I built about 70% of the NestJS backend across 10 modules for Acme Fleet and set up deployments with GitHub Actions and Docker, and how I would apply the same approach to Full Stack Developer (Node.js + React) work at PwC, specifically Node.js and CI/CD.';
+    'In an interview, I can walk through how I built the Acme Fleet backend and the deployments, and how I would apply the same approach to Full Stack Developer (Node.js + React) work at PwC, specifically NestJS backends and GitHub Actions deployments.';
   const good = [p1, p2, p3].join('\n\n');
 
   it('passes a letter built only from the facts', () => {
@@ -155,7 +155,7 @@ describe('qaLetter', () => {
       .join(' ')}`;
     const r = qa(long);
     expect(r.word_count).toBe(230);
-    expect(r.reasons).toContain('words: 230, max 220');
+    expect(r.reasons).toContain('words: 230, max 180');
   });
 
   it('blocks banned phrases, placeholders, "I am writing", and numbers not in the facts', () => {
@@ -255,6 +255,29 @@ describe('qaLetter', () => {
     const r = qa([p1, p2, `${p3} I build software solutions.`].join('\n\n'));
     expect(r.reasons).toContain('third paragraph says "software solutions"');
   });
+
+  it('blocks repetition: fact detail in P1, fact sentences, numbers and the title skills in P3', () => {
+    const r = qa(
+      [
+        `I am applying for ${title} at PwC because your software and product innovation team connects to how I built about 70% of the NestJS backend across 10 modules for Acme Fleet and the deployments.`,
+        p2,
+        'In an interview, I can walk through how I built the Acme Fleet backend and the deployments, about 70% of the NestJS backend, and how I would apply the same approach to Full Stack Developer (Node.js + React) work at PwC, specifically Node.js and React.',
+      ].join('\n\n'),
+    );
+    expect(r.reasons).toEqual(
+      expect.arrayContaining([
+        'first paragraph repeats fact detail: 10',
+        expect.stringMatching(
+          /^first paragraph repeats fact detail: .*modules/,
+        ),
+        expect.stringMatching(/^first paragraph uses fact 2: .*deployments/),
+        'third paragraph repeats numbers: 70',
+        'third paragraph repeats the fact: "about 70%"',
+        '"specifically" repeats the title\'s skill Node.js',
+        '"specifically" repeats the title\'s skill React',
+      ]),
+    );
+  });
 });
 
 describe('factPhrase', () => {
@@ -268,6 +291,11 @@ describe('factPhrase', () => {
       'built about 70% of the NestJS backend across 10 modules: trips, payments and notifications',
     );
     expect(f.scope).toEqual(['about 70%']);
+    expect(f.ref).toBe('built about 70% of the NestJS backend');
+    expect(f.name).toBe('the Acme Fleet backend');
+    expect(areaOf(nest.value, 'Node.js', ['Node.js', 'React'])).toBe(
+      'NestJS backends',
+    );
   });
 
   it('turns a role opener into a clause and keeps "sole"', () => {
@@ -281,6 +309,14 @@ describe('factPhrase', () => {
     expect(f.full).toBe(
       'was the sole developer of the 45–50-page Next.js operations dashboard, and of the bilingual marketing site',
     );
+    expect(f.name).toBe('the operations dashboard'); // P3: no number, no skill
+    expect(
+      areaOf(
+        'Sole developer of the 45–50-page Next.js operations dashboard.',
+        'React',
+        ['Node.js', 'React'],
+      ),
+    ).toBe('Next.js dashboards'); // the fact's skill, not the title's React
     expect(
       factPhrase('Reduced latency: cut API time by 25%.').project,
     ).toBeNull();

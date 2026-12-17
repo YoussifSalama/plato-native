@@ -1,0 +1,217 @@
+// natural's parts, not its index: the index loads an ESM-only sentiment list that jest cannot parse.
+import { WordTokenizer } from 'natural/lib/natural/tokenizers';
+import { stopwords } from 'natural/lib/natural/util';
+import { proven, skillsIn } from '../terms';
+import { Fact } from '../truth-extractor';
+import { PickedFact } from './pick';
+
+// The Cover Letter Engine's QA, in code (0 AI). A letter that fails any check is blocked, never sent.
+
+export const MAX_WORDS = 220;
+export const BANNED = [
+  'results-driven',
+  'team player',
+  'fast learner',
+  'passionate',
+  'detail-oriented',
+  'dynamic',
+  'proven track record',
+  'responsible for',
+  'worked on',
+  'helped with',
+  'improved performance',
+  'i am writing to express',
+  'i believe i would be a great fit',
+  'i am excited to apply',
+];
+// Claims the old engine invented: allowed only when the CV says them.
+const CLAIMS = ['consult', 'multicultural', 'multinational', 'well-versed'];
+const PLACEHOLDER =
+  /\[[^\]]*\]|\{[^}]*\}|<[^>]+>|\b(company name|your name|hiring manager'?s? name|job title|insert)\b/i;
+
+// Number words, so "four years" is checked like "4 years". "one" is left out of the general check
+// ("one of", "one direct ask"); it still counts in a years claim.
+const WORDS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  seventy: 70,
+  eighty: 80,
+  ninety: 90,
+  hundred: 100,
+  thousand: 1000,
+  dozen: 12,
+  half: 0.5,
+};
+const WORD_RE = new RegExp(`\\b(${Object.keys(WORDS).join('|')})\\b`, 'gi');
+
+/** Every number a text states, as values: "1,000+" -> 1000, "45–50" -> 45, 50, "four" -> 4. */
+export function numberValues(text: string, withOne = false): number[] {
+  const out = [...text.matchAll(/\d+(?:,\d{3})*(?:\.\d+)?/g)].map((m) =>
+    parseFloat(m[0].replace(/,/g, '')),
+  );
+  for (const m of text.matchAll(WORD_RE))
+    if (withOne || m[1].toLowerCase() !== 'one')
+      out.push(WORDS[m[1].toLowerCase()]);
+  return out;
+}
+
+// "4 years", "four+ years", "2.3 full-time years", "several years".
+const YEARS = new RegExp(
+  `\\b(\\d+(?:\\.\\d+)?|${Object.keys(WORDS).join('|')}|several|many|multiple|a few)\\+?\\s+(?:full[- ]time\\s+)?years?\\b`,
+  'gi',
+);
+
+export const cleanTitle = (t: string) =>
+  t
+    .replace(/\s*\(\s*/g, ' (')
+    .replace(/\s*\)/g, ')')
+    .replace(/\s+/g, ' ')
+    .trim();
+const squash = (s: string) => s.toLowerCase().replace(/\s+/g, '');
+const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
+export const paragraphsOf = (letter: string) =>
+  letter
+    .replace(/\r/g, '')
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+export interface QaInput {
+  letter: string;
+  title: string; // cleanTitle(jd.title)
+  company: string;
+  company_specific: string | null;
+  used: PickedFact[]; // the facts the letter was written from
+  facts: Fact[]; // all of the seeker's facts (skills proven anywhere in the CV)
+}
+export interface QaResult {
+  passed: boolean;
+  reasons: string[];
+  word_count: number;
+  paragraphs: number;
+}
+
+export function qaLetter({
+  letter,
+  title,
+  company,
+  company_specific,
+  used,
+  facts,
+}: QaInput): QaResult {
+  const reasons: string[] = [];
+  const paras = paragraphsOf(letter);
+  const word_count = words(letter).length;
+  const low = letter.toLowerCase();
+  const factText = [...used.flatMap((u) => [u.value, u.date ?? ''])].join(' ');
+  const cvText = facts
+    .map((f) => `${f.value} ${f.proof_line}`)
+    .join(' ')
+    .toLowerCase();
+
+  if (paras.length !== 3)
+    reasons.push(`paragraphs: ${paras.length}, must be 3`);
+  if (word_count > MAX_WORDS)
+    reasons.push(`words: ${word_count}, max ${MAX_WORDS}`);
+  for (const b of BANNED)
+    if (low.includes(b)) reasons.push(`banned phrase: "${b}"`);
+  const ph = letter.match(PLACEHOLDER);
+  if (ph) reasons.push(`placeholder: "${ph[0]}"`);
+  if (/^\s*(i am|i'm) writing\b/i.test(letter))
+    reasons.push('first sentence starts with "I am writing"');
+
+  // The role title and company are the posting's words, not claims: checked for, then left out of
+  // the number and skill checks ("Full Stack Developer (Node.js + React)" names skills).
+  if (!squash(paras[0] ?? '').includes(squash(title)))
+    reasons.push(`first paragraph lacks the exact role title "${title}"`);
+  if (!(paras[0] ?? '').toLowerCase().includes(company.toLowerCase()))
+    reasons.push(`first paragraph lacks the company "${company}"`);
+  let body = letter;
+  for (const s of [title, company]) body = body.split(s).join(' ');
+  for (const c of CLAIMS)
+    if (new RegExp(`\\b${c}`, 'i').test(body) && !cvText.includes(c))
+      reasons.push(`claim not in facts: "${c}"`);
+  if (company_specific) {
+    // One specific thing from the company line: P1 reuses at least one of its content words.
+    const stop = new Set([
+      ...stopwords,
+      ...words(company.toLowerCase()),
+      ...words(title.toLowerCase()),
+    ]);
+    const own = new WordTokenizer()
+      .tokenize(company_specific.toLowerCase())
+      .filter((w) => w.length > 4 && !stop.has(w));
+    const p1 = (paras[0] ?? '').toLowerCase();
+    if (own.length && !own.some((w) => p1.includes(w)))
+      reasons.push('first paragraph names nothing from the company line');
+  }
+
+  // Numbers: only the facts' own numbers.
+  const allowed = new Set(numberValues(factText, true));
+  const bad = [...new Set(numberValues(body).filter((n) => !allowed.has(n)))];
+  if (bad.length) reasons.push(`numbers not in facts: ${bad.join(', ')}`);
+  // Years of experience: only when a fact states that many years.
+  const yearsKey = (w: string) =>
+    String(numberValues(w, true)[0] ?? w.toLowerCase());
+  const factYears = new Set(
+    [...factText.matchAll(YEARS)].map((m) => yearsKey(m[1])),
+  );
+  for (const m of body.matchAll(YEARS))
+    if (!factYears.has(yearsKey(m[1])))
+      reasons.push(`years claim not in facts: "${m[0]}"`);
+
+  // Skills: every dictionary skill named must be the seeker's (directly or implied, CI/CD via GitHub Actions).
+  const has = proven([
+    ...facts.filter((f) => f.type === 'skill').map((f) => f.value),
+    ...used.flatMap((u) => skillsIn(u.value)),
+  ]);
+  const foreign = skillsIn(body).filter((s) => !has.has(s));
+  if (foreign.length)
+    reasons.push(`skills not in facts: ${foreign.join(', ')}`);
+
+  // P2 answers each requirement, with the fact's number when it has one; P3 asks for an interview.
+  const p2 = paras[1] ?? '';
+  for (const u of used) {
+    const named = u.requirement
+      .split(' / ')
+      .some((r) => p2.toLowerCase().includes(r.toLowerCase()));
+    if (!named)
+      reasons.push(
+        `second paragraph does not name the requirement "${u.requirement}"`,
+      );
+    const nums = numberValues(u.numbers.join(' '), true);
+    if (nums.length && !numberValues(p2, true).some((n) => nums.includes(n)))
+      reasons.push(`second paragraph drops the number of fact ${u.fact_id}`);
+  }
+  if (!/\binterview\b/i.test(paras[2] ?? ''))
+    reasons.push('third paragraph has no interview ask');
+
+  return {
+    passed: reasons.length === 0,
+    reasons,
+    word_count,
+    paragraphs: paras.length,
+  };
+}

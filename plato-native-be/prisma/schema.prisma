@@ -1343,6 +1343,23 @@ model CandidateReport {
   @@map("candidate_reports")
 }
 
+// ========== resume-v2.prisma ==========
+
+// resume-v2 ENGINE 2 (JD Analyzer): one analysis per posting text, so the small-model review runs once per
+// posting and survives restarts. jd_hash = sha1 of the job's title and full description.
+model ResumeV2JdCache {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  jd_hash    String   @unique
+  job_id     String   @db.ObjectId
+  analysis   Json
+  // The review's model and token usage when it ran: { model, input_tokens, output_tokens }.
+  usage      Json
+  created_at DateTime @default(now())
+
+  @@index([job_id])
+  @@map("resume_v2_jd_cache")
+}
+
 // ========== resume.prisma ==========
 
 // The candidate profile is the source of truth for everything a resume says.

@@ -1,0 +1,523 @@
+{
+ "about": "Tech skills dataset for resume-v2: name (how a CV shows it), spellings, CV group, broader skills it proves (implies), cs = also an everyday word, matched only as written.",
+ "skills": [
+  {
+   "name": "TypeScript",
+   "spell": [
+    "TS"
+   ],
+   "group": "Languages"
+  },
+  {
+   "name": "JavaScript",
+   "spell": [
+    "JS",
+    "ES6",
+    "ECMAScript"
+   ],
+   "group": "Languages"
+  },
+  {
+   "name": "Python",
+   "group": "Languages"
+  },
+  {
+   "name": "Java",
+   "group": "Languages"
+  },
+  {
+   "name": "C#",
+   "spell": [
+    "C Sharp",
+    "C#.NET"
+   ],
+   "group": "Languages"
+  },
+  {
+   "name": "C++",
+   "group": "Languages"
+  },
+  {
+   "name": "Go",
+   "spell": [
+    "Golang"
+   ],
+   "group": "Languages",
+   "cs": true
+  },
+  {
+   "name": "PHP",
+   "group": "Languages"
+  },
+  {
+   "name": "Ruby",
+   "group": "Languages",
+   "cs": true
+  },
+  {
+   "name": "Kotlin",
+   "group": "Languages"
+  },
+  {
+   "name": "Swift",
+   "group": "Languages",
+   "cs": true
+  },
+  {
+   "name": "Dart",
+   "group": "Languages"
+  },
+  {
+   "name": "SQL",
+   "group": "Languages"
+  },
+  {
+   "name": "HTML",
+   "spell": [
+    "HTML5"
+   ],
+   "group": "Languages"
+  },
+  {
+   "name": "CSS",
+   "spell": [
+    "CSS3"
+   ],
+   "group": "Languages"
+  },
+  {
+   "name": "Node.js",
+   "spell": [
+    "Node",
+    "NodeJS",
+    "Node JS"
+   ],
+   "group": "Frameworks",
+   "cs": true
+  },
+  {
+   "name": "NestJS",
+   "spell": [
+    "Nest.js",
+    "Nest"
+   ],
+   "group": "Frameworks",
+   "implies": [
+    "Node.js"
+   ],
+   "cs": true
+  },
+  {
+   "name": "Express.js",
+   "spell": [
+    "Express",
+    "ExpressJS"
+   ],
+   "group": "Frameworks",
+   "implies": [
+    "Node.js"
+   ],
+   "cs": true
+  },
+  {
+   "name": "React",
+   "spell": [
+    "React.js",
+    "ReactJS"
+   ],
+   "group": "Frameworks",
+   "cs": true
+  },
+  {
+   "name": "Next.js",
+   "spell": [
+    "NextJS",
+    "Next JS"
+   ],
+   "group": "Frameworks",
+   "implies": [
+    "React"
+   ]
+  },
+  {
+   "name": "React Native",
+   "group": "Frameworks"
+  },
+  {
+   "name": "Angular",
+   "group": "Frameworks"
+  },
+  {
+   "name": "Vue.js",
+   "spell": [
+    "Vue",
+    "VueJS"
+   ],
+   "group": "Frameworks"
+  },
+  {
+   "name": "Django",
+   "group": "Frameworks",
+   "implies": [
+    "Python"
+   ]
+  },
+  {
+   "name": "FastAPI",
+   "group": "Frameworks",
+   "implies": [
+    "Python"
+   ]
+  },
+  {
+   "name": "Flask",
+   "group": "Frameworks",
+   "implies": [
+    "Python"
+   ]
+  },
+  {
+   "name": "Spring Boot",
+   "spell": [
+    "Spring"
+   ],
+   "group": "Frameworks",
+   "implies": [
+    "Java"
+   ],
+   "cs": true
+  },
+  {
+   "name": ".NET",
+   "spell": [
+    "dotnet",
+    "ASP.NET"
+   ],
+   "group": "Frameworks"
+  },
+  {
+   "name": "Laravel",
+   "group": "Frameworks",
+   "implies": [
+    "PHP"
+   ]
+  },
+  {
+   "name": "Flutter",
+   "group": "Frameworks",
+   "implies": [
+    "Dart"
+   ]
+  },
+  {
+   "name": "Tailwind CSS",
+   "spell": [
+    "Tailwind",
+    "TailwindCSS"
+   ],
+   "group": "Frameworks",
+   "implies": [
+    "CSS"
+   ]
+  },
+  {
+   "name": "Redux",
+   "group": "Frameworks"
+  },
+  {
+   "name": "Zustand",
+   "group": "Frameworks"
+  },
+  {
+   "name": "GraphQL",
+   "group": "Frameworks"
+  },
+  {
+   "name": "REST APIs",
+   "spell": [
+    "REST",
+    "REST API",
+    "RESTful",
+    "RESTful APIs",
+    "RESTful API"
+   ],
+   "group": "Frameworks",
+   "cs": true
+  },
+  {
+   "name": "WebSockets",
+   "spell": [
+    "WebSocket",
+    "Socket.IO",
+    "Socket IO"
+   ],
+   "group": "Frameworks"
+  },
+  {
+   "name": "Zod",
+   "group": "Frameworks"
+  },
+  {
+   "name": "PostgreSQL",
+   "spell": [
+    "Postgres",
+    "Postgre",
+    "PSQL"
+   ],
+   "group": "Tools",
+   "implies": [
+    "SQL"
+   ]
+  },
+  {
+   "name": "MySQL",
+   "group": "Tools",
+   "implies": [
+    "SQL"
+   ]
+  },
+  {
+   "name": "MongoDB",
+   "spell": [
+    "Mongo",
+    "Mongoose"
+   ],
+   "group": "Tools"
+  },
+  {
+   "name": "Redis",
+   "group": "Tools"
+  },
+  {
+   "name": "Prisma",
+   "group": "Tools"
+  },
+  {
+   "name": "Elasticsearch",
+   "group": "Tools"
+  },
+  {
+   "name": "Docker",
+   "spell": [
+    "containers",
+    "containerization"
+   ],
+   "group": "Tools"
+  },
+  {
+   "name": "Kubernetes",
+   "spell": [
+    "K8s"
+   ],
+   "group": "Cloud"
+  },
+  {
+   "name": "CI/CD",
+   "spell": [
+    "CICD",
+    "CI CD",
+    "CI/CD tools",
+    "CI/CD pipelines",
+    "Continuous Integration",
+    "Continuous Delivery",
+    "Continuous Deployment"
+   ],
+   "group": "Tools"
+  },
+  {
+   "name": "GitHub Actions",
+   "spell": [
+    "GH Actions"
+   ],
+   "group": "Tools",
+   "implies": [
+    "CI/CD"
+   ]
+  },
+  {
+   "name": "GitLab CI",
+   "group": "Tools",
+   "implies": [
+    "CI/CD"
+   ]
+  },
+  {
+   "name": "Jenkins",
+   "group": "Tools",
+   "implies": [
+    "CI/CD"
+   ]
+  },
+  {
+   "name": "Azure DevOps",
+   "group": "Tools",
+   "implies": [
+    "CI/CD"
+   ]
+  },
+  {
+   "name": "Git",
+   "group": "Tools"
+  },
+  {
+   "name": "Nginx",
+   "group": "Tools"
+  },
+  {
+   "name": "Terraform",
+   "group": "Tools"
+  },
+  {
+   "name": "Linux",
+   "group": "Tools"
+  },
+  {
+   "name": "Jest",
+   "group": "Tools"
+  },
+  {
+   "name": "Stripe",
+   "group": "Tools"
+  },
+  {
+   "name": "Twilio",
+   "group": "Tools"
+  },
+  {
+   "name": "OAuth 2.0",
+   "spell": [
+    "OAuth",
+    "OAuth2"
+   ],
+   "group": "Tools"
+  },
+  {
+   "name": "JWT",
+   "group": "Tools"
+  },
+  {
+   "name": "NextAuth",
+   "spell": [
+    "Auth.js"
+   ],
+   "group": "Tools"
+  },
+  {
+   "name": "RBAC",
+   "group": "Tools"
+  },
+  {
+   "name": "SEO",
+   "group": "Tools"
+  },
+  {
+   "name": "Agile",
+   "spell": [
+    "Agile/Scrum",
+    "Scrum",
+    "Agile team"
+   ],
+   "group": "Tools"
+  },
+  {
+   "name": "Microservices",
+   "spell": [
+    "microservice"
+   ],
+   "group": "Tools"
+  },
+  {
+   "name": "OpenAI API",
+   "spell": [
+    "OpenAI",
+    "GPT"
+   ],
+   "group": "Tools",
+   "implies": [
+    "AI integration"
+   ]
+  },
+  {
+   "name": "ElevenLabs",
+   "group": "Tools",
+   "implies": [
+    "AI integration"
+   ]
+  },
+  {
+   "name": "LangChain",
+   "group": "Tools",
+   "implies": [
+    "AI integration"
+   ]
+  },
+  {
+   "name": "AI integration",
+   "spell": [
+    "AI solutions",
+    "integrate AI",
+    "AI-assisted",
+    "LLM",
+    "LLMs",
+    "Generative AI",
+    "GenAI"
+   ],
+   "group": "Tools"
+  },
+  {
+   "name": "AWS",
+   "spell": [
+    "Amazon Web Services"
+   ],
+   "group": "Cloud"
+  },
+  {
+   "name": "Azure",
+   "spell": [
+    "Microsoft Azure"
+   ],
+   "group": "Cloud"
+  },
+  {
+   "name": "GCP",
+   "spell": [
+    "Google Cloud"
+   ],
+   "group": "Cloud"
+  },
+  {
+   "name": "Vercel",
+   "group": "Cloud"
+  },
+  {
+   "name": "Firebase Cloud Messaging",
+   "spell": [
+    "FCM",
+    "Firebase"
+   ],
+   "group": "Cloud"
+  }
+ ],
+ "keyword_blacklist": [
+  "diploma",
+  "masters",
+  "master's",
+  "bachelor",
+  "bachelor's",
+  "degree",
+  "phd",
+  "advisory",
+  "advisory description",
+  "consulting",
+  "yes",
+  "no",
+  "software",
+  "business",
+  "technology",
+  "communication",
+  "teamwork",
+  "problem solving",
+  "attention to detail",
+  "initiative"
+ ]
+}

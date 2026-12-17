@@ -1,0 +1,142 @@
+import { JdAnalysis } from '../jd-analyzer';
+import { matchJd } from '../match';
+import { Fact, Job } from '../truth-extractor';
+import {
+  allBullets,
+  Contact,
+  EducationEntry,
+  missingContact,
+  gapList,
+  keywordRows,
+  keywordTable,
+  planCv,
+  qaBullet,
+  qaCv,
+  renderCv,
+  Score,
+  scoreCv,
+  strongVerb,
+} from './cv.engine';
+import { rephraseBullets, RephraseUsage } from './cv.rephrase';
+
+// The CV engine end to end: code plans the CV, the small model rewrites the picked bullets, code checks
+// every rewrite (a failed one keeps the fact's own words), then checks the whole CV (a failure BLOCKS),
+// scores it, and builds the keyword table and gap list from matchJd.
+
+export class ContactMissingError extends Error {
+  constructor(public readonly missing: string[]) {
+    super(`contact missing: ${missing.join(', ')}`);
+  }
+}
+
+export class CvBlockedError extends Error {
+  constructor(public readonly reasons: string[]) {
+    super(`CV blocked by QA: ${reasons.join('; ')}`);
+  }
+}
+
+export interface CvResult {
+  markdown: string;
+  keyword_table: string;
+  keywords: { keyword: string; found: boolean; where: string }[];
+  match: string; // "Match: X of Y"
+  gaps: { skill: string; need: 'must' | 'nice' }[];
+  score: Score;
+  bullets: {
+    id: string;
+    fact_id: string;
+    xyz: boolean;
+    code: string;
+    ai: string | null;
+    used: 'ai' | 'code';
+    rejected: string[];
+  }[];
+  usage: RephraseUsage & {
+    total_tokens: number;
+    budget: number;
+    errors: string[];
+  };
+}
+
+export const CV_TOKEN_BUDGET = 1200;
+
+export async function tailorCv(
+  input: {
+    name: string;
+    facts: Fact[];
+    jobs: Job[];
+    jd: JdAnalysis;
+    contact?: Contact | null;
+    projects?: { title: string; link: string | null }[];
+    education?: EducationEntry[];
+    languages?: string[];
+    now?: Date;
+  },
+  rephrase: typeof rephraseBullets = rephraseBullets,
+): Promise<CvResult> {
+  // No CV without a way to reach the candidate: checked before any model call.
+  const missing = missingContact(input.contact);
+  if (missing.length) throw new ContactMissingError(missing);
+  const plan = planCv(input);
+  const bullets = allBullets(plan);
+  // The model sees only JD skills the candidate has: never a gap.
+  const jdWords = [...plan.ctx.jdSkills.keys()].filter((s) =>
+    plan.ctx.skills.has(s),
+  );
+  // The model gets only bullets that need it: an XYZ fact, or one that does not open with a strong verb
+  // ("Sole developer of..."). A fact that already reads verb + what + result keeps its own words.
+  const toAi = bullets.filter((b) => b.xyz || !strongVerb(b.text));
+  const ai = toAi.length
+    ? await rephrase(toAi, jdWords)
+    : {
+        texts: new Map<string, string>(),
+        usage: { model: 'none', calls: 0, input_tokens: 0, output_tokens: 0 },
+        errors: [],
+      };
+
+  const rewrites = new Map<string, string>();
+  const report: CvResult['bullets'] = bullets.map((b) => {
+    const text = ai.texts.get(b.id) ?? null;
+    const rejected =
+      text === null
+        ? [
+            toAi.includes(b)
+              ? 'no rewrite'
+              : 'kept: the fact already reads verb + what + result',
+          ]
+        : qaBullet(text, b.text, plan.ctx, b.xyz);
+    if (text !== null && !rejected.length) rewrites.set(b.id, text);
+    return {
+      id: b.id,
+      fact_id: b.fact_id,
+      xyz: b.xyz,
+      code: b.text,
+      ai: text,
+      used: rejected.length ? 'code' : 'ai',
+      rejected,
+    };
+  });
+
+  const markdown = renderCv(plan, rewrites);
+  const blocked = qaCv(markdown, plan, input.jobs, rewrites);
+  if (blocked.length) throw new CvBlockedError(blocked);
+
+  const match = matchJd(input.jd, input.facts, input.jobs);
+  const rows = keywordRows(markdown, input.jd, match);
+  const table = keywordTable(rows);
+  return {
+    markdown,
+    keyword_table: table,
+    keywords: rows,
+    match: table.split('\n').pop()!,
+    gaps: gapList(match),
+    score: scoreCv(markdown, plan, input.jd, match),
+    bullets: report,
+    usage: {
+      ...ai.usage,
+      total_tokens: ai.usage.input_tokens + ai.usage.output_tokens,
+      budget: CV_TOKEN_BUDGET,
+      errors: ai.errors,
+    },
+  };
+}

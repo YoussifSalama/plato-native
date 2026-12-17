@@ -15,6 +15,7 @@ import { DocumentsModule } from './modules/documents/documents.module';
 import { ProfileExtractionModule } from './modules/profile-extraction/profile-extraction.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { CareerModule } from './modules/career/career.module';
+import { ResumeV2Module } from './modules/resume-v2/resume-v2.module';
 import { InterviewModule } from './modules/interview/interview.module';
 import { SkillsModule } from './modules/skills/skills.module';
 import { PreferencesModule } from './modules/preferences/preferences.module';
@@ -59,6 +60,7 @@ import { RateLimitStoreService } from './modules/extension/rate-limit-store.serv
     ProfileExtractionModule,
     ChatModule,
     CareerModule,
+    ResumeV2Module,
     InterviewModule,
     SkillsModule,
     PreferencesModule,

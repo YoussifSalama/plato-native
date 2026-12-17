@@ -813,32 +813,10 @@ export const PAGES: Record<string, PageEntry> = {
   profile: {
     path: '/profile',
     purpose:
-      "The seeker's profile, in tabs (?tab=...): resumes (default: the master resume with its score, and the versions Plato tailored), experience (from the CV, plus three forms resumes use, filled with type_text then submitted. Project: p-name, p-desc, p-tech, p-result, p-url. Result (achievement): a-text, a-metric, a-company. Skill with proof: s-skill, s-proof, s-url, plus a level button), looking (what they want), answers (application answers), documents (files and the browser extension).",
-    controls: [
-      {
-        id: 'profile.tab.<tab>',
-        label:
-          "Profile tabs: Resumes | Experience & skills | What I'm looking for | Application answers | Documents & browser",
-        does: 'Switches the profile tab (resumes, experience, looking, answers, documents)',
-        tpl: 'profile.tab.',
-      },
-      {
-        id: 'profile.add-project',
-        label: 'Add project',
-        does: 'Saves the project form',
-      },
-      {
-        id: 'profile.add-result',
-        label: 'Add result',
-        does: 'Saves the result form',
-      },
-      {
-        id: 'profile.add-skill',
-        label: 'Add skill',
-        does: 'Saves the skill-with-proof form',
-      },
-    ],
+      "The seeker's profile (board 4c), one page per section: /profile/about (About you: name, photo, headline, phone, city, links, contact email, WhatsApp), /profile/cv (the CV Plato reads, preview, replace), /profile/answers (form answers: the questions application forms ask, by group, with Answer in a line for some), /profile/plan (plan and tokens at a glance; the full page is /plans), /profile/settings (password, login email, Chrome connection, CV on each application, email updates, delete account). Profile strength sits at the top. A group of form answers is edited on its own page: /profile/answers/about-you, /education, /experience, /work-rights, /availability. /profile opens About you.",
+    controls: [],
   },
+
   following: {
     path: '/following',
     purpose:

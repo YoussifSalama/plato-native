@@ -88,16 +88,16 @@ export const REQUIRED_ANSWER_TOTAL = REQ.size
 export const requiredMissing = (s: ProfileAnswersState) => ANSWER_GROUPS.flatMap((g) => missingOf(s, g).filter((q) => q.req))
 
 // The board's four steps minus email: owner 14 Dec, count 3 steps until email connect is built (after the new UI).
-// ponytail: add the email step back (id "email", href /profile?tab=settings&connect=email) when connect exists.
+// ponytail: add the email step back (id "email", href /profile/settings?connect=email) when connect exists.
 export type StrengthInput = { hasCv: boolean; answers: ProfileAnswersState | null; emailConnected: boolean; chromeLinked: boolean }
 export type Step = { id: "cv" | "answers" | "email" | "chrome"; ok: boolean; cta: string; label: string; href: string }
 export function strengthSteps(x: StrengthInput): Step[] {
   // The answers step is done once every required answer is given; optional ones only add detail.
   const left = x.answers ? requiredMissing(x.answers).length : REQUIRED_ANSWER_TOTAL
   return [
-    { id: "cv", ok: x.hasCv, cta: "Upload your CV", label: "Upload your CV so Plato can tailor it for every job.", href: "/profile?tab=cv" },
-    { id: "answers", ok: !!x.answers && left === 0, cta: `Answer ${left} required question${left === 1 ? "" : "s"}`, label: `${left} required question${left === 1 ? " needs" : "s need"} an answer so Plato never stops to ask.`, href: "/profile?tab=answers&answer=1" },
-    { id: "chrome", ok: x.chromeLinked, cta: "Connect Chrome", label: "Add Plato Apply to Chrome so Plato can apply for you.", href: "/profile?tab=settings" },
+    { id: "cv", ok: x.hasCv, cta: "Upload your CV", label: "Upload your CV so Plato can tailor it for every job.", href: "/profile/cv" },
+    { id: "answers", ok: !!x.answers && left === 0, cta: `Answer ${left} required question${left === 1 ? "" : "s"}`, label: `${left} required question${left === 1 ? " needs" : "s need"} an answer so Plato never stops to ask.`, href: "/profile/answers?answer=1" },
+    { id: "chrome", ok: x.chromeLinked, cta: "Connect Chrome", label: "Add Plato Apply to Chrome so Plato can apply for you.", href: "/profile/settings" },
   ]
 }
 export const strengthOf = (steps: Step[]) => Math.round((steps.filter((s) => s.ok).length / steps.length) * 100)

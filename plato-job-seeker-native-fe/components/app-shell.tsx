@@ -38,7 +38,7 @@ const NAV: NavItem[] = [
 const ACCOUNT: NavItem[] = [
   { href: "/profile", label: "Profile", icon: User },
   { href: "/plans", label: "Plans and tokens", icon: Coins },
-  { href: "/profile?tab=settings", label: "Settings", icon: Settings },
+  { href: "/profile/settings", label: "Settings", icon: Settings },
 ]
 // The boards' line icon for each side bar item (24-unit paths, stroke 1.8).
 const NAV_ICON: Record<string, ReactNode> = {

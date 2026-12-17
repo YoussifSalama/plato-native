@@ -115,3 +115,5 @@
   .pb-prof *, .pb-prof *::before, .pb-prof *::after { animation: none !important; transition: none !important; }
   .pb-prof :is(.grow, .cvfile, .box):hover, .pb-prof :is(.btn, .pack, .drop, .pwb):active { transform: none !important; }
 }
+/* The section links are real pages now (<a>), drawn like the board's buttons. */
+.pb-prof a.pi, .pb-prof a.pi:hover { text-decoration: none; }

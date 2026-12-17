@@ -98,6 +98,9 @@ export const REQUIRED_TOTAL = ALL_QUESTIONS.filter((q) => q.req).length
 // ?focus=<key> opens the group that holds it: Profile's group Edit links (ANSWER_GROUPS[].focus) and
 // "Complete my details" (readiness keys). Phone is the account's, not asked here; it opens About you.
 export const FOCUS_SECTION: Record<string, number> = { phone: 0, location: 0, education: 1, salary: 2, years_experience: 2, work_authorization: 3, availability: 4 }
+// After onboarding each group is edited on its own page in the app, never in onboarding: /profile/answers/<slug>.
+export const ANSWER_SLUGS = ["about-you", "education", "experience", "work-rights", "availability"] as const
+export const answersHref = (focus?: string | null) => `/profile/answers/${ANSWER_SLUGS[(focus && FOCUS_SECTION[focus]) || 0]}`
 
 // ---- Checks before Continue. The server (profile-answers.ts) enforces the same rules and answers 400.
 

@@ -271,7 +271,7 @@ export function DeleteAccountCard() {
             Delete my account
           </Button>
         ) : (
-          <Link href="/profile?tab=settings" className={cn(buttonVariants(), CTA)}>
+          <Link href="/profile/settings" className={cn(buttonVariants(), CTA)}>
             Open Plato
             <ArrowRight className={ARROW} />
           </Link>

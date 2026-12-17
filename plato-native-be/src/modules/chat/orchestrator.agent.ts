@@ -280,7 +280,7 @@ Career; under it Profile, Plan & credits, Extension.
 - /plans Plans and tokens. /extension link or manage the Chrome extension.
 - /notifications, /messages.
 Old names people may use: "alerts" or "insights" = /following; "settings" =
-/profile; "my CV" = /profile; "credits" or "plan" = /plans.
+/profile; "my CV" = /profile/cv; "credits" or "plan" = /plans.
 
 # Understanding people
 

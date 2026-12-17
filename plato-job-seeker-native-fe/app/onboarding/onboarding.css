@@ -118,6 +118,11 @@
 .ob .qh { font-size: 13px; color: #4a5b73; line-height: 1.35; }
 .ob .qc { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ob .qc .fi { max-width: 420px; }
+/* Inside the app (Profile → Form answers → a group): the shell's side bar takes width, so the labels take less. */
+.ob.ob-app .qrow { grid-template-columns: 210px minmax(0, 1fr); }
+@media (max-width: 1180px) {
+  .ob.ob-app .qrow { grid-template-columns: minmax(0, 1fr); row-gap: 8px; padding: 12px 0; }
+}
 .ob .fi.oth { max-width: 320px; height: 40px; }
 .ob .sug { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px 0 8px; border-radius: 999px; border: 1px dashed #c3d2e3; background: #fff; font: 600 12.5px var(--ob-sans); color: #33445c; cursor: pointer; white-space: nowrap; }
 .ob .sug svg { color: var(--ob-cobalt); }

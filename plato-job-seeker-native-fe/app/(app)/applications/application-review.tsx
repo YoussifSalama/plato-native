@@ -87,7 +87,7 @@ function ApplicationReview({ app, live = false, onDone }: { app: JobApplication;
 
       {needs.reason === "profile" ? (
         // Asked once for every job, not per application: fix it at the source.
-        <Link href="/onboarding/profile?return=/applications" className="inline-flex h-9 w-fit items-center rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors duration-200 hover:bg-primary-hover">
+        <Link href="/profile/answers" className="inline-flex h-9 w-fit items-center rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors duration-200 hover:bg-primary-hover">
           Complete my application details
         </Link>
       ) : app.status === "NEEDS_USER_VERIFICATION" ? (

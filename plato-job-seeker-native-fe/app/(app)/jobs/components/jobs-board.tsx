@@ -148,7 +148,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
         tab,
         threadId: tab === "following" ? undefined : threadId,
         q: q.trim() || undefined,
-        sort: "newest",
+        sort: "best",
         acceptsCountry: f.egy && country ? country : undefined,
         postedWithinDays: f.days || undefined,
         places: f.places,
@@ -226,7 +226,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
 
   // What the list shows, for the Plato AI panel on a search's page.
   useEffect(() => {
-    if (data) onState?.({ items: data.items, filters: { q: q || undefined }, sort: "newest" })
+    if (data) onState?.({ items: data.items, filters: { q: q || undefined }, sort: "best" })
   }, [data, onState, q])
 
   // The assistant's list commands: a search text, or "apply to these / the top N".
@@ -285,7 +285,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const searches = (threads ?? []).filter((t) => t.discovery_runs.length > 0).sort((a, b) => +new Date(b.updated_at) - +new Date(a.updated_at))
   const firstEarlier = searches.findIndex((t) => !isToday(t.updated_at))
   const fresh = stats?.newThisWeek ?? 0
-  const subtitle = tab === "following" ? (data ? `${total} ${since ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this follow" : "the companies and job titles you follow"}, newest first.` : " ") : data ? (tab === "saved" ? `${total} saved ${total === 1 ? "job" : "jobs"}, newest first. Tick jobs to apply.` : `${total} ${total === 1 ? "match" : "matches"} from ${threadId ? "this search" : "your searches"}, newest first. Tick jobs to apply.`) : " "
+  const subtitle = tab === "following" ? (data ? `${total} ${since ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this follow" : "the companies and job titles you follow"}, best match first.` : " ") : data ? (tab === "saved" ? `${total} saved ${total === 1 ? "job" : "jobs"}, best match first. Tick jobs to apply.` : `${total} ${total === 1 ? "match" : "matches"} from ${threadId ? "this search" : "your searches"}, best match first. Tick jobs to apply.`) : " "
   const countryName = country ? nameOf(country) : ""
   const tabs: { id: BoardTab; label: string; badge: string }[] = [
     { id: "discover", label: "For you", badge: "" },
@@ -393,7 +393,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                   {t.badge && <span style={{ fontSize: 11.5, fontWeight: 800, color: "#fff", background: "#0A57B8", padding: "2px 8px", borderRadius: 999 }}>{t.badge}</span>}
                 </button>
               ))}
-              <span style={{ marginLeft: "auto", fontSize: 13, color: "#4A5B73", paddingBottom: 8 }}>Newest first</span>
+              <span style={{ marginLeft: "auto", fontSize: 13, color: "#4A5B73", paddingBottom: 8 }}>Best match first</span>
             </div>
 
             <div className="jb-list" aria-busy={loading} style={{ opacity: loading && data ? 0.6 : 1, transition: "opacity .2s ease" }}>

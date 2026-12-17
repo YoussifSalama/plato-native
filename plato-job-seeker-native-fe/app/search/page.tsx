@@ -668,7 +668,7 @@ function SearchingScreen({ search }: { search: GuestSearch }) {
           <StepRow state={at("filtering")} detail={pg?.kept !== undefined && pg.found !== undefined ? `kept ${pg.kept} of ${pg.found}` : undefined}>
             Leaving out off-target jobs
           </StepRow>
-          <StepRow state={at("ranking")}>Putting the newest jobs first</StepRow>
+          <StepRow state={at("ranking")}>Putting the best matches first</StepRow>
         </ul>
       </section>
 
@@ -817,13 +817,13 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
             We found <span className="bg-[linear-gradient(90deg,#7cc8ff,#3fb4ee_45%,#9fe1ff)] bg-clip-text text-transparent tabular-nums">{jobsWord(search.total)}</span> for {search.roles.join(" and ")} {where}
           </>
         }
-        sub="Plato's job index · open jobs · newest first"
+        sub="Plato's job index · open jobs · best match first"
       >
         <Companies search={search} />
       </Hero>
       <div className="relative z-10 mx-auto -mt-20 max-w-3xl px-4">
       <div className="flex items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-2.5 shadow-card">
-        <h2 className="text-sm font-semibold">Your newest matches</h2>
+        <h2 className="text-sm font-semibold">Your best matches</h2>
         <span className="text-xs text-text-tertiary">{picked.length ? `${picked.length} picked · saved to your account` : "Pick the ones you like"}</span>
       </div>
       <div className="mt-3 flex flex-col gap-3">
@@ -836,7 +836,7 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
         <>
           <div className="mt-8 flex items-center gap-1.5 px-1 text-sm font-semibold">
             <Lock className="size-3.5 text-text-tertiary" />
-            {jobsWord(locked)} more, newest first
+            {jobsWord(locked)} more, best match first
           </div>
           {/* Read-only and fading: real jobs to see, not to pick. Screen readers get the count above instead. */}
           <div aria-hidden className="relative mt-3">

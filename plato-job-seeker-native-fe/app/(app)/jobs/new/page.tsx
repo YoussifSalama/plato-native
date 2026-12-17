@@ -58,7 +58,7 @@ const HOW = [
   },
   {
     title: "Scoring each one against your CV",
-    text: "Results open newest first, each with its match score. Usually under half a minute.",
+    text: "Results open best match first, newest first among equal matches. Usually under half a minute.",
   },
 ]
 
@@ -446,7 +446,7 @@ export default function NewSearchPage() {
       <PageHeader
         crumbs={[{ label: "Jobs", href: JOBS_HOME }]}
         title={running ? "Finding your jobs" : "New search"}
-        description={running ? "Usually under half a minute. Your results open as soon as they're ready." : "Pick what you're looking for. Results come newest first, each scored against your CV."}
+        description={running ? "Usually under half a minute. Your results open as soon as they're ready." : "Pick what you're looking for. Results come best match first, each scored against your CV."}
       />
 
       <motion.div variants={staggerContainer} initial={reduce ? false : "hidden"} animate="show" className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">

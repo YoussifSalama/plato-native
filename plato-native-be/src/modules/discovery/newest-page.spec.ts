@@ -8,7 +8,7 @@ const newestPage = (
 ).newestPage;
 
 // Newest first is one database page and one count (it used to read every match and sort them in memory):
-// by the stored posted day, newest first; inside one day the best-fit order; then id, so pages never overlap.
+// by the stored posted day, newest first; inside one day the best-fit order (which ends on id, so pages never overlap).
 it('newestPage pages in the database by posted day, then best fit', async () => {
   const findMany = jest.fn().mockResolvedValue([{ id: 'c' }, { id: 'b' }]);
   const count = jest.fn().mockResolvedValue(4);
@@ -24,15 +24,19 @@ it('newestPage pages in the database by posted day, then best fit', async () => 
   expect(findMany).toHaveBeenCalledWith({
     where,
     include,
-    orderBy: [
-      { job: { posted_day: 'desc' } },
-      ...sortOrder('best'),
-      { id: 'desc' },
-    ],
+    orderBy: [{ job: { posted_day: 'desc' } }, ...sortOrder('best')],
     skip: 6,
     take: 3,
   });
   expect(count).toHaveBeenCalledWith({ where });
+});
+
+// The default list order: match % first, newest as the tie-break, id last.
+it('best sorts by match %, then newest posted day', () => {
+  const o = sortOrder('best');
+  expect(o[0]).toEqual({ fit_score: 'desc' });
+  expect(o[1]).toEqual({ job: { posted_day: 'desc' } });
+  expect(o[o.length - 1]).toEqual({ id: 'desc' });
 });
 
 // The stored key is the old in-memory one: the UTC day of posted_at, else of when the job was stored.

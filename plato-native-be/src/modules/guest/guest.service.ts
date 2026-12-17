@@ -589,17 +589,18 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
           created_at: true,
         },
       });
-      const fit = rankDocuments(
-        jobs.map((j) =>
-          [j.title, j.company, j.description ?? ''].join(' ').toLowerCase(),
-        ),
-        matchKeywords(snapshot),
-      );
+      // Best match first; equal matches newest posted day first (owner, 17 Dec).
       const day = (i: number) =>
         Math.floor(
           (jobs[i].posted_at ?? jobs[i].created_at).getTime() / 86_400_000,
         );
-      const order = [...fit].sort((a, b) => day(b) - day(a));
+      const order = rankDocuments(
+        jobs.map((j) =>
+          [j.title, j.company, j.description ?? ''].join(' ').toLowerCase(),
+        ),
+        matchKeywords(snapshot),
+        (a, b) => day(b) - day(a),
+      );
       await this.prisma.guestSearch.update({
         where: { id },
         data: { status: 'DONE', job_ids: order.map((i) => jobs[i].id) },

@@ -220,9 +220,16 @@ export function matchKeywords(snapshot: JobSeekerSnapshot): string[] {
 }
 
 /** Indexes of `documents`, best first, scored against `keywords` (the same BM25 a search ranks with). */
-export function rankDocuments(documents: string[], keywords: string[]) {
+// Indices, best keyword score first; `tie` orders equal scores (e.g. newest first).
+export function rankDocuments(
+  documents: string[],
+  keywords: string[],
+  tie: (a: number, b: number) => number = () => 0,
+) {
   const scores = keywords.length
     ? (BM25(documents, keywords) as number[])
     : documents.map(() => 0);
-  return documents.map((_, i) => i).sort((a, b) => scores[b] - scores[a]);
+  return documents
+    .map((_, i) => i)
+    .sort((a, b) => scores[b] - scores[a] || tie(a, b));
 }

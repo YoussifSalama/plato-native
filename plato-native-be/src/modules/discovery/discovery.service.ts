@@ -150,12 +150,14 @@ export function sortOrder(
         { match_score: 'desc' },
       ];
     default:
-      // By the match % shown (the absolute fit); then the model's re-rank, then keyword + meaning score.
+      // The default (owner, 17 Dec): the match % shown, highest first; jobs with the same % newest posted
+      // day first; then the model's re-rank and keyword + meaning score, then id so pages never overlap.
       return [
         { fit_score: 'desc' },
+        { job: { posted_day: 'desc' } },
         { ai_fit: 'desc' },
         { match_score: 'desc' },
-        { discovered_at: 'desc' },
+        { id: 'desc' },
       ];
   }
 }
@@ -1272,7 +1274,7 @@ export class DiscoveryService implements OnModuleInit {
         },
       },
     } satisfies Prisma.JobSeekerJobMatchInclude;
-    const sort = filters.sort ?? 'newest';
+    const sort = filters.sort ?? 'best';
     const [items, total] =
       sort === 'newest'
         ? await this.newestPage(where, include, skip, take)
@@ -1359,8 +1361,8 @@ export class DiscoveryService implements OnModuleInit {
   }
 
   /**
-   * Newest first, the guest search's order: by the day a job was posted (posted_at, else when Plato stored it),
-   * newest day first; jobs of one day keep the best-fit order (sortOrder('best')), then id so pages never overlap.
+   * Newest first (the "newest" sort, no longer the default): by the day a job was posted (posted_at, else when Plato stored it),
+   * newest day first; jobs of one day keep the best-fit order (sortOrder('best'), which ends on id so pages never overlap).
    * One database page and one count: the day is stored on the job (Job.posted_day, posted-day.ts).
    */
   private async newestPage<I extends Prisma.JobSeekerJobMatchInclude>(
@@ -1373,11 +1375,7 @@ export class DiscoveryService implements OnModuleInit {
       this.prisma.jobSeekerJobMatch.findMany({
         where,
         include,
-        orderBy: [
-          { job: { posted_day: 'desc' } },
-          ...sortOrder('best'),
-          { id: 'desc' },
-        ],
+        orderBy: [{ job: { posted_day: 'desc' } }, ...sortOrder('best')],
         skip,
         take,
       }),

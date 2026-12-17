@@ -455,7 +455,7 @@ function Ready({ a, paste, onBack, onEdit }: { a: FlowAnswers; paste: Paste | nu
           busy={busy || connecting}
           extra={
             short ? (
-              <Link href="/tokens" data-ai="interview.new.tokens" className="text-[13px] font-semibold text-primary hover:underline">
+              <Link href="/plans" data-ai="interview.new.tokens" className="text-[13px] font-semibold text-primary hover:underline">
                 Get more tokens
               </Link>
             ) : undefined

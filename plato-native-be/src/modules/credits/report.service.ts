@@ -27,9 +27,18 @@ export class CreditsReportService {
         take: 50000,
       }),
       // plan and top-up requests made while payments are closed: set them up by hand
-      this.prisma.usageEvent.findMany({
-        where: { feature: 'credits.request', created_at: { gte: since } },
-        select: { user_id: true, meta: true, created_at: true },
+      this.prisma.planRequest.findMany({
+        where: { created_at: { gte: since } },
+        select: {
+          id: true,
+          user_id: true,
+          kind: true,
+          key: true,
+          label: true,
+          price_usd: true,
+          status: true,
+          created_at: true,
+        },
         orderBy: { created_at: 'desc' },
         take: 200,
       }),
@@ -75,7 +84,7 @@ export class CreditsReportService {
           id: {
             in: [
               ...topUsers.map(([id]) => id),
-              ...requests.flatMap((r) => (r.user_id ? [r.user_id] : [])),
+              ...requests.map((r) => r.user_id),
             ],
           },
         },
@@ -94,9 +103,13 @@ export class CreditsReportService {
       plans: allPlans(),
       unattributedCostUsd: round(unattributedUsd),
       requests: requests.map((r) => ({
+        id: r.id,
         userId: r.user_id,
-        email: r.user_id ? (email.get(r.user_id) ?? null) : null,
-        item: r.meta,
+        email: email.get(r.user_id) ?? null,
+        item: r.kind === 'topup' ? { pack: r.key } : { plan: r.key },
+        label: r.label,
+        priceUsd: r.price_usd,
+        status: r.status,
         at: r.created_at,
       })),
       features: [...byFeature.entries()]

@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/privacy", destination: "https://platohiring.com/privacy/", permanent: true },
       { source: "/terms", destination: "https://platohiring.com/terms/", permanent: true },
+      // Plans and tokens moved from /tokens to /plans (board 4d); old links and bookmarks still land.
+      { source: "/tokens", destination: "/plans", permanent: false },
     ];
   },
 };

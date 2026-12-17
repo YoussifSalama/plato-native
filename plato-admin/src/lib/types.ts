@@ -197,6 +197,9 @@ export type Plan = {
   tokens: number;
   priceUsd: number;
   active: boolean;
+  /** Plans only: the line under the price on the seeker's plan card, and its optional tag. */
+  description: string | null;
+  badge: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 };

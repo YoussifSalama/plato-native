@@ -81,47 +81,6 @@ export function ResendConfirmation({ className }: { className?: string }) {
   )
 }
 
-// Sidebar: what is left this month, at a glance.
-export function TokensNav({ collapsed, itemClass, variant = "item" }: { collapsed: boolean; itemClass: string; variant?: "item" | "row" }) {
-  const acc = useTokens()
-  if (!acc) return null
-  const left = acc.balance // shown as it is, even below zero
-  const pct = acc.monthly ? Math.max(0, Math.min(100, (left / acc.monthly) * 100)) : 0
-  const low = pct < 15
-  // The sidebar status card's line: label, what is left, a hairline bar.
-  if (variant === "row" && !collapsed)
-    return (
-      <Link href="/tokens" data-ai="nav.tokens" className={cn(itemClass, "flex-col items-stretch gap-1.5")}>
-        <span className="flex items-center gap-2.5">
-          <Coins className={cn("size-4 shrink-0", low ? "text-warning" : "text-text-tertiary")} />
-          <span className="flex-1 truncate text-text-secondary">Plato tokens</span>
-          <span className={cn("text-xs font-bold tabular-nums", low ? "text-warning" : "text-foreground")}>{formatTokens(left)}</span>
-        </span>
-        <span className="ml-[26px] block h-1 overflow-hidden rounded-full bg-primary/10" aria-hidden>
-          <span className={cn("block h-full rounded-full", low ? "bg-warning" : "bg-brand-gradient")} style={{ width: `${pct}%` }} />
-        </span>
-      </Link>
-    )
-  return (
-    <Link href="/tokens" data-ai="nav.tokens" title={collapsed ? `${formatTokens(left)} Plato tokens left` : undefined} className={cn(itemClass, !collapsed && "flex-col items-stretch gap-1.5 pl-1.5")}>
-      <span className="flex items-center gap-3">
-        <Coins className={cn("size-[17px] shrink-0", low && "text-warning")} />
-        {!collapsed && (
-          <span className="flex flex-1 items-baseline justify-between gap-2">
-            <span>Plato tokens</span>
-            <span className={cn("text-xs tabular-nums", low ? "font-semibold text-warning" : "text-text-tertiary")}>{formatTokens(left)}</span>
-          </span>
-        )}
-      </span>
-      {!collapsed && (
-        <span className="ml-[29px] block h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
-          <span className={cn("block h-full rounded-full", low ? "bg-warning" : "bg-primary")} style={{ width: `${pct}%` }} />
-        </span>
-      )}
-    </Link>
-  )
-}
-
 // Opens whenever a paid action was refused for lack of tokens, wherever it was.
 export function OutOfTokensDialog() {
   const ref = useRef<HTMLDialogElement>(null)
@@ -148,8 +107,8 @@ export function OutOfTokensDialog() {
   const ways = info && !unconfirmed
     ? [
         { icon: CalendarClock, title: `Wait for your refill`, body: `Your monthly tokens come back on ${resetLabel(info.resetsAt)}, in ${days} day${days === 1 ? "" : "s"}.`, href: null },
-        { icon: Coins, title: "Top up now", body: "One-time packs. Bought tokens never expire.", href: "/tokens#top-ups" },
-        { icon: Sparkles, title: "Move to a bigger plan", body: "More tokens every month. Until online payment opens, the Plato team sets it up with you by email.", href: "/tokens#plans" },
+        { icon: Coins, title: "Top up now", body: "One-time packs. Bought tokens never expire.", href: "/plans#top-ups" },
+        { icon: Sparkles, title: "Move to a bigger plan", body: "More tokens every month. Until online payment opens, the Plato team sets it up with you by email.", href: "/plans#plans" },
       ]
     : []
   return (
@@ -241,15 +200,3 @@ export function TokenCost({ action, suffix = "", className }: { action: Estimate
   )
 }
 
-// Narrow screens have no sidebar: the balance rides in the top bar.
-export function TokensChip() {
-  const acc = useTokens()
-  if (!acc) return null
-  const low = acc.monthly > 0 && acc.balance / acc.monthly < 0.15
-  return (
-    <Link href="/tokens" data-ai="nav.tokens-chip" title={`${formatTokens(acc.balance)} Plato tokens left. Your monthly tokens refill on ${resetLabel(acc.resetsAt)}.`} className={cn("flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold tabular-nums transition-colors", low ? "border border-warning-line bg-warning-soft text-warning-ink" : "surface-panel text-foreground hover:border-primary-line")}>
-      <Coins className="size-4 text-primary" strokeWidth={1.8} />
-      {formatTokens(acc.balance)}
-    </Link>
-  )
-}

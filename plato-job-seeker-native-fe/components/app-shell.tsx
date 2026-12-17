@@ -12,7 +12,7 @@ import { UserAvatar } from "@/components/user-avatar"
 import { getDiscoveryStats } from "@/lib/jobs/api"
 import { getExtensionProgress } from "@/lib/extension/api"
 import { getProfileAnswers } from "@/lib/preferences/api"
-import { strengthSteps } from "@/lib/profile-strength"
+import { STRENGTH_CHANGED_EVENT, strengthSteps } from "@/lib/profile-strength"
 import { listDocuments } from "@/lib/documents/api"
 import { NotificationsProvider, useNotifications } from "@/components/notifications-provider"
 import { useTokens } from "@/components/plato-tokens"
@@ -25,18 +25,19 @@ import { ExtensionAutoLink } from "@/components/extension-auto-link"
 import { NotificationBell } from "@/app/(app)/jobs/components/notification-bell"
 
 type NavItem = { href: string; label: string; icon: LucideIcon }
-// The boards' side bar (2a, 2b): Home, Jobs, Applications, Following, Profile. Plans and tokens open from the
-// token balance in the top bar; Settings and Log out sit in the avatar menu.
+// The boards' side bar (2a, 2b): Home, Jobs, Applications, Following, Profile, and Plans (owner, 15 Dec: plans,
+// top-ups and usage; the token balance in the top bar opens it too). Settings and Log out sit in the avatar menu.
 const NAV: NavItem[] = [
   { href: "/", label: "Home", icon: Home },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   { href: "/applications", label: "Applications", icon: Send },
   { href: "/following", label: "Following", icon: Building2 },
   { href: "/profile", label: "Profile", icon: User },
+  { href: "/plans", label: "Plans", icon: Coins },
 ]
 const ACCOUNT: NavItem[] = [
   { href: "/profile", label: "Profile", icon: User },
-  { href: "/tokens", label: "Plan & credits", icon: Coins },
+  { href: "/plans", label: "Plans and tokens", icon: Coins },
   { href: "/profile?tab=settings", label: "Settings", icon: Settings },
 ]
 // The boards' line icon for each side bar item (24-unit paths, stroke 1.8).
@@ -90,12 +91,17 @@ function AppShell({ children }: { children: ReactNode }) {
 export function useProfileStrength() {
   const [s, setS] = useState<{ done: number; total: number; linked: boolean; next: { label: string; short: string; href: string } | null } | null>(null)
   useEffect(() => {
-    Promise.allSettled([listDocuments(), getProfileAnswers(), getExtensionProgress()]).then(([d, a, e]) => {
-      const linked = e.status === "fulfilled" && e.value.linked
-      const steps = strengthSteps({ hasCv: d.status === "fulfilled" && d.value.some((x) => x.type === "CV_RESUME"), answers: a.status === "fulfilled" ? a.value : null, emailConnected: false, chromeLinked: linked })
-      const open = steps.find((x) => !x.ok)
-      setS({ done: steps.filter((x) => x.ok).length, total: steps.length, linked, next: open ? { label: open.label, short: open.cta, href: open.href } : null })
-    })
+    const read = () =>
+      Promise.allSettled([listDocuments(), getProfileAnswers(), getExtensionProgress()]).then(([d, a, e]) => {
+        const linked = e.status === "fulfilled" && e.value.linked
+        const steps = strengthSteps({ hasCv: d.status === "fulfilled" && d.value.some((x) => x.type === "CV_RESUME"), answers: a.status === "fulfilled" ? a.value : null, emailConnected: false, chromeLinked: linked })
+        const open = steps.find((x) => !x.ok)
+        setS({ done: steps.filter((x) => x.ok).length, total: steps.length, linked, next: open ? { label: open.label, short: open.cta, href: open.href } : null })
+      })
+    void read()
+    // Profile changed a step: read it again, so every page shows the same value (D1).
+    window.addEventListener(STRENGTH_CHANGED_EVENT, read)
+    return () => window.removeEventListener(STRENGTH_CHANGED_EVENT, read)
   }, [])
   return s
 }
@@ -139,9 +145,13 @@ function Frame({ children }: { children: ReactNode }) {
             const active = isActive(it.href, pathname)
             return (
               <Link key={it.href} href={it.href} data-ai={`nav.${it.label.toLowerCase()}`} data-tour={`nav-${it.label.toLowerCase()}`} aria-current={active ? "page" : undefined} className={`nav${active ? " on" : ""}`}>
-                <svg className="ico" aria-hidden="true" viewBox="0 0 24 24">
-                  {NAV_ICON[it.href]}
-                </svg>
+                {NAV_ICON[it.href] ? (
+                  <svg className="ico" aria-hidden="true" viewBox="0 0 24 24">
+                    {NAV_ICON[it.href]}
+                  </svg>
+                ) : (
+                  <it.icon className="ico" strokeWidth={1.8} aria-hidden="true" />
+                )}
                 {it.label}
                 {/* On Jobs itself the board shows the count beside All jobs instead. */}
                 {it.href === "/jobs" && !active && fresh > 0 && <span style={{ marginLeft: "auto", fontSize: 12, fontWeight: 700, color: "#0A57B8", background: "#E8F1FC", padding: "3px 8px", borderRadius: 999 }}>{fresh} new</span>}
@@ -175,7 +185,7 @@ function Frame({ children }: { children: ReactNode }) {
           <div aria-hidden="true" style={{ flex: 1 }} />
           <PlatoStatusPill board />
           {tokens && (
-            <Link href="/tokens" title="Plans and tokens" className="pill" style={{ gap: 8 }}>
+            <Link href="/plans" title="Plans and tokens" aria-label={`${formatTokens(tokens.balance)} tokens. Plans and tokens`} aria-current={pathname.startsWith("/plans") ? "page" : undefined} className="pill" style={{ gap: 8 }}>
               <svg className="ico" style={{ width: 18, height: 18, color: "#0A57B8" }} aria-hidden="true" viewBox="0 0 24 24">
                 <circle cx="9" cy="9" r="6" />
                 <path d="M15.5 9.5a6 6 0 1 1-6 6" />

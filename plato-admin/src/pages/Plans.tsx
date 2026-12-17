@@ -16,9 +16,9 @@ import { useRange } from '../lib/searchState';
 import type { CalculatorData, Plan, PlansResponse } from '../lib/types';
 import { useApi } from '../lib/useApi';
 
-type Draft = { key: string; kind: Plan['kind']; label: string; tokens: string; priceUsd: string; active: boolean };
+type Draft = { key: string; kind: Plan['kind']; label: string; tokens: string; priceUsd: string; active: boolean; description: string; badge: string };
 const PLAN_FORM = 'plan-form';
-const blank: Draft = { key: '', kind: 'plan', label: '', tokens: '', priceUsd: '', active: true };
+const blank: Draft = { key: '', kind: 'plan', label: '', tokens: '', priceUsd: '', active: true, description: '', badge: '' };
 
 export default function Plans() {
   const { from, to, setRange } = useRange();
@@ -32,7 +32,7 @@ export default function Plans() {
   const open = (p?: Plan) =>
     setEditing(
       p
-        ? { isNew: false, draft: { key: p.key, kind: p.kind, label: p.label, tokens: String(p.tokens), priceUsd: String(p.priceUsd), active: p.active } }
+        ? { isNew: false, draft: { key: p.key, kind: p.kind, label: p.label, tokens: String(p.tokens), priceUsd: String(p.priceUsd), active: p.active, description: p.description ?? '', badge: p.badge ?? '' } }
         : { isNew: true, draft: blank },
     );
 
@@ -201,6 +201,8 @@ function PlanForm({
       tokens: Number(d.tokens),
       ...(!isFree && { priceUsd: Number(d.priceUsd) }),
       ...(!isNew && { active: d.active }),
+      // the seeker's plan card (Plans page); packs show neither
+      ...(d.kind === 'plan' && { description: d.description.trim(), badge: d.badge.trim() }),
     };
     const ok = await confirm({
       title: isNew ? `Create ${d.label || d.key}?` : `Save ${d.label}?`,
@@ -275,6 +277,19 @@ function PlanForm({
             {isFree && <span className="mt-1 block text-xs text-text-tertiary">Free can't be priced.</span>}
           </label>
         </div>
+        {d.kind === 'plan' && (
+          <>
+            <label>
+              <span className="label">Card line (optional)</span>
+              <Input value={d.description} maxLength={120} onChange={(e) => set('description', e.target.value)} placeholder="For an active job search." />
+              <span className="mt-1 block text-xs text-text-tertiary">Shown under the price on the seeker's Plans page.</span>
+            </label>
+            <label>
+              <span className="label">Badge (optional)</span>
+              <Input value={d.badge} maxLength={24} onChange={(e) => set('badge', e.target.value)} placeholder="Most popular" />
+            </label>
+          </>
+        )}
         {!isNew && !isFree && (
           <label className="flex items-center justify-between gap-3 rounded-lg border border-input px-3 py-2.5 text-sm">
             <span>

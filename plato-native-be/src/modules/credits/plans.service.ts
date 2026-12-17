@@ -23,9 +23,33 @@ import {
 import {
   allPlans,
   allTopups,
+  DEFAULT_PLANS,
+  DEFAULT_TOPUPS,
   setCatalog,
   USD_PER_TOKEN,
 } from './credit-prices';
+
+// the defaults as rows, for the one-time seed
+const defaultRows = () => [
+  ...Object.entries(DEFAULT_PLANS).map(([key, p]) => ({
+    key,
+    kind: 'plan',
+    label: p.label,
+    tokens: p.monthly,
+    price_usd: p.priceUsd,
+    active: true,
+    description: p.description ?? null,
+    badge: p.badge ?? null,
+  })),
+  ...Object.entries(DEFAULT_TOPUPS).map(([key, t]) => ({
+    key,
+    kind: 'topup',
+    label: t.label,
+    tokens: t.tokens,
+    price_usd: t.priceUsd,
+    active: true,
+  })),
+];
 
 export const planCreateSchema = z.object({
   key: z.string().regex(/^[a-z0-9_]{2,20}$/),
@@ -34,9 +58,19 @@ export const planCreateSchema = z.object({
   tokens: z.number().finite().min(0).max(10_000_000),
   priceUsd: z.number().finite().min(0).max(100_000),
   active: z.boolean().default(true),
+  // the seeker's plan card: one line under the price, and a short tag ("" clears it)
+  description: z.string().trim().max(120).optional(),
+  badge: z.string().trim().max(24).optional(),
 });
 export const planPatchSchema = planCreateSchema
-  .pick({ label: true, tokens: true, priceUsd: true, active: true })
+  .pick({
+    label: true,
+    tokens: true,
+    priceUsd: true,
+    active: true,
+    description: true,
+    badge: true,
+  })
   .partial();
 
 type Row = {
@@ -46,6 +80,8 @@ type Row = {
   tokens: number;
   price_usd: number;
   active: boolean;
+  description?: string | null;
+  badge?: string | null;
   created_at: Date;
   updated_at: Date;
 };
@@ -55,8 +91,9 @@ const percentile = (sorted: number[], p: number) =>
     ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]
     : 0;
 
-// Plans and top-ups: the defaults in credit-prices.ts with the plans collection over
-// them. The live catalog is an in-memory copy (credit-prices.ts setCatalog), loaded
+// Plans and top-ups: the plans collection, the one source of truth. At boot every default key
+// in credit-prices.ts with no row gets one (seed: only adds, never changes a row the admin
+// edited), so the admin panel and the seeker's Plans page show the same rows. The live catalog is an in-memory copy (credit-prices.ts setCatalog), loaded
 // at boot and after every write here, so a charge or a checkout never reads the DB for it.
 // Every instance reloads its copy each minute, so an edit on one reaches the others within a minute.
 @Injectable()
@@ -67,6 +104,9 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly prisma: PrismaService) {}
 
   async onModuleInit() {
+    await this.seed().catch((e: Error) =>
+      this.logger.warn(`default plans not seeded: ${e.message}`),
+    );
     await this.load().catch((e: Error) =>
       this.logger.warn(`plans not loaded, using the defaults: ${e.message}`),
     );
@@ -90,6 +130,31 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
     setCatalog(await this.rows());
   }
 
+  /** Writes the default plans and packs whose key has no row yet. Never updates or removes a row. */
+  async seed() {
+    const have = new Set(
+      (await this.prisma.plan.findMany({ select: { key: true } })).map(
+        (r) => r.key,
+      ),
+    );
+    const missing = defaultRows().filter((r) => !have.has(r.key));
+    let added = 0;
+    for (const data of missing)
+      try {
+        await this.prisma.plan.create({ data });
+        added++;
+      } catch (e) {
+        // another instance seeded it a moment ago
+        if (!(
+          e instanceof Prisma.PrismaClientKnownRequestError &&
+          e.code === 'P2002'
+        ))
+          throw e;
+      }
+    if (added) this.logger.log(`seeded ${added} default plans and packs`);
+    return added;
+  }
+
   /** Every plan and pack: a stored row, or its default (createdAt/updatedAt null). */
   async list() {
     const rows = await this.rows();
@@ -105,6 +170,8 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
         tokens: p.monthly,
         priceUsd: p.priceUsd,
         active: p.active,
+        description: p.description,
+        badge: p.badge,
       })),
       ...Object.entries(topups).map(([key, t]) => ({
         key,
@@ -113,6 +180,8 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
         tokens: t.tokens,
         priceUsd: t.priceUsd,
         active: t.active,
+        description: null,
+        badge: null,
       })),
     ].map((p) => ({
       ...p,
@@ -144,6 +213,8 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
           tokens: d.tokens,
           price_usd: d.priceUsd,
           active: d.active,
+          description: d.description || null,
+          badge: d.badge || null,
         },
       });
     } catch (e) {
@@ -171,6 +242,10 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
       ...(p.data.tokens !== undefined && { tokens: p.data.tokens }),
       ...(p.data.priceUsd !== undefined && { price_usd: p.data.priceUsd }),
       ...(p.data.active !== undefined && { active: p.data.active }),
+      ...(p.data.description !== undefined && {
+        description: p.data.description || null,
+      }),
+      ...(p.data.badge !== undefined && { badge: p.data.badge || null }),
     });
     return this.one(key);
   }
@@ -193,8 +268,15 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
       tokens: number;
       priceUsd: number;
       active: boolean;
+      description: string | null;
+      badge: string | null;
     },
-    data: Partial<Pick<Row, 'label' | 'tokens' | 'price_usd' | 'active'>>,
+    data: Partial<
+      Pick<
+        Row,
+        'label' | 'tokens' | 'price_usd' | 'active' | 'description' | 'badge'
+      >
+    >,
   ) {
     await this.prisma.plan.upsert({
       where: { key },
@@ -205,6 +287,8 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
         tokens: cur.tokens,
         price_usd: cur.priceUsd,
         active: cur.active,
+        description: cur.description,
+        badge: cur.badge,
         ...data,
       },
       update: data,

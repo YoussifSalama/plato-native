@@ -8,6 +8,7 @@ import {
 } from './credits.controller';
 import { CreditsService } from './credits.service';
 import { CreditsEstimatesService } from './estimates.service';
+import { PlanRequestsService } from './plan-requests.service';
 import { PlansAdminController } from './plans-admin.controller';
 import { PlansService } from './plans.service';
 import { CreditsReportService } from './report.service';
@@ -26,6 +27,7 @@ import { TokensGuard } from './tokens.guard';
     CreditsEstimatesService,
     CreditsReportService,
     PlansService,
+    PlanRequestsService,
     TokensGuard,
   ],
   exports: [CreditsService, CreditsEstimatesService, TokensGuard],

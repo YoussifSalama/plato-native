@@ -1,5 +1,6 @@
-// Plans and top-up packs, edited in the admin panel. A key with no row here uses
-// its default from src/modules/credits/credit-prices.ts (no seed script).
+// Plans and top-up packs, edited in the admin panel. The one source of truth: the defaults in
+// src/modules/credits/credit-prices.ts are written here once at boot for any key with no row
+// (PlansService.seed: adds rows, never changes one), then only the admin panel edits them.
 // "Deleting" sets active false: it can no longer be bought, accounts on it keep working.
 model Plan {
   id         String   @id @default(auto()) @map("_id") @db.ObjectId
@@ -10,10 +11,36 @@ model Plan {
   tokens     Float
   price_usd  Float
   active     Boolean  @default(true)
+  // the line under the price on the seeker's plan card ("For an active job search.")
+  description String?
+  // a short tag on the card ("Most popular"); none when empty
+  badge      String?
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
   @@map("plans")
+}
+
+// A seeker asked for a plan or a top-up pack while online payment is closed (Plans page, Upgrade /
+// Buy). The super admins get an email; the team sets it up by hand (admin Credits page), which
+// closes the request. One open request per seeker and item: asking again returns the same one.
+model PlanRequest {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  user_id    String    @db.ObjectId
+  // "plan" | "topup", and the plan or pack key
+  kind       String
+  key        String
+  // what it was when asked (the admin may change the plan later)
+  label      String
+  tokens     Float
+  price_usd  Float
+  // "open" | "cancelled" (the seeker's Undo) | "superseded" (asked for another plan) | "done" (set up)
+  status     String    @default("open")
+  closed_at  DateTime?
+  created_at DateTime  @default(now())
+
+  @@index([user_id, status])
+  @@map("plan_requests")
 }
 
 // A job platform the search can call (admin Platforms page). Filled at first boot from

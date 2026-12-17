@@ -11,7 +11,7 @@ describe('CreditsController (thin: validate, then hand to the service)', () => {
     checkout: jest.fn().mockResolvedValue({ url: 'x' }),
     overview: jest.fn(),
   };
-  const c = new CreditsController(credits as never, {} as never);
+  const c = new CreditsController(credits as never, {} as never, {} as never);
   beforeEach(() => jest.clearAllMocks());
 
   it('a plan or a known pack goes to the service', async () => {

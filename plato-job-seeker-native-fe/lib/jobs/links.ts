@@ -4,7 +4,7 @@ import type { AppPage, BoardTab, DiscoveryRun } from "@/lib/jobs/api"
 export const JOBS_HOME = "/jobs"
 
 // Where the assistant's `navigate` events go.
-export const PAGE_PATH: Record<AppPage, string> = { home: "/", jobs: JOBS_HOME, applications: "/applications", career: "/career", messages: "/messages", notifications: "/notifications", profile: "/profile", following: "/following", tokens: "/tokens", extension: "/extension" }
+export const PAGE_PATH: Record<AppPage, string> = { home: "/", jobs: JOBS_HOME, applications: "/applications", career: "/career", messages: "/messages", notifications: "/notifications", profile: "/profile", following: "/following", tokens: "/plans", extension: "/extension" }
 
 // The Jobs tabs in the URL: ?tab=saved | ?tab=following; For you is the default and has none.
 // Old links (?tab=discover, ?tab=apply, ?tab=for-you) open For you.

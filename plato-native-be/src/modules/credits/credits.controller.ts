@@ -2,7 +2,9 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  Param,
   Post,
   Query,
   Req,
@@ -13,6 +15,7 @@ import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { activePlans, activeTopups } from './credit-prices';
 import { CreditsService } from './credits.service';
 import { CreditsEstimatesService } from './estimates.service';
+import { PlanRequestsService } from './plan-requests.service';
 
 // Only what is on sale now (the plans collection can switch a plan or pack off); never Free.
 const checkoutSchema = z.union([
@@ -21,7 +24,7 @@ const checkoutSchema = z.union([
   }),
   z.object({ pack: z.string().refine((k) => k in activeTopups()) }),
 ]);
-// The public shape, as before the plans collection: { label, monthly, priceUsd } / { label, tokens, priceUsd }.
+// The public shape: { label, monthly, priceUsd, description, badge } / { label, tokens, priceUsd }, keyed by plan or pack.
 const publicList = <T extends { active: boolean }>(r: Record<string, T>) =>
   Object.fromEntries(
     Object.entries(r).map(([k, { active: _active, ...v }]) => [k, v]),
@@ -35,6 +38,7 @@ export class CreditsController {
   constructor(
     private readonly credits: CreditsService,
     private readonly estimates: CreditsEstimatesService,
+    private readonly requests: PlanRequestsService,
   ) {}
 
   /** Balance, plan, refill date, this period's spending and one page of history (`before` = the last page's nextBefore). */
@@ -70,6 +74,18 @@ export class CreditsController {
     const p = checkoutSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Choose a plan or a top-up.');
     return this.credits.checkout(req.userId, p.data);
+  }
+
+  /** The seeker's open plan and top-up requests (made while online payment is closed). */
+  @Get('requests')
+  openRequests(@Req() req: AuthenticatedRequest) {
+    return this.requests.list(req.userId);
+  }
+
+  /** Undo: withdraw an open request. */
+  @Delete('requests/:id')
+  cancelRequest(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    return this.requests.cancel(req.userId, id);
   }
 }
 

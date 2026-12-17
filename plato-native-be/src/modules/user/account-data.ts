@@ -51,6 +51,8 @@ export const ACCOUNT_DATA: [model: string, scope: Scope][] = [
   ['pageActivity', 'user'],
   ['creditLedger', 'user'],
   ['creditAccount', 'user'],
+  // Plan and top-up requests made while online payment is closed.
+  ['planRequest', 'user'],
   // Kept without the user id: it is Plato's own AI spend, and holds nothing personal.
   ['usageEvent', 'user'],
   // The same spend summed per day: kept without the user id too.

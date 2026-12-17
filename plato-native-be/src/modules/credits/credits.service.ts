@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { CreditLedger, Prisma } from '@prisma/client';
@@ -18,6 +19,7 @@ import {
   type MeteredRow,
 } from './credit-prices';
 import { InsufficientTokensException } from './insufficient-tokens.exception';
+import { PlanRequestsService } from './plan-requests.service';
 
 /** One calendar month on, clamped to the month's last day (Jan 31 -> Feb 28, not Mar 3). */
 export const addMonth = (d: Date) => {
@@ -88,7 +90,11 @@ export class CreditsService implements OnModuleInit {
   // function called from ~20 places, so it reaches the charge through this.
   static instance?: CreditsService;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // optional so unit tests can build the service with a fake DB alone
+    @Optional() private readonly requests?: PlanRequestsService,
+  ) {}
 
   onModuleInit() {
     CreditsService.instance = this;
@@ -552,7 +558,7 @@ export class CreditsService implements OnModuleInit {
     let paidUntil: Date | null = null;
     if (plan !== 'free')
       for (let i = 0, d = now; i < months; i++) paidUntil = d = addMonth(d);
-    return this.move(
+    const moved = await this.move(
       userId,
       {
         plan,
@@ -575,6 +581,9 @@ export class CreditsService implements OnModuleInit {
         },
       },
     );
+    // the seeker's request for this plan (Plans page) is set up now
+    await this.requests?.fulfil(userId, { plan }, now).catch(() => undefined);
+    return moved;
   }
 
   /**
@@ -586,12 +595,14 @@ export class CreditsService implements OnModuleInit {
     const p = topupOf(pack);
     if (!p) throw new Error(`Unknown top-up: ${pack}`);
     await this.account(userId);
-    return this.move(
+    const moved = await this.move(
       userId,
       { balance: { increment: p.tokens }, topup: { increment: p.tokens } },
       p.tokens,
       { kind: 'topup', meta: { pack, ref, ...(admin && { admin }) } },
     );
+    await this.requests?.fulfil(userId, { pack }).catch(() => undefined);
+    return moved;
   }
 
   private label(r: CreditLedger) {
@@ -710,6 +721,8 @@ export class CreditsService implements OnModuleInit {
 
     return {
       plan: acc.plan,
+      // the name the admin gave the plan (a switched-off plan keeps its name)
+      planLabel: planOf(acc.plan).label,
       balance: shown(acc.balance),
       // bought tokens still in the balance: they are spent last and never expire
       topup: shown(keptTopup(acc)),
@@ -731,11 +744,12 @@ export class CreditsService implements OnModuleInit {
 
   /**
    * Start paying for a plan or a top-up. No payment provider is connected yet (it
-   * needs a merchant account): until PAYMENTS_PROVIDER is set this records the
-   * request (usage_events feature credits.request, listed in the admin report)
-   * and answers 503 payments_unavailable; never an upgrade without a payment.
-   * With one, this creates its checkout and returns the URL; its webhook calls
-   * setPlan() or addTopup().
+   * needs a merchant account): until PAYMENTS_PROVIDER is set this records a plan
+   * request (plan_requests: one open per seeker and item, the super admins get an
+   * email) and answers 503 payments_unavailable with the request in the body; never
+   * an upgrade without a payment. The 503 stays the contract the app reads.
+   * With a provider, this creates its checkout and returns the URL; its webhook
+   * calls setPlan() or addTopup().
    */
   async checkout(userId: string, item: CheckoutItem): Promise<{ url: string }> {
     if ('plan' in item) {
@@ -750,23 +764,19 @@ export class CreditsService implements OnModuleInit {
     } else if (!topupOf(item.pack)?.active)
       throw new BadRequestException('Unknown top-up.');
     if (!process.env.PAYMENTS_PROVIDER) {
-      // the admin sets it up by hand (POST admin/credits/:user/plan or /topup)
-      await this.prisma.usageEvent.create({
-        data: {
-          feature: 'credits.request',
-          user_id: userId,
-          cost_usd: 0,
-          meta: item,
-        },
-      });
-      this.logger.log(
-        `upgrade request from user ${userId}: ${JSON.stringify(item)}`,
-      );
+      // the admin sets it up by hand (POST admin/credits/:user/plan or /topup), which closes the request
+      const asked = this.requests
+        ? await this.requests.open(userId, item)
+        : null;
       throw new ServiceUnavailableException({
         statusCode: 503,
         code: 'payments_unavailable',
         message:
           'Online payment is not open yet. Your request is noted and the Plato team will set it up with you by email.',
+        ...(asked && {
+          request: asked.request,
+          duplicate: asked.duplicate,
+        }),
       });
     }
     // ponytail: provider checkout goes here (Paymob / Fawry / Stripe), then its webhook -> setPlan() or addTopup()

@@ -8,25 +8,31 @@ export const USD_PER_TOKEN = Number(process.env.CREDITS_USD_PER_TOKEN ?? 0.001);
 
 // Monthly tokens per plan. Starting points from MEASURED_COSTS.md (Pro $19 with
 // about $7 of cost, Max $59 with about $25): the plan price is where the margin is.
-// Defaults only: a row in the plans collection (admin panel) overrides its key.
+// Starting values only: PlansService writes each one to the plans collection once (a key with
+// no row), and from then on the admin panel's row is what counts.
+type Card = { description?: string; badge?: string };
 export const DEFAULT_PLANS: Record<
   string,
-  { label: string; monthly: number; priceUsd: number }
+  { label: string; monthly: number; priceUsd: number } & Card
 > = {
   free: {
     label: 'Free',
     monthly: Number(process.env.CREDITS_FREE_MONTHLY ?? 1000),
     priceUsd: 0,
+    description: 'Try Plato and apply now and then.',
   },
   pro: {
     label: 'Pro',
     monthly: Number(process.env.CREDITS_PRO_MONTHLY ?? 7000),
     priceUsd: Number(process.env.CREDITS_PRO_PRICE_USD ?? 19),
+    description: 'For an active job search.',
+    badge: 'Most popular',
   },
   max: {
     label: 'Max',
     monthly: Number(process.env.CREDITS_MAX_MONTHLY ?? 25000),
     priceUsd: Number(process.env.CREDITS_MAX_PRICE_USD ?? 59),
+    description: 'For searching full time, every day.',
   },
 };
 
@@ -58,6 +64,8 @@ export type PlanInfo = {
   monthly: number;
   priceUsd: number;
   active: boolean;
+  description: string | null;
+  badge: string | null;
 };
 export type TopupInfo = {
   label: string;
@@ -72,6 +80,8 @@ export type PlanRow = {
   tokens: number;
   price_usd: number;
   active: boolean;
+  description?: string | null;
+  badge?: string | null;
 };
 
 // The live catalog: the defaults with the plans collection laid over them.
@@ -83,7 +93,12 @@ export function buildCatalog(rows: PlanRow[]) {
   const plans: Record<string, PlanInfo> = {};
   const topups: Record<string, TopupInfo> = {};
   for (const [k, p] of Object.entries(DEFAULT_PLANS))
-    plans[k] = { ...p, active: true };
+    plans[k] = {
+      ...p,
+      description: p.description ?? null,
+      badge: p.badge ?? null,
+      active: true,
+    };
   for (const [k, t] of Object.entries(DEFAULT_TOPUPS))
     topups[k] = { ...t, active: true };
   for (const r of rows)
@@ -100,6 +115,8 @@ export function buildCatalog(rows: PlanRow[]) {
         monthly: r.tokens,
         priceUsd: r.price_usd,
         active: r.active,
+        description: r.description?.trim() || null,
+        badge: r.badge?.trim() || null,
       };
   plans.free = { ...plans.free, priceUsd: 0, active: true };
   return { plans, topups };

@@ -13,6 +13,7 @@ it('open_path allows only app pages', () => {
     '/following',
     '/extension',
     '/tokens',
+    '/plans',
     '/profile?tab=answers',
     '/applications?tab=needs',
     '/jobs?company=PwC',

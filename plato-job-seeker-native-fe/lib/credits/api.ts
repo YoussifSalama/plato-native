@@ -1,3 +1,4 @@
+import { AxiosError } from "axios"
 import { apiClient } from "@/lib/api-client"
 
 // Plato tokens: one balance for every paid action (AI replies, the AI ranking
@@ -6,10 +7,13 @@ import { apiClient } from "@/lib/api-client"
 // One line of history: many calls of one kind (count) arrive as one line; an open "hold" is tokens reserved for a call or run in progress.
 export type TokenMove = { id: string; kind: "grant" | "consume" | "hold" | "release" | "adjust" | "topup"; amount: number; balanceAfter: number; feature: string | null; category: string | null; label: string; count: number; at: string }
 // spent: this period's spending, summed on the server by kind of work. nextBefore: pass it back for the next page of history.
-export type TokenAccount = { plan: string; balance: number; topup: number; monthly: number; periodStart: string; resetsAt: string; paidUntil: string | null; awaitingEmail: boolean; spent: { total: number; byCategory: Record<string, number> }; history: TokenMove[]; nextBefore: string | null; usage?: TokenUsage }
+export type TokenAccount = { plan: string; planLabel?: string; balance: number; topup: number; monthly: number; periodStart: string; resetsAt: string; paidUntil: string | null; awaitingEmail: boolean; spent: { total: number; byCategory: Record<string, number> }; history: TokenMove[]; nextBefore: string | null; usage?: TokenUsage }
 // This period's tokens and count for three kinds of work (Profile → Plan and tokens).
 export type TokenUsage = Record<"tailored" | "applied" | "answers", { tokens: number; count: number }>
-export type TokenPrices = { plans: Record<string, { label: string; monthly: number; priceUsd: number }>; topups: Record<string, { label: string; tokens: number; priceUsd: number }> }
+// What the admin panel has on sale (the plans collection): nothing about plans is fixed in the app.
+export type TokenPrices = { plans: Record<string, { label: string; monthly: number; priceUsd: number; description?: string | null; badge?: string | null }>; topups: Record<string, { label: string; tokens: number; priceUsd: number }> }
+// A plan or pack the seeker asked for while online payment is closed; the Plato team sets it up by email.
+export type PlanRequest = { id: string; kind: "plan" | "topup"; key: string; label: string; tokens: number; priceUsd: number; at: string }
 // Rounded figures from the server (the same ones the assistant uses): "about" is usual, "upTo" the most.
 export type EstimateAction = "search_message" | "career_message" | "resume" | "mock_interview" | "research" | "cv_analysis" | "voice_minute" | "voice_scorecard" | "interview_start" | "interview_answer" | "interview_answer_coach" | "deep_search" | "quiz" | "candidate_report"
 export type TokenEstimate = { action: EstimateAction; label: string; about: number; upTo: number; note?: string }
@@ -22,6 +26,19 @@ export const getTokenPrices = async () => (await apiClient.get<TokenPrices>("/jo
 export const getTokenEstimates = async () => (await apiClient.get<TokenEstimates>("/job-seeker/credits/estimates")).data
 // Start paying for a plan: the provider's checkout URL, or a 503 payments_unavailable until one is connected.
 export const startCheckout = async (item: { plan: string } | { pack: string }) => (await apiClient.post<{ url: string }>("/job-seeker/credits/checkout", item)).data
+// Upgrade / Buy: the checkout URL once payment opens; until then the server records a request (asking twice
+// returns the same one) and answers 503 payments_unavailable with it.
+export async function requestPlan(item: { plan: string } | { pack: string }): Promise<{ url: string } | { request: PlanRequest; duplicate: boolean }> {
+  try {
+    return await startCheckout(item)
+  } catch (e) {
+    const body = e instanceof AxiosError ? (e.response?.data as { code?: string; request?: PlanRequest; duplicate?: boolean } | undefined) : undefined
+    if (body?.code === "payments_unavailable" && body.request) return { request: body.request, duplicate: !!body.duplicate }
+    throw e
+  }
+}
+export const getPlanRequests = async () => (await apiClient.get<{ items: PlanRequest[] }>("/job-seeker/credits/requests")).data.items
+export const cancelPlanRequest = async (id: string) => (await apiClient.delete<{ ok: true }>(`/job-seeker/credits/requests/${id}`)).data
 
 export const isOutOfTokens = (status: number | undefined, data: unknown): data is OutOfTokens => status === 402 && ["insufficient_tokens", "email_unverified"].includes((data as { code?: string } | null)?.code ?? "")
 
@@ -33,5 +50,3 @@ export const reportTokensChanged = () => window.dispatchEvent(new Event(TOKENS_C
 
 export const formatTokens = (n: number) => Math.round(n).toLocaleString("en-US")
 
-// Plans and packs are set up by hand until online payment opens: a real address to write to.
-export const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || null

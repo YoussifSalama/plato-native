@@ -603,20 +603,29 @@ describe('top-ups (bought tokens are spent last and never expire)', () => {
 });
 
 describe('CreditsService.checkout', () => {
+  const requests = {
+    open: jest.fn((_u: string, item: object) =>
+      Promise.resolve({ request: { id: 'r1', ...item }, duplicate: false }),
+    ),
+  };
   const service = (plan = 'free') =>
-    new CreditsService({
-      creditAccount: {
-        findUnique: jest.fn().mockResolvedValue({
-          plan,
-          balance: 10,
-          period_end: new Date('2099-01-01T00:00:00Z'),
-        }),
-      },
-      creditLedger: { findMany: jest.fn().mockResolvedValue([]) },
-      usageEvent: { create: requested },
-    } as never);
-  const requested = jest.fn().mockResolvedValue({});
-  beforeEach(() => delete process.env.PAYMENTS_PROVIDER);
+    new CreditsService(
+      {
+        creditAccount: {
+          findUnique: jest.fn().mockResolvedValue({
+            plan,
+            balance: 10,
+            period_end: new Date('2099-01-01T00:00:00Z'),
+          }),
+        },
+        creditLedger: { findMany: jest.fn().mockResolvedValue([]) },
+      } as never,
+      requests as never,
+    );
+  beforeEach(() => {
+    delete process.env.PAYMENTS_PROVIDER;
+    requests.open.mockClear();
+  });
 
   it('refuses the plan the seeker already has, and an unknown pack', async () => {
     await expect(
@@ -625,9 +634,10 @@ describe('CreditsService.checkout', () => {
     await expect(service().checkout('u1', { pack: 'huge' })).rejects.toThrow(
       'Unknown top-up',
     );
+    expect(requests.open).not.toHaveBeenCalled();
   });
 
-  it('never upgrades or tops up without a payment: 503 payments_unavailable until a provider is connected', async () => {
+  it('never upgrades or tops up without a payment: 503 payments_unavailable with the recorded request', async () => {
     for (const item of [{ plan: 'max' as const }, { pack: 'medium' }]) {
       const err = (await service()
         .checkout('u1', item)
@@ -636,14 +646,13 @@ describe('CreditsService.checkout', () => {
         getResponse(): unknown;
       };
       expect(err.getStatus()).toBe(503);
-      expect(err.getResponse()).toMatchObject({ code: 'payments_unavailable' });
-      // recorded, so the admin report lists it and the team can set it up by hand
-      const [[last]] = requested.mock.calls.slice(-1) as [[{ data: object }]];
-      expect(last.data).toMatchObject({
-        feature: 'credits.request',
-        user_id: 'u1',
-        meta: item,
+      expect(err.getResponse()).toMatchObject({
+        code: 'payments_unavailable',
+        request: { id: 'r1', ...item },
+        duplicate: false,
       });
+      // recorded, so the team gets it and can set it up by hand
+      expect(requests.open).toHaveBeenLastCalledWith('u1', item);
     }
   });
 });

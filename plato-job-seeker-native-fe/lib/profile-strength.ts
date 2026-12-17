@@ -1,7 +1,7 @@
 import type { ProfileAnswersState } from "@/lib/preferences/schema"
 import { checkAnswers, splitGrad, splitMoney } from "@/app/onboarding/profile/questions"
 
-// Design board 4c "Profile": the 25 questions application forms ask, in board 1b's five groups (the job
+// Design board 4c "Profile": the questions application forms ask (22: the photo and the links are About you's, not asked twice), in board 1b's five groups (the job
 // and pay preferences live in Jobs → searches, not here), and Profile strength: three steps (the board's email step waits for email connect).
 // req: the same required questions as onboarding (questions.ts); a seeker who finished onboarding before
 // one became required sees it as "needs an answer" here, nothing is blocked.
@@ -11,8 +11,9 @@ export type AnswerGroup = { name: string; sub: string; focus: string | null; key
 
 export const ANSWER_GROUPS: AnswerGroup[] = [
   {
-    name: "About you",
-    sub: "Date of birth, nationality, address and more",
+    // Not "About you": that is Profile's own section (name, photo, links); these are the forms' personal questions.
+    name: "Personal details",
+    sub: "Date of birth, gender, nationality, where you live",
     focus: "phone",
     keys: [
       { k: "dob", name: "date of birth", req: true },
@@ -20,7 +21,6 @@ export const ANSWER_GROUPS: AnswerGroup[] = [
       { k: "marital", name: "marital status" },
       { k: "nationality", name: "nationality", req: true },
       { k: "address", name: "where you live", req: true },
-      { k: "photo", name: "profile photo" },
     ],
   },
   {
@@ -34,15 +34,13 @@ export const ANSWER_GROUPS: AnswerGroup[] = [
     ],
   },
   {
-    name: "Experience, pay and links",
-    sub: "Years, current and expected salary, links, references",
+    name: "Experience and pay",
+    sub: "Years, current and expected salary, references",
     focus: "years_experience",
     keys: [
       { k: "years", name: "years of experience", req: true },
       { k: "pay", name: "expected salary", req: true },
       { k: "cur", name: "current salary" },
-      { k: "linkedin", name: "LinkedIn profile" },
-      { k: "site", name: "portfolio link" },
       { k: "refs", name: "references", req: true },
     ],
   },

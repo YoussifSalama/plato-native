@@ -8,8 +8,9 @@ import { phoneOk } from './profile-answers';
 
 export const aboutSchema = z.object({
   headline: z.string().trim().max(160),
-  // "Cairo, Egypt": the last part is the country.
-  city: z.string().trim().max(160),
+  // "Cairo, Egypt": the last part is the country. Optional: Profile's About you no longer edits it (Form answers
+  // → Where you live owns the address); left out, the saved place stays as it is.
+  city: z.string().trim().max(160).optional(),
   linkedin: z.string().trim().max(300),
   website: z.string().trim().max(300),
   contact_email: z.union([
@@ -79,7 +80,9 @@ export function writeAbout(input: AboutInput, current: Location) {
     seeker: {
       headline: input.headline || null,
       contact_email: input.contact_email || null,
-      location: parsePlace(input.city, current),
+      ...(input.city !== undefined && {
+        location: parsePlace(input.city, current),
+      }),
     },
     prefs: {
       linkedin_url: link(input.linkedin, 'LinkedIn', /(^|\.)linkedin\.com$/i),

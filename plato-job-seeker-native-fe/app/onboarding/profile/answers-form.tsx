@@ -7,21 +7,18 @@ import { OnboardingHeader, StepTop, fileSize } from "@/app/onboarding/components
 import { flushProfileDraft, getProfileAnswers, saveProfileAnswers, saveProfileDraft } from "@/lib/preferences/api"
 import type { ProfileAnswers, ProfileDraft } from "@/lib/preferences/schema"
 import { getMe, removePhoto, uploadPhoto } from "@/lib/auth/api"
-import { reportStrengthChanged } from "@/lib/profile-strength"
 import { OptionCombobox, SearchSelect } from "@/components/option-combobox"
 import { FormSelect } from "@/components/form-select"
 import { DateSelect, isFullDate } from "@/components/date-select"
 import { ALL_COUNTRIES } from "@/lib/countries"
 import { ALL_LANGUAGES } from "@/lib/languages"
 import { CURRENCIES } from "@/lib/preference-options"
-import { ALL_QUESTIONS, ANSWER_SLUGS, FOCUS_SECTION, GULF, answersHref, REQUIRED_TOTAL, SECTIONS, SPECIFIC, GRAD_YEARS, MAX_SALARY, birthRange, checkAnswers, filled, joinGrad, joinMoney, splitGrad, splitMoney, weeksOf, type Errors, type Grad, type Key, type Money, type Question } from "./questions"
+import { ALL_QUESTIONS, FOCUS_SECTION, GULF, answersHref, REQUIRED_TOTAL, SECTIONS, SPECIFIC, GRAD_YEARS, MAX_SALARY, birthRange, checkAnswers, filled, joinGrad, joinMoney, splitGrad, splitMoney, weeksOf, type Errors, type Grad, type Key, type Money, type Question } from "./questions"
 import { ReferencesEditor } from "./references"
 
-// The form answers, two places, one form:
-// - onboarding step 2 of 3 (/onboarding/profile): autosaved as a draft, Continue goes on to Connect;
-// - Profile → Form answers after onboarding (/profile/answers/<group>, `edit` = the group): inside the app,
-//   no draft, Cancel / Save go back to /profile/answers. A finished seeker who opens /onboarding/profile lands there.
-// Design board 1b "Your Plato profile": one page with a side bar, only the questions
+// Onboarding step 2 of 3 (/onboarding/profile), autosaved as a draft; Continue goes on to Connect. After
+// onboarding the answers are edited in Profile's own pages (/profile/answers/<group>), and a finished seeker
+// who opens this one lands there. Design board 1b "Your Plato profile": one page with a side bar, only the questions
 // application forms ask (5 groups, 25 questions; the required ones marked *, the rest "Optional").
 // Next and Continue stop at the first required answer missing or wrong, with the reason under it.
 // Everything saves on Continue; the photo uploads when picked. The answers this screen no longer asks
@@ -50,16 +47,15 @@ const PERIODS = [
 // The open lists are drawn outside the page (a portal), so they carry their own onboarding class.
 const POP = "ob-pop"
 
-export function AnswersForm({ edit }: { edit?: number }) {
+export function AnswersForm() {
   const router = useRouter()
   const params = useSearchParams()
   const focus = params.get("focus")
-  const editing = edit !== undefined
   const [ans, setAns] = useState<ProfileAnswers | null>(null)
   // "I don't have one" on Profile → Form answers: counted as done here too, kept on save (the server
   // drops any answered since).
   const [skipped, setSkipped] = useState<string[]>([])
-  const [sec, setSec] = useState(() => edit ?? ((focus && FOCUS_SECTION[focus]) || 0))
+  const [sec, setSec] = useState(() => (focus && FOCUS_SECTION[focus]) || 0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [photoBusy, setPhotoBusy] = useState(false)
@@ -79,7 +75,7 @@ export function AnswersForm({ edit }: { edit?: number }) {
   const lastDraft = useRef<string | null>(null)
   const pendingDraft = useRef<DraftBody | null>(null)
   const draftInFlight = useRef<Promise<unknown>>(Promise.resolve())
-  const stopDrafts = useRef(editing)
+  const stopDrafts = useRef(false)
   const draftSec = useRef(sec)
   const focusSec = focus ? FOCUS_SECTION[focus] : undefined
 
@@ -87,7 +83,7 @@ export function AnswersForm({ edit }: { edit?: number }) {
     getProfileAnswers()
       .then((r) => {
         // A draft left half done goes over what is saved, answer by answer, and reopens its section.
-        const d = editing ? null : r.draft
+        const d = r.draft
         const a = d ? { ...r.answers, ...d.answers } : r.answers
         const m = { pay: splitMoney(a.pay), cur: splitMoney(a.cur) }
         const g = splitGrad(a.grad)
@@ -98,7 +94,7 @@ export function AnswersForm({ edit }: { edit?: number }) {
         if (d && focusSec === undefined && typeof d.section === "number") setSec(Math.min(d.section, SECTIONS.length - 1))
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load your profile"))
-  }, [focusSec, editing])
+  }, [focusSec])
 
   // Each change saves the draft DRAFT_DELAY later; moving to another section saves at once.
   useEffect(() => {
@@ -149,16 +145,10 @@ export function AnswersForm({ edit }: { edit?: number }) {
       flush()
     }
   }, [])
-  // Onboarding done: answers are edited in the app, never here.
+  // Onboarding done: answers are edited in Profile's own pages, never here.
   useEffect(() => {
-    if (!editing) getMe().then((me) => me.onboarding_completed && router.replace(answersHref(focus)), () => undefined)
-  }, [editing, focus, router])
-  // In the app each group has its own address; moving between groups keeps the answers typed so far (the
-  // view stays mounted: the address changes without a navigation).
-  useEffect(() => {
-    const path = `/profile/answers/${ANSWER_SLUGS[sec]}`
-    if (editing && window.location.pathname !== path) window.history.replaceState(null, "", path)
-  }, [editing, sec])
+    getMe().then((me) => me.onboarding_completed && router.replace(answersHref(focus)), () => undefined)
+  }, [focus, router])
 
   // Refused: the sections checked show their errors; the first wrong answer opens, scrolls in and takes focus.
   // The open section's own problems come first (All done on the last section), then the earliest.
@@ -204,8 +194,7 @@ export function AnswersForm({ edit }: { edit?: number }) {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- changed through their own APIs
       const { wish, photo, ...answers } = ans
       await saveProfileAnswers({ answers, skipped })
-      if (editing) reportStrengthChanged()
-      router.push(editing ? "/profile/answers" : "/onboarding/connect")
+      router.push("/onboarding/connect")
     } catch (e) {
       stopDrafts.current = false
       lastDraft.current = ""
@@ -213,7 +202,7 @@ export function AnswersForm({ edit }: { edit?: number }) {
       setSaving(false)
     }
   }
-  const leave = () => router.push(editing ? "/profile/answers" : "/onboarding/documents")
+  const leave = () => router.push("/onboarding/documents")
 
   async function pickPhoto(file: File) {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > PHOTO_MAX) {
@@ -273,23 +262,23 @@ export function AnswersForm({ edit }: { edit?: number }) {
   }
 
   return (
-    <div className={editing ? undefined : "lg:h-dvh lg:overflow-hidden"} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: "#F3F7FB" }}>
-      {!editing && <OnboardingHeader step={2} />}
+    <div className="lg:h-dvh lg:overflow-hidden" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", background: "#F3F7FB" }}>
+      <OnboardingHeader step={2} />
 
       <main className="ob-pad" style={{ flex: 1, minHeight: 0, width: "100%", maxWidth: 1360, margin: "0 auto", padding: "2px 40px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
-        <StepTop title={editing ? "Form answers" : "Set up your Plato profile"} sub={editing ? "Change any answer. Plato fills every application form with these." : "The questions application forms ask. Answer once and Plato fills every form for you."}>
+        <StepTop title="Set up your Plato profile" sub="The questions application forms ask. Answer once and Plato fills every form for you.">
           <span className={`draft ${draftState ?? ""}`} aria-live="polite">
             {draftState === "saving" ? <LoaderCircle size={14} className="ob-spin" /> : draftState === "saved" ? <CloudCheck size={15} /> : draftState === "error" ? <CloudAlert size={15} /> : null}
             {draftState === "saving" ? "Saving…" : draftState === "saved" ? "Saved" : draftState === "error" ? "Not saved yet" : ""}
           </span>
           <button type="button" className="btn btn-s" onClick={leave} disabled={saving} style={{ height: 46 }}>
-            {!editing && <ArrowLeft size={18} className="back" />}
-            {editing ? "Cancel" : "Back"}
+            <ArrowLeft size={18} className="back" />
+            Back
           </button>
           <button type="button" className="btn btn-p" onClick={() => void save()} disabled={!ans || saving} style={{ height: 46, padding: "0 26px", fontSize: 15.5 }}>
             {saving && <LoaderCircle size={18} className="ob-spin" />}
-            {editing ? "Save" : "Continue"}
-            {!editing && <ArrowRight size={18} className="go" />}
+            Continue
+            <ArrowRight size={18} className="go" />
           </button>
         </StepTop>
         {(error || needN > 0) && (
@@ -298,7 +287,7 @@ export function AnswersForm({ edit }: { edit?: number }) {
           </p>
         )}
 
-        <div className="ob-split" style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: editing ? "244px minmax(0,1fr)" : "300px minmax(0,1fr)", gap: 16 }}>
+        <div className="ob-split" style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "300px minmax(0,1fr)", gap: 16 }}>
           <aside aria-label="Question groups" style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 0 }}>
             <div className="meter">
               <span style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
@@ -378,7 +367,7 @@ export function AnswersForm({ edit }: { edit?: number }) {
               </button>
               <span style={{ fontSize: 12.5, color: "#4A5B73", textAlign: "center" }}>{FOOT_TIP}</span>
               <button type="button" className="btn btn-p" onClick={() => (last ? void save() : next())} disabled={!ans || (last && saving)} style={{ height: 40 }}>
-                {last ? (editing ? "Save" : "All done") : `Next: ${SECTIONS[sec + 1].name}`}
+                {last ? "All done" : `Next: ${SECTIONS[sec + 1].name}`}
                 {last ? <Check size={16} /> : <ArrowRight size={16} className="go" />}
               </button>
             </div>

@@ -813,7 +813,7 @@ export const PAGES: Record<string, PageEntry> = {
   profile: {
     path: '/profile',
     purpose:
-      "The seeker's profile (board 4c), one page per section: /profile/about (About you: name, photo, headline, phone, city, links, contact email, WhatsApp), /profile/cv (the CV Plato reads, preview, replace), /profile/answers (form answers: the questions application forms ask, by group, with Answer in a line for some), /profile/plan (plan and tokens at a glance; the full page is /plans), /profile/settings (password, login email, Chrome connection, CV on each application, email updates, delete account). Profile strength sits at the top. A group of form answers is edited on its own page: /profile/answers/about-you, /education, /experience, /work-rights, /availability. /profile opens About you.",
+      "The seeker's profile (board 4c), one page per section: /profile/about (About you: name, photo, headline, phone, city, links, contact email, WhatsApp), /profile/cv (the CV Plato reads, preview, replace), /profile/answers (form answers: the questions application forms ask, by group, with Answer in a line for some), /profile/plan (plan and tokens at a glance; the full page is /plans), /profile/settings (password, login email, Chrome connection, CV on each application, email updates, delete account). Profile strength sits at the top. A group of form answers is edited on its own page: /profile/answers/personal, /education, /experience, /work-rights, /availability. /profile opens About you.",
     controls: [],
   },
 

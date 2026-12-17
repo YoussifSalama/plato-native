@@ -50,7 +50,7 @@ function flushProfileDraft(draft: Omit<ProfileDraft, "saved_at">) {
 // Profile → About you (design board 4c): name and phone are the account's (PATCH /auth/me), the rest is here.
 export type About = { headline: string; city: string; linkedin: string; website: string; contact_email: string; whatsapp: string; summary: string; email_me: boolean }
 const getAbout = () => request<About>(apiClient.get("/job-seeker/preferences/about"))
-const saveAbout = (data: Omit<About, "summary" | "email_me">) => request<About>(apiClient.put("/job-seeker/preferences/about", data))
+const saveAbout = (data: Omit<About, "summary" | "email_me" | "city"> & { city?: string }) => request<About>(apiClient.put("/job-seeker/preferences/about", data))
 // Profile → Settings → Notifications: "Email me when something needs me".
 const saveEmailMe = (email_me: boolean) => request<{ email_me: boolean }>(apiClient.put("/job-seeker/preferences/notifications", { email_me }))
 

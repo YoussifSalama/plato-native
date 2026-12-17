@@ -85,4 +85,21 @@ describe('Profile → About you', () => {
       '+20 100 123 4567',
     );
   });
+
+  it('leaves the saved place alone when the city is not sent (About you no longer edits it)', () => {
+    const { city, ...rest } = aboutSchema.parse({
+      headline: '',
+      city: 'Cairo, Egypt',
+      linkedin: '',
+      website: '',
+      contact_email: '',
+      whatsapp: '',
+    });
+    expect(city).toBe('Cairo, Egypt');
+    expect(
+      'location' in
+        writeAbout(aboutSchema.parse(rest), { city: 'Giza', country: 'Egypt' })
+          .seeker,
+    ).toBe(false);
+  });
 });

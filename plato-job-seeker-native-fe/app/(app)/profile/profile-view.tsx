@@ -3,6 +3,7 @@
 import "./profile.css"
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react"
 import Link from "next/link"
+import { Settings } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { AxiosError } from "axios"
 import { UserAvatar } from "@/components/user-avatar"
@@ -19,6 +20,7 @@ import { GRAD_YEARS, answersHref, birthRange, phoneOk, urlOf } from "@/app/onboa
 import { DateSelect, isFullDate } from "@/components/date-select"
 import { useLeaveGuard } from "@/lib/use-leave-guard"
 import type { Sec } from "./sections"
+import { AnswersGroup } from "./answers-group"
 
 // Design board 4c "Profile: your profile and settings": a side bar of five sections (About you, Your CV,
 // Form answers, Plan and tokens, Settings) and Sign out, with Profile strength at the top. Every text,
@@ -35,7 +37,6 @@ const P = {
   user: "M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10",
   cv: ["M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z", "M14 3v6h6M9 13h6M9 17h4"],
   answers: ["M9 11l3 3 8-8", "M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"],
-  settings: "M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",
   signout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
   upload: "M12 15V3M7 8l5-5 5 5M5 21h14",
   file: ["M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z", "M14 3v6h6"],
@@ -136,7 +137,8 @@ const memo: Memo = { user: null, about: null, ans: null, docs: null, profile: nu
 const FRESH_MS = 60_000
 let readAt = 0
 
-export function ProfileView({ sec }: { sec: Sec }) {
+// group: on /profile/answers/<group>, that group opens in the Form answers section (answers-group.tsx).
+export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
   const router = useRouter()
   const params = useSearchParams()
   const go = (k: Sec) => k !== sec && router.push(`/profile/${k}`, { scroll: false })
@@ -324,7 +326,8 @@ export function ProfileView({ sec }: { sec: Sec }) {
         setUser(u)
         reportUserChanged(u)
       }
-      const a = await saveAbout({ headline: d.headline.trim(), city: d.city.trim(), linkedin: d.linkedin.trim(), website: d.website.trim(), contact_email: d.contactEmail.trim(), whatsapp: d.whatsapp.trim() })
+      // The city is Form answers → Where you live's (one place to change it), so it isn't sent from here.
+      const a = await saveAbout({ headline: d.headline.trim(), linkedin: d.linkedin.trim(), website: d.website.trim(), contact_email: d.contactEmail.trim(), whatsapp: d.whatsapp.trim() })
       setAbout(a)
       setD(draftOf(u, a))
       setTried(false)
@@ -752,13 +755,7 @@ export function ProfileView({ sec }: { sec: Sec }) {
           {navItem("cv", "Your CV", <Svg d={P.cv} />)}
           {navItem("answers", "Form answers", <Svg d={P.answers} />)}
           {navItem("plan", "Plan and tokens", <CoinIco />)}
-          {navItem(
-            "settings",
-            "Settings",
-            <Svg d={P.settings}>
-              <circle cx="12" cy="12" r="3" />
-            </Svg>,
-          )}
+          {navItem("settings", "Settings", <Settings className="ico" strokeWidth={1.9} aria-hidden="true" />)}
           <button type="button" className="pi pb-signout" style={{ marginTop: "auto", color: "#B42318" }} onClick={() => openConfirm("signout")}>
             <Svg d={P.signout} />
             Sign out
@@ -813,7 +810,6 @@ export function ProfileView({ sec }: { sec: Sec }) {
                     {field("name", "Full name", "text", undefined, 100)}
                     {field("headline", "Headline", "text", undefined, 160)}
                     {field("phone", "Phone", "tel", "+20 100 123 4567", 40)}
-                    {field("city", "City", "text", "e.g. Cairo, Egypt", 160)}
                     {field("linkedin", "LinkedIn", "text", "linkedin.com/in/you", 300)}
                     {field("website", <>Portfolio or website {opt}</>, "text", "e.g. behance.net/raef", 300)}
                     {field("contactEmail", "Email employers see", "email", undefined, 254)}
@@ -894,7 +890,8 @@ export function ProfileView({ sec }: { sec: Sec }) {
             </div>
           )}
 
-          {sec === "answers" && (
+          {sec === "answers" && group !== undefined && (err.ans ? failCard("Your answers", "ans") : ans ? <AnswersGroup key={group} group={group} state={ans} onSaved={(s) => (setAns(s), reportStrengthChanged())} say={say} /> : <Sk h={420} r={16} />)}
+          {sec === "answers" && group === undefined && (
             <div key="answers" className="body">
               <div className="hd">
                 <div className="ht">

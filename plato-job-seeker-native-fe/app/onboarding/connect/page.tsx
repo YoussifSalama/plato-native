@@ -232,7 +232,7 @@ export default function ConnectPage() {
                   {support === "mobile"
                     ? "Plato Apply is a Chrome extension, so it runs on a computer, not on a phone or tablet."
                     : "Plato Apply is a Chrome extension. It works in Google Chrome and Chrome-based browsers like Edge and Brave."}{" "}
-                  Finish now, then sign in to Plato there and connect it from the <Link href="/extension">Extension page</Link>.
+                  Finish now, then sign in to Plato there and connect it from <Link href="/profile/settings">Profile, Settings</Link>.
                 </p>
                 {hasDevice && device && (
                   <p style={{ margin: 0, display: "inline-flex", alignItems: "center", gap: 8, fontSize: 14, color: "#0F5E3A", fontWeight: 600 }}>
@@ -362,7 +362,7 @@ export default function ConnectPage() {
                   <p className="cx-foot">
                     <Info size={15} />
                     <span>
-                      Not now? You can skip, but Plato can&apos;t apply for you until Plato Apply is connected. Connect any time from the <Link href="/extension">Extension page</Link>.
+                      Not now? You can skip, but Plato can&apos;t apply for you until Plato Apply is connected. Connect any time from <Link href="/profile/settings">Profile, Settings</Link>.
                     </span>
                   </p>
                 )}

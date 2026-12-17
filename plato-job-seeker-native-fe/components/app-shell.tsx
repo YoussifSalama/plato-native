@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Briefcase, Building2, Coins, Home, LogOut, Search, Send, Settings, User, type LucideIcon } from "lucide-react"
@@ -22,6 +22,7 @@ import { VerifyEmailBanner } from "@/components/verify-email-banner"
 import { BoardMark } from "@/components/board-ui"
 import { PlatoStatusPill } from "@/components/extension-progress"
 import { ExtensionAutoLink } from "@/components/extension-auto-link"
+import { ExtensionConnectHost } from "@/components/extension-apply-modal"
 import { NotificationBell } from "@/app/(app)/jobs/components/notification-bell"
 
 type NavItem = { href: string; label: string; icon: LucideIcon }
@@ -80,6 +81,9 @@ function AppShell({ children }: { children: ReactNode }) {
   return (
     <NotificationsProvider>
       <ExtensionAutoLink />
+      <Suspense>
+        <ExtensionConnectHost />
+      </Suspense>
       <Frame>{children}</Frame>
     </NotificationsProvider>
   )

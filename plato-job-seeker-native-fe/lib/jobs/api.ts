@@ -119,7 +119,7 @@ export type ChatThread = ThreadSummary & { messages: ThreadMessage[] }
 
 // What the agent asked the app to do this turn. `navigate` moves pages; the
 // rest drive the results list and are applied by ResultsView as UiCommand.
-export type AppPage = "home" | "jobs" | "applications" | "career" | "messages" | "notifications" | "profile" | "following" | "tokens" | "extension"
+export type AppPage = "home" | "jobs" | "applications" | "career" | "messages" | "notifications" | "profile" | "following" | "tokens"
 export type FilterKey = "remoteType" | "jobType" | "level" | "location" | "salaryMin" | "hasSalary" | "postedWithinDays" | "acceptsCountry" | "salaryCurrency"
 export type OrchestratorEvent =
   | { type: "search_started"; runId: string }

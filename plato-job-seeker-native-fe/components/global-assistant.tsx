@@ -68,7 +68,6 @@ const PAGE_HELP: { match: (p: string) => boolean; name: string; prompts: string[
   { match: (p) => p.startsWith("/career"), name: "Career", prompts: ["Which skill should I learn next?", "How ready am I for interviews?"] },
   { match: (p) => p.startsWith("/profile"), name: "Profile", prompts: ["What is missing from my profile?", "Open my application answers"] },
   { match: (p) => p.startsWith("/plans"), name: "Plans and tokens", prompts: ["How many tokens does applying cost?", "When do my tokens refill?"] },
-  { match: (p) => p.startsWith("/extension"), name: "Extension", prompts: ["How do I link Chrome?", "Is my browser linked?"] },
 ]
 const helpFor = (p: string) => PAGE_HELP.find((h) => h.match(p)) ?? { name: "", prompts: ["Find jobs that fit my CV", "What needs me right now?"] }
 // The panel's name for the page in what it sends ("applications"), as before.

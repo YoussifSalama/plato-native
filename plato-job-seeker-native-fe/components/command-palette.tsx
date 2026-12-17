@@ -96,7 +96,7 @@ function CommandPalette() {
       { id: "messages", label: "Messages", hint: "Go to", icon: MessageCircle, run: go(PAGE_PATH.messages), words: "inbox employers" },
       { id: "notifications", label: "Notifications", hint: "Go to", icon: Bell, run: go(PAGE_PATH.notifications), words: "updates" },
       { id: "profile", label: "Profile", hint: "Go to", icon: User, run: go(PAGE_PATH.profile), words: "resume cv experience documents answers preferences" },
-      { id: "extension", label: "Extension", hint: "Go to", icon: Puzzle, run: go("/extension"), words: "chrome link code browser" },
+      { id: "extension", label: "Extension", hint: "Go to", icon: Puzzle, run: go("/profile/settings?connect=chrome"), words: "chrome link code browser" },
       { id: "tokens", label: "Plans and tokens", hint: "Go to", icon: Coins, run: go("/plans"), words: "tokens billing balance top up upgrade" },
       { id: "new-search", label: "New job search", hint: "Action", icon: Plus, run: () => router.push("/jobs/new"), words: "find jobs" },
       { id: "practice", label: "Practise an interview", hint: "Action", icon: MessagesSquare, run: go("/career/interviews/new"), words: "mock chat" },

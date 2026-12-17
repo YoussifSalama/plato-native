@@ -1,8 +1,8 @@
 "use client"
 
 import Image from "next/image"
-import { useCallback, useEffect, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Check, Copy, Loader2, Lock, MoreVertical, MousePointer2, Pin, Puzzle, Star, TriangleAlert, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,6 +14,7 @@ import { cn } from "cn"
 import { getIntake, queueForExtension, saveIntake, type IntakeItem } from "@/lib/jobs/api"
 import { createApplyBatch } from "@/lib/extension/api"
 import { askExtension } from "@/components/extension-auto-link"
+import { reportStrengthChanged } from "@/lib/profile-strength"
 
 // "Apply with Plato": first the seeker picks how (owner, 2026-11-18):
 //  - Apply now: the jobs are queued and the extension is told to start them as a batch at once (it opens its panel
@@ -26,9 +27,31 @@ type Req = { top?: number; jobIds?: string[]; threadId?: string; resumes?: Recor
 type Mode = "now" | "mark"
 
 const STEPS = ["Open extension", "Enter code", "Start applying"]
+const LINK_STEPS = ["Open extension", "Enter code", "Connected"]
 
 // `start`: the seeker already chose on the Jobs page (board 2c), so go straight to linking the browser and starting.
 export function ExtensionApplyModal({ open, count, req, onClose, start }: { open: boolean; count: number; req: Req; onClose: () => void; start?: Mode }) {
+  return <Shell open={open} onClose={onClose}>{open && <Content count={count} req={req} onClose={onClose} start={start} />}</Shell>
+}
+
+// "Connect Chrome" anywhere in the app (Profile strength, Settings, Home next steps, the extension's own
+// "Get my code from Plato"): any link to `?connect=chrome` opens this, the same steps without queueing jobs.
+export const CONNECT_HREF = "?connect=chrome"
+export function ExtensionConnectHost() {
+  const params = useSearchParams()
+  const router = useRouter()
+  const path = usePathname()
+  const open = params.get("connect") === "chrome"
+  const close = () => {
+    const q = new URLSearchParams(params.toString())
+    q.delete("connect")
+    router.replace(q.size ? `${path}?${q}` : path, { scroll: false })
+    reportStrengthChanged() // the shell's Profile strength card reads the link again
+  }
+  return <Shell open={open} onClose={close}>{open && <Connect count={0} req={{}} mode="mark" onClose={close} linkOnly />}</Shell>
+}
+
+function Shell({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = ref.current
@@ -38,7 +61,7 @@ export function ExtensionApplyModal({ open, count, req, onClose, start }: { open
   }, [open])
   return (
     <dialog ref={ref} onCancel={(e) => (e.preventDefault(), onClose())} onClick={(e) => e.target === ref.current && onClose()} className="m-auto w-[min(860px,calc(100vw-2rem))] rounded-2xl border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40">
-      {open && <Content count={count} req={req} onClose={onClose} start={start} />}
+      {children}
     </dialog>
   )
 }
@@ -190,8 +213,8 @@ function Choose({ count, reapply, askResume, onPick, onClose }: { count: number;
   )
 }
 
-function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode: Mode; onClose: () => void }) {
-  const router = useRouter()
+// `linkOnly`: no jobs, just link this browser (Connect Chrome).
+function Connect({ count, req, mode, onClose, linkOnly }: { count: number; req: Req; mode: Mode; onClose: () => void; linkOnly?: boolean }) {
   const [jobIds, setJobIds] = useState<string[]>([]) // queued for the extension: what "Apply now" hands it
   const [started, setStarted] = useState(false) // the extension took the "Apply now"
   const [sentBefore, setSentBefore] = useState<string[]>([]) // refused as already sent: the seeker decides
@@ -252,6 +275,13 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
     let alive = true
     ;(async () => {
       try {
+        if (linkOnly) {
+          const linked = (await getExtensionProgress()).online
+          if (!alive) return
+          setConnected(linked)
+          if (!linked) await newCode()
+          return
+        }
         const { resumes: chosen, resume, reapply, ...queueReq } = JSON.parse(reqKey) as Req
         const r = await queueForExtension(queueReq)
         if (!alive) return
@@ -274,13 +304,13 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
         setConnected(linked)
         if (!linked) await newCode()
       } catch {
-        if (alive) setError("Could not add the jobs to your extension queue. Try again.")
+        if (alive) setError(linkOnly ? "Could not reach Plato. Try again in a moment." : "Could not add the jobs to your extension queue. Try again.")
       }
     })()
     return () => {
       alive = false
     }
-  }, [reqKey, newCode])
+  }, [reqKey, newCode, linkOnly])
 
   // "Apply now": tell the extension to start these jobs. Not installed or not linked yet: ask again every 3 s while
   // this is open, so installing / linking it now still starts the batch. Held while the seeker decides on the
@@ -335,8 +365,8 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
         <div className="flex flex-col gap-6 p-7">
           <div className="flex items-start justify-between gap-4">
             <div className="flex flex-col gap-1.5">
-              <h2 className="text-2xl font-bold">Apply to {count} job{count === 1 ? "" : "s"} with Plato</h2>
-              <p className="text-sm text-text-secondary">To apply, you need to open the Plato extension and connect it to your account.</p>
+              <h2 className="text-2xl font-bold">{linkOnly ? "Connect Plato Apply in Chrome" : `Apply to ${count} job${count === 1 ? "" : "s"} with Plato`}</h2>
+              <p className="text-sm text-text-secondary">{linkOnly ? "Open the Plato extension and enter the code, so Plato can apply for you in this browser." : "To apply, you need to open the Plato extension and connect it to your account."}</p>
             </div>
             <button type="button" aria-label="Close" onClick={onClose} className="rounded-md p-1.5 text-text-secondary hover:bg-muted">
               <X className="size-5" />
@@ -344,11 +374,11 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
           </div>
 
           <ol className="flex items-center gap-3 px-2" aria-label="Steps">
-            {STEPS.map((label, i) => (
+            {(linkOnly ? LINK_STEPS : STEPS).map((label, i) => (
               <li key={label} className="flex flex-1 flex-col items-center gap-1.5 last:flex-none">
                 <div className="flex w-full items-center gap-3">
                   <span className={`flex size-8 shrink-0 items-center justify-center rounded-full border text-sm font-semibold ${i + 1 < step ? "border-transparent bg-primary-soft text-primary" : i + 1 === step ? "border-primary bg-primary text-primary-foreground" : "bg-card text-text-tertiary"}`}>{i + 1 < step ? <Check className="size-4" /> : i + 1}</span>
-                  {i < STEPS.length - 1 && <span className={`h-0.5 flex-1 rounded ${i + 1 < step ? "bg-primary" : "bg-border"}`} />}
+                  {i < 2 && <span className={`h-0.5 flex-1 rounded ${i + 1 < step ? "bg-primary" : "bg-border"}`} />}
                 </div>
                 <span className={`self-start text-sm ${i + 1 === step ? "font-semibold text-primary" : "text-text-secondary"}`}>{label}</span>
               </li>
@@ -408,7 +438,9 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
               {connected ? (
                 <div className="flex flex-col gap-3 text-sm">
                   <p className="flex items-center gap-2 font-medium text-success"><Check className="size-4" />Your browser is linked to Plato.</p>
-                  {queued && started ? (
+                  {linkOnly ? (
+                    <p className="text-text-secondary">Plato can now apply for you in this browser. Pick jobs on the Jobs page and press Apply.</p>
+                  ) : queued && started ? (
                     <p className="text-text-secondary">
                       Plato is starting {queued} job{queued === 1 ? "" : "s"} in the extension now. If its panel didn&apos;t open by itself, click the Plato icon in your toolbar: the batch starts on its own.
                     </p>
@@ -423,8 +455,8 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
                   {closed > 0 && <p className="text-sm text-text-secondary">{closed} job{closed === 1 ? " was" : "s were"} taken down by the company since Plato found {closed === 1 ? "it" : "them"}, so Plato skipped {closed === 1 ? "it" : "them"} and removed {closed === 1 ? "it" : "them"} from your results.</p>}
                   {unsupported > 0 && <p className="text-sm text-warning">{unsupported} job{unsupported === 1 ? " has" : "s have"} no web page Plato can open to apply on. Apply on the posting itself.</p>}
                   <div className="flex flex-wrap gap-2">
+                    {linkOnly && <Button type="button" onClick={onClose}>Done</Button>}
                     <Button type="button" variant="outline" onClick={() => (setConnected(false), void newCode())}>Link another browser</Button>
-                    <Button type="button" variant="ghost" onClick={() => router.push("/extension")}>Manage linked browsers</Button>
                   </div>
                 </div>
               ) : code ? (
@@ -447,7 +479,7 @@ function Connect({ count, req, mode, onClose }: { count: number; req: Req; mode:
 
           <p className="flex items-center gap-3 rounded-lg bg-primary-tint px-4 py-3 text-sm text-text-secondary">
             <Lock className="size-4 shrink-0 text-primary" />
-            This only connects your browser. Nothing is applied from this page, and you stay in control.
+            This only connects your browser. Nothing is applied from here, and you stay in control.
           </p>
         </div>
   )

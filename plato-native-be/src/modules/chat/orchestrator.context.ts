@@ -16,7 +16,6 @@ export const APP_PAGES = [
   'profile',
   'following',
   'tokens',
-  'extension',
 ] as const;
 export type AppPage = (typeof APP_PAGES)[number];
 

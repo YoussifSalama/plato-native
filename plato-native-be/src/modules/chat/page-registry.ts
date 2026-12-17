@@ -67,7 +67,6 @@ export const PAGES: Record<string, PageEntry> = {
       nav('applications', '/applications'),
       nav('following', '/following'),
       nav('career', '/career'),
-      nav('extension', '/extension'),
       nav('messages', '/messages'),
       nav('notifications', '/notifications'),
       nav('profile', '/profile'),
@@ -842,28 +841,6 @@ export const PAGES: Record<string, PageEntry> = {
         label: 'How often (in the alerts menu)',
         does: 'Sets how often alerts arrive (daily, every_3_days, weekly); open following.settings first',
         tpl: 'insights.cadence.',
-      },
-    ],
-  },
-  extension: {
-    path: '/extension',
-    purpose:
-      "The Plato Apply Chrome extension: Generate code (or Link another browser) shows a one-time code for two minutes with Copy, and the page moves on by itself once the extension uses it; 'Your searches' with a tick box to feature a search first in the extension; and the linked browsers with Unlink and Unlink all.",
-    controls: [
-      {
-        id: 'extension.code',
-        label: 'The one-time code',
-        does: "The code to type into the extension's side panel (expires in two minutes)",
-      },
-      {
-        id: 'extension.generate',
-        label: 'Generate code',
-        does: 'Makes a one-time code to paste into the extension',
-      },
-      {
-        id: 'extension.copy',
-        label: 'Copy',
-        does: 'Copies the pairing code (only shown while a code is on screen)',
       },
     ],
   },

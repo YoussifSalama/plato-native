@@ -517,52 +517,6 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
     },
   },
 
-  // ---------------------------------------------------------------- /extension
-  {
-    match: (p, s) => p === "/extension" && s === "extension.code",
-    tour: {
-      id: "extension-code",
-      name: "Extension",
-      steps: [
-        { target: '[data-ai="extension.code"]', title: "Your code", body: "Type this into the Plato extension's side panel and press Link this browser." },
-        { target: '[data-ai="extension.copy"]', title: "Copy it", body: "Copies the code so you can paste it." },
-        { target: '[data-tour="extension-countdown"]', title: "Two minutes, one use", body: "When the extension uses it, this page moves on by itself." },
-        { target: '[data-tour="extension-steps"]', title: "The steps", body: "Open the extension in Chrome, type the code, press Link this browser." },
-        ...SHELL.slice(2, 3),
-      ],
-    },
-  },
-  {
-    match: (p, s) => p === "/extension" && s === "extension.linked",
-    tour: {
-      id: "extension-linked",
-      name: "Extension",
-      steps: [
-        { target: '[data-tour="page-header"]', title: "Plato applies in your browser", body: "The extension fills application forms in your own Chrome and presses Submit once per job. You can watch every tab." },
-        { target: '[data-tour="extension-devices"]', title: "Linked browsers", body: "Each browser signed in to your account, when it was linked and last used. Unlink signs it out." },
-        { target: '[data-tour="extension-searches"]', title: "Feature a search", body: "Ticked searches show first in the extension, so you can pick them fast." },
-        { target: '[data-ai="extension.generate"]', title: "Another browser", body: "Link another browser makes a new code." },
-        { target: '[data-ai="nav.extension-progress"]', title: "Always visible", body: "This shows what the extension is doing. Click it for every job it is working on." },
-        ...SHELL.slice(2, 3),
-      ],
-    },
-  },
-  {
-    match: (p) => p === "/extension",
-    tour: {
-      id: "extension",
-      name: "Extension",
-      steps: [
-        { target: '[data-tour="page-header"]', title: "Plato applies in your browser", body: "The extension fills application forms in your own Chrome and presses Submit once per job. You can watch every tab." },
-        { target: '[data-ai="extension.generate"]', title: "Link it once", body: "Generate a code, then type it into the extension's side panel." },
-        { target: '[data-tour="extension-steps"]', title: "How linking works", body: "Open the extension, type the code, press Link this browser. The code works once and expires in two minutes." },
-        { target: '[data-tour="extension-searches"]', title: "Feature a search", body: "Ticked searches show first in the extension." },
-        { target: '[data-tour="extension-devices"]', title: "Linked browsers", body: "No browser is linked yet. Once one is, it shows here." },
-        ...SHELL.slice(2, 3),
-      ],
-    },
-  },
-
   // ---------------------------------------------------------------- /plans (one screen)
   {
     match: (p) => p === "/plans",

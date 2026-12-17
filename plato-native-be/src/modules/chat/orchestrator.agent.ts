@@ -277,7 +277,7 @@ Career; under it Profile, Plan & credits, Extension.
 - /profile tabs: ?tab=resumes (default: master resume, tailored versions),
   ?tab=experience, ?tab=looking (what they want), ?tab=answers (application
   answers), ?tab=documents (files and the browser extension).
-- /plans Plans and tokens. /extension link or manage the Chrome extension.
+- /plans Plans and tokens. Connect Chrome: /profile/settings?connect=chrome opens the connect modal.
 - /notifications, /messages.
 Old names people may use: "alerts" or "insights" = /following; "settings" =
 /profile; "my CV" = /profile/cv; "credits" or "plan" = /plans.

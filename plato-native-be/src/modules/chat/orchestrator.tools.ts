@@ -519,7 +519,7 @@ export const proposeApplyTool = tool<
 // Paths the assistant may open. Anything else is refused.
 // A short query string is allowed for tabs and filters (?tab=answers, ?company=PwC).
 export const APP_PATH =
-  /^\/(jobs(\/review|\/[0-9a-f]{24})?|applications(\/[0-9a-f]{24})?|career(\/interviews(\/new|\/[0-9a-f]{24})?|\/skills|\/library|\/snapshot|\/assessments(\/[a-z0-9-]{1,60})?|\/proof(\/[a-z0-9-]{1,60})?|\/results\/[A-Za-z0-9-]{1,60})?|following|insights|extension|tokens|plans|messages|notifications|profile(\/(about|cv|plan|settings|answers(\/(personal|education|experience|work-rights|availability))?))?)?(\?[A-Za-z0-9_=&%.,+:-]{1,600})?$/;
+  /^\/(jobs(\/review|\/[0-9a-f]{24})?|applications(\/[0-9a-f]{24})?|career(\/interviews(\/new|\/[0-9a-f]{24})?|\/skills|\/library|\/snapshot|\/assessments(\/[a-z0-9-]{1,60})?|\/proof(\/[a-z0-9-]{1,60})?|\/results\/[A-Za-z0-9-]{1,60})?|following|insights|tokens|plans|messages|notifications|profile(\/(about|cv|plan|settings|answers(\/(personal|education|experience|work-rights|availability))?))?)?(\?[A-Za-z0-9_=&%.,+:-]{1,600})?$/;
 
 const gotoParams = z.object({
   more: z

@@ -95,7 +95,7 @@ export function strengthSteps(x: StrengthInput): Step[] {
   return [
     { id: "cv", ok: x.hasCv, cta: "Upload your CV", label: "Upload your CV so Plato can tailor it for every job.", href: "/profile/cv" },
     { id: "answers", ok: !!x.answers && left === 0, cta: `Answer ${left} required question${left === 1 ? "" : "s"}`, label: `${left} required question${left === 1 ? " needs" : "s need"} an answer so Plato never stops to ask.`, href: "/profile/answers?answer=1" },
-    { id: "chrome", ok: x.chromeLinked, cta: "Connect Chrome", label: "Add Plato Apply to Chrome so Plato can apply for you.", href: "/extension" },
+    { id: "chrome", ok: x.chromeLinked, cta: "Connect Chrome", label: "Add Plato Apply to Chrome so Plato can apply for you.", href: "?connect=chrome" },
   ]
 }
 export const strengthOf = (steps: Step[]) => Math.round((steps.filter((s) => s.ok).length / steps.length) * 100)

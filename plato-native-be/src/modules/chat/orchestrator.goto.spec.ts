@@ -11,11 +11,11 @@ it('open_path allows only app pages', () => {
     `/career/interviews/${id}`,
     '/profile',
     '/following',
-    '/extension',
     '/tokens',
     '/plans',
     '/profile?tab=answers',
     '/profile/cv',
+    '/profile/settings?connect=chrome',
     '/profile/answers/work-rights',
     '/applications?tab=needs',
     '/jobs?company=PwC',
@@ -34,6 +34,7 @@ it('open_path allows only app pages', () => {
     '/profile?tab=<script>',
     '/profile/answers/x',
     '/profile/nope',
+    '/extension',
     '/jobs?company=a b',
   ])
     expect(APP_PATH.test(bad)).toBe(false);

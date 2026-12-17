@@ -246,7 +246,7 @@ function connect(doc: Document, s: PanelState, a: Actions) {
       h(doc, 'div', { class: 'boxes', attrs: { role: 'group', 'aria-label': 'Pairing code' } }, ...boxes.slice(0, 4), h(doc, 'span', { class: 'dash', text: '-' }), ...boxes.slice(4)),
       btn(doc, 'Connect', submit, 'btn primary block', { disabled: s.busy, id: 'link' }),
       h(doc, 'div', { class: 'or', text: 'No code yet?' }),
-      h(doc, 'a', { class: 'btn block', href: `${__WEB_ORIGIN__}/extension?pair=1`, attrs: { target: '_blank', rel: 'noreferrer' } }, 'Get my code from Plato', h(doc, 'span', { text: '→' })),
+      h(doc, 'a', { class: 'btn block', href: `${__WEB_ORIGIN__}/profile/settings?connect=chrome`, attrs: { target: '_blank', rel: 'noreferrer' } }, 'Get my code from Plato', h(doc, 'span', { text: '→' })),
       h(doc, 'p', { class: 'meta', text: `Opens ${__WEB_ORIGIN__.replace(/^https?:\/\//, '')} in a new tab with your code ready to copy.` })),
     h(doc, 'p', { class: 'foot', text: 'Plato Apply only runs on job application pages.' }));
 }

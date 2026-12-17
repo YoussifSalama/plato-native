@@ -21,6 +21,7 @@ import { DateSelect, isFullDate } from "@/components/date-select"
 import { useLeaveGuard } from "@/lib/use-leave-guard"
 import type { Sec } from "./sections"
 import { AnswersGroup } from "./answers-group"
+import { CONNECT_HREF } from "@/components/extension-apply-modal"
 
 // Design board 4c "Profile: your profile and settings": a side bar of five sections (About you, Your CV,
 // Form answers, Plan and tokens, Settings) and Sign out, with Profile strength at the top. Every text,
@@ -254,6 +255,11 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
   // Each new ?connect=email (the strip's or the shell's "Connect your email") opens the dialog once.
   const connect = params.get("connect")
   const [seenConnect, setSeenConnect] = useState<string | null>(null)
+  // The connect-Chrome modal closed: read the linked browsers again.
+  useEffect(() => {
+    if (connect === "chrome") return () => void loaders.devices()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loaders only set state
+  }, [connect])
   if (connect !== seenConnect) {
     setSeenConnect(connect)
     if (connect === "email") setModal("email")
@@ -285,8 +291,8 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
       if (firstAnswerable >= 0) startAnswer(firstAnswerable)
       return
     }
-    // Connect Chrome: straight to the page that installs Plato Apply and links it.
-    if (s.id === "chrome") return router.push("/extension")
+    // Connect Chrome: the connect modal (ExtensionConnectHost in the app shell).
+    if (s.id === "chrome") return router.push(CONNECT_HREF, { scroll: false })
     go("settings")
     if (s.id === "email") setModal("email")
   }
@@ -1060,7 +1066,7 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                       Disconnect
                     </button>
                   ) : (
-                    <Link className="btn btn-p" style={{ height: 40 }} href="/extension">
+                    <Link className="btn btn-p" style={{ height: 40 }} href={CONNECT_HREF} scroll={false}>
                       Connect Chrome
                     </Link>
                   )}

@@ -53,7 +53,7 @@ export function NextSteps({ stats, onNewSearch, then, compact }: { stats: Discov
   const applied = stats ? Object.values(stats.applications).reduce((n, c) => n + (c ?? 0), 0) > 0 : null
   const steps: Step[] = [
     { key: "profile", title: "Make your profile ready to apply", body: "Plato fills every form from it, so it needs your details once.", href: detailsHref(missing), cta: "Complete my details", icon: UserCheck, done: ready },
-    { key: "extension", title: "Link the browser extension", body: "It applies in your own browser, in tabs you can watch, and presses Submit once per job.", href: "/extension", cta: "Link my browser", icon: Puzzle, done: linked },
+    { key: "extension", title: "Link the browser extension", body: "It applies in your own browser, in tabs you can watch, and presses Submit once per job.", href: "?connect=chrome", cta: "Link my browser", icon: Puzzle, done: linked },
     { key: "search", title: "Run your first search", body: "Say the role in your own words. Plato searches its job index and ranks the results.", href: "#new-search", cta: "Start a search", icon: Search, done: stats ? stats.threads > 0 : null },
     { key: "apply", title: "Apply to your best matches", body: "Open a search and send the top jobs to Plato in one go.", href: "/jobs", cta: "Pick jobs to apply", icon: FileText, done: applied },
     { key: "alerts", title: "Turn on a job alert", body: "New jobs in your roles, in one digest. Free.", href: "/following", cta: "Set an alert", icon: BellRing, done: alerts },

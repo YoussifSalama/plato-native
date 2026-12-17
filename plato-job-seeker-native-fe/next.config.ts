@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
       { source: "/terms", destination: "https://platohiring.com/terms/", permanent: true },
       // Plans and tokens moved from /tokens to /plans (board 4d); old links and bookmarks still land.
       { source: "/tokens", destination: "/plans", permanent: false },
+      // The Extension page is gone: Connect Chrome is a modal. Old links and the extension's "Get my code" land on it.
+      { source: "/extension", destination: "/profile/settings?connect=chrome", permanent: false },
     ];
   },
 };

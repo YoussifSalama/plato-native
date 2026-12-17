@@ -60,7 +60,7 @@ function Shell({ open, onClose, children }: { open: boolean; onClose: () => void
     if (!open && el.open) el.close()
   }, [open])
   return (
-    <dialog ref={ref} onCancel={(e) => (e.preventDefault(), onClose())} onClick={(e) => e.target === ref.current && onClose()} className="m-auto w-[min(860px,calc(100vw-2rem))] rounded-2xl border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40">
+    <dialog ref={ref} onCancel={(e) => (e.preventDefault(), onClose())} onClick={(e) => e.target === ref.current && onClose()} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(860px,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-2xl border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40">
       {children}
     </dialog>
   )
@@ -129,7 +129,7 @@ function ApplyPrefs({ onDone, onClose }: { onDone: () => void; onClose: () => vo
   if (!qs) return <p className="flex items-center gap-2 p-7 text-sm text-text-secondary"><Loader2 className="size-4 animate-spin" />Loading…</p>
   const set = (k: string, v: string) => setVals((x) => ({ ...x, [k]: v }))
   return (
-    <div className="flex max-h-[calc(100vh-4rem)] flex-col gap-5 p-7">
+    <div className="flex max-h-[calc(100dvh-4rem)] flex-col gap-5 p-7">
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <h2 className="text-2xl font-bold">Apply preferences</h2>

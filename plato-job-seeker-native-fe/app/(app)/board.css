@@ -221,7 +221,7 @@
 .pb-prof .box { display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 16px; border: 1px solid #e8eef5; background: #fbfcfe; }
 .pb-prof .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 18px; border-radius: 999px; background: #0b1b33; color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 8px 24px rgba(11, 27, 51, 0.25); white-space: nowrap; }
 .pb-prof .ov { position: fixed; inset: 0; z-index: 80; background: rgba(11, 27, 51, 0.38); display: flex; align-items: center; justify-content: center; }
-.pb-prof .md { max-height: calc(100vh - 60px); max-width: calc(100vw - 32px); overflow: auto; display: flex; flex-direction: column; gap: 16px; padding: 22px 24px; border-radius: 20px; background: #fff; box-shadow: 0 20px 50px rgba(11, 27, 51, 0.25); }
+.pb-prof .md { max-height: calc(100dvh - 60px); max-width: calc(100vw - 32px); overflow: auto; display: flex; flex-direction: column; gap: 16px; padding: 22px 24px; border-radius: 20px; background: #fff; box-shadow: 0 20px 50px rgba(11, 27, 51, 0.25); }
 .pb-prof .mh { display: flex; align-items: center; justify-content: space-between; }
 .pb-prof .mh h3 { margin: 0; font-size: 19px; font-weight: 800; }
 .pb-prof .pack { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border-radius: 14px; border: 1.5px solid #e1e8f0; background: #fff; cursor: pointer; font-family: inherit; color: #0b1b33; }

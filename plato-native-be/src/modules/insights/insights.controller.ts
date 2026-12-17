@@ -29,20 +29,13 @@ const createSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-const patchSchema = z.object({
-  paused: z.boolean().optional(),
-  title: z.string().trim().min(2).max(80).optional(),
-  location: z.string().trim().max(80).nullish(),
-  remote_only: z.boolean().optional(),
-});
-
 const settingsSchema = z.object({
   cadence: z.enum(['DAILY', 'EVERY_3_DAYS', 'WEEKLY']).optional(),
   email: z.boolean().optional(),
   in_app: z.boolean().optional(),
 });
 
-// ?skip=&take= for the company lists: at most 48 a page.
+// ?skip=&take= for every list on the Following page: at most 48 a page.
 const page = (skip: unknown, take: unknown): [number, number] => [
   Math.max(0, Math.min(Number(skip) || 0, 500)),
   Math.max(1, Math.min(Number(take) || 12, 48)),
@@ -61,24 +54,34 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 export class InsightsController {
   constructor(private readonly insights: InsightsService) {}
 
-  /** Alerts, follows, settings, plan limits and when the next digest is due. */
+  /** The page's header: plan limits, how many companies and titles are followed, and the alert settings. */
   @Get()
   overview(@Req() req: AuthenticatedRequest) {
     return this.insights.overview(req.userId);
   }
 
+  /** One page of followed companies (?kind=COMPANY) or job titles (?kind=FIELD), newest first; ?q= narrows by name. */
+  @Get('alerts')
+  alerts(
+    @Req() req: AuthenticatedRequest,
+    @Query('kind') kind = 'COMPANY',
+    @Query('q') q = '',
+    @Query('skip') skip = '0',
+    @Query('take') take = '8',
+  ) {
+    if (kind !== 'COMPANY' && kind !== 'FIELD')
+      throw new BadRequestException('kind is COMPANY or FIELD');
+    return this.insights.alerts(
+      req.userId,
+      kind,
+      String(q),
+      ...page(skip, take),
+    );
+  }
+
   @Post('alerts')
   create(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.insights.create(req.userId, parse(createSchema, body));
-  }
-
-  @Patch('alerts/:id')
-  update(
-    @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Body() body: unknown,
-  ) {
-    return this.insights.update(req.userId, id, parse(patchSchema, body));
   }
 
   @Delete('alerts/:id')
@@ -107,17 +110,23 @@ export class InsightsController {
   /** Any company in the job index matching a name (nothing typed: hiring most now), for the follow box. */
   @Get('companies')
   companies(
+    @Req() req: AuthenticatedRequest,
     @Query('q') q = '',
     @Query('skip') skip = '0',
     @Query('take') take = '12',
   ) {
-    return this.insights.companies(String(q), ...page(skip, take));
+    return this.insights.companies(req.userId, String(q), ...page(skip, take));
   }
 
   /** Job titles to follow: the typed title and place with similar open titles, or the seeker's own titles. */
   @Get('titles')
-  titles(@Req() req: AuthenticatedRequest, @Query('q') q = '') {
-    return this.insights.titles(req.userId, String(q));
+  titles(
+    @Req() req: AuthenticatedRequest,
+    @Query('q') q = '',
+    @Query('skip') skip = '0',
+    @Query('take') take = '12',
+  ) {
+    return this.insights.titles(req.userId, String(q), ...page(skip, take));
   }
 }
 

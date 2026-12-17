@@ -47,7 +47,7 @@ export function NextSteps({ stats, onNewSearch, then, compact }: { stats: Discov
   useEffect(() => {
     getApplyReadiness().then((r) => (setReady(r.ready), setMissing(r.missing))).catch(() => setReady(null))
     getExtensionProgress().then((p) => setLinked(p.linked)).catch(() => setLinked(null))
-    getInsights().then((i) => setAlerts(i.alerts.length > 0)).catch(() => setAlerts(null))
+    getInsights().then((i) => setAlerts(i.used.company + i.used.field > 0)).catch(() => setAlerts(null))
   }, [])
 
   const applied = stats ? Object.values(stats.applications).reduce((n, c) => n + (c ?? 0), 0) > 0 : null

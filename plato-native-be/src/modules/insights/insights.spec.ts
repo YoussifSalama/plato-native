@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { JobRemoteType, JobSource } from '@prisma/client';
 
 jest.mock('../discovery/job-freshness.service', () => ({
@@ -684,7 +684,11 @@ describe('InsightsService.create', () => {
         findFirst: async () => null,
         create,
       },
-      alertSettings: { upsert: async () => ({}) },
+      alertSettings: {
+        upsert: ok({ cadence: 'EVERY_3_DAYS', last_digest_at: null }),
+      },
+      // The new card comes back with its jobs counted.
+      job: { count: ok(0), findMany: ok([]) },
     };
     const svc = new InsightsService(
       db as never,
@@ -707,6 +711,17 @@ describe('InsightsService.create', () => {
     });
   });
 
+  it('the placeholder "Company" (an unnamed employer in the index) cannot be followed', async () => {
+    const { svc, create } = make(0);
+    await expect(
+      svc.create('u1', { kind: 'COMPANY', company: 'Company' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      svc.create('u1', { kind: 'COMPANY', company: ' company ' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('a followed company is stored under its one spelling', async () => {
     const { svc, create } = make(0);
     await svc.create('u1', { kind: 'COMPANY', company: 'STRIPE, INC.' });
@@ -717,57 +732,96 @@ describe('InsightsService.create', () => {
   });
 });
 
-describe('InsightsService.overview', () => {
-  it('a followed company shows its open roles and how many are for you', async () => {
-    const jobCount = jest.fn(async () => 212);
-    const matchCount = jest.fn(async () => 14);
-    const db = {
-      jobAlert: {
-        findMany: async () => [
-          { id: 'a1', kind: 'COMPANY', company: 'PwC', paused: false },
-          { id: 'a2', kind: 'FIELD', title: 'SCM consultant', paused: false },
-        ],
-      },
-      alertSettings: {
-        upsert: async () => ({ cadence: 'EVERY_3_DAYS', last_digest_at: null }),
-      },
-      alertMatch: { groupBy: async () => [], count: async () => 0 },
-      job: {
-        count: jobCount,
-        findFirst: async () => ({ location: 'Cairo, Egypt' }),
-        // The index spells it three ways; one is another employer.
-        findMany: async () => [
-          { company: 'PwC' },
-          { company: 'PWC Ltd' },
-          { company: 'PwC Middle East' },
-        ],
-      },
-      jobSeekerJobMatch: { count: matchCount },
-    };
-    const svc = new InsightsService(
+describe('InsightsService.overview and alerts', () => {
+  const build = (db: object) =>
+    new InsightsService(
       db as never,
-      { getByUserId: async () => ({ id: 's1' }) } as never,
-      { account: async () => ({ plan: 'free' }) } as never,
+      { getByUserId: ok({ id: 's1' }) } as never,
+      { account: ok({ plan: 'free' }) } as never,
       { seed: jest.fn() } as never,
       { enabled: false } as never,
     );
-    const o = await svc.overview('u1');
-    expect(o.alerts[0]).toMatchObject({
-      open: 212,
-      for_you: 14,
-      where: 'Cairo, Egypt',
-      new_week: 0,
+  const settings = {
+    upsert: ok({ cadence: 'EVERY_3_DAYS', last_digest_at: null }),
+  };
+
+  it('the header counts follows in the database and lists none of them', async () => {
+    const count = jest.fn(({ where }: { where: { kind: string } }) =>
+      Promise.resolve(where.kind === 'COMPANY' ? 3 : 1),
+    );
+    const o = await build({
+      jobAlert: { count },
+      alertSettings: settings,
+    }).overview('u1');
+    expect(o).toMatchObject({
+      plan: 'free',
+      limits: { company: 5, field: 5 },
+      used: { company: 3, field: 1 },
     });
-    // A followed title counts from the index too (here: none of the mocked rows is that title).
-    expect(o.alerts[1]).toMatchObject({ open: 0, new_count: 0 });
-    expect(o.alerts[1]).not.toHaveProperty('for_you');
-    // Every spelling of the followed company counts, not only the exact name.
+    expect(o).not.toHaveProperty('alerts');
+  });
+
+  it('one page of followed companies, newest first, each counted with the Following tab rule', async () => {
+    const findMany = jest.fn(
+      ok([{ id: 'a1', kind: 'COMPANY', company: 'PwC', paused: false }]),
+    );
+    const jobCount = jest.fn((args: { where: { created_at?: unknown } }) =>
+      Promise.resolve(args.where.created_at ? 3 : 212),
+    );
+    const r = await build({
+      jobAlert: { findMany, count: ok(9) },
+      alertSettings: settings,
+      job: {
+        count: jobCount,
+        // The index spells it three ways; one is another employer.
+        findMany: ok([
+          { company: 'PwC' },
+          { company: 'PWC Ltd' },
+          { company: 'PwC Middle East' },
+        ]),
+      },
+    }).alerts('u1', 'COMPANY', 'pw', 8, 1);
+    // The database pages and filters: skip, take, newest first, the typed name.
+    expect(findMany.mock.calls[0]).toMatchObject([
+      {
+        where: {
+          job_seeker_id: 's1',
+          kind: 'COMPANY',
+          company: { contains: 'pw', mode: 'insensitive' },
+        },
+        skip: 8,
+        take: 1,
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+      },
+    ]);
+    expect(r).toMatchObject({ total: 9, hasMore: false });
+    expect(r.items[0]).toMatchObject({ open: 212, new_count: 3 });
+    expect(r.items[0]).toHaveProperty('new_since');
+    expect(r.items[0]).not.toHaveProperty('for_you');
+    // Every spelling of the followed company counts, only open job-index rows (as the Following tab lists).
     expect(jobCount.mock.calls[0]).toMatchObject([
-      { where: { company: { in: ['PwC', 'PWC Ltd'] } } },
+      {
+        where: {
+          company: { in: ['PwC', 'PWC Ltd'] },
+          feed: { in: expect.any(Array) as unknown },
+        },
+      },
     ]);
-    expect(matchCount.mock.calls[0]).toMatchObject([
-      { where: { job_seeker_id: 's1', hidden: false } },
-    ]);
+  });
+
+  it('a followed title counts from the index too, and says when more pages follow', async () => {
+    const r = await build({
+      jobAlert: {
+        findMany: ok([
+          { id: 'a2', kind: 'FIELD', title: 'SCM consultant', paused: false },
+        ]),
+        count: ok(3),
+      },
+      alertSettings: settings,
+      job: { findMany: ok([]) },
+    }).alerts('u1', 'FIELD', '', 0, 1);
+    expect(r.items[0]).toMatchObject({ open: 0, new_count: 0 });
+    expect(r).toMatchObject({ total: 3, hasMore: true });
   });
 });
 
@@ -795,8 +849,9 @@ describe('InsightsService.suggested', () => {
       {} as never,
       {} as never,
     );
-    const s = await svc.suggested('u1');
+    const { items: s, hasMore } = await svc.suggested('u1');
     expect(s.map((c) => c.name)).toEqual(['Deloitte', 'KPMG']);
+    expect(hasMore).toBe(false);
     expect(s[0]).toMatchObject({ jobs: 3, example: 'SAP Consultant' });
   });
 
@@ -823,7 +878,7 @@ describe('InsightsService.suggested', () => {
       {} as never,
       {} as never,
     );
-    const s = await svc.suggested('u1');
+    const { items: s } = await svc.suggested('u1');
     expect(s.map((c) => c.name)).toEqual(['Amazon', 'Careem']);
     expect(s[0]).toMatchObject({
       jobs: 2,
@@ -868,7 +923,7 @@ describe('InsightsService.suggested', () => {
       {} as never,
       {} as never,
     );
-    const s = await svc.suggested('u1', 0, 12);
+    const { items: s } = await svc.suggested('u1', 0, 12);
     // Followed Nawy is left out; Paymob's two spellings count as one employer.
     expect(s.map((c) => [c.name, c.jobs, c.basis])).toEqual([
       ['Paymob', 5, 'fit'],
@@ -879,26 +934,48 @@ describe('InsightsService.suggested', () => {
       '"feed":{"$in":["ATS","JB"]}',
     );
     expect(JSON.stringify(pipelines[0])).toContain('Product');
-    expect((await svc.suggested('u1', 1, 1)).map((c) => c.name)).toEqual([
-      'Swvl',
-    ]);
+    // Pages come from the server: page 2 of 1 is Swvl, and nothing after it.
+    expect(await svc.suggested('u1', 1, 1)).toMatchObject({
+      items: [{ name: 'Swvl' }],
+      hasMore: false,
+    });
+    expect(await svc.suggested('u1', 0, 1)).toMatchObject({
+      items: [{ name: 'Paymob' }],
+      hasMore: true,
+    });
   });
 });
 
 describe('Following: company search and job titles', () => {
-  it('searches every company in the index by name, the typed text escaped', async () => {
-    const aggregateRaw = jest.fn(ok([{ _id: 'Vodafone', n: 52 }]));
+  it('searches every company in the index by name, the typed text escaped, minus the ones followed, a page at a time', async () => {
+    const aggregateRaw = jest.fn(
+      ok([
+        { _id: 'Vodafone', n: 52 },
+        { _id: 'VodafoneThree', n: 3 },
+        { _id: 'Vodacom', n: 2 },
+      ]),
+    );
     const svc = new InsightsService(
-      { job: { aggregateRaw } } as never,
-      {} as never,
+      {
+        job: { aggregateRaw },
+        jobAlert: {
+          findMany: ok([{ company_key: normalizeCompany('Vodacom').key }]),
+        },
+      } as never,
+      { getByUserId: ok({ id: 's1' }) } as never,
       {} as never,
       {} as never,
       {} as never,
     );
-    const r = await svc.companies('voda(');
-    expect(r).toEqual([
-      expect.objectContaining({ name: 'Vodafone', jobs: 52 }),
-    ]);
+    const r = await svc.companies('u1', 'voda(', 0, 1);
+    expect(r).toEqual({
+      items: [expect.objectContaining({ name: 'Vodafone', jobs: 52 })],
+      hasMore: true,
+    });
+    expect(await svc.companies('u1', 'voda(', 1, 1)).toEqual({
+      items: [expect.objectContaining({ name: 'VodafoneThree' })],
+      hasMore: false,
+    });
     expect(JSON.stringify(aggregateRaw.mock.calls[0])).toContain('voda\\\\(');
   });
 
@@ -949,6 +1026,7 @@ describe('Following: company search and job titles', () => {
       {} as never,
     );
     const r = await svc.titles('u1', 'Product Designer in Cairo');
+    expect(r.hasMore).toBe(false);
     expect(r.typed).toEqual({
       title: 'Product Designer',
       location: 'Cairo',

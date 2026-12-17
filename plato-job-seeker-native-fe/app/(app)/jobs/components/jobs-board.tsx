@@ -285,7 +285,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const searches = (threads ?? []).filter((t) => t.discovery_runs.length > 0).sort((a, b) => +new Date(b.updated_at) - +new Date(a.updated_at))
   const firstEarlier = searches.findIndex((t) => !isToday(t.updated_at))
   const fresh = stats?.newThisWeek ?? 0
-  const subtitle = tab === "following" ? (data ? `${total} ${alertId ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this follow" : "the companies and job titles you follow"}, newest first.` : " ") : data ? (tab === "saved" ? `${total} saved ${total === 1 ? "job" : "jobs"}, newest first. Tick jobs to apply.` : `${total} ${total === 1 ? "match" : "matches"} from ${threadId ? "this search" : "your searches"}, newest first. Tick jobs to apply.`) : " "
+  const subtitle = tab === "following" ? (data ? `${total} ${since ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this follow" : "the companies and job titles you follow"}, newest first.` : " ") : data ? (tab === "saved" ? `${total} saved ${total === 1 ? "job" : "jobs"}, newest first. Tick jobs to apply.` : `${total} ${total === 1 ? "match" : "matches"} from ${threadId ? "this search" : "your searches"}, newest first. Tick jobs to apply.`) : " "
   const countryName = country ? nameOf(country) : ""
   const tabs: { id: BoardTab; label: string; badge: string }[] = [
     { id: "discover", label: "For you", badge: "" },

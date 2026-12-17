@@ -459,29 +459,15 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
 
   // ---------------------------------------------------------------- /following and /insights (same page)
   {
-    match: (p, s) => (p === "/following" || p === "/insights") && s === "following.settings",
-    tour: {
-      id: "alerts-settings",
-      name: "Alert settings",
-      steps: [
-        { target: '[data-tour="digest-settings"]', title: "Alert settings", body: "How many alerts are on, and what is waiting for your next digest." },
-        { target: '[data-tour="digest-channels"]', title: "Where alerts arrive", body: "In Plato, by email, or both. Switch either off." },
-        { target: '[data-tour="digest-cadence"]', title: "How often", body: "Daily, every three days or weekly. No new jobs, no digest." },
-        { target: '[data-ai="following.settings"]', title: "Close it", body: "Alert settings opens and closes this panel." },
-        ...SHELL.slice(2, 3),
-      ],
-    },
-  },
-  {
     match: (p, s) => (p === "/following" || p === "/insights") && s === "following.empty",
     tour: {
       id: "alerts-empty",
       name: "Following",
       steps: [
-        { target: '[data-tour="page-header"]', title: "Jobs come to you", body: "Follow companies and roles. Plato tells you when something new fits you." },
-        { target: '[data-ai="following.company-search"]', title: "Follow a company", body: "Type a company name and press Follow. You hear when it posts a role that fits." },
-        { target: '[data-ai="following.follow-role"]', title: "Follow a role", body: "Add a job title. New openings for it at any company come in your digest." },
-        { target: '[data-ai="following.settings"]', title: "How often", body: "Alert settings picks daily, every three days or weekly, and in Plato or by email." },
+        { target: '[data-tour="page-header"]', title: "Jobs come to you", body: "Follow companies and job titles. Plato tells you when something new fits you." },
+        { target: '[data-ai="following.company-search"]', title: "Follow a company", body: "Search any company, or press Follow on a suggestion. Its new jobs show here, on Home and in Jobs → Following." },
+        { target: '[data-ai="following.follow-role"]', title: "Follow a job title", body: "Add a title, with a place if you like. New openings for it at any company join your alerts." },
+        { target: '[data-ai="following.settings"]', title: "How often", body: "Alerts arrive daily, every three days or weekly." },
         ...SHELL.slice(2),
       ],
     },
@@ -492,14 +478,11 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
       id: "alerts",
       name: "Following",
       steps: [
-        { target: '[data-tour="page-header"]', title: "Jobs come to you", body: "Plato watches what you follow and sends one digest on your schedule. Never an empty one." },
-        { target: '[data-tour="following-status"]', title: "At a glance", body: "How many companies and roles you watch, how often, and where alerts arrive." },
-        { target: '[data-tour="following-new"]', title: "New roles", body: "Fresh jobs from companies you follow. View opens the posting; Apply sends it to the extension." },
-        { target: '[data-tour="following-companies"]', title: "Companies you follow", body: "See roles lists their jobs. The bell pauses alerts; the cross unfollows." },
-        { target: '[data-tour="following-roles"]', title: "Roles you follow", body: "Follow a role adds a job title. The switch pauses it without deleting it." },
-        { target: '[data-ai="following.company-search"]', title: "Follow more", body: "Search any company and follow it." },
-        { target: '[data-tour="following-digests"]', title: "Past digests", body: "Every digest Plato sent you. Open one to see its jobs." },
-        { target: '[data-ai="following.settings"]', title: "Alert settings", body: "How often digests arrive, and in Plato or by email." },
+        { target: '[data-tour="page-header"]', title: "Jobs come to you", body: "Plato watches what you follow and sends one alert on your schedule. Never an empty one." },
+        { target: '[data-tour="following-companies"]', title: "Companies you follow", body: "Each card shows its new jobs; the link opens them on Jobs. Following unfollows." },
+        { target: '[data-ai="following.company-search"]', title: "Follow more", body: "Search any company and follow it, or pick a suggestion." },
+        { target: '[data-tour="following-roles"]', title: "Job titles you follow", body: "The same for a job title and its place, at any company." },
+        { target: '[data-ai="following.settings"]', title: "How often", body: "Alerts arrive daily, every three days or weekly." },
         ...SHELL.slice(2),
       ],
     },
@@ -580,19 +563,18 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
     },
   },
 
-  // ---------------------------------------------------------------- /tokens (one screen)
+  // ---------------------------------------------------------------- /plans (one screen)
   {
-    match: (p) => p === "/tokens",
+    match: (p) => p === "/plans",
     tour: {
       id: "tokens",
       name: "Plans and tokens",
       steps: [
-        { target: '[data-tour="page-header"]', title: "One balance", body: "Job searches and tailored resumes use tokens. Applying is always free." },
-        { target: '[data-ai="tokens.balance"]', title: "Where you stand", body: "What is left this month, and the tokens you bought." },
-        { target: '[data-tour="tokens-spending"]', title: "Used this month", body: "This month's spending by the kind of work Plato did." },
-        { target: "#plans", title: "Plans", body: "More tokens every month. Ask the Plato team to switch you; it applies as soon as they do." },
-        { target: "#top-ups", title: "Top-ups", body: "One-time packs that never expire." },
-        { target: '[data-tour="tokens-history"]', title: "Recent activity", body: "Your latest charges, refills and top-ups. See all opens the rest." },
+        { target: '[data-tour="page-header"]', title: "One balance", body: "Searches, tailored CVs and interview practice use tokens. Every plan refills each month." },
+        { target: '[aria-label="Your tokens"]', title: "Where you stand", body: "What you can use now, this month's tokens, the tokens you bought (they never expire) and what this month went on." },
+        { target: "#plans", title: "Plans", body: "Upgrade sends a request. Until online payment opens, the Plato team sets it up with you by email." },
+        { target: "#top-ups", title: "Top-ups", body: "One-time packs that never expire. Buy sends a request too." },
+        { target: '[data-tour="tokens-history"]', title: "History", body: "Every refill, top-up and charge. Show more loads older ones." },
         ...SHELL.slice(2, 3),
       ],
     },

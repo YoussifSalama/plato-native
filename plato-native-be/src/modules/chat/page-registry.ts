@@ -723,7 +723,7 @@ export const PAGES: Record<string, PageEntry> = {
   quizzes: {
     path: '/career/quizzes',
     purpose:
-      'Quiz Builder: practise the real hiring test for any job. Build a quiz from one of the seeker\'s jobs or a pasted description (Plato researches how the company tests candidates and writes the quiz in its format), take quizzes from the shared library, and see your quizzes with best scores. A quiz opens at /career/quizzes/<id>; results at /career/quizzes/<id>/results/<attemptId>.',
+      "Quiz Builder: practise the real hiring test for any job. Build a quiz from one of the seeker's jobs or a pasted description (Plato researches how the company tests candidates and writes the quiz in its format), take quizzes from the shared library, and see your quizzes with best scores. A quiz opens at /career/quizzes/<id>; results at /career/quizzes/<id>/results/<attemptId>.",
     controls: [],
   },
   proof: {
@@ -842,45 +842,28 @@ export const PAGES: Record<string, PageEntry> = {
   following: {
     path: '/following',
     purpose:
-      'Companies and roles the seeker follows: a status line (what is watched, how often, how alerts arrive), new roles from the latest digest with View and Apply (or one line when there are none), the companies list (See roles opens /jobs?company=<name>, a bell to pause, ✕ to unfollow, Follow a company), roles they follow with on/off switches and Follow a role, Alert settings (how often, email), and "Follow more companies" with a search box. With nothing followed yet both lists show an empty state; Alert settings (following.settings) opens a panel above the lists.',
+      'Companies and job titles the seeker follows (board 4b). Companies: a search box over every company in the job index, "Companies you follow" (N of the plan\'s limit) as cards with their new jobs since the last alert ("N new jobs →" opens /jobs?tab=following for that company; none new: "N open jobs →") and a Following pill that unfollows, then "Suggested for you" (companies whose open roles fit the seeker, or hiring most) with + Follow, and Show more companies. Job titles: the same pieces for a title and its place. Alerts every 3 days (following.settings) opens a menu to pick daily, every 3 days or weekly. With nothing followed yet each list says so and the suggestions sit right below. The jobs themselves are listed on Jobs → Following.',
     controls: [
-      {
-        id: 'following.follow-role',
-        label: 'Follow a role',
-        does: 'Opens the box to follow a new role (job title)',
-      },
       {
         id: 'following.company-search',
         label: 'Search any company',
         does: 'Type a company name to find and follow it',
       },
       {
-        id: 'insights.cadence.<cadence>',
-        label: 'How often (Alert settings)',
-        does: 'Sets how often digests arrive',
-        tpl: 'insights.cadence.',
-      },
-      {
-        id: 'insights.digest:<id>',
-        label: 'A past digest',
-        does: 'Opens that digest',
-        tpl: 'insights.digest:',
-      },
-      {
-        id: 'insights.job:<id>',
-        label: 'A job in a digest',
-        does: 'Opens that job',
-        tpl: 'insights.job:',
-      },
-      {
-        id: 'following.see-roles',
-        label: 'See roles (on a company card)',
-        does: "Opens /jobs?company=<name>: that company's roles",
+        id: 'following.follow-role',
+        label: 'Search any job title',
+        does: 'Type a job title (with a place, e.g. "Product Designer in Cairo") to find and follow it',
       },
       {
         id: 'following.settings',
-        label: 'Alert settings',
-        does: 'Opens or closes the alert settings panel (how often, in Plato, by email)',
+        label: 'Alerts every 3 days',
+        does: 'Opens or closes the menu of how often alerts arrive',
+      },
+      {
+        id: 'insights.cadence.<cadence>',
+        label: 'How often (in the alerts menu)',
+        does: 'Sets how often alerts arrive (daily, every_3_days, weekly); open following.settings first',
+        tpl: 'insights.cadence.',
       },
     ],
   },

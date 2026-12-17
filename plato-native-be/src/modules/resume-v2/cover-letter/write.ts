@@ -3,24 +3,49 @@ import { metered } from '../../usage/usage';
 import { JdAnalysis } from '../jd-analyzer';
 import { Fact } from '../truth-extractor';
 import { PickedFact, pickFacts } from './pick';
-import { BANNED, cleanTitle, paragraphsOf, qaLetter, QaResult } from './qa';
+import {
+  BANNED,
+  cleanTitle,
+  GENERIC,
+  P1_START,
+  P3_START,
+  qaLetter,
+  paragraphsOf,
+  QaResult,
+} from './qa';
 
-// COVER LETTER ENGINE. Code picks the 2 facts (pick.ts) and checks the letter (qa.ts); the small model
-// only writes the 3 paragraphs, from the 2 facts + the title, company and company line. Nothing else
-// reaches it: no CV, no posting. Budget: 800 tokens in and out for the whole engine, a retry included.
+// COVER LETTER ENGINE. Code picks the 2 facts (pick.ts), fixes paragraphs 1 and 3 to templates the
+// model only fills in, adds the signature, and checks the letter (qa.ts). The model sees the 2 facts +
+// the title, company and company line, nothing else (no CV, no posting, no name or contact).
+// Budget: 800 tokens in and out for the whole engine, a retry included.
 
 export const COVER_MODEL = 'gpt-4o-mini';
 export const BUDGET = 800;
-const MAX_OUT = 340; // 220 words is about 290 tokens
-const MIN_OUT = 260; // less room than this cannot hold a full letter: no call
-const est = (chars: number) => Math.ceil(chars / 3.8) + 20; // tokens for a prompt (English runs ~4 chars a token), with message overhead
+const MAX_OUT = 300; // 220 words is about 290 tokens
+const MIN_OUT = 230; // less room than this cannot hold a full letter: no call
+const est = (chars: number) => Math.ceil(chars / 4.2) + 20; // tokens for a prompt (English runs ~4 chars a token), with message overhead
 
-const INSTRUCTIONS = `Write a cover letter body: plain text, first person, exactly 3 paragraphs split by a blank line, 150-190 words, no greeting, sign-off or placeholders.
-P1: the exact role title and company as given, one point from the company note, and how it links to the facts. Don't open with "I am writing".
+const PUFF =
+  /\b(cutting[- ]edge|evolving|innovative|state-of-the-art|world-class|industry-leading)\s+/gi;
+
+// Paragraphs 1 and 3 are templates: the model fills each <...> from the given text, keeps the rest.
+const instructions = (hasNote: boolean) =>
+  `Write a cover letter body: plain text, first person, exactly 3 paragraphs split by a blank line, 120-180 words. No greeting or sign-off. In P1 and P3 keep the template words exactly and fill each <...> from the given text only.
+P1: "${P1_START} <role title> at <company> because ${
+    hasNote
+      ? 'your <one specific thing the company note says, 4-12 words> connects to how I built <fact 1, 5-12 words>.'
+      : 'how I built <fact 1, 5-12 words> directly matches your <requirement 1> requirement.'
+  }"
 P2: each fact in 1-2 sentences, naming the requirement it answers; keep its numbers exactly.
-P3: ask directly for an interview, using the word "interview"; say what I bring, from the facts only.
-Add no employer, tool, skill, number, years or claim beyond the facts. Never write: ${BANNED.join(', ')}.`;
+P3: "${P3_START} <fact 1, 5-12 words> and <fact 2, 5-12 words>, and how I would apply the same approach to <${hasNote ? 'the team or work the company note names' : 'the role'}>."
+Add no employer, tool, skill, number, years or claim beyond the facts. Never write: ${[...BANNED, ...GENERIC.slice(0, 3), 'mission', 'contribute to'].join(', ')}.`;
 
+export interface Contact {
+  email?: string | null;
+  phone?: string | null;
+  linkedin?: string | null;
+  city?: string | null;
+}
 export interface CoverLetterUsage {
   model: string;
   calls: number;
@@ -38,8 +63,8 @@ export interface FactUsed {
 export type CoverLetterResult =
   | {
       status: 'ok';
-      letter: string;
-      signature: string | null;
+      letter: string; // the 3 paragraphs, then the signature
+      signature: string;
       facts_used: FactUsed[];
       qa: QaResult;
       usage: CoverLetterUsage;
@@ -58,7 +83,8 @@ const cut = (s: string, n: number) =>
 export async function coverLetter(
   facts: Fact[],
   jd: JdAnalysis,
-  name?: string,
+  name?: string | null,
+  contact?: Contact | null,
 ): Promise<CoverLetterResult> {
   const used = pickFacts(facts, jd, 2);
   const facts_used: FactUsed[] = used.map((u: PickedFact) => ({
@@ -75,6 +101,22 @@ export async function coverLetter(
     total_tokens: 0,
     budget: BUDGET,
   };
+  // The signature: the seeker's name and contact from Engine 1, as written. Never sent to the model.
+  const fullName = name?.trim();
+  if (!fullName)
+    return {
+      status: 'blocked',
+      reasons: ['no name in the facts: no letter without a signature'],
+      facts_used,
+      qa: null,
+      usage,
+    };
+  const reach = [contact?.email, contact?.phone]
+    .map((x) => x?.trim())
+    .filter(Boolean)
+    .join(' | ');
+  const signature = ['Sincerely,', fullName, reach].filter(Boolean).join('\n');
+
   if (used.length < 2)
     return {
       status: 'blocked',
@@ -87,10 +129,15 @@ export async function coverLetter(
     };
 
   const title = cleanTitle(jd.title);
+  // The company line without its puff words, so the model cannot copy them into paragraph 1.
+  const note = jd.company_specific
+    ?.replace(PUFF, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   const prompt = [
     `Role title: ${title}`,
     `Company: ${jd.company}`,
-    jd.company_specific ? `Company note: ${cut(jd.company_specific, 320)}` : '',
+    note ? `Company note: ${cut(note, 320)}` : '',
     ...used.map(
       (u, i) =>
         `Fact ${i + 1}, answers the requirement "${u.requirement}": ${cut(u.value, 360)}`,
@@ -99,6 +146,7 @@ export async function coverLetter(
     .filter(Boolean)
     .join('\n');
 
+  const INSTRUCTIONS = instructions(!!note);
   const write = async (input: string, maxTokens: number) => {
     const agent = new Agent({
       name: 'Cover letter',
@@ -117,11 +165,14 @@ export async function coverLetter(
     }
     usage.calls++;
     usage.total_tokens = usage.input_tokens + usage.output_tokens;
-    return paragraphsOf(String(result.finalOutput ?? '')).join('\n\n');
+    // Quotes the model may copy from the templates.
+    return paragraphsOf(String(result.finalOutput ?? ''))
+      .map((p) => p.replace(/^"|"$/g, ''))
+      .join('\n\n');
   };
-  const check = (letter: string) =>
+  const check = (body: string) =>
     qaLetter({
-      letter,
+      letter: body,
       title,
       company: jd.company,
       company_specific: jd.company_specific,
@@ -138,8 +189,8 @@ export async function coverLetter(
       qa: null,
       usage,
     };
-  let letter = await write(prompt, Math.min(MAX_OUT, BUDGET - first));
-  let qa = check(letter);
+  let body = await write(prompt, Math.min(MAX_OUT, BUDGET - first));
+  let qa = check(body);
 
   // One retry with the QA reasons, only if it still fits the budget.
   if (!qa.passed) {
@@ -147,8 +198,8 @@ export async function coverLetter(
     const room =
       BUDGET - usage.total_tokens - est(INSTRUCTIONS.length + again.length);
     if (room >= MIN_OUT) {
-      letter = await write(again, Math.min(MAX_OUT, room));
-      qa = check(letter);
+      body = await write(again, Math.min(MAX_OUT, room));
+      qa = check(body);
     }
   }
   if (usage.total_tokens > BUDGET)
@@ -164,8 +215,8 @@ export async function coverLetter(
     return { status: 'blocked', reasons: qa.reasons, facts_used, qa, usage };
   return {
     status: 'ok',
-    letter,
-    signature: name?.trim() || null,
+    letter: `${body}\n\n${signature}`,
+    signature,
     facts_used,
     qa,
     usage,

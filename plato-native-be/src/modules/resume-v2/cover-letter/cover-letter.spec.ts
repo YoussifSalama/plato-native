@@ -111,11 +111,11 @@ describe('qaLetter', () => {
       facts,
     });
 
-  const p1 = `The ${title} role at PwC stands out because your software and product innovation teams build cutting-edge solutions, the kind of production work I do every day.`;
+  const p1 = `I am applying for ${title} at PwC because your software and product innovation team connects to how I built a NestJS backend across 10 modules.`;
   const p2 =
     'For the Node.js requirement, I built about 70% of a NestJS backend across 10 modules covering trips, payments and notifications. For CI/CD, I set up deployments with GitHub Actions and Docker, cutting deployment time from 2 hours to 10 minutes.';
   const p3 =
-    'I would welcome an interview to show how I can bring the same backend ownership and delivery speed to your team.';
+    'In an interview, I can walk through how I built a NestJS backend across 10 modules and faster GitHub Actions deployments, and how I would apply the same approach to your software and product innovation team.';
   const good = [p1, p2, p3].join('\n\n');
 
   it('passes a letter built only from the facts', () => {
@@ -174,5 +174,58 @@ describe('qaLetter', () => {
         'numbers not in facts: 95',
       ]),
     );
+  });
+
+  it("blocks generic mission talk in paragraphs 1 and 3 (the owner's PwC examples)", () => {
+    const r = qa(
+      [
+        `${p1} PwC builds cutting-edge software solutions for the evolving needs of clients.`,
+        p2,
+        `${p3} I want to contribute to PwC's mission and support your innovation initiatives.`,
+      ].join('\n\n'),
+    );
+    expect(r.reasons).toEqual(
+      expect.arrayContaining([
+        'generic phrase: "cutting-edge"',
+        'generic phrase: "evolving needs"',
+        'generic phrase: "mission"',
+        'generic phrase: "contribute to"',
+      ]),
+    );
+    expect(
+      r.reasons.some((x) => x.startsWith('generic phrase: "support your')),
+    ).toBe(true);
+  });
+
+  it('blocks paragraphs 1 and 3 off their templates, and a paragraph 3 naming one fact', () => {
+    const r = qa(
+      [
+        `The ${title} role at PwC fits your software and product innovation team.`,
+        p2,
+        'I would welcome an interview to show how I built a NestJS backend.',
+      ].join('\n\n'),
+    );
+    expect(r.reasons).toEqual(
+      expect.arrayContaining([
+        `first paragraph does not open "I am applying for ${title}"`,
+        expect.stringMatching(/^third paragraph does not follow/),
+        `third paragraph does not name fact ${used[1].fact_id}`,
+      ]),
+    );
+    expect(r.reasons).not.toContain(
+      `third paragraph does not name fact ${used[0].fact_id}`,
+    );
+  });
+});
+
+describe('coverLetter signature', () => {
+  it('blocks with no name, before any model call', async () => {
+    const { coverLetter } = await import('./write');
+    const r = await coverLetter(facts, jd([['Node.js'], ['CI/CD']]), null, {
+      email: 'a@b.co',
+    });
+    expect(r.status).toBe('blocked');
+    expect(r.status === 'blocked' && r.reasons[0]).toMatch(/no name/);
+    expect(r.usage.calls).toBe(0);
   });
 });

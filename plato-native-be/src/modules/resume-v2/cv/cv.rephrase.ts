@@ -17,6 +17,7 @@ const out = z.object({ b: z.array(z.string()) });
 const INSTRUCTIONS = `Rewrite each CV bullet for the job, one line each, at most 22 words, starting with a strong past-tense verb, no "I".
 [XYZ] bullets: write "Accomplished X, as measured by Y, by doing Z" only if it reads naturally; else use the PLAIN form.
 [PLAIN] bullets: verb + what was done + the result or number. Never write "as measured by".
+[OWN] bullets: the first word must be "Sole" or "Solely" ("Sole developer of...", "Solely built..."); never drop it.
 Keep every number with the thing it measures, exactly as written. Use the job keywords only where the bullet already supports them.
 Add no number, tool, skill, employer, result, benefit or claim that the bullet does not state.
 Reply JSON {"b": [...]} with one line per bullet, same order.`;
@@ -31,6 +32,7 @@ export interface RephraseUsage {
 export async function rephraseBullets(
   bullets: PlannedBullet[],
   jdWords: string[],
+  notes: Map<string, string> = new Map(), // a retry: why the last rewrite was rejected
 ): Promise<{
   texts: Map<string, string>;
   usage: RephraseUsage;
@@ -60,7 +62,7 @@ export async function rephraseBullets(
           maxTokens: OUT_PER_BULLET * batch.length + 20,
         },
       });
-      const prompt = `Job keywords: ${jdWords.join(', ')}\n${batch.map((b, i) => `${i + 1}. [${b.xyz ? 'XYZ' : 'PLAIN'}] ${b.text}`).join('\n')}`;
+      const prompt = `Job keywords: ${jdWords.join(', ')}\n${batch.map((b, i) => `${i + 1}. [${b.xyz ? 'XYZ' : 'PLAIN'}${b.owner ? ', OWN' : ''}] ${b.text}${notes.has(b.id) ? ` (fix: ${notes.get(b.id)})` : ''}`).join('\n')}`;
       try {
         const result = metered(
           'resume_v2.cv_rephrase',

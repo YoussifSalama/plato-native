@@ -99,6 +99,7 @@ export interface PlannedBullet {
   text: string; // the fact, trimmed to MAX_WORDS by code
   relevance: number;
   xyz: boolean; // the fact itself states action + measurable result + how: the XYZ form is allowed
+  owner: string | null; // an ownership word in the fact ("sole"): the bullet must keep it
 }
 export interface PlannedEntry {
   title: string; // original, from jobs[] (a project: its heading)
@@ -514,6 +515,7 @@ function entryBullets(
       text: trimBullet(f.value, ctx),
       relevance: Math.round(r * 10) / 10,
       xyz: xyzFits(f.value),
+      owner: ownerWord(f.value),
     }));
 }
 
@@ -750,6 +752,14 @@ export function renderCv(
 // ---------- QA (code, 0 AI) ----------
 
 const MEASURED = /\bmeasured by\b/i;
+/** Ownership words: a fact that says the candidate did it alone keeps saying so. */
+export const OWNERSHIP = /\b(sole|solely|solo|alone|single-handedly)\b/i;
+const OWNERSHIP_OPENING = /^(sole|solely|solo|single-handedly)\b/i;
+/** The fact already opens with its ownership ("Sole developer of", "Solely built"): a strong opening. */
+export const opensWithOwnership = (text: string) =>
+  OWNERSHIP_OPENING.test(text.trim());
+export const ownerWord = (text: string) =>
+  text.match(OWNERSHIP)?.[1].toLowerCase() ?? null;
 const bannedIn = (s: string) => BANNED.filter((p) => hasPhrase(s, p));
 /** Blacklisted words in a text that the reference text does not already hold. */
 const blacklistedIn = (s: string, ref: string) =>
@@ -761,10 +771,16 @@ export function qaBullet(
   src: string,
   ctx: TruthContext,
   xyz = false,
+  owner: string | null = null,
 ): string[] {
   const r: string[] = [];
   const o = out.trim();
   if (!o) return ['empty'];
+  // The fact says "sole" / "solo" / "alone": a rewrite must open with it ("Sole developer of", "Solely built").
+  if (owner && !OWNERSHIP_OPENING.test(o))
+    r.push(
+      `ownership word lost: must open with "Sole" or "Solely" (fact says "${owner}")`,
+    );
   if (!xyz && MEASURED.test(o))
     r.push('"as measured by" on a fact that is not XYZ');
   if (/\n/.test(o)) r.push('more than one line');
@@ -808,7 +824,9 @@ export function qaBullet(
   const black = blacklistedIn(o, src);
   if (black.length) r.push(`blacklisted word: ${black.join(', ')}`);
   if (FIRST_PERSON.test(o)) r.push('first person');
-  if (!strongVerb(o)) r.push('does not start with a strong verb');
+  // An ownership opening ("Sole developer of", "Solely built") stands in for the verb.
+  if (!strongVerb(o) && !(owner && OWNERSHIP_OPENING.test(o)))
+    r.push('does not start with a strong verb');
   return r;
 }
 
@@ -837,6 +855,14 @@ export function qaCv(
   const forced = body
     .split('\n')
     .filter((l) => MEASURED.test(l) && !xyzOk.has(l));
+  // A fact that says "sole" / "solo" / "alone" keeps that word in its bullet.
+  const lostOwner = allBullets(plan).filter(
+    (b) => b.owner && !OWNERSHIP.test(rewrites.get(b.id) ?? b.text),
+  );
+  if (lostOwner.length)
+    r.push(
+      `ownership word lost: ${lostOwner.map((b) => b.fact_id).join(', ')}`,
+    );
   if (forced.length)
     r.push(`"as measured by" without an XYZ fact: ${forced.length} line(s)`);
   const badNums = [...new Set(numTokens(body))].filter(

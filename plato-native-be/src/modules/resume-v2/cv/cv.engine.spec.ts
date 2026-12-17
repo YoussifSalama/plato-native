@@ -12,6 +12,9 @@ import {
   trimBullet,
   truthContext,
   xyzFits,
+  ownerWord,
+  opensWithOwnership,
+  allBullets,
 } from './cv.engine';
 import { ContactMissingError, tailorCv } from './cv.tailor';
 
@@ -476,5 +479,146 @@ describe('CV engine: end to end with a stub model', () => {
     expect(r.match).toMatch(/^Match: \d+ of 8$/);
     expect(r.gaps.map((g) => g.skill)).toEqual(['Kubernetes']);
     expect(r.score.total).toBeGreaterThan(75);
+  });
+});
+
+describe('CV engine: ownership words ("sole") survive', () => {
+  const sole = fact(
+    'experience',
+    'Sole developer of the 12-page Next.js admin dashboard with real-time events, and of the marketing site managed from it.',
+    ...G,
+  );
+  // Ownership mid-sentence, no strong verb first: this one goes to the model.
+  const solo = fact(
+    'experience',
+    'The 12-page Next.js admin dashboard with real-time events, built solo.',
+    ...G,
+  );
+  const plan2 = (extra: Fact) =>
+    planCv({
+      name: 'Sam Doe',
+      facts: [...facts, extra],
+      jobs,
+      jd,
+      contact,
+      now: NOW,
+    });
+  const bulletOf = (extra: Fact) =>
+    allBullets(plan2(extra)).find((b) => b.fact_id === extra.fact_id)!;
+  const dropAll = (text: string) => (bullets: { id: string }[]) =>
+    Promise.resolve({
+      texts: new Map(bullets.map((b) => [b.id, text])),
+      usage: { model: 'stub', calls: 1, input_tokens: 0, output_tokens: 0 },
+      errors: [] as string[],
+    });
+
+  it('marks the ownership word on the planned bullet', () => {
+    expect(ownerWord('Built the platform solo: hreflang')).toBe('solo');
+    expect(ownerWord('Built the platform')).toBeNull();
+    expect(bulletOf(sole).owner).toBe('sole');
+    expect(opensWithOwnership(bulletOf(sole).text)).toBe(true);
+  });
+  it('keeps a fact that opens with "Sole" verbatim and never sends it to the model', async () => {
+    const model = jest.fn(
+      dropAll(
+        'Developed the 12-page Next.js admin dashboard with real-time events.',
+      ),
+    );
+    const r = await tailorCv(
+      { name: 'Sam Doe', facts: [...facts, sole], jobs, jd, contact, now: NOW },
+      model,
+    );
+    const sent = model.mock.calls.flatMap((c) => c[0].map((b) => b.id));
+    const b = r.bullets.find((x) => x.fact_id === sole.fact_id)!;
+    expect(sent).not.toContain(b.id);
+    expect(r.markdown).toContain(`- ${sole.value}`);
+  });
+  it('QA rejects a rewrite that drops it or does not open with it', () => {
+    const b = bulletOf(solo);
+    expect(
+      qaBullet(
+        'Developed the 12-page Next.js admin dashboard with real-time events.',
+        b.text,
+        ctx,
+        false,
+        b.owner,
+      ).join(),
+    ).toMatch(/ownership word lost/);
+    expect(
+      qaBullet(
+        'Solely built the 12-page Next.js admin dashboard with real-time events.',
+        b.text,
+        ctx,
+        false,
+        b.owner,
+      ),
+    ).toEqual([]);
+  });
+  it('whole-CV QA blocks a lost ownership word', () => {
+    const plan = plan2(sole);
+    const b = allBullets(plan).find((x) => x.fact_id === sole.fact_id)!;
+    const rw = new Map([
+      [
+        b.id,
+        'Developed the 12-page Next.js admin dashboard with real-time events.',
+      ],
+    ]);
+    expect(qaCv(renderCv(plan, rw), plan, jobs, rw).join()).toMatch(
+      /ownership word lost/,
+    );
+  });
+  it('retries a mid-sentence ownership fact once with the reason, then uses the fixed rewrite', async () => {
+    const model = jest.fn(
+      (
+        bullets: { id: string; fact_id: string }[],
+        _w: string[],
+        notes?: Map<string, string>,
+      ) =>
+        Promise.resolve({
+          texts: new Map(
+            bullets
+              .filter((b) => b.fact_id === solo.fact_id)
+              .map((b) => [
+                b.id,
+                notes?.size
+                  ? 'Solely built the 12-page Next.js admin dashboard with real-time events.'
+                  : 'Developed the 12-page Next.js admin dashboard with real-time events.',
+              ]),
+          ),
+          usage: {
+            model: 'stub',
+            calls: 1,
+            input_tokens: 10,
+            output_tokens: 5,
+          },
+          errors: [] as string[],
+        }),
+    );
+    const r = await tailorCv(
+      { name: 'Sam Doe', facts: [...facts, solo], jobs, jd, contact, now: NOW },
+      model,
+    );
+    expect(model).toHaveBeenCalledTimes(2);
+    expect(r.bullets.find((x) => x.fact_id === solo.fact_id)).toMatchObject({
+      used: 'ai',
+      retried: true,
+      owner: 'solo',
+    });
+    expect(r.markdown).toContain(
+      '- Solely built the 12-page Next.js admin dashboard',
+    );
+    expect(r.usage.calls).toBe(2);
+  });
+  it('falls back to the fact, which keeps the word, when the retry fails too', async () => {
+    const r = await tailorCv(
+      { name: 'Sam Doe', facts: [...facts, solo], jobs, jd, contact, now: NOW },
+      dropAll(
+        'Developed the 12-page Next.js admin dashboard with real-time events.',
+      ),
+    );
+    expect(r.markdown).toContain(`- ${solo.value}`);
+    expect(r.bullets.find((x) => x.fact_id === solo.fact_id)!.used).toBe(
+      'code',
+    );
   });
 });

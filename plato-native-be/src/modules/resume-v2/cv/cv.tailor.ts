@@ -16,6 +16,7 @@ import {
   Score,
   scoreCv,
   strongVerb,
+  opensWithOwnership,
 } from './cv.engine';
 import { rephraseBullets, RephraseUsage } from './cv.rephrase';
 
@@ -46,6 +47,8 @@ export interface CvResult {
     id: string;
     fact_id: string;
     xyz: boolean;
+    owner: string | null;
+    retried: boolean;
     code: string;
     ai: string | null;
     used: 'ai' | 'code';
@@ -83,9 +86,13 @@ export async function tailorCv(
   const jdWords = [...plan.ctx.jdSkills.keys()].filter((s) =>
     plan.ctx.skills.has(s),
   );
-  // The model gets only bullets that need it: an XYZ fact, or one that does not open with a strong verb
-  // ("Sole developer of..."). A fact that already reads verb + what + result keeps its own words.
-  const toAi = bullets.filter((b) => b.xyz || !strongVerb(b.text));
+  // The model gets only bullets that need it: an XYZ fact, or one that does not open with a strong verb. A fact that already reads verb + what + result keeps its own words.
+  // A fact that opens with its ownership ("Sole developer of...") is a strong opening too: it keeps its
+  // own words and never reaches the model, so "sole" cannot drift. Only a mid-sentence ownership word
+  // goes to the model, with the keep-ownership instruction.
+  const toAi = bullets.filter(
+    (b) => !opensWithOwnership(b.text) && (b.xyz || !strongVerb(b.text)),
+  );
   const ai = toAi.length
     ? await rephrase(toAi, jdWords)
     : {
@@ -94,22 +101,50 @@ export async function tailorCv(
         errors: [],
       };
 
+  // QA every rewrite. A bullet that lost its ownership word ("sole") is sent back once with the reason;
+  // if it fails again it keeps the fact's own words, which hold the word.
+  const check = (b: (typeof bullets)[number], text: string | null) =>
+    text === null
+      ? [
+          toAi.includes(b)
+            ? 'no rewrite'
+            : 'kept: the fact already reads verb + what + result',
+        ]
+      : qaBullet(text, b.text, plan.ctx, b.xyz, b.owner);
+  const retry = toAi.filter((b) => {
+    const t = ai.texts.get(b.id) ?? null;
+    return t !== null && check(b, t).some((x) => x.startsWith('ownership'));
+  });
+  const retried = new Set<string>();
+  if (retry.length) {
+    const notes = new Map(
+      retry.map((b) => [
+        b.id,
+        `open with "Sole" or "Solely"; the fact says "${b.owner}"`,
+      ]),
+    );
+    const again = await rephrase(retry, jdWords, notes);
+    for (const [id, t] of again.texts) {
+      ai.texts.set(id, t);
+      retried.add(id);
+    }
+    ai.usage.calls += again.usage.calls;
+    ai.usage.input_tokens += again.usage.input_tokens;
+    ai.usage.output_tokens += again.usage.output_tokens;
+    ai.errors.push(...again.errors);
+  }
+
   const rewrites = new Map<string, string>();
   const report: CvResult['bullets'] = bullets.map((b) => {
     const text = ai.texts.get(b.id) ?? null;
-    const rejected =
-      text === null
-        ? [
-            toAi.includes(b)
-              ? 'no rewrite'
-              : 'kept: the fact already reads verb + what + result',
-          ]
-        : qaBullet(text, b.text, plan.ctx, b.xyz);
+    const rejected = check(b, text);
     if (text !== null && !rejected.length) rewrites.set(b.id, text);
     return {
       id: b.id,
       fact_id: b.fact_id,
       xyz: b.xyz,
+      owner: b.owner,
+      retried: retried.has(b.id),
       code: b.text,
       ai: text,
       used: rejected.length ? 'code' : 'ai',

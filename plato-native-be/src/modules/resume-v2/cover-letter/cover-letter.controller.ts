@@ -12,7 +12,8 @@ import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { TokensGuard } from '../../credits/tokens.guard';
 import { coverLetter } from './write';
 
-// POST /resume-v2/cover-letter: Facts JSON + JD Analysis JSON -> a 3-paragraph letter, or 422 with the
+// POST /resume-v2/cover-letter: Facts JSON + JD Analysis JSON (+ name, contact) -> a 3-paragraph letter
+// signed in code, or 422 with the
 // QA reasons (no letter). Called by the orchestrator on need; not by Career Chat.
 
 const str = (n: number) => z.string().max(n);
@@ -52,7 +53,17 @@ const body = z.object({
     or_groups: z.array(z.array(str(80)).max(12)).max(20),
     company_specific: str(2000).nullable(),
   }),
-  name: str(100).optional(),
+  // The signature, from Engine 1 (GET /resume-v2/facts: name, contact). No name -> 422, no letter.
+  name: str(100).nullable().optional(),
+  contact: z
+    .object({
+      email: str(200).nullable().optional(),
+      phone: str(60).nullable().optional(),
+      linkedin: str(300).nullable().optional(),
+      city: str(120).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 @Controller('resume-v2/cover-letter')
@@ -64,7 +75,12 @@ export class CoverLetterController {
   async create(@Body() raw: unknown) {
     const r = body.safeParse(raw);
     if (!r.success) throw new BadRequestException(r.error.issues[0]?.message);
-    const out = await coverLetter(r.data.facts, r.data.jd, r.data.name);
+    const out = await coverLetter(
+      r.data.facts,
+      r.data.jd,
+      r.data.name,
+      r.data.contact,
+    );
     if (out.status === 'blocked') throw new UnprocessableEntityException(out);
     return out;
   }

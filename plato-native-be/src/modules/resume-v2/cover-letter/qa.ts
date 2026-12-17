@@ -24,6 +24,36 @@ export const BANNED = [
   'i believe i would be a great fit',
   'i am excited to apply',
 ];
+// Generic company/mission talk (the owner's list from the PwC test, and its kin): paragraph 1 says
+// one thing the posting itself says about the company, paragraph 3 names the facts.
+export const GENERIC = [
+  'cutting-edge',
+  'cutting edge',
+  'evolving needs',
+  'innovative software',
+  'innovative solutions',
+  'innovative products',
+  'state-of-the-art',
+  'world-class',
+  'mission',
+  'vision',
+  'commitment to',
+  'drawn to',
+  'contribute to',
+  'support innovation',
+  'drive innovation',
+  'driving innovation',
+  'aligns with',
+  'align with',
+  'aligned with',
+  'enhance user experience',
+  'make a difference',
+];
+const SUPPORT_INNOVATION =
+  /\b(support|contribut)\w*\s+(?:\S+\s+){0,4}(innovation|initiatives|goals|success)\b/i;
+export const P1_START = 'I am applying for';
+export const P3_START = 'In an interview, I can walk through how I built';
+
 // Claims the old engine invented: allowed only when the CV says them.
 const CLAIMS = ['consult', 'multicultural', 'multinational', 'well-versed'];
 const PLACEHOLDER =
@@ -137,6 +167,11 @@ export function qaLetter({
     reasons.push(`words: ${word_count}, max ${MAX_WORDS}`);
   for (const b of BANNED)
     if (low.includes(b)) reasons.push(`banned phrase: "${b}"`);
+  for (const g of GENERIC)
+    if (new RegExp(`\\b${g}\\b`, 'i').test(letter))
+      reasons.push(`generic phrase: "${g}"`);
+  const sup = letter.match(SUPPORT_INNOVATION);
+  if (sup) reasons.push(`generic phrase: "${sup[0]}"`);
   const ph = letter.match(PLACEHOLDER);
   if (ph) reasons.push(`placeholder: "${ph[0]}"`);
   if (/^\s*(i am|i'm) writing\b/i.test(letter))
@@ -148,6 +183,15 @@ export function qaLetter({
     reasons.push(`first paragraph lacks the exact role title "${title}"`);
   if (!(paras[0] ?? '').toLowerCase().includes(company.toLowerCase()))
     reasons.push(`first paragraph lacks the company "${company}"`);
+  if (!squash(paras[0] ?? '').startsWith(squash(`${P1_START} ${title}`)))
+    reasons.push(`first paragraph does not open "${P1_START} ${title}"`);
+  if (
+    !(paras[2] ?? '').startsWith(P3_START) ||
+    !/the same approach to/i.test(paras[2] ?? '')
+  )
+    reasons.push(
+      `third paragraph does not follow "${P3_START} ... the same approach to ..."`,
+    );
   let body = letter;
   for (const s of [title, company]) body = body.split(s).join(' ');
   for (const c of CLAIMS)
@@ -207,6 +251,22 @@ export function qaLetter({
   }
   if (!/\binterview\b/i.test(paras[2] ?? ''))
     reasons.push('third paragraph has no interview ask');
+  // P3 names both facts: each by a word only that fact has ("dashboard", "backend").
+  const tok = new WordTokenizer();
+  const stop = new Set(stopwords);
+  const termsOf = (t: string) =>
+    new Set(
+      tok.tokenize(t.toLowerCase()).filter((w) => w.length > 3 && !stop.has(w)),
+    );
+  const p3 = termsOf(paras[2] ?? '');
+  used.forEach((u, i) => {
+    const others = used.filter((_, j) => j !== i).map((o) => termsOf(o.value));
+    const own = [...termsOf(u.value)].filter(
+      (w) => !others.some((o) => o.has(w)),
+    );
+    if (!own.some((w) => p3.has(w)))
+      reasons.push(`third paragraph does not name fact ${u.fact_id}`);
+  });
 
   return {
     passed: reasons.length === 0,

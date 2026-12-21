@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { JetBrains_Mono } from "next/font/google"
+import localFont from "next/font/local"
 import "./board.css"
 import { AppShell } from "@/components/app-shell"
 import { GlobalAssistant } from "@/components/global-assistant"
@@ -10,7 +10,7 @@ import { PageTour } from "@/components/page-tour"
 import { UsageBeacon } from "@/components/usage-beacon"
 
 // The boards' mono face (the date line on Home, "YOUR SEARCHES" on Jobs).
-const mono = JetBrains_Mono({ variable: "--font-jetbrains-mono", subsets: ["latin"], weight: ["500"] })
+const mono = localFont({ src: "../fonts/JetBrainsMono.woff2", variable: "--font-jetbrains-mono", weight: "100 800" })
 
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (

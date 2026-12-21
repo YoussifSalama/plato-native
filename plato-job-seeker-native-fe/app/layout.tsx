@@ -1,17 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { WebVitals } from "@/components/web-vitals";
 import { CardFx } from "@/components/card-fx";
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+// Font files live in the repo: a build must not depend on what Google Fonts answers that day.
+const plusJakartaSans = localFont({
+  src: "./fonts/PlusJakartaSans.woff2",
   variable: "--font-plus-jakarta-sans",
-  subsets: ["latin"],
+  weight: "200 800",
 });
 
-const geistMono = Geist_Mono({
+const geistMono = localFont({
+  src: "./fonts/GeistMono.woff2",
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: "100 900",
 });
 
 export const metadata: Metadata = {

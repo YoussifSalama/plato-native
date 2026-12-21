@@ -1,3 +1,4 @@
+import { profileEvents } from '../user/job-seeker-profile.service';
 import { Prisma } from '@prisma/client';
 import {
   BadRequestException,
@@ -243,5 +244,6 @@ export class SkillsService {
         where: { id: seeker.id },
         data: { skills: { push: c.skill } },
       });
+    profileEvents.emit('changed', seeker.id);
   }
 }

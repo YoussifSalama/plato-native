@@ -1,5 +1,6 @@
 import {
   canonSkill,
+  skillCanon,
   degreeRank,
   fitScore,
   jobBand,
@@ -460,5 +461,97 @@ describe('yearsFromHistory', () => {
     expect(
       yearsFromHistory([{ title: 'Dev', start: null, end: null }], now),
     ).toBeNull();
+  });
+});
+
+// Module 2 (2026-12-21): the role by occupation code, skills by the dictionary, typical and common skills.
+describe('fitScore by occupation, for any profession', () => {
+  const accountant = seeker({
+    skills: [
+      'Bookkeeping',
+      'Accounts Payable',
+      'Bank Reconciliation',
+      'VAT',
+      'Excel',
+    ],
+    pastRoles: ['محاسب'],
+    searchedTitles: ['محاسب'],
+    occupations: { searched: ['2411.1'], past: ['2411.1'] }, // accountant
+    typicalSkills: new Set(
+      ['financial reporting', 'general ledger'].map(skillCanon),
+    ),
+    commonSkills: new Set(['communication'].map(skillCanon)),
+  });
+  const posting = (title: string, occupation: string, keySkills: string[]) =>
+    job({ title, occupation, keySkills });
+  const skills = [
+    'Accounts payable',
+    'Financial reporting',
+    'Bank reconciliations',
+    'General ledger',
+    'Communication',
+  ];
+
+  it('scores the same work under another title and language high, near work in the middle, other work low', () => {
+    const same = fitScore(
+      accountant,
+      posting('Senior Accountant - New Cairo', '2411.1', skills),
+    );
+    const near = fitScore(accountant, posting('Bookkeeper', '3313.2', skills)); // a neighbour of accountant
+    const far = fitScore(
+      accountant,
+      posting('Staff Nurse', '2221.3', ['Patient care', 'BLS']),
+    );
+    expect(same.score).toBeGreaterThanOrEqual(75);
+    expect(same.reasons).toContain('Role you searched for');
+    expect(far.score).toBeLessThan(15);
+    expect(far.reasons).toContain('Different role');
+    expect(near.score).toBeLessThan(same.score);
+    expect(near.score).toBeGreaterThan(far.score);
+  });
+
+  it('counts a typical skill of their work at half, only in their work', () => {
+    const without = { ...accountant, typicalSkills: new Set<string>() };
+    const j = posting('Accountant', '2411.1', [
+      'Financial reporting',
+      'General ledger',
+      'VAT',
+    ]);
+    expect(fitScore(accountant, j).parts.skills!).toBeGreaterThan(
+      fitScore(without, j).parts.skills!,
+    );
+    const other = posting('Data Analyst', '2511.3', [
+      'Financial reporting',
+      'General ledger',
+      'VAT',
+    ]);
+    expect(fitScore(accountant, other).parts.skills).toBe(
+      fitScore(without, other).parts.skills,
+    );
+  });
+
+  it('reads skill names through the dictionary', () => {
+    expect(skillCanon('Communication skills')).toBe(
+      skillCanon('communication'),
+    );
+  });
+
+  it('caps a posting with no skills at 85 for their own work, 75 otherwise', () => {
+    expect(
+      fitScore(accountant, posting('Accountant', '2411.1', [])).score,
+    ).toBeLessThanOrEqual(85);
+    expect(
+      fitScore(accountant, posting('Accountant', '2411.1', [])).score,
+    ).toBeGreaterThan(75);
+    expect(
+      fitScore(accountant, posting('Accountant', '', [])).score,
+    ).toBeLessThanOrEqual(75);
+  });
+
+  it('keeps the title words when an occupation is not known', () => {
+    const j = job();
+    expect(fitScore(seeker(), j).score).toBe(
+      fitScore(seeker(), { ...j, occupation: null }).score,
+    );
   });
 });

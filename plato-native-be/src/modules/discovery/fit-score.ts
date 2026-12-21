@@ -1,17 +1,23 @@
 import { countryName } from './countries';
 import { USD_PER } from './salary-sanity';
+import { OCCUPATIONS, groupOf, nearWork } from '../occupation/occupations';
+import { skillName, skillShows } from '../skills/skill-dictionary';
 
 // The match %: an absolute 0-100 fit of one job to one seeker, from facts both sides already have.
 // No AI, no relative scaling: 80 means the same for every seeker and every search.
 //
-// Parts (weights, out of 100): skills 35, role 25, experience 15, place & work rights 10,
-// salary 5, education & language 5, meaning 5 (only when the vector store gave a similarity).
+// Parts (weights): skills 35, role 35, experience 15, place & work rights 10, salary 5, education & language 5,
+// meaning 5 (only when the vector store gave a similarity). Role is the occupation first (ESCO codes, occupations.ts):
+// the same work under any title or language is a full role, near work about half, other work very little.
+// Skills are compared by the skills dictionary's names; a skill typical of the seeker's occupation that the CV
+// leaves out counts half; skills most kinds of work ask for weigh less; missing the posting's main skills costs more.
 // A part with no data on either side is dropped and the rest share its weight: missing data never
 // costs points. Relevance gate: skills, role and meaning say whether this is the seeker's kind of job;
 // the context parts (level, place, pay, education) only count in full when that relevance is at
 // least RELEVANT (0.75), so a wrong job in the right city stays low. Fewer than 2 parts with data: low confidence,
-// capped at LOW_CONFIDENCE_CAP. No skills to compare (the posting lists none): low confidence, capped at NO_SKILLS_CAP,
-// so a job scored on title, level and place alone never ranks above one scored on skills.
+// capped at LOW_CONFIDENCE_CAP. No skills to compare (the posting lists none): low confidence, capped at NO_SKILLS_CAP
+// (SAME_WORK_NO_SKILLS_CAP when it is the seeker's own occupation), so a job scored on title, level and place alone
+// never ranks above one scored on skills.
 
 export type FitPartKey =
   | 'skills'
@@ -24,7 +30,7 @@ export type FitPartKey =
 
 export const FIT_WEIGHTS: Record<FitPartKey, number> = {
   skills: 35,
-  title: 25,
+  title: 35,
   experience: 15,
   place: 10,
   salary: 5,
@@ -34,8 +40,9 @@ export const FIT_WEIGHTS: Record<FitPartKey, number> = {
 const CORE: FitPartKey[] = ['skills', 'title', 'meaning'];
 export const LOW_CONFIDENCE_CAP = 60;
 export const NO_SKILLS_CAP = 75;
+export const SAME_WORK_NO_SKILLS_CAP = 85;
 // Bump on any change to the parts or weights: stored rows below it are re-scored on boot.
-export const FIT_VERSION = 4;
+export const FIT_VERSION = 5;
 // Relevance (skills, role, meaning) at which the context parts count in full; below it they count less.
 const RELEVANT = 0.75;
 
@@ -62,10 +69,17 @@ export interface SeekerFacts {
   // Highest degree as a rank (degreeRank), and languages they speak (any case).
   degree: number | null;
   languages: string[];
+  // Occupation codes (occupations.ts) of the titles searched for and of the jobs held. None: titles by words.
+  occupations?: { searched: string[]; past: string[] };
+  // skillCanon() names: skills typical of their occupation (skill-stats.ts), and skills most kinds of work ask for.
+  typicalSkills?: Set<string>;
+  commonSkills?: Set<string>;
 }
 
 export interface JobFacts {
   title: string;
+  // Its occupation code; '' when the title names no job; null/undefined when not read yet.
+  occupation?: string | null;
   keySkills: string[];
   // Fantastic: 0-2 | 2-5 | 5-10 | 10+
   experienceLevel: string | null;
@@ -281,8 +295,10 @@ const COMMODITY = new Set([
   'performance optimization',
   'code review',
 ]);
-const commodity = (c: string) =>
-  COMMODITY.has(c) || COMMODITY.has(c.replace(SKILL_FILLER, ''));
+const commodity = (c: string, common?: { has(c: string): boolean }) =>
+  COMMODITY.has(c) ||
+  COMMODITY.has(c.replace(SKILL_FILLER, '')) ||
+  !!common?.has(c);
 
 // Words a skill phrase may end with that add nothing ("Backend Development" is "backend").
 const SKILL_FILLER =
@@ -327,6 +343,9 @@ export function canonSkill(raw: string): string {
   return ALIASES[s] ?? s;
 }
 
+/** A skill as fitScore compares it: the dictionary's name ("AP" → accounts payable), then one spelling (canonSkill). */
+export const skillCanon = (raw: string) => canonSkill(skillName(raw));
+
 const words = (s: string) => s.split(' ').filter(Boolean);
 const containsAll = (big: string[], small: string[]) =>
   small.length > 0 && small.every((w) => big.includes(w));
@@ -340,8 +359,9 @@ export function seekerSkillSet(skills: string[], roles: string[] = []) {
     for (const t of IMPLIES[s] ?? []) add(t);
   };
   for (const raw of skills) {
-    const c = canonSkill(raw);
+    const c = skillCanon(raw);
     add(c);
+    for (const t of skillShows(skillName(raw))) add(canonSkill(t));
     const bare = c.replace(SKILL_FILLER, '');
     if (bare !== c) add(bare);
   }
@@ -363,15 +383,21 @@ function skillCredit(jobSkill: string, have: Set<string>): number {
   return 0;
 }
 
-function skillsPart(seeker: SeekerFacts, job: JobFacts): Part {
+function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
   const list = [
     ...new Map(
       job.keySkills
-        .map((k) => [canonSkill(k), k.trim()] as const)
+        .map((k) => [skillCanon(k), k.trim()] as const)
         .filter(([c]) => c),
     ),
   ];
   if (!list.length || !seeker.skills.length) return null;
+  // Typical of their work counts only in their work (same or near): it says nothing about other work.
+  const typical = kin && kin.kin !== 'far' ? seeker.typicalSkills : undefined;
+  // A skill most work asks for is still the core of theirs ("Customer service" for a customer service agent).
+  const common = seeker.commonSkills && {
+    has: (c: string) => !!seeker.commonSkills?.has(c) && !typical?.has(c),
+  };
   const have = seekerSkillSet(seeker.skills, [
     ...seeker.pastRoles,
     ...seeker.searchedTitles,
@@ -384,12 +410,14 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts): Part {
   const missedMain: string[] = [];
   list.forEach(([c, label], i) => {
     // Postings list their main skills first.
-    const w = (1 / (1 + i * 0.15)) * (commodity(c) ? 0.5 : 1);
-    const credit = skillCredit(c, have);
+    const w = (1 / (1 + i * 0.15)) * (commodity(c, common) ? 0.35 : 1);
+    const own = skillCredit(c, have);
+    // Typical of their occupation, left out of the CV: most likely theirs, not proven.
+    const credit = own || (typical?.has(c) ? 0.5 : 0);
     total += w;
     got += w * credit;
-    if (credit > 0) count++;
-    if (!commodity(c) && main < 3) {
+    if (own > 0) count++;
+    if (!commodity(c, common) && main < 3) {
       main++;
       if (credit === 0) missedMain.push(label);
     }
@@ -553,7 +581,67 @@ function canonTitle(title: string) {
 const wordWeight = (w: string) => GENERIC[w] ?? 1;
 const sumW = (ws: string[]) => ws.reduce((n, w) => n + wordWeight(w), 0);
 
-function titlePart(seeker: SeekerFacts, job: JobFacts): Part {
+type Kin = { kin: 'same' | 'near' | 'far'; searched: boolean };
+
+/** The job's occupation against the seeker's: the same work, near work, or other work. Null: not known on a side. */
+export function workKin(seeker: SeekerFacts, job: JobFacts): Kin | null {
+  const code = job.occupation;
+  const { searched = [], past = [] } = seeker.occupations ?? {};
+  if (!code || !OCCUPATIONS.has(code) || (!searched.length && !past.length))
+    return null;
+  // The same work is the same code; one only of the same group (a group code on either side) is near work, as in
+  // search ("English teacher" read as language teachers: an Arabic teacher is near, not the same job).
+  const same = (codes: string[]) => codes.includes(code);
+  if (same(searched)) return { kin: 'same', searched: true };
+  if (same(past)) return { kin: 'same', searched: false };
+  const all = [...searched, ...past];
+  const near = nearWork(all);
+  const isNear =
+    near.codes.includes(code) ||
+    near.groups.includes(groupOf(code)) ||
+    (OCCUPATIONS.get(code)?.near ?? []).some((c) => all.includes(c));
+  return { kin: isNear ? 'near' : 'far', searched: false };
+}
+
+function titlePart(
+  seeker: SeekerFacts,
+  job: JobFacts,
+  kin: Kin | null,
+  skills: number | null,
+): Part {
+  const byWords = wordsTitlePart(seeker, job);
+  if (!kin) return byWords;
+  const w = byWords?.value ?? 0;
+  // ponytail: fixed levels for same / near / other work; tune against the owner's judged jobs.
+  // The same work with none of the posting's skills is likely another speciality (or a title read wrong): it counts
+  // in full from a skills part of 0.3 up, 0.7 at none.
+  const evidence = skills === null ? 1 : 0.7 + 0.3 * Math.min(1, skills / 0.3);
+  const value =
+    kin.kin === 'same'
+      ? (kin.searched ? 1 : 0.95) * evidence
+      : kin.kin === 'near'
+        ? Math.min(0.75, Math.max(0.55, w))
+        : // Other work, but the title says nearly their own: the codes may miss a neighbour.
+          w >= 0.75
+          ? 0.45
+          : Math.min(0.2, w);
+  const reasons: Reason[] =
+    kin.kin === 'same'
+      ? [
+          {
+            text: kin.searched ? 'Role you searched for' : "Role you've done",
+            good: true,
+            weight: 8,
+          },
+        ]
+      : kin.kin === 'near' || value >= 0.45
+        ? [{ text: 'Close to your work', good: true, weight: 4 }]
+        : [{ text: 'Different role', good: false, weight: 17 }];
+  return { value, reasons };
+}
+
+// The title by its words, when an occupation is not known on a side.
+function wordsTitlePart(seeker: SeekerFacts, job: JobFacts): Part {
   const jw = titleWords(job.title);
   const candidates = [
     ...seeker.searchedTitles.map((t) => ({ t, searched: true })),
@@ -569,7 +657,7 @@ function titlePart(seeker: SeekerFacts, job: JobFacts): Part {
   // Words of the job's own skills: a title word among them is the job's stack ("Python" in "Python Backend").
   const jobSkillWords = new Set(
     job.keySkills.flatMap((k) =>
-      words(canonSkill(k).replace(SKILL_FILLER, '')),
+      words(skillCanon(k).replace(SKILL_FILLER, '')),
     ),
   );
   let best = 0;
@@ -906,9 +994,11 @@ export function fitScore(
   job: JobFacts,
   similarity?: number | null,
 ): FitResult {
+  const kin = workKin(seeker, job);
+  const skills = skillsPart(seeker, job, kin);
   const all: Record<FitPartKey, Part> = {
-    skills: skillsPart(seeker, job),
-    title: titlePart(seeker, job),
+    skills,
+    title: titlePart(seeker, job, kin, skills?.value ?? null),
     experience: experiencePart(seeker, job),
     place: placePart(seeker, job),
     salary: salaryPart(seeker, job),
@@ -939,7 +1029,11 @@ export function fitScore(
       (core.w * core.v + context.w * context.v * gate) / (core.w + context.w);
     score = Math.round(score * 100);
     if (keys.length < 2) score = Math.min(score, LOW_CONFIDENCE_CAP);
-    else if (noSkills) score = Math.min(score, NO_SKILLS_CAP);
+    else if (noSkills)
+      score = Math.min(
+        score,
+        kin?.kin === 'same' ? SAME_WORK_NO_SKILLS_CAP : NO_SKILLS_CAP,
+      );
   }
   const why = !noSkills
     ? null

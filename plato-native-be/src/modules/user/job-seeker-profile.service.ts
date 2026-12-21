@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { Injectable } from '@nestjs/common';
 import { Prisma, SectionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -58,6 +59,9 @@ export interface ReplaceProfileInput {
 
 const key = (s: string) => s.trim().toLowerCase();
 
+/** 'changed' (jobSeekerId): the CV facts (skills, jobs held) were written. Discovery re-scores the match % on it. */
+export const profileEvents = new EventEmitter();
+
 export function withVerified(
   data: ReplaceProfileInput,
   verified: {
@@ -96,8 +100,8 @@ export class JobSeekerProfileService {
   // Full replace, inside one transaction: either the whole profile lands
   // from this write or none of it does. Used by both the initial AI
   // analyze() pass and the single save-at-Continue edit endpoint.
-  replaceProfile(job_seeker_id: string, input: ReplaceProfileInput) {
-    return this.prisma.$transaction(async (tx) => {
+  async replaceProfile(job_seeker_id: string, input: ReplaceProfileInput) {
+    await this.prisma.$transaction(async (tx) => {
       // A credential Plato verified (skills/skills.service.ts addToProfile)
       // outlives any re-read of the CV: its certification and skill come back.
       const verified = await tx.skillCredential.findMany({
@@ -158,6 +162,7 @@ export class JobSeekerProfileService {
         },
       });
     });
+    profileEvents.emit('changed', job_seeker_id);
   }
 
   getEvaluation(job_seeker_id: string) {

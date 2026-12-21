@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobSeekerSnapshot } from './job-seeker-snapshot';
 import { sameWork } from '../occupation/occupations';
+import { OccupationService, codesOf } from '../occupation/occupation.service';
 import { SemanticService, minSimilarity } from '../semantic/semantic.service';
 import {
   FIT_JOB_SELECT,
@@ -26,7 +27,26 @@ export class MatchingService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly semantic?: SemanticService,
+    @Optional() private readonly occupationService?: OccupationService,
   ) {}
+
+  // The seeker's occupations for the match %: what they look for (this search's, else their saved roles) and what
+  // they have done. `read`: titles never seen before are read by the model (cached); false: known titles only.
+  private async seekerWork(
+    snapshot: JobSeekerSnapshot,
+    searched: string[],
+    requested: string[],
+    read: boolean,
+  ) {
+    const o = this.occupationService;
+    if (!o) return undefined;
+    const past = snapshot.experiences.map((e) => e.title).filter(Boolean);
+    const wanted = [...snapshot.roles, ...requested].filter(Boolean);
+    return {
+      searched: searched.length ? searched : await o.knownCodes(wanted),
+      past: read ? codesOf(await o.of(past)) : await o.knownCodes(past),
+    };
+  }
 
   // Layer 2: pure keyword/BM25 scoring — no AI here. Ranks every job
   // currently matched to this seeker against their skills/titles/experience
@@ -47,7 +67,7 @@ export class MatchingService {
     const matches = await this.prisma.jobSeekerJobMatch.findMany({
       where: { ...only, job_seeker_id: jobSeekerId },
       // Only what scoring reads: index rows carry large fields (description_html, raw) and a seeker can have thousands.
-      include: { job: { select: { ...FIT_JOB_SELECT, occupation: true } } },
+      include: { job: { select: FIT_JOB_SELECT } },
     });
     if (!matches.length) return { ranked: 0, shortlisted: 0 };
 
@@ -80,6 +100,7 @@ export class MatchingService {
       jobSeekerId,
       snapshot,
       requested,
+      await this.seekerWork(snapshot, occupations, requested, true),
     );
     const ranked = matches
       .map((match, index) => {
@@ -144,7 +165,13 @@ export class MatchingService {
     snapshot: JobSeekerSnapshot,
     onlyMissing = true,
   ) {
-    const seeker = await seekerFitFacts(this.prisma, jobSeekerId, snapshot);
+    const seeker = await seekerFitFacts(
+      this.prisma,
+      jobSeekerId,
+      snapshot,
+      [],
+      await this.seekerWork(snapshot, [], [], false),
+    );
     const where: Prisma.JobSeekerJobMatchWhereInput = {
       job_seeker_id: jobSeekerId,
       ...(onlyMissing ? staleFit : {}),

@@ -1,3 +1,4 @@
+import { profileEvents } from '../user/job-seeker-profile.service';
 import {
   BadRequestException,
   ConflictException,
@@ -204,6 +205,14 @@ export class DiscoveryService implements OnModuleInit {
       .catch((err) =>
         this.logger.warn(`posted_day backfill failed: ${String(err)}`),
       );
+    // A new CV (or a skill added) re-scores that seeker's match % in the background; nothing else changes.
+    profileEvents.on('changed', (id: string) => {
+      void this.snapshotFor(id)
+        .then((s) => this.matchingService.refitMatches(id, s, false))
+        .catch((err) =>
+          this.logger.warn(`Fit refresh failed for ${id}: ${String(err)}`),
+        );
+    });
     // Matches without the absolute match %, or scored with older weights, get it in the background.
     void this.refitAll(true).catch((err) =>
       this.logger.warn(`Fit backfill failed: ${String(err)}`),

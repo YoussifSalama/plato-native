@@ -8,9 +8,11 @@ import {
   resolveCountry,
 } from './countries';
 import { jobEligibility } from './job-eligibility';
+import { skillStats, typicalOf } from '../skills/skill-stats';
 import {
   degreeRank,
   FIT_VERSION,
+  skillCanon,
   fitScore,
   type FitResult,
   type JobFacts,
@@ -26,6 +28,7 @@ export const FIT_JOB_SELECT = {
   company: true,
   description: true,
   key_skills: true,
+  occupation: true,
   experience_level: true,
   seniority: true,
   remote_type: true,
@@ -107,8 +110,10 @@ export async function seekerFitFacts(
   jobSeekerId: string,
   snapshot: JobSeekerSnapshot,
   requested: string[] = [],
+  // Occupation codes of the titles searched for and of the jobs held (OccupationService); none: titles by words.
+  occupations?: { searched: string[]; past: string[] },
 ): Promise<SeekerFitContext> {
-  const [seeker, prefs] = await Promise.all([
+  const [seeker, prefs, stats] = await Promise.all([
     prisma.jobSeeker.findUnique({
       where: { id: jobSeekerId },
       select: {
@@ -126,7 +131,13 @@ export async function seekerFitFacts(
         salary_period: true,
       },
     }),
+    skillStats(prisma),
   ]);
+  // Typical skills of the work they have done; of the work they look for when they have done none.
+  const own = occupations?.past.length
+    ? occupations.past
+    : (occupations?.searched ?? []);
+  const canon = (s: Set<string>) => new Set([...s].map(skillCanon));
   const facts = (seeker?.apply_facts ?? {}) as Record<string, unknown>;
   const ranks = [
     ...(seeker?.educations ?? []).map((e) => degreeRank(e.degree)),
@@ -174,6 +185,9 @@ export async function seekerFitFacts(
       amount && currency ? { amount: Number(amount), currency, period } : null,
     degree: ranks.length ? Math.max(...ranks) : null,
     languages: (seeker?.languages ?? []).map((l) => l.language).filter(Boolean),
+    occupations,
+    typicalSkills: canon(typicalOf(stats, own)),
+    commonSkills: canon(stats.common),
     countryNames: countryNamesOf([
       ...(home ? [countryName(home)] : []),
       ...(snapshot.workAuthorization ?? []),
@@ -190,6 +204,7 @@ export function jobFitFacts(job: FitJob, countryNames: string[]): JobFacts {
       : [];
   return {
     title: job.title,
+    occupation: job.occupation,
     keySkills: job.key_skills ?? [],
     experienceLevel: job.experience_level,
     seniority: job.seniority,

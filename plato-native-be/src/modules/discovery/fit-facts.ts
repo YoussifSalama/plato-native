@@ -222,6 +222,7 @@ export function jobFitFacts(job: FitJob, countryNames: string[]): JobFacts {
     salaryUnit: job.salary_unit,
     education: job.education ?? [],
     language: job.job_language,
+    description: job.description,
     eligibility: countryNames.length
       ? jobEligibility(job, countryNames).status
       : null,

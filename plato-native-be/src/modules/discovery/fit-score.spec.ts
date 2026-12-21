@@ -1,6 +1,7 @@
 import {
   canonSkill,
   skillCanon,
+  languageNeeds,
   degreeRank,
   fitScore,
   jobBand,
@@ -553,5 +554,72 @@ describe('fitScore by occupation, for any profession', () => {
     expect(fitScore(seeker(), j).score).toBe(
       fitScore(seeker(), { ...j, occupation: null }).score,
     );
+  });
+});
+
+describe('languages a posting asks for', () => {
+  const cs = seeker({
+    skills: ['Customer service', 'Communication'],
+    pastRoles: ['Customer Service Representative'],
+    searchedTitles: ['Customer Service Representative'],
+    languages: ['Arabic', 'English'],
+    residence: 'EG',
+  });
+  const j = (o: Partial<JobFacts>) =>
+    job({
+      title: 'Customer Service Representative',
+      keySkills: ['Customer service', 'Communication'],
+      ...o,
+    });
+
+  it('tells a required language from a preferred one', () => {
+    expect(
+      languageNeeds(j({ title: 'Customer Service - Portuguese Speaker' })),
+    ).toEqual([{ lang: 'portuguese', required: true }]);
+    expect(
+      languageNeeds(
+        j({
+          keySkills: ['French'],
+          description: 'Strong English. French is a plus.',
+        }),
+      ),
+    ).toEqual([{ lang: 'french', required: false }]);
+    expect(
+      languageNeeds(
+        j({
+          keySkills: ['German'],
+          description: 'You must speak German fluently; Italian is a plus.',
+        }),
+      ),
+    ).toEqual([{ lang: 'german', required: true }]);
+  });
+
+  it('caps a missing required language at 55, takes 5 off for a preferred one, nothing for one they speak', () => {
+    const base = fitScore(cs, j({})).score;
+    const required = fitScore(
+      cs,
+      j({ title: 'Customer Service - Portuguese Speaker' }),
+    );
+    expect(required.score).toBeLessThanOrEqual(55);
+    expect(required.reasons).toContain('Needs Portuguese');
+    const preferred = fitScore(
+      cs,
+      j({
+        keySkills: ['Customer service', 'French'],
+        description: 'French is a plus.',
+      }),
+    );
+    expect(preferred.reasons).toContain('French is a plus');
+    // A language skill of a language they speak counts as theirs.
+    expect(
+      fitScore(cs, j({ keySkills: ['Customer service', 'Arabic fluency'] }))
+        .reasons,
+    ).toContain('2 of 2 skills');
+    // Arabic: spoken where they live, even when the CV leaves it out.
+    expect(
+      fitScore({ ...cs, languages: [] }, j({ title: 'Arabic Speaking Agent' }))
+        .reasons,
+    ).not.toContain('Needs Arabic');
+    expect(base).toBeGreaterThan(55);
   });
 });

@@ -11,6 +11,10 @@ import { skillName, skillShows } from '../skills/skill-dictionary';
 // the same work under any title or language is a full role, near work about half, other work very little.
 // Skills are compared by the skills dictionary's names; a skill typical of the seeker's occupation that the CV
 // leaves out counts half; skills most kinds of work ask for weigh less; missing the posting's main skills costs more.
+// Languages: one the posting requires (in its title, or "must"/"fluent"/"B2", or listed without a word) that the
+// seeker does not speak caps the job at MISSING_LANGUAGE_CAP; one it only prefers ("is a plus") costs
+// PREFERRED_LANGUAGE_COST. They speak English (the platform's base), Arabic where they live in an Arab country, and
+// what their profile lists. Every cap and cost shows as a reason on the card ("Needs Portuguese", "French is a plus").
 // A part with no data on either side is dropped and the rest share its weight: missing data never
 // costs points. Relevance gate: skills, role and meaning say whether this is the seeker's kind of job;
 // the context parts (level, place, pay, education) only count in full when that relevance is at
@@ -43,6 +47,10 @@ export const NO_SKILLS_CAP = 75;
 export const SAME_WORK_NO_SKILLS_CAP = 85;
 // Near work never reads as a strong fit (a maths teacher for an English teacher).
 export const NEAR_WORK_CAP = 70;
+// A language the posting requires that the seeker does not speak: the job is at most a near fit.
+export const MISSING_LANGUAGE_CAP = 55;
+// A language the posting only prefers ("French is a plus"): a few points off.
+export const PREFERRED_LANGUAGE_COST = 5;
 // Bump on any change to the parts or weights: stored rows below it are re-scored on boot.
 export const FIT_VERSION = 5;
 // Relevance (skills, role, meaning) at which the context parts count in full; below it they count less.
@@ -100,6 +108,8 @@ export interface JobFacts {
   salaryUnit: string | null;
   education: string[];
   language: string | null;
+  // Plain-text posting, to tell a required language from a preferred one.
+  description?: string | null;
   // jobEligibility's verdict for this seeker (stated regions vs where they may work), when known.
   eligibility?: 'open' | 'restricted' | 'relocation' | 'unknown' | null;
 }
@@ -397,6 +407,15 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
   // Typical of their work counts only in their work (same or near): it says nothing about other work.
   const typical = kin && kin.kin !== 'far' ? seeker.typicalSkills : undefined;
   // A skill most work asks for is still the core of theirs ("Customer service" for a customer service agent).
+  // A language skill ("Arabic fluency", "English communication") of a language they speak is theirs.
+  const spoken = spokenLanguages(seeker);
+  const speaksIt = (label: string) => {
+    const langs = Object.keys(LANGUAGES).filter((l) => langIn(label, l));
+    if (!langs.length || !langs.every((l) => spoken.has(l))) return false;
+    let rest = label.toLowerCase();
+    for (const l of langs) rest = rest.replace(LANG_RE_ALL[l], ' ');
+    return rest.split(/[^a-z0-9]+/).every((w) => !w || LANGUAGE_WORDS.has(w));
+  };
   const common = seeker.commonSkills && {
     has: (c: string) => !!seeker.commonSkills?.has(c) && !typical?.has(c),
   };
@@ -413,7 +432,7 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
   list.forEach(([c, label], i) => {
     // Postings list their main skills first.
     const w = (1 / (1 + i * 0.15)) * (commodity(c, common) ? 0.35 : 1);
-    const own = skillCredit(c, have);
+    const own = skillCredit(c, have) || (speaksIt(label) ? 1 : 0);
     // Typical of their occupation, left out of the CV: most likely theirs, not proven.
     const credit = own || (typical?.has(c) ? 0.5 : 0);
     total += w;
@@ -982,6 +1001,94 @@ function educationPart(seeker: SeekerFacts, job: JobFacts): Part {
   return { value: subs.reduce((a, b) => a + b, 0) / subs.length, reasons };
 }
 
+// ---------- languages the posting asks for ----------
+
+const LANGUAGES: Record<string, string[]> = {
+  arabic: ['arabic', 'عربي', 'العربية', 'عربية'],
+  english: ['english', 'انجليزي', 'إنجليزي', 'الإنجليزية', 'الانجليزية'],
+  french: ['french', 'فرنسي', 'الفرنسية'],
+  german: ['german', 'ألماني', 'الماني', 'الألمانية'],
+  spanish: ['spanish', 'إسباني', 'الإسبانية'],
+  italian: ['italian', 'إيطالي', 'الإيطالية'],
+  portuguese: ['portuguese', 'برتغالي', 'البرتغالية'],
+  turkish: ['turkish', 'تركي', 'التركية'],
+  russian: ['russian', 'روسي', 'الروسية'],
+  chinese: ['chinese', 'mandarin', 'صيني', 'الصينية'],
+  japanese: ['japanese', 'ياباني', 'اليابانية'],
+  korean: ['korean', 'كوري', 'الكورية'],
+  dutch: ['dutch', 'هولندي', 'الهولندية'],
+  hebrew: ['hebrew', 'عبري', 'العبرية'],
+  hindi: ['hindi', 'هندي', 'الهندية'],
+  urdu: ['urdu', 'أردو', 'الأردية'],
+  polish: ['polish'],
+  greek: ['greek', 'يوناني', 'اليونانية'],
+  swedish: ['swedish'],
+  danish: ['danish'],
+  norwegian: ['norwegian'],
+  finnish: ['finnish'],
+};
+// One pattern per language: its English name as a word, its Arabic names anywhere.
+const LANG_RE = Object.fromEntries(
+  Object.entries(LANGUAGES).map(([l, names]) => [
+    l,
+    new RegExp(
+      names.map((n) => (/[a-z]/.test(n) ? `\\b${n}\\b` : n)).join('|'),
+      'i',
+    ),
+  ]),
+);
+const langIn = (text: string, lang: string) => LANG_RE[lang].test(text);
+const LANG_RE_ALL = Object.fromEntries(
+  Object.entries(LANG_RE).map(([l, re]) => [l, new RegExp(re.source, 'gi')]),
+);
+// Words around a language name that keep it a language skill ("Fluent Arabic", "English proficiency (B2)"), unlike
+// "English literature" or "Arabic typography".
+const LANGUAGE_WORDS = new Set(
+  'language languages fluency fluent proficiency proficient communication communications speaking speaker spoken written writing verbal native business professional excellent good strong skills skill and level b1 b2 c1 c2'.split(
+    ' ',
+  ),
+);
+const PREFERRED =
+  /\b(a plus|plus\b|preferred|preferable|advantage|advantageous|nice to have|bonus|desirable|an asset|is a benefit|would be great)|ميزة|يفضل|يُفضل|أفضلية/i;
+const REQUIRED =
+  /\b(required|must|mandatory|essential|fluen\w*|native|proficien\w*|speak\w*|minimum|at least|[bc][12])\b|مطلوب|إجادة|اجادة|يجب|لازم/i;
+// Arab countries (ISO-2): someone living there speaks Arabic, whether or not the CV says it.
+const ARAB = new Set(
+  'EG SA AE KW QA BH OM JO LB SY IQ YE PS LY TN DZ MA SD MR'.split(' '),
+);
+
+/**
+ * The languages a posting asks for (named in its skills or its title), each required or only preferred.
+ * Required: named in the title ("Portuguese Speaker"), or the posting's text says so ("fluent German", "must"), or
+ * the text never qualifies it (a listed key skill). Preferred: the text only calls it a plus.
+ */
+export function languageNeeds(job: JobFacts) {
+  const named = Object.keys(LANGUAGES).filter(
+    (l) => langIn(job.title, l) || job.keySkills.some((k) => langIn(k, l)),
+  );
+  // Clauses: a bracket is its own ("English (Arabic is a plus)").
+  const sentences = (job.description ?? '').split(/[.\n•;!?()]+/);
+  return named.map((lang) => {
+    if (langIn(job.title, lang)) return { lang, required: true };
+    const said = sentences.filter((x) => langIn(x, lang));
+    const preferred =
+      said.some((x) => PREFERRED.test(x)) &&
+      !said.some((x) => REQUIRED.test(x));
+    return { lang, required: !preferred };
+  });
+}
+
+/** The languages the seeker speaks: their own list, English (the platform's base), Arabic where they live in an Arab country. */
+export function spokenLanguages(seeker: SeekerFacts) {
+  const said = seeker.languages.join(' ');
+  const spoken = new Set(Object.keys(LANGUAGES).filter((l) => langIn(said, l)));
+  spoken.add('english');
+  if (seeker.residence && ARAB.has(seeker.residence)) spoken.add('arabic');
+  return spoken;
+}
+
+const title = (l: string) => l[0].toUpperCase() + l.slice(1);
+
 // ---------- meaning ----------
 
 /** Cosine similarity → 0..1 (0.15 → 0, 0.60 → 1), the same scale the ranking uses. */
@@ -1019,6 +1126,14 @@ export function fitScore(
       v: w ? ks.reduce((n, k) => n + FIT_WEIGHTS[k] * all[k]!.value, 0) / w : 0,
     };
   };
+  // Languages the posting asks for that the seeker does not speak.
+  const spoken = spokenLanguages(seeker);
+  const missing = languageNeeds(job).filter((n) => !spoken.has(n.lang));
+  const languageReasons: Reason[] = missing.map((m) =>
+    m.required
+      ? { text: `Needs ${title(m.lang)}`, good: false, weight: 25 }
+      : { text: `${title(m.lang)} is a plus`, good: false, weight: 5 },
+  );
   // No skills part: the posting lists none, or the seeker has none to compare.
   const noSkills = !all.skills;
   const lowConfidence = keys.length < 2 || noSkills;
@@ -1032,6 +1147,10 @@ export function fitScore(
       (core.w * core.v + context.w * context.v * gate) / (core.w + context.w);
     score = Math.round(score * 100);
     if (kin?.kin === 'near') score = Math.min(score, NEAR_WORK_CAP);
+    if (missing.some((m) => m.required))
+      score = Math.min(score, MISSING_LANGUAGE_CAP);
+    else if (missing.length)
+      score = Math.max(0, score - PREFERRED_LANGUAGE_COST);
     if (keys.length < 2) score = Math.min(score, LOW_CONFIDENCE_CAP);
     else if (noSkills)
       score = Math.min(
@@ -1045,7 +1164,12 @@ export function fitScore(
       ? 'No CV skills to compare'
       : 'Posting lists no skills';
 
-  return { score, parts, reasons: pickReasons(all, why), lowConfidence };
+  return {
+    score,
+    parts,
+    reasons: pickReasons(all, why, languageReasons),
+    lowConfidence,
+  };
 }
 
 // 1-3 reasons: the skills count (or why there is none) first, then the biggest problem, then the strongest pluses.
@@ -1053,8 +1177,12 @@ export function fitScore(
 function pickReasons(
   all: Record<FitPartKey, Part>,
   noSkills: string | null = null,
+  extra: Reason[] = [],
 ): string[] {
-  const list = Object.values(all).flatMap((p) => p?.reasons ?? []);
+  const list = [
+    ...Object.values(all).flatMap((p) => p?.reasons ?? []),
+    ...extra,
+  ];
   const out: string[] = [];
   const skills = all.skills?.reasons[0];
   if (skills) out.push(skills.text);

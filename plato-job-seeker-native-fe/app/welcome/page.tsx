@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import "./landing.css"
 import { CONTACT, LOGIN, PRIVACY, SEARCH, SECURITY, SIGNUP, TERMS } from "./_lp/links"
 import { AlertsMock, ApplicationsMock, ApplyLogMock, AskMock, CareerMock, PaletteMock, ProfileMock, ResultsMock, SearchMock, TokensMock, VoiceMock } from "./_lp/mocks"
-import { Beams, Closing, Faq, FAQ_HOME, Marquee, Plans, Rules } from "./_lp/sections"
+import { Closing, Faq, FAQ_HOME, Marquee, Plans, Rules } from "./_lp/sections"
 import { SCard, Stack } from "./_lp/stack"
 import { Logo, Nav } from "./_lp/nav"
 import { Motion } from "./_lp/motion"
@@ -22,36 +22,44 @@ export default function Welcome() {
       <Nav />
       <main>
         <header className="hero" id="top">
-          <Beams />
-          <div className="hero-center">
-            <span className="badge">
-              <b>Free</b>First search, no account
-            </span>
-            <h1>
-              Upload your CV. <span className="grad">See the jobs that fit you.</span>
-            </h1>
-            <p className="sub">Plato searches company career sites and LinkedIn for your roles, ranks every posting against your CV, and applies for you from your own browser. Applying costs nothing.</p>
-            <div className="cta">
-              <a className="btn white lg" href={SEARCH}>
-                Find jobs from your CV
-              </a>
-              <a className="btn ghost-dark lg" href={LOGIN}>
-                Log in
-              </a>
+          <div className="wrap hero-grid">
+            <div className="hero-copy">
+              <span className="badge">
+                <b>Free</b>First search, no account
+              </span>
+              <h1>
+                Upload your CV. <span className="grad">See the jobs that fit you.</span>
+              </h1>
+              <p className="sub">Plato searches company career sites and LinkedIn for your roles, ranks every posting against your CV, and applies for you from your own browser. Applying costs nothing.</p>
+              <div className="cta">
+                <a className="btn white lg" href={SEARCH}>
+                  Find jobs from your CV
+                </a>
+                <a className="btn ghost-dark lg" href={LOGIN}>
+                  Log in
+                </a>
+              </div>
+              <p className="sub" style={{ marginTop: 18, fontSize: 13.5 }}>
+                Your first search runs on LinkedIn, free. Sign up and your CV and results come with you.
+              </p>
+              <div className="stats" aria-label="Plato in numbers">
+                <span>Postings from the last</span>
+                <span className="num">30 days</span>
+                <span>Jobs per batch, up to</span>
+                <span className="num">10</span>
+                <span>Submit presses per job</span>
+                <span className="num">1</span>
+                <span>Cost to apply</span>
+                <span className="num">$0</span>
+              </div>
             </div>
-            <p className="sub" style={{ marginTop: 18, fontSize: 13.5 }}>
-              Your first search runs on LinkedIn, free. Sign up and your CV and results come with you.
-            </p>
-          </div>
-          <div className="stats" aria-label="Plato in numbers">
-            <span>Postings from the last</span>
-            <span className="num">30 days</span>
-            <span>Jobs per batch, up to</span>
-            <span className="num">10</span>
-            <span>Submit presses per job</span>
-            <span className="num">1</span>
-            <span>Cost to apply</span>
-            <span className="num">$0</span>
+            <div className="hero-visual">
+              {/* Plain #eff3f8 until there is a candid desk photo: put it in public/images and set it as the .hero-photo background. */}
+              <div className="hero-photo" aria-hidden />
+              <div className="hero-shot">
+                <ApplyLogMock />
+              </div>
+            </div>
           </div>
         </header>
 

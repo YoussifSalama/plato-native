@@ -41,7 +41,7 @@ export const RULES: [string, string][] = [
   ["The extension talks only to Plato", "Its network access is fixed to Plato's server in its security policy. No analytics, no third-party code."],
 ];
 
-export function Rules({ title = "The rules Plato follows on every application." }: { title?: string }) {
+export function Rules({ title = "How Plato treats your applications." }: { title?: string }) {
   return (
     <section className="sec">
       <div className="wrap">

@@ -22,6 +22,8 @@ import {
 } from './resume-file.service';
 import { ResumeAheadService } from './resume-ahead.service';
 import { StorageService } from '../documents/storage.service';
+import { ResumeV2Module } from '../resume-v2/resume-v2.module';
+import { ResumeV2Service } from '../resume-v2/resume-v2.service';
 import { ResumeModule } from '../resume/resume.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { CareerModule } from '../career/career.module';
@@ -30,7 +32,7 @@ import { DiscoveryService } from '../discovery/discovery.service';
 import { DISCOVERY_MATCHES, SearchesService } from './searches.service';
 import { ApplyModule } from '../apply/apply.module';
 import { V3Controller } from './v3/v3.controller';
-import { V3SessionService } from './v3/v3-session.service';
+import { COVER_LETTERS, V3SessionService } from './v3/v3-session.service';
 import { ProofService } from './proof.service';
 
 @Module({
@@ -42,6 +44,7 @@ import { ProofService } from './proof.service';
     DocumentsModule,
     ApplyModule,
     CareerModule,
+    ResumeV2Module,
   ],
   controllers: [
     V3Controller,
@@ -61,6 +64,7 @@ import { ProofService } from './proof.service';
     ResumeFileService,
     ResumeAheadService,
     { provide: CAREER_RESUMES, useExisting: CareerResumesService },
+    { provide: COVER_LETTERS, useExisting: ResumeV2Service },
     { provide: DOC_STORAGE, useExisting: StorageService },
     QueueService,
     ExtensionSettingsService,

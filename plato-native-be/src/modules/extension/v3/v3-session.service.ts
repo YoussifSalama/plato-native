@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import type { ResumeV2Service } from '../../resume-v2/resume-v2.service';
 import { SemanticService } from '../../semantic/semantic.service';
 import { normalizeLabel } from '../../apply/answer-mapper';
 import { createHash } from 'crypto';
@@ -14,6 +15,7 @@ import {
 import { errorCode, resultContent } from './v3-results';
 import {
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   Optional,
@@ -225,6 +227,9 @@ export function waitingFor(o: Outcome): Omit<Waiting, 'at'> | null {
   }
 }
 
+// The cover-letter engine by token (a type-only import), like CAREER_RESUMES: it pulls ESM-only code the specs cannot load.
+export const COVER_LETTERS = 'COVER_LETTERS';
+
 @Injectable()
 export class V3SessionService {
   private readonly log = new Logger('V3');
@@ -236,6 +241,9 @@ export class V3SessionService {
     private readonly batches: ExtensionBatchService,
     private readonly candidates: CandidateService,
     @Optional() private readonly semantic?: SemanticService,
+    @Optional()
+    @Inject(COVER_LETTERS)
+    private readonly letters?: Pick<ResumeV2Service, 'letter'>,
   ) {}
 
   // Seekers whose saved answers are in the vector store in this process (embedded once, then on each remember).
@@ -742,7 +750,7 @@ export class V3SessionService {
   private async cvFacts(
     jobSeekerId: string,
     batchId?: string,
-  ): Promise<{ json: CvJson; text: string } | null> {
+  ): Promise<{ json: CvJson; text: string; alt: boolean } | null> {
     // A search run with its own CV applies with that CV's facts (search-cv.service.ts); otherwise the profile's.
     const alt = batchId
       ? await searchCvOfBatch(this.prisma, jobSeekerId, batchId)
@@ -768,7 +776,7 @@ export class V3SessionService {
       hash?: string;
     } | null;
     if (cached?.v === CV_JSON_VERSION && cached.hash === hash && cached.json)
-      return { json: withName(cached.json), text };
+      return { json: withName(cached.json), text, alt: !!alt };
     const model = MODEL();
     const r = await this.client.messages.create({
       model,
@@ -808,7 +816,7 @@ export class V3SessionService {
         data: { apply_json },
       });
     this.log.log(`CV JSON made for document ${doc.id} (${out.length} chars)`);
-    return { json: withName(json), text };
+    return { json: withName(json), text, alt: !!alt };
   }
 
   private async open(
@@ -877,13 +885,28 @@ export class V3SessionService {
       }), // the CV's whole name, never mixed with the account's
     };
     const profile = profileSummary(seeker, 4500, !cv);
+    // Written and checked by the cover-letter engine, for the form that asks for one. Not with the seeker's own note
+    // (it has to be worked in) nor another CV picked for this search (the letter reads the main one): the model writes those.
+    const letter =
+      settings.coverLetter && !settings.customMessage && !facts?.alt
+        ? await this.letters
+            ?.letter(p.jobSeekerId, { id: jobId, ...job })
+            .catch(
+              (e: Error) => (
+                this.log.warn(
+                  `item ${itemId}: no prepared cover letter (${e.message})`,
+                ),
+                null
+              ),
+            )
+        : null;
     const description = (job.description ?? '').slice(0, 2500);
     const system = `GOAL: you are applying to ${job.title} at ${job.company}. Every action serves that application; nothing else.
 
 ${settings.createAccounts ? RULES.replace(PASSWORD_OFF, PASSWORD_ON) : RULES}
 
 SETTINGS: cover letters ${settings.coverLetter ? 'allowed' : 'not allowed (leave cover-letter fields empty)'}. ${settings.customMessage ? `The seeker's own note to work into any message: "${settings.customMessage}".` : ''} Today is ${today}.
-
+${letter ? `\nPREPARED COVER LETTER (already checked against the CV): when the form asks for a typed cover letter in English, type exactly this text instead of writing one; only where the field's own limit is shorter, or it wants another language, write it yourself.\n"""\n${letter}\n"""\n` : ''}
 JOB: ${job.title} at ${job.company}${job.location ? ` (${job.location})` : ''}. Apply page: ${url}
 ${description}
 

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { UserModule } from '../user/user.module';
+import { ResumeV2Module } from '../resume-v2/resume-v2.module';
 import { ResumeModule } from '../resume/resume.module';
 import { LeverApplyAdapter } from './adapters/lever.adapter';
 import { WorkableApplyAdapter } from './adapters/workable.adapter';
@@ -14,7 +15,13 @@ import { ApplicationsBoardService } from './applications-board.service';
 import { AdapterHelper } from './adapters/helpers/adapters.helper';
 
 @Module({
-  imports: [UserModule, AuthModule, DocumentsModule, ResumeModule],
+  imports: [
+    UserModule,
+    AuthModule,
+    DocumentsModule,
+    ResumeModule,
+    ResumeV2Module,
+  ],
   controllers: [ApplyController],
   exports: [ApplyService, ApplyEventsBus],
   providers: [

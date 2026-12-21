@@ -36,6 +36,7 @@ import { WorkableApplyAdapter } from './adapters/workable.adapter';
 import { GreenhouseApplyAdapter } from './adapters/greenhouse.adapter';
 import { AshbyApplyAdapter } from './adapters/ashby.adapter';
 import { effectiveApplySource } from './ats-detect';
+import { ResumeV2Service } from '../resume-v2/resume-v2.service';
 import { draftAnswers } from './answer-draft.agent';
 import { ResumeEngine } from '../resume/resume-engine.service';
 import { resolveCountry } from '../discovery/countries';
@@ -177,6 +178,7 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
     greenhouse: GreenhouseApplyAdapter,
     ashby: AshbyApplyAdapter,
     private readonly resumeEngine: ResumeEngine,
+    private readonly letters: ResumeV2Service,
   ) {
     this.env = config.get<IEnvParams>('env')!;
     this.adapters = new Map<ApplySource, ApplyAdapter>([
@@ -710,15 +712,24 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
           'drafting',
           `Answering ${questions.length} screening question(s) from your profile`,
         );
+        const letter = await this.coverLetterFor(app, questions);
         const drafted = await draftAnswers(
           this.env.applyAnswerModel,
           candidate,
           app.job,
-          questions,
-        ).catch((error) => {
-          this.logger.warn(`Drafting failed: ${(error as Error).message}`);
-          return questions;
-        });
+          questions.filter((q) => q.id !== letter?.id),
+        )
+          .then((d) =>
+            questions.map((q) =>
+              q.id === letter?.id
+                ? { ...q, draft: letter.text }
+                : (d.find((x) => x.id === q.id) ?? q),
+            ),
+          )
+          .catch((error) => {
+            this.logger.warn(`Drafting failed: ${(error as Error).message}`);
+            return questions;
+          });
         // Review mode is opt-in; auto-apply answers and moves on.
         if (this.env.applyConfirmAnswers)
           return await this.park(app, {
@@ -1137,6 +1148,28 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  // The cover-letter engine's text, when the form has a cover-letter box it fits. null = the drafter writes it.
+  private async coverLetterFor(
+    app: ClaimedApplication,
+    questions: PendingQuestion[],
+  ): Promise<{ id: string; text: string } | null> {
+    const q = questions.find(
+      (x) =>
+        /cover letter|motivation letter/i.test(x.label) &&
+        (x.type === 'paragraph' || x.type === 'text'),
+    );
+    if (!q) return null;
+    const text = await this.letters
+      .letter(app.job_seeker_id, { ...app.job, id: app.job_id })
+      .catch((e: Error) => {
+        this.logger.warn(`[${app.id}] no prepared cover letter: ${e.message}`);
+        return null;
+      });
+    return text && !(q.maxLength && text.length > q.maxLength)
+      ? { id: q.id, text }
+      : null;
+  }
+
   // Writes a resume for this job with the shared resume engine, on its own
   // (auto mode never asks). Never blocks applying: any failure falls back to
   // the uploaded CV. Only "skip" and "ask the seeker about skill gaps" exit early.
@@ -1186,6 +1219,7 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
         mode: 'auto',
         targetRole: app.job.title,
         jobDescription: app.job.description,
+        job: { id: app.job_id, company: app.job.company },
         jobCountry: app.job.location ? resolveCountry(app.job.location) : null,
         confirmedSkills: yes,
         ignoreGaps: confirmed[RESUME_POLICY] !== undefined,

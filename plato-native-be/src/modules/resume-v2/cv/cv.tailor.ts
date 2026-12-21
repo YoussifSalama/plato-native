@@ -36,8 +36,24 @@ export class CvBlockedError extends Error {
   }
 }
 
+/** The checked CV in parts, for the PDF: the same words as the Markdown. */
+export interface CvParts {
+  headline: string;
+  held: boolean; // the headline is the job's title, from a role really held
+  summary: string;
+  skills: string[];
+  experience: {
+    title: string;
+    company: string;
+    date: string;
+    bullets: string[];
+  }[];
+  projects: { title: string; link: string | null; bullets: string[] }[];
+}
+
 export interface CvResult {
   markdown: string;
+  parts: CvParts;
   keyword_table: string;
   keywords: { keyword: string; found: boolean; where: string }[];
   match: string; // "Match: X of Y"
@@ -159,8 +175,27 @@ export async function tailorCv(
   const match = matchJd(input.jd, input.facts, input.jobs);
   const rows = keywordRows(markdown, input.jd, match);
   const table = keywordTable(rows);
+  const words = (list: { id: string; text: string }[]) =>
+    list.map((b) => rewrites.get(b.id) ?? b.text);
   return {
     markdown,
+    parts: {
+      headline: plan.headline,
+      held: plan.heldRole,
+      summary: plan.summary.join(' '),
+      skills: plan.skills.flatMap((g) => g.items),
+      experience: plan.experience.map((e) => ({
+        title: e.title,
+        company: e.company,
+        date: e.date,
+        bullets: words(e.bullets),
+      })),
+      projects: plan.projects.map((x) => ({
+        title: x.title,
+        link: x.date || null,
+        bullets: words(x.bullets),
+      })),
+    },
     keyword_table: table,
     keywords: rows,
     match: table.split('\n').pop()!,

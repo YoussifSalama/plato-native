@@ -282,6 +282,7 @@ export class CareerResumesService {
       mode: 'auto',
       targetRole: job.title,
       jobDescription: job.description,
+      job: { id: jobId, company: job.company },
       jobCountry: job.location ? resolveCountry(job.location) : null,
       confirmedSkills: opts.confirmedSkills,
       ignoreGaps: opts.ignoreGaps,

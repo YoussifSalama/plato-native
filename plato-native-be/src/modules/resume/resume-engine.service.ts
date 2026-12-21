@@ -1,10 +1,18 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PDFParse } from 'pdf-parse';
 import { IEnvParams } from '../../types/config/env.types';
+import { rangeOf } from '../resume-v2/cv/cv.engine';
+import { ResumeV2Service } from '../resume-v2/resume-v2.service';
 import { analyzeJob, writeResume } from './resume-ai';
 import { AtsReport, buildAts, chooseHeadline } from './resume-ats';
-import { buildDoc, findGaps, verifyParsedText } from './resume-checks';
+import {
+  buildDoc,
+  findGaps,
+  provenSkills,
+  canon,
+  verifyParsedText,
+} from './resume-checks';
 import { buildFacts } from './resume-facts';
 import { resumePdf } from './resume-render';
 import { ResumeProfileService } from './resume-profile.service';
@@ -18,6 +26,7 @@ import {
   Check,
   Market,
   ResumeDoc,
+  ResumeProfile,
   ResumeStrategy,
   TemplateId,
 } from './resume.types';
@@ -28,6 +37,8 @@ export interface BuildInput {
   mode: 'interactive' | 'auto';
   targetRole: string | null;
   jobDescription: string | null;
+  // The stored job this is for (auto mode): its CV comes from the resume-v2 engine when that fits.
+  job?: { id: string; company: string };
   // Where the job is (ISO). Decides the market unless `market` is given.
   jobCountry?: string | null;
   market?: Market;
@@ -77,6 +88,7 @@ export class ResumeEngine {
   constructor(
     private readonly profiles: ResumeProfileService,
     config: ConfigService,
+    @Optional() private readonly v2?: ResumeV2Service,
   ) {
     this.env = config.get<IEnvParams>('env')!;
   }
@@ -145,6 +157,141 @@ export class ResumeEngine {
     }).doc;
   }
 
+  // The resume-v2 CV (facts from the CV's own lines, checked in code) in this engine's document, so the PDF, the
+  // review screen, edits and scores work on it as on any other. null = that engine does not fit this job.
+  private async buildV2(
+    input: BuildInput,
+    p: ResumeProfile,
+    strategy: ResumeStrategy,
+    confirmed: string[],
+  ): Promise<BuildResult | null> {
+    const proven = provenSkills(p, confirmed);
+    const made = await this.v2!.tailor(
+      input.jobSeekerId,
+      {
+        id: input.job!.id,
+        title: input.targetRole ?? p.headline,
+        company: input.job!.company,
+        description: input.jobDescription,
+      },
+      {
+        name: p.fullName,
+        email: p.email,
+        phone: p.phone,
+        linkedin: p.links.linkedin,
+        city: p.location,
+        skills: [...p.skills, ...confirmed].filter((s) => proven.has(canon(s))),
+        companies: p.experiences.map((e) => e.company),
+      },
+    );
+    if (!made) return null;
+    const { parts } = made.cv;
+    const gaps = findGaps(
+      made.cv.gaps.filter((g) => g.need === 'must').map((g) => g.skill),
+      p,
+      confirmed,
+    );
+    if (gaps.length && !input.ignoreGaps)
+      return { status: 'needs_input', kind: 'skill_gaps', gaps };
+
+    const learning = p.skillEvidence
+      .filter((e) => e.level === 'LEARNING')
+      .map((e) => e.skill)
+      .filter((s) => !parts.skills.some((x) => canon(x) === canon(s)));
+    const filled = {
+      summary: true,
+      skills: parts.skills.length + learning.length > 0,
+      experience: parts.experience.length > 0,
+      projects: parts.projects.length > 0,
+      education: p.educations.length > 0,
+      certifications: p.certifications.length > 0,
+      languages: p.languages.length > 0,
+    };
+    const doc: ResumeDoc = {
+      name: p.fullName,
+      headline: parts.headline,
+      contact: [
+        p.email,
+        p.phone,
+        p.location,
+        p.links.linkedin,
+        p.links.github,
+        p.links.portfolio,
+      ].filter((x): x is string => !!x),
+      nationality: strategy.nationality ? p.nationality : null,
+      sections: strategy.sections.filter((s) => filled[s]),
+      summary: parts.summary,
+      skills: parts.skills,
+      learning,
+      experiences: parts.experience.map((e) => {
+        const r = rangeOf(e.date, new Date());
+        const iso = (m: number) =>
+          `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}`;
+        return {
+          title: e.title,
+          company: e.company,
+          start: r ? iso(r.start) : e.date || null,
+          end:
+            !r || /(present|current|now|today)\s*$/i.test(e.date)
+              ? null
+              : iso(r.end),
+          bullets: e.bullets,
+        };
+      }),
+      projects: parts.projects.map((x) => ({
+        name: x.title,
+        role: null,
+        url: x.link,
+        bullets: x.bullets,
+      })),
+      educations: p.educations,
+      certifications: p.certifications,
+      languages: p.languages,
+      template: strategy.template,
+      compact: false,
+    };
+    const names = (list: { any_of: string[] }[]) =>
+      // An "A or B" requirement counts once, by the member the CV shows.
+      list.flatMap(
+        (r) =>
+          r.any_of.find((s) =>
+            parts.skills.some((x) => canon(x) === canon(s)),
+          ) ??
+          r.any_of[0] ??
+          [],
+      );
+    const ats = buildAts(
+      doc,
+      {
+        text: doc.headline,
+        jobTitle: made.jd.role,
+        aligned: parts.held,
+        note: '',
+      },
+      {
+        required: names(made.jd.must_have),
+        preferred: names(made.jd.nice_to_have),
+        keywords: [],
+      },
+    );
+    const { pdf, checks } = await this.render(doc, strategy);
+    this.logger.log(
+      `Resume built (v2): score ${made.cv.score.total}, ${checks.map((c) => `${c.name}=${c.ok}`).join(' ')}`,
+    );
+    return {
+      status: 'built',
+      pdf,
+      doc,
+      strategy,
+      checks: [
+        ...checks,
+        { name: 'claims_gate', ok: true, detail: 'resume-v2' },
+      ],
+      ats,
+      gaps,
+    };
+  }
+
   async build(input: BuildInput): Promise<BuildResult> {
     const profile = await this.profiles.load(input.jobSeekerId);
     const market =
@@ -165,6 +312,20 @@ export class ResumeEngine {
     });
 
     const confirmed = input.confirmedSkills ?? [];
+    if (!interactive && input.job && input.jobDescription && this.v2) {
+      const made = await this.buildV2(
+        input,
+        profile,
+        strategy,
+        confirmed,
+      ).catch((e) => {
+        this.logger.warn(
+          `resume-v2 did not make this CV, using the general engine: ${(e as Error).message}`,
+        );
+        return null;
+      });
+      if (made) return made;
+    }
     const job = input.jobDescription
       ? await analyzeJob(this.env.applyResumeModel, {
           title: input.targetRole ?? profile.headline ?? 'Role',

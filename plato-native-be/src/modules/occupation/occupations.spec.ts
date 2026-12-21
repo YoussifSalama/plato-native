@@ -49,6 +49,8 @@ describe('occupations', () => {
       true,
     );
     expect(near('private chauffeur')('taxi driver')).toBe(true);
+    // One name holds the other's whole name: cashier, أمين الصندوق -> bank teller, أمين صندوق البنك.
+    expect(near('cashier')('bank teller')).toBe(true);
     expect(near('chef')('electrician')).toBe(false);
     expect(near('civil engineer')('mechanical engineer')).toBe(false);
   });

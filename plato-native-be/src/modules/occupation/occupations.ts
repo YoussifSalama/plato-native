@@ -2,7 +2,8 @@ import data from './occupations.json';
 
 // The world list of occupations: ESCO v1.2.1 (European Commission), 3,039 occupations with their English and
 // Arabic names, and the ISCO-08 groups they sit in. A code's first four digits are its group: 8322.2 "delivery driver" is in
-// 8322 "Car, taxi and van drivers". `near` = occupations of other groups that share at least a quarter of the same skills in
+// 8322 "Car, taxi and van drivers". `near` = occupations of other groups whose name holds its whole name (cashier, bank teller: أمين صندوق البنك),
+// or that share at least a quarter of the same skills in
 // ESCO (accountant and bookkeeper, chef and cook). Another version gives the same codes to other jobs: titles, jobs and
 // the occupation_names vectors must then be read again. ESCO's licence asks for a line where the data is used
 // in public: it is in the landing page's footer.

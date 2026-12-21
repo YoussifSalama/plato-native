@@ -66,6 +66,9 @@ export const ANONYMIZED_MODELS = ['usageEvent', 'usageDaily'];
 // (claimed and deleted at sign-up, unclaimed rows expire after 7 days).
 export const SHARED_MODELS = [
   'job',
+  // A job title's occupation, and a job description's review: by job, no seeker in them.
+  'jobTitle',
+  'resumeV2JdCache',
   // The job-ingestion engine's own bookkeeping (Fantastic pulls), no seeker in them.
   'ingestRun',
   'ingestLock',

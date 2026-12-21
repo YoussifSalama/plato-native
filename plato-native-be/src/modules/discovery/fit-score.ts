@@ -41,6 +41,8 @@ const CORE: FitPartKey[] = ['skills', 'title', 'meaning'];
 export const LOW_CONFIDENCE_CAP = 60;
 export const NO_SKILLS_CAP = 75;
 export const SAME_WORK_NO_SKILLS_CAP = 85;
+// Near work never reads as a strong fit (a maths teacher for an English teacher).
+export const NEAR_WORK_CAP = 70;
 // Bump on any change to the parts or weights: stored rows below it are re-scored on boot.
 export const FIT_VERSION = 5;
 // Relevance (skills, role, meaning) at which the context parts count in full; below it they count less.
@@ -621,8 +623,9 @@ function titlePart(
       ? (kin.searched ? 1 : 0.95) * evidence
       : kin.kin === 'near'
         ? Math.min(0.75, Math.max(0.55, w))
-        : // Other work, but the title says nearly their own: the codes may miss a neighbour.
-          w >= 0.75
+        : // Other work, but the title says nearly their own, or most of the posting's skills are theirs: the codes
+          // may miss a neighbour (telesales for a sales rep, AP assistant for an accountant).
+          w >= 0.75 || (skills ?? 0) >= 0.5
           ? 0.45
           : Math.min(0.2, w);
   const reasons: Reason[] =
@@ -1028,6 +1031,7 @@ export function fitScore(
     score =
       (core.w * core.v + context.w * context.v * gate) / (core.w + context.w);
     score = Math.round(score * 100);
+    if (kin?.kin === 'near') score = Math.min(score, NEAR_WORK_CAP);
     if (keys.length < 2) score = Math.min(score, LOW_CONFIDENCE_CAP);
     else if (noSkills)
       score = Math.min(

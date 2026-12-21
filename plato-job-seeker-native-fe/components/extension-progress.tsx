@@ -1,41 +1,16 @@
 "use client"
 
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
-import { Activity, ChevronRight, CircleCheck, CircleX, Clock, Hand, Loader, SkipForward, X } from "lucide-react"
+import { Check, Circle, LoaderCircle, X } from "lucide-react"
 import { cn } from "cn"
+import { BoardMark, CompanyTile } from "@/components/board-ui"
 import { getExtensionProgress, type ExtensionProgress } from "@/lib/extension/api"
-import { timeAgo } from "@/lib/jobs/links"
-import { applicationHref, reasonText } from "@/lib/jobs/application-status"
-import { EmptyState, StatIcon } from "@/components/plato-ui"
-import { CountUp } from "@/components/count-up"
-import { InfoTip } from "@/components/info-tip"
+import { reasonText } from "@/lib/jobs/application-status"
 
-// A small sidebar, available on every page, showing what the browser extension is doing. It only READS
-// the state the extension already records on the server; it never controls the extension.
-const LABEL: Record<string, { text: string; tone: string }> = {
-  PENDING: { text: "Waiting", tone: "bg-muted text-text-secondary" },
-  CLAIMED: { text: "Starting", tone: "bg-info-soft text-info" },
-  PREPARING: { text: "Starting", tone: "bg-info-soft text-info" },
-  FILLING: { text: "Filling the form", tone: "bg-info-soft text-info" },
-  REVIEW: { text: "Filling the form", tone: "bg-info-soft text-info" },
-  AWAITING_SUBMIT: { text: "Submitting", tone: "bg-primary-soft text-primary" },
-  NEEDS_USER: { text: "Needs you", tone: "bg-warning-soft text-warning" },
-  VERIFY: { text: "Please check", tone: "bg-warning-soft text-warning" },
-  SUBMITTED_CONFIRMED: { text: "Applied", tone: "bg-success-soft text-success" },
-  SUBMITTED_ATTESTED: { text: "Applied", tone: "bg-success-soft text-success" },
-  FAILED: { text: "Failed", tone: "bg-rose-soft text-rose" },
-  SKIPPED: { text: "Skipped", tone: "bg-muted text-text-secondary" },
-}
-
-// The counters a person could misread; the rest say what they are.
-const COUNTER_TIP: Partial<Record<string, [string, string]>> = {
-  working: ["What working counts", "Jobs the extension has picked up and is opening, filling or submitting right now."],
-  waiting: ["What waiting counts", "Jobs added with “Apply with Plato” that the extension hasn't started yet. They start when you start applying in the extension."],
-  needsYou: ["What needs you counts", "The extension stopped on these until you act: it asked you for something, or couldn't tell whether the form was sent."],
-}
-
+// What the browser extension is doing, available on every page. It only READS the state the extension already
+// records on the server; it never controls the extension.
 function useProgress(open: boolean) {
   const [data, setData] = useState<ExtensionProgress | null>(null)
   useEffect(() => {
@@ -60,144 +35,141 @@ function useProgress(open: boolean) {
   return data
 }
 
-// `row` is the sidebar status card's line: "Extension · ● Online · 2 applying".
 // The drawer is portalled to <body>: the sidebar is a backdrop-filtered glass panel, which
 // would otherwise become the containing block of this fixed drawer and trap it inside.
 const noop = () => () => {}
 const useMounted = () => useSyncExternalStore(noop, () => true, () => false)
 
-export function ExtensionProgressNav({ collapsed, itemClass, variant = "item" }: { collapsed: boolean; itemClass: string; variant?: "item" | "row" }) {
-  const [open, setOpen] = useState(false)
-  const data = useProgress(open)
-  // The Plato AI opens it ("show me the progress").
-  useEffect(() => {
-    const on = () => setOpen(true)
-    window.addEventListener("plato:open-extension-progress", on)
-    return () => window.removeEventListener("plato:open-extension-progress", on)
-  }, [])
-  const mounted = useMounted()
-  const active = data?.active ?? 0
-  const state = !data ? null : !data.linked ? { text: "Not linked", dot: "bg-lavender" } : data.online ? { text: data.counts.working ? `${data.counts.working} applying` : data.counts.needsYou ? `${data.counts.needsYou} need you` : "Online", dot: "bg-success" } : { text: "Offline", dot: "bg-lavender" }
-
-  return (
-    <>
-      {variant === "row" && !collapsed ? (
-        <button type="button" data-ai="nav.extension-progress" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={cn(itemClass, "w-full")}>
-          <Activity className="size-4 shrink-0 text-text-tertiary" />
-          <span className="flex-1 truncate text-left text-text-secondary">Extension</span>
-          {state && (
-            <span className={cn("flex items-center gap-1.5 text-xs font-semibold", data?.online ? "text-success" : "text-text-tertiary")}>
-              <span className={cn("size-1.5 rounded-full", state.dot, data?.online && "shadow-[0_0_0_3px_rgb(28_154_75/0.18)]")} />
-              {state.text}
-            </span>
-          )}
-        </button>
-      ) : (
-      <button type="button" data-ai="nav.extension-progress" onClick={() => setOpen((o) => !o)} aria-expanded={open} title={collapsed ? "Extension progress" : undefined} className={cn(itemClass, "w-full", !collapsed && "pl-1.5")}>
-        <span className="relative shrink-0">
-          <Activity className="size-[17px]" />
-          {data?.online && <span className="absolute -top-1 -right-1 size-2 rounded-full bg-success" />}
-        </span>
-        {!collapsed && <span className="flex-1 truncate text-left">Extension progress</span>}
-        {!collapsed && active > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-bold text-primary-foreground">{active}</span>}
-      </button>
-      )}
-
-      {mounted && createPortal(<ProgressDrawer open={open} onClose={() => setOpen(false)} data={data} />, document.body)}
-    </>
-  )
-}
+// "Plato activity" (design board 3b): what needs the seeker, what is happening now, what is done today.
+const BOX: CSSProperties = { display: "flex", flexDirection: "column", gap: 7, padding: "12px 14px", borderRadius: 14 }
+const STEP_AT = { tailoring: 0, ready: 0, working: 1, sent: 3 } as Record<string, number>
 
 function ProgressDrawer({ open, onClose, data }: { open: boolean; onClose: () => void; data: ExtensionProgress | null }) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose()
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [open, onClose])
+  const needs = data?.recent.filter((r) => r.stage === "needs") ?? []
+  const now = data?.recent.filter((r) => r.stage === "working") ?? []
+  const waiting = data?.counts.waiting ?? 0
+  const today = data?.today
+  const status = !data ? "Loading…" : !data.linked ? "Chrome isn't connected yet" : now.length ? "Working" : data.online ? "Ready" : "Chrome isn't running Plato right now"
+  const done = today
+    ? ([
+        [today.sent, `Sent ${today.sent} application${today.sent === 1 ? "" : "s"}`, "/applications?tab=applied"],
+        [today.tailored, `Tailored ${today.tailored} CV${today.tailored === 1 ? "" : "s"}`, "/applications/live"],
+        [today.found, `Found ${today.found} new match${today.found === 1 ? "" : "es"}`, "/jobs"],
+      ] as const).filter(([n]) => n > 0)
+    : []
   return (
-      <aside aria-hidden={!open} className={cn("theme-app fixed inset-y-0 right-0 z-[55] flex w-[min(380px,100vw)] flex-col border-l bg-card shadow-xl transition-transform duration-300", open ? "translate-x-0" : "pointer-events-none translate-x-full")}>
-        <header className="flex items-start justify-between gap-3 border-b p-5">
-          <div className="flex items-start gap-3">
-            <StatIcon icon={Activity} accent="cobalt" className="size-9 rounded-lg [&_svg]:size-4" />
-            <div className="flex flex-col gap-1">
-              <h2 className="type-section-title">Extension progress</h2>
-              <p className="type-meta flex items-center gap-1.5 text-text-secondary">
-                <span className={cn("size-2 rounded-full", data?.online ? "bg-success shadow-[0_0_0_3px_rgb(28_154_75/0.18)]" : "bg-text-tertiary")} />
-                {!data ? "Loading…" : !data.linked ? "No browser linked yet" : data.online ? "Extension is online" : "Extension is not running right now"}
-              </p>
-            </div>
+    <aside aria-label="Plato activity" aria-hidden={!open} inert={!open} className={cn("pb pb-act", open && "open")}>
+      <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 20px", borderBottom: "1px solid #EEF2F7" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <BoardMark size={32} radius={9} />
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>Plato activity</h2>
+            <span style={{ fontSize: 12.5, color: "#4A5B73", display: "flex", alignItems: "center", gap: 6 }}>
+              {now.length ? <span className="dot" aria-hidden="true" style={{ width: 6, height: 6 }} /> : <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: "50%", background: data?.online ? "#19A463" : "#B5C4D6" }} />}
+              {status}
+            </span>
           </div>
-          <button type="button" aria-label="Close" onClick={onClose} className="rounded-md p-1.5 text-text-secondary transition-colors duration-200 hover:bg-muted hover:text-foreground">
-            <X className="size-4" />
-          </button>
-        </header>
+        </div>
+        <button type="button" className="iconbtn" aria-label="Close" onClick={onClose} style={{ width: 40, height: 40, border: 0 }}>
+          <X size={20} aria-hidden />
+        </button>
+      </header>
 
-        {data && (
-          <div className="grid grid-cols-3 gap-2 border-b p-4 text-center">
-            {(
-              [
-                ["working", "Working", Loader, "cobalt"],
-                ["waiting", "Waiting", Clock, "azure"],
-                ["needsYou", "Needs you", Hand, "amber"],
-                ["submitted", "Applied", CircleCheck, "green"],
-                ["failed", "Failed", CircleX, "rose"],
-                ["skipped", "Skipped", SkipForward, "teal"],
-              ] as const
-            ).map(([k, label, icon, accent], i) => {
-              const tip = COUNTER_TIP[k]
-              return (
-              <div key={k} className="flex animate-in flex-col items-center gap-1.5 rounded-xl border bg-card px-2 py-2.5 shadow-card fill-mode-both fade-in-0 slide-in-from-bottom-2 duration-500" style={{ animationDelay: `${i * 60}ms` }}>
-                <StatIcon icon={icon} accent={accent} className="size-7 rounded-lg [&_svg]:size-3.5" />
-                <div className={cn("text-lg leading-none font-bold tabular-nums", k === "needsYou" && data.counts[k] > 0 && "text-warning-ink")}>
-                  <CountUp value={data.counts[k]} />
-                </div>
-                <div className="flex items-center gap-1 text-[11px] text-text-secondary">
-                  {label}
-                  {tip && <InfoTip side="bottom" className="size-3.5 [&_svg]:size-3" label={tip[0]} text={tip[1]} />}
-                </div>
+      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", padding: "14px 20px", display: "flex", flexDirection: "column", gap: 18 }}>
+        {data && !data.linked && (
+          <section style={{ ...BOX, background: "#F0F6FE", border: "1px solid #C9DCF5" }}>
+            <span style={{ fontSize: 14.5, fontWeight: 700 }}>Connect Chrome, once</span>
+            <span style={{ fontSize: 13.5, color: "#33445C", lineHeight: 1.45 }}>Plato fills the forms in your own Chrome, where you are already signed in.</span>
+            <Link href="?connect=chrome" onClick={onClose} className="btn btn-p" style={{ height: 36, alignSelf: "flex-start" }}>
+              Connect Chrome
+            </Link>
+          </section>
+        )}
+        {needs.length > 0 && (
+          <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <h3 className="eyebrow" style={{ color: "#8A5200" }}>
+              Needs you · {data!.counts.needsYou}
+            </h3>
+            {needs.slice(0, 3).map((r) => (
+              <div key={r.id} style={{ ...BOX, background: "#FFF8E8", border: "1px solid #F0D490" }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: "#5C4A2A" }}>
+                  {r.company} · {r.title}
+                </span>
+                <span style={{ fontSize: 14.5, fontWeight: 700, lineHeight: 1.4 }}>{r.note ? (/\s/.test(r.note) ? r.note : reasonText(r.note)) : "One quick step and it's sent"}</span>
               </div>
+            ))}
+            <Link href="/applications?tab=needs" onClick={onClose} className="btn btn-p" style={{ height: 36, alignSelf: "flex-start" }}>
+              {data!.counts.needsYou === 1 ? "Finish it" : `Finish all ${data!.counts.needsYou}`}
+            </Link>
+          </section>
+        )}
+        {(now.length > 0 || waiting > 0) && (
+          <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <h3 className="eyebrow">Working now</h3>
+            {now.slice(0, 3).map((r) => {
+              const at = r.step === "Sending now" ? 2 : (STEP_AT[r.stage] ?? 1)
+              const steps = [...(r.resume_choice === "tailored" ? ["CV tailored"] : []), "Filling the form", "Sending it"]
+              const on = at - (r.resume_choice === "tailored" ? 0 : 1)
+              return (
+                <div key={r.id} style={{ ...BOX, gap: 10, background: "#F7FAFD", border: "1px solid #C9DCF5" }}>
+                  <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
+                    <CompanyTile name={r.company} logo={r.logo} domain={r.domain} />
+                    <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                      <span style={{ fontSize: 14.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.title}</span>
+                      <span style={{ fontSize: 13, color: "#4A5B73" }}>{r.company}</span>
+                    </div>
+                  </div>
+                  <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6, fontSize: 14 }}>
+                    {steps.map((label, i) => (
+                      <li key={label} style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: i === on ? 700 : 400, color: i > on ? "#7A8BA3" : undefined }}>
+                        {i < on ? <Check size={18} color="#19A463" aria-hidden /> : i === on ? <LoaderCircle size={18} color="#0A57B8" className="animate-spin motion-reduce:animate-none" aria-hidden /> : <Circle size={18} color="#D5DFEA" aria-hidden />}
+                        {label}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
               )
             })}
+            {waiting > 0 && <span style={{ fontSize: 13.5, color: "#4A5B73" }}>{now.length ? `Next: ${waiting} more in line` : `${waiting} in line`}</span>}
+            <Link href="/applications/live" onClick={onClose} className="btn btn-s" style={{ height: 36, alignSelf: "flex-start" }}>
+              See every job
+            </Link>
+          </section>
+        )}
+        {done.length > 0 && (
+          <section style={{ display: "flex", flexDirection: "column" }}>
+            <h3 className="eyebrow" style={{ marginBottom: 6 }}>
+              Done today
+            </h3>
+            {done.map(([, label, href]) => (
+              <div key={label} className="ln">
+                <Check size={18} color="#19A463" aria-hidden />
+                <span style={{ flex: 1 }}>{label}</span>
+                <Link href={href} onClick={onClose} style={{ fontWeight: 600 }}>
+                  View
+                </Link>
+              </div>
+            ))}
+          </section>
+        )}
+        {data?.linked && !needs.length && !now.length && !waiting && !done.length && (
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, textAlign: "center", padding: 20 }}>
+            <BoardMark size={48} radius={14} />
+            <b style={{ fontSize: 16, marginTop: 4 }}>Nothing going on right now</b>
+            <span style={{ fontSize: 13.5, lineHeight: 1.5, color: "#4A5B73" }}>Pick jobs and Plato starts on them right away. What it does shows here.</span>
+            <Link href="/jobs" onClick={onClose} className="btn btn-p" style={{ height: 40, marginTop: 6 }}>
+              Find jobs
+            </Link>
           </div>
         )}
-
-        <ul className="scroll-thin flex-1 divide-y divide-divider overflow-y-auto">
-          {data && data.recent.length === 0 && (
-            <li className="p-4">
-              <EmptyState icon={Activity} title="Nothing yet" hint="Add jobs with “Apply with Plato”, then start applying in the extension." />
-            </li>
-          )}
-          {data?.recent.map((r, i) => {
-            const l = LABEL[r.state] ?? { text: r.state, tone: "bg-muted text-text-secondary" }
-            return (
-              <li key={r.id} className="animate-in fade-in-0 slide-in-from-bottom-1 fill-mode-both duration-300" style={{ animationDelay: `${Math.min(i, 10) * 40}ms` }}>
-                {/* Each card opens that application's own page (steps, resume, answers); items without one yet stay plain. */}
-                {(() => {
-                  const body = (
-                    <>
-                      <div className="flex items-start justify-between gap-3">
-                        <span className="min-w-0 text-sm font-medium">
-                          <span className="block truncate transition-colors duration-200 group-hover:text-primary">{r.title}</span>
-                          <span className="type-meta block truncate font-normal text-text-secondary">{r.company}</span>
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1">
-                          <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", l.tone)}>{l.text}</span>
-                          {r.application_id && <ChevronRight className="size-4 text-text-tertiary transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />}
-                        </span>
-                      </div>
-                      {r.note && <p className="text-xs text-text-secondary">{/\s/.test(r.note) ? r.note : reasonText(r.note)}</p>}
-                      <span className="text-[11px] text-text-tertiary">{timeAgo(r.updated_at)}</span>
-                    </>
-                  )
-                  return r.application_id ? (
-                    <Link href={applicationHref(r.application_id)} onClick={onClose} className="group flex flex-col gap-1 px-5 py-3 transition-colors duration-200 outline-none hover:bg-primary-tint focus-visible:bg-primary-tint">
-                      {body}
-                    </Link>
-                  ) : (
-                    <div className="flex flex-col gap-1 px-5 py-3">{body}</div>
-                  )
-                })()}
-              </li>
-            )
-          })}
-        </ul>
-        <p className="type-meta border-t p-4 text-text-tertiary">Updates every few seconds. To change anything, open the Plato extension.</p>
-      </aside>
+      </div>
+    </aside>
   )
 }
 
@@ -206,6 +178,7 @@ function ProgressDrawer({ open, onClose, data }: { open: boolean; onClose: () =>
 export function PlatoStatusPill({ board = false }: { board?: boolean }) {
   const [open, setOpen] = useState(false)
   const data = useProgress(open)
+  const close = useCallback(() => setOpen(false), [])
   const mounted = useMounted()
   useEffect(() => {
     const on = () => setOpen(true)
@@ -224,11 +197,13 @@ export function PlatoStatusPill({ board = false }: { board?: boolean }) {
     const color = !data || !data.linked || (!data.online && !active) ? "#B5C4D6" : needs ? "#F5B841" : "#19A463"
     return (
       <>
-        <button type="button" data-ai="nav.extension-progress" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="pill" style={{ gap: 10 }}>
+        <button type="button" data-ai="nav.extension-progress" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={text} className="pill" style={{ gap: 10 }}>
           {working ? <span className="dot" aria-hidden="true" /> : <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: color }} />}
-          {text}
+          {/* a phone has room for the count only; the dot says the rest */}
+          <span className="hidden sm:inline">{text}</span>
+          {working > 0 && <span className="sm:hidden">{`${working}/${working + waiting}`}</span>}
         </button>
-        {mounted && createPortal(<ProgressDrawer open={open} onClose={() => setOpen(false)} data={data} />, document.body)}
+        {mounted && createPortal(<ProgressDrawer open={open} onClose={close} data={data} />, document.body)}
       </>
     )
   }
@@ -238,7 +213,7 @@ export function PlatoStatusPill({ board = false }: { board?: boolean }) {
         <span className={cn("size-2 rounded-full", dot)} aria-hidden />
         <span className="hidden sm:inline">{label}</span>
       </button>
-      {mounted && createPortal(<ProgressDrawer open={open} onClose={() => setOpen(false)} data={data} />, document.body)}
+      {mounted && createPortal(<ProgressDrawer open={open} onClose={close} data={data} />, document.body)}
     </>
   )
 }

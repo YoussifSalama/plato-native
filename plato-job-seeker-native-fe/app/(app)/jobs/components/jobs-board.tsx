@@ -8,6 +8,7 @@ import { BoardMark, CompanyTile, JobsIco } from "@/components/board-ui"
 import { getProfile } from "@/lib/documents/api"
 import { nameOf } from "@/lib/countries"
 import {
+  checkJobsOpen,
   getDiscoveryStats,
   getFollowingCounts,
   getJobList,
@@ -80,6 +81,8 @@ function filtersFromUrl(p: URLSearchParams, country: string): F | null {
   return { places: csvOf(p.get("loc")).slice(0, 10), egy: c !== "any" && !!country, styles: pick(STYLE_OPTS, p.get("style")), levels: pick(LEVEL_OPTS, p.get("lvl")), types: pick(TYPE_OPTS, p.get("type")), days: Math.min(60, Math.max(0, days)), easy: p.get("easy") === "1" }
 }
 
+const isClosed = (m: JobMatch) => !!m.job.expired_at
+
 const daysLabel = (d: number) => (!d ? "Any time" : d === 1 ? "Last 24 hours" : `Last ${d} days`)
 const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString()
 
@@ -109,7 +112,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const [f, setF] = useState<F | null>(null)
   const [fOpen, setFOpen] = useState(false)
   const [skip, setSkip] = useState(() => Math.max(0, Math.round(Number(params.get("page")) || 1) - 1) * PAGE)
-  const [data, setData] = useState<{ total: number; items: JobMatch[] } | null>(null)
+  const [data, setData] = useState<{ total: number; closed?: number; items: JobMatch[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [retry, setRetry] = useState(0)
@@ -224,6 +227,26 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
     // eslint-disable-next-line react-hooks/exhaustive-deps -- queryKey stands for query
   }, [queryKey, skip, retry])
 
+  // An old search or a saved job may have been taken down since: ask about the jobs on screen, once per page shown.
+  const openIds = (data?.items ?? []).filter((m) => !isClosed(m)).map((m) => m.job.id)
+  const pageKey = (data?.items ?? []).map((m) => m.job.id).join(",")
+  useEffect(() => {
+    if (!openIds.length) return
+    let alive = true
+    checkJobsOpen(openIds)
+      .then(({ closed }) => {
+        if (!alive || !closed.length) return
+        const now = new Date().toISOString()
+        setData((d) => d && { ...d, closed: (d.closed ?? 0) + closed.length, items: d.items.map((m) => (closed.includes(m.job.id) ? { ...m, job: { ...m.job, expired_at: now } } : m)) })
+        setPicked((p) => p.filter((id) => !closed.includes(id)))
+      })
+      .catch(() => undefined) // the list still works; Apply looks again before anything is queued
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pageKey stands for the jobs on screen
+  }, [pageKey])
+
   // What the list shows, for the Plato AI panel on a search's page.
   useEffect(() => {
     if (data) onState?.({ items: data.items, filters: { q: q || undefined }, sort: "best" })
@@ -240,10 +263,10 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
       setText(e.q)
       setQ(e.q)
     } else if (e.type === "propose_apply") {
-      if (e.positions?.length) setChoose(e.positions.map((p) => data.items[p - 1]?.job.id).filter((x): x is string => !!x))
+      if (e.positions?.length) setChoose(e.positions.map((p) => data.items[p - 1]).filter((m) => m && !isClosed(m)).map((m) => m.job.id))
       else
         void getJobList({ ...query, skip: 0, take: Math.min(e.top ?? TOP, 50) })
-          .then((r) => setChoose(r.items.map((m) => m.job.id)))
+          .then((r) => setChoose(r.items.filter((m) => !isClosed(m)).map((m) => m.job.id)))
           .catch(() => undefined)
     }
   }, [command, data, query])
@@ -259,7 +282,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
     setTopBusy(true)
     const asked = queryKey
     void getJobList({ ...query, skip: 0, take: TOP })
-      .then((r) => liveKey.current === asked && setPicked(r.items.map((m) => m.job.id)))
+      .then((r) => liveKey.current === asked && setPicked(r.items.filter((m) => !isClosed(m)).map((m) => m.job.id)))
       .catch(() => undefined)
       .finally(() => setTopBusy(false))
   }
@@ -279,20 +302,24 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const fCount = f ? [f.places.length > 0, f.egy, f.styles.length > 0, f.levels.length > 0, f.types.length > 0, f.days > 0, f.easy].filter(Boolean).length : 0
 
   const total = data?.total ?? 0
+  const closed = data?.closed ?? 0
+  const openTotal = Math.max(0, total - closed)
   const items = data?.items ?? []
   const n = picked.length
   const jobWord = n === 1 ? "job" : "jobs"
   const searches = (threads ?? []).filter((t) => t.discovery_runs.length > 0).sort((a, b) => +new Date(b.updated_at) - +new Date(a.updated_at))
   const firstEarlier = searches.findIndex((t) => !isToday(t.updated_at))
   const fresh = stats?.newThisWeek ?? 0
-  const subtitle = tab === "following" ? (data ? `${total} ${since ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this follow" : "the companies and job titles you follow"}, best match first.` : " ") : data ? (tab === "saved" ? `${total} saved ${total === 1 ? "job" : "jobs"}, best match first. Tick jobs to apply.` : `${total} ${total === 1 ? "match" : "matches"} from ${threadId ? "this search" : "your searches"}, best match first. Tick jobs to apply.`) : " "
+  const closedNote = `${closed} closed. Best match first, tick jobs to apply.`
+  const subtitle = tab === "following" ? (data ? `${total} ${since ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this follow" : "the companies and job titles you follow"}, best match first.` : " ") : data ? (tab === "saved" ? closed ? `${openTotal} saved still open, ${closedNote}` : `${total} saved ${total === 1 ? "job" : "jobs"}, best match first. Tick jobs to apply.` : closed ? `${openTotal} ${openTotal === 1 ? "match" : "matches"} still open, ${closedNote}` : `${total} ${total === 1 ? "match" : "matches"} from ${threadId ? "this search" : "your searches"}, best match first. Tick jobs to apply.`) : " "
   const countryName = country ? nameOf(country) : ""
   const tabs: { id: BoardTab; label: string; badge: string }[] = [
     { id: "discover", label: "For you", badge: "" },
     { id: "saved", label: `Saved · ${stats?.saved ?? 0}`, badge: "" },
     { id: "following", label: "Following", badge: fol?.new ? `${fol.new} new` : "" },
   ]
-  const rowClick = (e: MouseEvent, id: string) => {
+  const rowClick = (e: MouseEvent, id: string, closed: boolean) => {
+    if (closed) return
     if ((e.target as HTMLElement).closest("button, a, input, label")) return
     toggle(id)
   }
@@ -446,7 +473,8 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                 </div>
               )}
               {items.map((m, i) => {
-                const on = picked.includes(m.job.id)
+                const gone = isClosed(m)
+                const on = !gone && picked.includes(m.job.id)
                 const isNew = tab === "following" && !!m.discovered_at && withinDays(m.discovered_at, 7)
                 const warn = m.job.eligibility?.status === "relocation" ? "Needs relocation" : m.job.eligibility?.status === "restricted" ? m.job.eligibility.note : ""
                 const meta = [m.job.company, whereLabel(m.job)].filter(Boolean).join(" · ")
@@ -455,15 +483,15 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                 const why = reasons.length ? reasons.slice(0, 2).join(" · ") : m.ai_reason || whyLine(m)
                 const view = m.job.url || m.job.apply_url
                 return (
-                  <article key={m.id} id={`job-row-${skip + i + 1}`} className={`row jb-in${on ? " on" : ""}`} style={{ ["--i" as string]: i }} onClick={(e) => rowClick(e, m.job.id)}>
+                  <article key={m.id} id={`job-row-${skip + i + 1}`} className={`row jb-in${on ? " on" : ""}${gone ? " gone" : ""}`} style={{ ["--i" as string]: i }} onClick={(e) => rowClick(e, m.job.id, gone)}>
                     <label className="sr" htmlFor={`cb${i}`}>
                       Select {m.job.title}
                     </label>
-                    <input id={`cb${i}`} type="checkbox" checked={on} onChange={() => toggle(m.job.id)} style={{ width: 19, height: 19, margin: 0, accentColor: "#0A57B8", flex: "none", cursor: "pointer" }} />
+                    <input id={`cb${i}`} type="checkbox" checked={on} disabled={gone} onChange={() => toggle(m.job.id)} style={{ width: 19, height: 19, margin: 0, accentColor: "#0A57B8", flex: "none", cursor: gone ? "default" : "pointer" }} />
                     <CompanyTile name={m.job.company} logo={m.job.org_logo || m.job.company_logo} domain={m.job.org_domain || m.job.company_domain} style={{ background: "#fff" }} />
                     <div className="jb-main" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
                       <span style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0, whiteSpace: "nowrap" }}>
-                        <button type="button" className="jb-title" onClick={() => toggle(m.job.id)} aria-pressed={on}>
+                        <button type="button" className="jb-title" onClick={() => toggle(m.job.id)} aria-pressed={on} disabled={gone}>
                           {m.job.title}
                         </button>
                         <span style={{ fontSize: 13.5, color: "#4A5B73", overflow: "hidden", textOverflow: "ellipsis" }}>{meta}</span>
@@ -500,9 +528,15 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                           <ExternalLink size={14} aria-hidden />
                         </a>
                       )}
-                      <button type="button" className="btn btn-p" onClick={() => setChoose([m.job.id])} aria-label={`Apply to ${m.job.title}`} style={{ height: 38, padding: "0 18px", fontSize: 13.5 }}>
-                        Apply
-                      </button>
+                      {gone ? (
+                        <span className="jb-closed" title="The company took this job down">
+                          Closed
+                        </span>
+                      ) : (
+                        <button type="button" className="btn btn-p" onClick={() => setChoose([m.job.id])} aria-label={`Apply to ${m.job.title}`} style={{ height: 38, padding: "0 18px", fontSize: 13.5 }}>
+                          Apply
+                        </button>
+                      )}
                     </span>
                   </article>
                 )
@@ -529,9 +563,9 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
               ) : (
                 <span style={{ fontSize: 14, color: "#4A5B73" }}>Tick jobs to apply to several at once.</span>
               )}
-              <button type="button" className="jb-link" onClick={selectTop} disabled={topBusy || !total}>
+              <button type="button" className="jb-link" onClick={selectTop} disabled={topBusy || !openTotal}>
                 <Sparkles size={15} aria-hidden />
-                Select my top {Math.min(TOP, total || TOP)}
+                Select my top {Math.min(TOP, openTotal || TOP)}
               </button>
               <span className="jb-pages">
                 <span className="jb-range" style={{ fontSize: 13, color: "#4A5B73" }}>{data ? `${total ? skip + 1 : 0}–${skip + items.length} of ${total}` : ""}</span>

@@ -1,0 +1,64 @@
+import { apiClient } from "@/lib/api-client"
+
+// The Applications page (board 4a), Plato at work (3b) and Check each CV (3a) read the same rows from the server,
+// so the same job always says the same thing on every page.
+export type Group = "progress" | "needs" | "sent" | "failed"
+export type Stage = "needs" | "working" | "ready" | "tailoring" | "sent" | "failed" | "skipped" | "cancelled"
+export type AskQuestion = { id: string; label: string; type: "boolean" | "choice" | "multi" | "text" | "textarea"; options?: string[]; other?: boolean; why?: string; required?: boolean; suggested?: string }
+export type Need = { kind: "ask" | "review" | "captcha" | "site" | "stop" | "verify"; text: string; questions?: AskQuestion[] }
+export type AppRow = {
+  key: string
+  item_id: string | null // the extension's job; null = Plato's own worker applies
+  application_id: string | null
+  job_id: string
+  title: string
+  company: string
+  location: string | null
+  logo: string | null
+  domain: string | null
+  url: string | null
+  stage: Stage
+  percent: number
+  step: string
+  need: Need | null
+  answered: boolean // answered on the web; the browser has not carried on yet
+  resume: { id: string; approved: boolean } | null
+  resume_choice: "tailored" | "profile" | null
+  cv_sent: "tailored" | "profile" | null
+  failure_kind: string | null
+  error: string | null
+  engine: "EXTENSION" | "LEGACY" | null
+  created_at: string | null
+  at: string
+}
+export type Page = { items: AppRow[]; total: number }
+export type Board = Record<Group, Page> & { cvs_to_check: number }
+export type Live = Page & {
+  running: boolean
+  started_at: string | null
+  hold: boolean
+  online: boolean
+  linked: boolean
+  counts: { total: number; sent: number; working: number; needs: number; ready: number; tailoring: number; failed: number }
+  cvs: { total: number; ready: number; to_check: number; settled: number; made: number }
+  skip: number // where this page starts; asked with `job`, the page that job is on
+}
+
+const get = async <T>(path: string, params: Record<string, unknown>) => (await apiClient.get<T>(`/job-seeker/applications/${path}`, { params })).data
+export const getBoard = (take: number) => get<Board>("board", { take })
+export const listGroup = (group: Group, skip: number, take: number) => get<Page>("list", { group, skip, take })
+export const getLive = (skip: number, take: number, only?: "cvs", job?: string) => get<Live>("live", { skip, take, only, job })
+export const getRow = (applicationId: string) => get<AppRow>(`${applicationId}/row`, {})
+
+export const setRoundHold = async (hold: boolean) => (await apiClient.post<{ hold: boolean }>("/extension/round/hold", { hold })).data
+export const chooseItemResume = async (itemId: string, choice: "profile" | "tailored") => (await apiClient.post(`/extension/items/${itemId}/resume`, { choice })).data
+export const answerItem = async (itemId: string, answers: { id: string; value: string }[]) => (await apiClient.post<{ saved: number }>(`/extension/items/${itemId}/answers`, { answers })).data
+export const settleItem = async (itemId: string, sent: boolean) => (await apiClient.post(`/extension/items/${itemId}/settle`, { sent })).data
+
+// The server's own sentence when it wrote one ("Still unanswered: …"), else what the page says.
+export const errorText = (e: unknown, fallback: string) => {
+  const m = (e as { response?: { data?: { message?: unknown } } })?.response?.data?.message
+  return typeof m === "string" ? m : fallback
+}
+// The sidebar badge and any open page count again.
+export const applicationsChanged = () => window.dispatchEvent(new Event("plato:applications-changed"))

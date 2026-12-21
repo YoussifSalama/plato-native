@@ -100,7 +100,7 @@ export type MatchScore = ResumeScore & { decision: "send" | "confirm" | "hold" }
 export const getResumeScore = () => request<ResumeScore & { warn: boolean; thresholds: { autoApply: number; confirm: number; masterWarn: number } }>(apiClient.get("/job-seeker/career/resume-score"))
 export const BAND_LABEL: Record<ScoreBand, string> = { strong: "Strong", good: "Good", fair: "Fair", needs_work: "Needs work" }
 export type JobResume =
-  | { status: "built"; id: string; job_id: string; job: { title: string; company: string }; title: string; approved: boolean; version: number; changes: ResumeChange[]; score?: MatchScore | null }
+  | { status: "built"; id: string; job_id: string; job: { title: string; company: string }; title: string; approved: boolean; version: number; changes: ResumeChange[]; score?: MatchScore | null; match?: { before: number; after: number } | null }
   | { status: "gaps"; job_id: string; job: { title: string; company: string }; gaps: string[] }
 export const resumeForJob = (jobId: string, opts: { confirmedSkills?: string[]; ignoreGaps?: boolean } = {}) => request<JobResume>(apiClient.post(`/job-seeker/career/resumes/for-job/${jobId}`, opts))
 const approveResume = (id: string) => request<{ id: string; approved: boolean }>(apiClient.post(`/job-seeker/career/resumes/${id}/approve`))

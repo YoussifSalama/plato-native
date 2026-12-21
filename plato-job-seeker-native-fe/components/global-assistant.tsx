@@ -60,7 +60,7 @@ export const hasOwnAssistant = (path: string) => {
 // Where the seeker is (panel subtitle) and two suggestions that fit that page.
 const PAGE_HELP: { match: (p: string) => boolean; name: string; prompts: string[] }[] = [
   { match: (p) => p === "/", name: "Home", prompts: ["What should I do today?", "Apply to my top 3 matches"] },
-  { match: (p) => p.startsWith("/jobs/review"), name: "Tailor & apply", prompts: ["Which resume needs my attention?", "Why is this one a weak fit?"] },
+  { match: (p) => p.startsWith("/jobs/review"), name: "Check your resumes", prompts: ["What changed in this resume?", "How well does it match the job?"] },
   { match: (p) => p.startsWith("/jobs/"), name: "Search", prompts: ["Which of these fit me best?", "Only remote jobs"] },
   { match: (p) => p.startsWith("/jobs"), name: "Jobs", prompts: ["Find new jobs that fit my CV", "Show my saved jobs"] },
   { match: (p) => p.startsWith("/applications"), name: "Applications", prompts: ["What needs me right now?", "Why didn't some go through?"] },

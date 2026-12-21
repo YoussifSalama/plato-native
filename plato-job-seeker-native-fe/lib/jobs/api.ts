@@ -184,6 +184,8 @@ export type JobMatch = {
     salary_max: number | null
     salary_currency: string | null
     posted_at: string | null
+    // Set when the posting was found taken down: the row says "Closed" and cannot be applied to.
+    expired_at?: string | null
     // One company, one spelling (the server normalises it) and, when the posting gave its own
     // website, the domain for its logo.
     company_domain?: string | null
@@ -353,7 +355,9 @@ export type JobListQuery = {
 }
 const csvParam = (xs?: string[]) => (xs?.length ? xs.join(",") : undefined)
 const getJobList = ({ places, styles, levels, jobTypes, easyApply, ...rest }: JobListQuery) =>
-  request<{ total: number; items: JobMatch[] }>(apiClient.get("/job-seeker/job-list", { params: { ...rest, places: csvParam(places), styles: csvParam(styles), levels: csvParam(levels), jobTypes: csvParam(jobTypes), easyApply: easyApply ? "true" : undefined } }))
+  request<{ total: number; closed?: number; items: JobMatch[] }>(apiClient.get("/job-seeker/job-list", { params: { ...rest, places: csvParam(places), styles: csvParam(styles), levels: csvParam(levels), jobTypes: csvParam(jobTypes), easyApply: easyApply ? "true" : undefined } }))
+// Which of the jobs on screen have been taken down since they were found (the server looks at the job page, free).
+const checkJobsOpen = (ids: string[]) => request<{ closed: string[] }>(apiClient.post("/job-seeker/job-list/check", { ids }))
 const getFollowingCounts = () => request<{ total: number; new: number }>(apiClient.get("/job-seeker/job-list/following-counts"))
 
 export type DiscoveryStats = {
@@ -513,6 +517,7 @@ export {
   runEventsUrl,
   getMatches,
   getJobList,
+  checkJobsOpen,
   getFollowingCounts,
   getDiscoveryStats,
   getFacets,

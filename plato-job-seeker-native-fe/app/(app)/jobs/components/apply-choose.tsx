@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { useRouter } from "next/navigation"
 import { ArrowRight, Check, FileText, LoaderCircle, Sparkles, X } from "lucide-react"
 import { ExtensionApplyModal } from "@/components/extension-apply-modal"
 import { askExtension } from "@/components/extension-auto-link"
@@ -13,7 +14,7 @@ type How = "auto" | "cur"
 const MODE: Record<How, ResumeMode> = { auto: "tailored", cur: "profile" }
 const HOW: Record<ResumeMode, How> = { tailored: "auto", profile: "cur" }
 const LABEL: Record<How, string> = { auto: "Tailor my CV for each job", cur: "Send my CV as it is" }
-// How long the "Plato is applying" confirmation stays before the progress panel takes over.
+// How long the "Plato is applying" confirmation stays before Plato at work opens.
 const DONE_MS = 1400
 
 // Board 2c: "How should Plato apply to N jobs?" Tailor my CV for each job (recommended) or Send my CV as it is.
@@ -25,7 +26,9 @@ export function ApplyChoose({ jobIds, onClose, onStarted }: { jobIds: string[] |
   const [how, setHow] = useState<How>("auto")
   const [remember, setRemember] = useState(false)
   // choose = the question; start = sending the batch; done = "Plato is applying"; null = settings still loading
+  const router = useRouter()
   const [phase, setPhase] = useState<"load" | "choose" | "start" | "done">("load")
+  const [review, setReview] = useState(false) // "let me check each CV first" (Profile): Plato waits for the OK on page 3a
   const [saved, setSaved] = useState(false) // the seeker chose "Do this every time" earlier: no question this time
   const [error, setError] = useState<string | null>(null)
   const [handoff, setHandoff] = useState<{ ids: string[]; resume: ResumeMode } | null>(null)
@@ -37,6 +40,8 @@ export function ApplyChoose({ jobIds, onClose, onStarted }: { jobIds: string[] |
   }, [onStarted])
   const open = !!jobIds?.length
   const busy = phase === "start" || phase === "done"
+  const check = review && how === "auto"
+  const after = check ? "/jobs/review" : "/applications/live"
 
   const start = async (pick: How, ids: string[], keep: boolean) => {
     setPhase("start")
@@ -81,6 +86,7 @@ export function ApplyChoose({ jobIds, onClose, onStarted }: { jobIds: string[] |
       .then((s) => {
         if (!alive) return
         // The board's default is the recommended "Tailor"; a saved "every time" answer uses its own.
+        setReview(!!s.resumeReview)
         const pick = s.resumeAsk === false ? (HOW[s.resumeMode] ?? "auto") : "auto"
         setHow(pick)
         if (s.resumeAsk === false) {
@@ -95,17 +101,17 @@ export function ApplyChoose({ jobIds, onClose, onStarted }: { jobIds: string[] |
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per opening
   }, [open])
 
-  // "Plato is applying": a short confirmation, then the progress panel.
+  // "Plato is applying": a short confirmation, then Plato at work (board 3b).
   useEffect(() => {
     if (phase !== "done") return
     const t = window.setTimeout(() => {
       // Back to the start, so the next opening never flashes this confirmation before it loads.
       setPhase("load")
       started.current()
-      window.dispatchEvent(new Event("plato:open-extension-progress"))
+      router.push(after)
     }, DONE_MS)
     return () => window.clearTimeout(t)
-  }, [phase])
+  }, [phase, router, after])
 
   useEffect(() => {
     if (!open) return
@@ -144,14 +150,14 @@ export function ApplyChoose({ jobIds, onClose, onStarted }: { jobIds: string[] |
               <div className="jc-done" aria-live="polite">
                 <span className="ok">{phase === "done" ? <Check size={30} strokeWidth={2.4} aria-hidden /> : <LoaderCircle size={30} className="jc-spin" aria-hidden />}</span>
                 <h2 id="ch-h" style={{ margin: 0, fontSize: 21, fontWeight: 800, letterSpacing: "-.01em" }}>
-                  {phase === "done" ? `Plato is applying to ${count} ${word(count)}` : `Starting ${n} ${jobWord}…`}
+                  {phase === "done" ? `Plato is ${check ? "tailoring your CV for" : "applying to"} ${count} ${word(count)}` : `Starting ${n} ${jobWord}…`}
                 </h2>
                 <p style={{ margin: 0, fontSize: 14.5, color: "#4A5B73", maxWidth: 440 }}>
-                  {how === "auto" ? "A CV made for each job. Every one is saved in Applications." : "Your Master resume goes to every job, unchanged."}
+                  {check ? "You check each CV before it goes." : how === "auto" ? "A CV made for each job. Every one is saved in Applications." : "Your Master resume goes to every job, unchanged."}
                 </p>
                 {saved && (
                   <p style={{ margin: 0, fontSize: 13, color: "#4A5B73" }}>
-                    Your saved choice: {LABEL[how]}.{" "}
+                    Your saved choice: {check ? "Tailor, but let me check each CV first" : LABEL[how]}.{" "}
                     <button type="button" className="jb-link" onClick={askAgain} style={{ fontSize: 13 }}>
                       Ask me next time
                     </button>
@@ -246,6 +252,7 @@ export function ApplyChoose({ jobIds, onClose, onStarted }: { jobIds: string[] |
         onClose={() => {
           setHandoff(null)
           onStarted()
+          router.push(after) // the jobs are in line; that page says what is left to connect
         }}
       />
     </>

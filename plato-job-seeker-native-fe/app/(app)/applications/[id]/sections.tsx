@@ -1,11 +1,11 @@
 "use client"
 
 import { reasonText } from "@/lib/jobs/application-status"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import Link from "next/link"
-import { ArrowRight, Briefcase, Camera, Download, ExternalLink, ImageOff, Info, Loader2, Maximize2, MessageSquareText, PackageCheck, Route, ShieldAlert, type LucideIcon } from "lucide-react"
+import { ArrowRight, Camera, Download, ExternalLink, ImageOff, Loader2, Maximize2, MessageSquareText, ShieldAlert } from "lucide-react"
 import { cn } from "cn"
-import { CARD, EmptyState, MetaChip, SectionHeader, type Tone } from "@/components/plato-ui"
+import { EmptyState, MetaChip, type Tone } from "@/components/plato-ui"
 import { CountUp } from "@/components/count-up"
 import { Button } from "@/components/ui/button"
 import { OutcomePicker } from "@/components/outcome-picker"
@@ -13,6 +13,8 @@ import { InfoTip } from "@/components/info-tip"
 import { getApplicationResume, getApplicationScreenshot, SOURCE_LABEL, type AnswerValue, type ApplicationDetail, type ApplicationOutcome, type ApplyItemStep, type FieldReview, type ReviewSource } from "@/lib/jobs/api"
 import { failureLabel, isVerifySubmission } from "@/lib/jobs/application-status"
 import { threadHref } from "@/lib/jobs/links"
+import type { AppRow } from "@/lib/applications/api"
+import { Steps } from "../parts"
 
 // The cards of the single-application page. Each reads only what the detail
 // endpoint returns and shows a calm empty state when the data isn't there
@@ -41,18 +43,14 @@ export const DOT: Record<Tone, string> = {
 }
 export const Dot = ({ tone, className }: { tone: Tone; className?: string }) => <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", DOT[tone], className)} />
 
-// Cards fade up one after another on load (CSS, so reduced motion is respected by the browser setting via tw-animate).
-export const enter = (index = 0) => ({ className: "animate-in fade-in-0 slide-in-from-bottom-2 fill-mode-both duration-500 motion-reduce:animate-none", style: { animationDelay: `${index * 70}ms` } })
-
-export function Card({ title, icon, index, aside, children, className, id, tour }: { title: string; icon?: LucideIcon; index?: number; aside?: ReactNode; children: ReactNode; className?: string; id?: string; tour?: string }) {
-  const e = enter(index)
+export function Card({ title, index = 0, aside, children, id, tour }: { title: string; index?: number; aside?: ReactNode; children: ReactNode; id?: string; tour?: string }) {
   return (
-    <section id={id} data-tour={tour} style={e.style} className={cn(CARD, "flex min-w-0 scroll-mt-20 flex-col gap-4 p-5", e.className)}>
+    <section id={id} data-tour={tour} className="card ap-in scroll-mt-24" style={{ "--i": index } as CSSProperties}>
       <div className="flex items-center justify-between gap-3">
-        <SectionHeader title={title} icon={icon} accent="amber" />
+        <h2>{title}</h2>
         {aside}
       </div>
-      <div className={cn("flex min-w-0 flex-col gap-4", className)}>{children}</div>
+      {children}
     </section>
   )
 }
@@ -116,49 +114,45 @@ function legacySteps(app: ApplicationDetail): Step[] {
 
 export const stepsOf = (app: ApplicationDetail) => (isExtension(app) ? extensionSteps(app) : legacySteps(app))
 
-export function StepsCard({ app }: { app: ApplicationDetail }) {
+// The four plain steps every page of the flow shows, then the full record with times for who wants it.
+export function StepsCard({ app, row }: { app: ApplicationDetail; row: AppRow | null }) {
   const ext = isExtension(app)
   const steps = stepsOf(app)
   const partial = ext && !!app.batch_item && !app.batch_item.history.length && steps.length > 1
   return (
-    <Card title="Steps" icon={Route} index={1} tour="application-steps" aside={steps.length > 0 && <span className="type-meta text-text-tertiary tabular-nums"><CountUp value={steps.length} /></span>}>
-      {steps.length === 0 ? (
-        <EmptyState
-          icon={Route}
-          title={app.status === "QUEUED" ? "Not started yet" : "No steps were recorded"}
-          hint={app.status === "QUEUED" ? "Each step shows here as it happens." : ext ? "This application was made before Plato kept the extension's steps." : "Plato didn't record steps for this attempt."}
-        />
-      ) : (
-        <ol className="flex flex-col">
-          {steps.map((s, i) => {
-            const latest = i === steps.length - 1
-            const showDay = i === 0 || !sameDay(steps[i - 1].at, s.at)
-            return (
-              <li key={s.key} style={{ animationDelay: `${120 + Math.min(i, 12) * 60}ms` }} className="relative flex gap-3 pb-4 animate-in fade-in-0 slide-in-from-left-1 fill-mode-both duration-300 last:pb-0 motion-reduce:animate-none">
-                {!latest && <span aria-hidden className="absolute top-3.5 bottom-0 left-[4.5px] w-px bg-divider" />}
-                <span aria-hidden className={cn("relative mt-[5px] size-2.5 shrink-0 rounded-full", DOT[s.tone], latest && "ring-4 ring-muted animate-in zoom-in-50 fill-mode-both delay-300 duration-300")} />
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <p className={cn("min-w-0 text-sm break-words", latest ? "font-semibold text-foreground" : "text-text-secondary")}>
-                      {s.title}
-                      {latest && <span className="type-meta ml-2 font-normal text-text-tertiary">Latest</span>}
-                    </p>
-                    <time dateTime={s.at} className="type-meta shrink-0 text-text-tertiary tabular-nums">
-                      {showDay ? dayTime(s.at) : time(s.at)}
-                    </time>
+    <Card title="What Plato did" index={1} tour="application-steps">
+      {row ? <Steps row={row} /> : <span className="sk" style={{ height: 150, borderRadius: 14 }} />}
+      {steps.length > 0 && (
+        <details className="ap-log">
+          <summary>Every step, with times ({steps.length})</summary>
+          <ol className="flex flex-col pt-3">
+            {steps.map((s, i) => {
+              const latest = i === steps.length - 1
+              const showDay = i === 0 || !sameDay(steps[i - 1].at, s.at)
+              return (
+                <li key={s.key} className="relative flex gap-3 pb-4 last:pb-0">
+                  {!latest && <span aria-hidden className="absolute top-3.5 bottom-0 left-[4.5px] w-px bg-divider" />}
+                  <span aria-hidden className={cn("relative mt-[5px] size-2.5 shrink-0 rounded-full", DOT[s.tone])} />
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <p className={cn("min-w-0 text-sm break-words", latest ? "font-semibold text-foreground" : "text-text-secondary")}>{s.title}</p>
+                      <time dateTime={s.at} className="type-meta shrink-0 text-text-tertiary tabular-nums">
+                        {showDay ? dayTime(s.at) : time(s.at)}
+                      </time>
+                    </div>
+                    {s.notes.map((n) => (
+                      <p key={n} className="type-meta break-words text-text-secondary">
+                        {n}
+                      </p>
+                    ))}
                   </div>
-                  {s.notes.map((n) => (
-                    <p key={n} className="type-meta break-words text-text-secondary">
-                      {n}
-                    </p>
-                  ))}
-                </div>
-              </li>
-            )
-          })}
-        </ol>
+                </li>
+              )
+            })}
+          </ol>
+          {partial && <p className="type-meta pt-2 text-text-tertiary">Only the latest step was kept for this one. Newer applications show every step.</p>}
+        </details>
       )}
-      {partial && <p className="type-meta text-text-tertiary">Only the latest step was kept for this one. Newer applications show every step.</p>}
     </Card>
   )
 }
@@ -478,7 +472,7 @@ function Answers({ app }: { app: ApplicationDetail }) {
 
 export function SentCard({ app }: { app: ApplicationDetail }) {
   return (
-    <Card title={app.status === "SUBMITTED" ? "What was sent" : "What Plato prepared"} icon={PackageCheck} index={2} tour="application-sent" className="gap-5">
+    <Card title={app.status === "SUBMITTED" ? "What was sent" : "What Plato prepared"} index={2} tour="application-sent">
       <Confirmation app={app} />
       <Proof app={app} />
       <Resume app={app} />
@@ -512,11 +506,11 @@ export function JobCard({ app }: { app: ApplicationDetail }) {
       ["Salary", salaryOf(j)],
       ["Posted", j.posted_at ? new Date(j.posted_at).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : null],
       ["Found on", j.source_label ?? sourceName(j.source)],
-      ["Application site", site ?? (app.batch_item?.provider ? humanize(app.batch_item.provider) : null)],
+      ["Application site", site ?? (app.batch_item?.provider && app.batch_item.provider !== "generic" ? humanize(app.batch_item.provider) : null)],
     ] as [string, string | null][]
   ).filter((f): f is [string, string] => !!f[1])
   return (
-    <Card title="The job" icon={Briefcase} index={1} tour="application-job">
+    <Card title="The job" index={1} tour="application-job">
       <div className="flex flex-col gap-0.5">
         <p className="type-card-title text-foreground">{j.title}</p>
         <p className="text-sm text-text-secondary">{j.company}</p>
@@ -569,11 +563,10 @@ export function JobCard({ app }: { app: ApplicationDetail }) {
 
 export function OutcomeCard({ app, onChange }: { app: ApplicationDetail; onChange: (o: ApplicationOutcome | null) => void }) {
   if (app.status !== "SUBMITTED" || app.evidence?.dryRun) return null
-  const e = enter(2)
   return (
-    <section id="outcome" data-tour="application-outcome" style={e.style} className={cn(CARD, "scroll-mt-20 p-5", e.className)}>
+    <section id="outcome" data-tour="application-outcome" className="card ap-in scroll-mt-24" style={{ "--i": 2 } as CSSProperties}>
       <OutcomePicker id={app.id} value={app.outcome ?? null} onChange={onChange} />
-      {app.outcome_at && <p className="type-meta mt-2 text-text-tertiary">Marked {dayTime(app.outcome_at)}</p>}
+      {app.outcome_at && <p className="type-meta text-text-tertiary">Marked {dayTime(app.outcome_at)}</p>}
     </section>
   )
 }
@@ -593,13 +586,8 @@ export function DetailsCard({ app }: { app: ApplicationDetail }) {
       ["Reference", app.id],
     ] as [string, string | null][]
   ).filter((r): r is [string, string] => !!r[1])
-  const e = enter(3)
   return (
-    <section data-tour="application-details" style={e.style} className={cn(CARD, "p-5", e.className)}>
-      <h2 className="type-meta mb-3 flex items-center gap-1.5 font-semibold text-text-secondary">
-        <Info className="size-3.5 text-warning" />
-        Details
-      </h2>
+    <Card title="Details" index={3} tour="application-details">
       <dl className="flex flex-col gap-2">
         {rows.map(([k, v]) => (
           <div key={k} className="flex items-baseline justify-between gap-4">
@@ -611,6 +599,6 @@ export function DetailsCard({ app }: { app: ApplicationDetail }) {
           </div>
         ))}
       </dl>
-    </section>
+    </Card>
   )
 }

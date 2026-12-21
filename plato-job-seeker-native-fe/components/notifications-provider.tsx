@@ -7,8 +7,7 @@ import { usePathname } from "next/navigation"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react"
 import { cn } from "cn"
-import { listApplications } from "@/lib/jobs/api"
-import { needsAttention } from "@/lib/jobs/application-status"
+import { listGroup } from "@/lib/applications/api"
 import { listNotifications, notificationEventsUrl, type NotificationTone, type SeekerNotification } from "@/lib/notifications/api"
 import { spring } from "@/lib/motion-system"
 
@@ -78,8 +77,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   // Applications page and Home, so every badge shows one number (SPEC §7, D2).
   const [needsYou, setNeedsYou] = useState(0)
   const refreshNeeds = useCallback(() => {
-    listApplications()
-      .then((apps) => setNeedsYou(apps.filter(needsAttention).length))
+    listGroup("needs", 0, 1)
+      .then((p) => setNeedsYou(p.total))
       .catch(() => undefined)
   }, [])
   useEffect(() => {

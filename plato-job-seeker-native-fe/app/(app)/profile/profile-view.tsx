@@ -124,15 +124,17 @@ function checkDraft(d: Draft, u: AuthUser): DraftErr {
 // The server's message names the box it is about ("LinkedIn: ...", "Phone number is already registered").
 const fieldOf = (m: string): keyof Draft | null =>
   /^LinkedIn/i.test(m) ? "linkedin" : /^Portfolio/i.test(m) ? "website" : /^WhatsApp/i.test(m) ? "whatsapp" : /employers can write/i.test(m) ? "contactEmail" : /phone/i.test(m) ? "phone" : /full name/i.test(m) ? "name" : null
-const HOWS: { v: "ask" | ResumeMode; label: string; note: string; said: string }[] = [
+type How = "ask" | "check" | ResumeMode
+const HOWS: { v: How; label: string; note: string; said: string }[] = [
   { v: "ask", label: "Ask me each time", note: "Plato asks before each batch. Tailoring a CV uses tokens.", said: "ask you each time" },
   { v: "tailored", label: "Tailor my CV for each job", note: "Plato tailors your CV for each job and sends it, no questions.", said: "tailor your CV for each job" },
+  { v: "check", label: "Tailor, but let me check each CV first", note: "Plato tailors your CV for each job and sends it only after you approve it.", said: "wait for your OK on each tailored CV" },
   { v: "profile", label: "Send my CV as it is", note: "Plato sends your CV as you uploaded it.", said: "send your CV as it is" },
 ]
 
 // What the last visit read: a section opened next shows it at once while it reads again (each section is
 // its own page, so moving between them mounts this view anew). A sign-out reloads the app, which empties it.
-type Memo = { user: AuthUser | null; about: About | null; ans: ProfileAnswersState | null; docs: JobSeekerDocument[] | null; profile: JobSeekerProfile | null; devices: ExtensionDevice[] | null; acc: TokenAccount | null; prices: TokenPrices | null; how: "ask" | ResumeMode | null }
+type Memo = { user: AuthUser | null; about: About | null; ans: ProfileAnswersState | null; docs: JobSeekerDocument[] | null; profile: JobSeekerProfile | null; devices: ExtensionDevice[] | null; acc: TokenAccount | null; prices: TokenPrices | null; how: How | null }
 const memo: Memo = { user: null, about: null, ans: null, docs: null, profile: null, devices: null, acc: null, prices: null, how: null }
 // Read within this long: moving to another section shows it as it is, without reading everything again.
 const FRESH_MS = 60_000
@@ -217,7 +219,7 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
         .catch(bad("acc")),
     xs: () =>
       getExtensionSettings()
-        .then((s) => (setHow(s.resumeAsk === false ? (s.resumeMode ?? "tailored") : "ask"), ok("xs")))
+        .then((s) => (setHow(s.resumeAsk !== false ? "ask" : s.resumeMode !== "profile" && s.resumeReview ? "check" : (s.resumeMode ?? "tailored")), ok("xs")))
         .catch(bad("xs")),
   }
   const retry = (...ks: Res[]) => ks.forEach((k) => (ok(k), loaders[k]()))
@@ -562,14 +564,14 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
   }
   // How Plato sends your CV: the extension's saved choice (the Jobs apply question's "Do this every time"), so a
   // seeker can go back to being asked. Saved at once, put back if the server says no.
-  const pickHow = async (v: "ask" | ResumeMode) => {
+  const pickHow = async (v: How) => {
     if (busy || v === how) return
     const before = how
     setHow(v)
     setBusy("how")
     try {
       if (v === "ask") await saveResumeAsk(true)
-      else await saveResumeMode(v, false)
+      else await saveResumeMode(v === "check" ? "tailored" : v, false, v === "check")
       say(`Saved. Plato will ${HOWS.find((h) => h.v === v)!.said}.`)
     } catch (e) {
       setHow(before)

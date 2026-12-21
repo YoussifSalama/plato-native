@@ -83,7 +83,7 @@ function CommandPalette() {
     () => [
       { id: "home", label: "Home", hint: "Go to", icon: Home, run: go(PAGE_PATH.home), words: "dashboard start" },
       { id: "jobs", label: "Jobs", hint: "Go to", icon: Briefcase, run: go(PAGE_PATH.jobs), words: "matches searches list" },
-      { id: "review", label: "Tailor & apply", hint: "Go to", icon: FileCheck2, run: go("/jobs/review"), words: "review resumes approve" },
+      { id: "review", label: "Check your resumes", hint: "Go to", icon: FileCheck2, run: go("/jobs/review"), words: "review resumes approve" },
       { id: "applications", label: "Applications", hint: "Go to", icon: FileText, run: go(PAGE_PATH.applications), words: "applied sent status needs you" },
       { id: "following", label: "Following", hint: "Go to", icon: BellRing, run: go("/following"), words: "alerts digest companies roles email" },
       { id: "career", label: "Career", hint: "Go to", icon: GraduationCap, run: go(PAGE_PATH.career), words: "readiness overview" },

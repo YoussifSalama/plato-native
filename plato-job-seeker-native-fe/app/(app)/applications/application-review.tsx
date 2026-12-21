@@ -79,7 +79,7 @@ function ApplicationReview({ app, live = false, onDone }: { app: JobApplication;
   }
 
   return (
-    <div className="mt-3 flex flex-col gap-4 rounded-xl border border-l-[3px] border-l-warning bg-card p-4 shadow-card animate-in fade-in-0 slide-in-from-bottom-1 duration-300">
+    <div className="card ap-in">
       <div className="flex items-start gap-3">
         <PlatoMark size={28} />
         <p className="text-sm text-foreground">{needs.message}</p>

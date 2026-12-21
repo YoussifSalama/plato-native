@@ -107,15 +107,15 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
     },
   },
 
-// ───────────────────────── Tailor & apply ─────────────────────────
+// ───────────────────────── Check each CV ─────────────────────────
   {
     match: (p, s) => p === "/jobs/review" && s === "review.empty",
     tour: {
       id: "review-empty",
-      name: "Tailor & apply",
+      name: "Check your resumes",
       steps: [
-        { title: "Nothing to review yet", body: "This page writes one resume for each job you pick, and shows what changed before anything is sent." },
-        { target: '[data-tour="review-back"]', title: "Pick jobs first", body: "On Jobs, tick the jobs you want and press Tailor & apply in the bar at the bottom." },
+        { title: "Nothing to check yet", body: "When Plato writes a resume for a job, it shows here with everything it changed." },
+        { target: '[data-tour="review-back"]', title: "Pick jobs first", body: "On Jobs, tick the jobs you want and press Apply, then choose Tailor my CV for each job." },
         ...SHELL.slice(2, 3),
       ],
     },
@@ -124,26 +124,12 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
     match: (p, s) => p === "/jobs/review" && s === "review.writing",
     tour: {
       id: "review-writing",
-      name: "Tailor & apply",
+      name: "Check your resumes",
       steps: [
-        { target: '[data-tour="page-header"]', title: "One resume per job", body: "Plato writes them one at a time from your profile and the job post. Each one costs tokens; approving costs nothing." },
-        { target: '[data-tour="review-progress"]', title: "How far it is", body: "How many are written and how many you approved." },
-        { target: '[data-tour="review-queue"]', title: "Every job you picked", body: "Each shows its state: queued, writing, ready to review, approved. Click one to open it." },
-        { target: '[data-tour="review-detail"]', title: "This one is being written", body: "You can open a finished one meanwhile; nothing is lost." },
-        { target: '[data-ai="review.approve-all"]', title: "Then apply", body: "Approve all & apply works once resumes are written." },
-        ...SHELL.slice(2, 3),
-      ],
-    },
-  },
-  {
-    match: (p, s) => p === "/jobs/review" && s === "review.gaps",
-    tour: {
-      id: "review-gaps",
-      name: "Tailor & apply",
-      steps: [
-        { target: '[data-tour="review-gaps"]', title: "Check these skills first", body: "The job asks for skills your profile doesn't show. Tick only what is true, then Write the resume, or use your original." },
-        { target: '[data-tour="review-queue"]', title: "The other jobs", body: "Plato keeps writing the rest. Click one to open it." },
-        { target: '[data-ai="review.approve-all"]', title: "Then apply", body: "Approve all & apply sends every approved job to the extension." },
+        { target: '[data-tour="page-header"]', title: "One resume per job", body: "Plato writes them from your profile and the job post, three at a time." },
+        { target: '[data-tour="review-progress"]', title: "How far it is", body: "How many are done." },
+        { target: '[data-tour="review-queue"]', title: "Every job", body: "Each shows where its resume is. Click one to open it." },
+        { target: '[data-tour="review-detail"]', title: "This one is being written", body: "Open a finished one meanwhile; nothing is lost." },
         ...SHELL.slice(2, 3),
       ],
     },
@@ -152,11 +138,10 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
     match: (p, s) => p === "/jobs/review" && s === "review.error",
     tour: {
       id: "review-error",
-      name: "Tailor & apply",
+      name: "Check your resumes",
       steps: [
-        { target: '[data-tour="review-error"]', title: "This one failed", body: "The reason is shown. Try again writes it once more." },
+        { target: '[data-tour="review-error"]', title: "This one wasn't written", body: "Try again writes it once more, or send your own resume to this job." },
         { target: '[data-tour="review-queue"]', title: "The other jobs", body: "The rest carry on. Click one to open it." },
-        { target: '[data-ai="review.approve-all"]', title: "Apply to the rest", body: "Approve all & apply sends the written ones; a failed job is left out." },
         ...SHELL.slice(2, 3),
       ],
     },
@@ -165,14 +150,14 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
     match: (p) => p === "/jobs/review",
     tour: {
       id: "review",
-      name: "Tailor & apply",
+      name: "Check your resumes",
       steps: [
-        { target: '[data-tour="page-header"]', title: "One resume per job", body: "Plato writes a resume for each job you picked. You only see what changed from your master resume." },
-        { target: '[data-tour="review-queue"]', title: "Every job you picked", body: "Click one to open its resume. Approved ones are marked." },
-        { target: '[data-tour="review-changes"]', title: "What changed", body: "Before and after for the summary, the order of your experience and the keywords. The match score is next to the job title." },
-        { target: '[data-ai="review.approve"]', title: "Approve it", body: "Approves this resume and moves to the next one." },
-        { target: '[data-tour="review-original"]', title: "Or keep your own", body: "Use my original resume sends your profile resume to this job instead." },
-        { target: '[data-ai="review.approve-all"]', title: "Then apply", body: "Approve all & apply sends every approved job to the extension. Weak fits under 65 are left out unless you approve them yourself." },
+        { target: '[data-tour="page-header"]', title: "One resume per job", body: "You only see what changed from your master resume." },
+        { target: '[data-tour="review-queue"]', title: "Every job", body: "Click one to open its resume." },
+        { target: '[data-tour="review-changes"]', title: "What changed", body: "Before and after for the summary, the order of your experience and the keywords. The match is next to the job title." },
+        { target: '[data-ai="review.approve"]', title: "Approve it", body: "Plato applies to this job right away and opens the next resume." },
+        { target: '[data-tour="review-original"]', title: "Or keep your own", body: "Use my original resume sends your master resume to this job instead." },
+        { target: '[data-ai="review.approve-all"]', title: "Or all at once", body: "Approve all & apply sends every job left, each with its resume." },
         ...SHELL.slice(2, 3),
       ],
     },
@@ -332,9 +317,8 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
       name: "Applications",
       steps: [
         { target: '[data-tour="page-header"]', title: "Everything Plato applies to", body: "Each job Plato sends for you lands here, with where it stands. Nothing has been sent yet." },
-        { target: '[data-tour="applications-readiness"]', title: "One thing first", body: "Plato needs these details once before it can apply anywhere. Complete my details fixes it." },
-        { target: '[data-tour="applications-find-jobs"]', title: "Start here", body: "Find jobs opens your searches. Tick jobs and press Apply; they show up on this page." },
-        { target: '[data-tour="applications-needs"]', title: "Needs you", body: "If Plato ever has to stop and ask you something, the job waits here with one button to answer." },
+        { target: '[data-tour="applications-readiness"]', title: "One thing first", body: "Plato needs these details once before it can apply anywhere." },
+        { target: '[data-tour="applications-find-jobs"]', title: "Start here", body: "Pick jobs and press Apply; they show up on this page." },
         ...SHELL.slice(2),
       ],
     },
@@ -345,12 +329,10 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
       id: "applications-needs",
       name: "Applications",
       steps: [
-        { target: '[data-tour="page-header"]', title: "Everything Plato applied to", body: "Each job Plato sent for you, with where it stands. It updates live." },
-        { target: '[data-tour="need-card"]', title: "Plato is waiting on you", body: "Plato paused these because only you can give what is missing: an answer, a skills check or a human check on the site." },
-        { target: '[data-tour="need-action"]', title: "One button each", body: "Answer opens the questions right here. Your answers are remembered for every later employer." },
-        { target: '[data-tour="applications-stats"]', title: "Your numbers", body: "Sent in 30 days, sent this week, the share that went through, and how many need you." },
-        { target: '[role="tablist"][aria-label="Applications"]', title: "Filter by status", body: "All, In progress, Sent and Didn't go through." },
-        { target: '[data-ai^="applications.row:"]', title: "Open one for the details", body: "Every step, what was sent, the resume used and a screenshot as proof." },
+        { target: '[data-tour="page-header"]', title: "Everything Plato applied to", body: "Each job Plato works on for you, with where it stands. It updates live." },
+        { target: '[data-tour="need-card"]', title: "Plato is waiting on you", body: "Only you can give what is missing: an answer, or a check on the site. Answer right here and Plato carries on." },
+        { target: '[data-ai^="applications.row:"]', title: "Open one for the details", body: "What Plato did, the resume it used and the job post." },
+        { target: '[data-ai="applications.tab.applied"]', title: "See the whole list", body: "See all opens every application, twenty per page." },
         ...SHELL.slice(2, 3),
       ],
     },
@@ -361,13 +343,25 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
       id: "applications",
       name: "Applications",
       steps: [
-        { target: '[data-tour="page-header"]', title: "Everything Plato applied to", body: "Each job Plato sent for you, with where it stands. It updates live." },
-        { target: '[data-tour="applications-stats"]', title: "Your numbers", body: "Sent in 30 days, sent this week, the share that went through, and how many need you." },
-        { target: '[role="tablist"][aria-label="Applications"]', title: "Filter by status", body: "All, In progress, Sent and Didn't go through. The counts show how many are in each." },
-        { target: '[data-ai^="applications.row:"]', title: "Open one for the details", body: "Every step, what was sent, the resume used and a screenshot as proof." },
-        { target: '[data-ai^="applications.retry:"]', title: "Try again", body: "When something went wrong on the employer's site, put it back in the queue." },
-        { target: '[data-tour="applications-needs"]', title: "Needs you", body: "Anything Plato paused on waits here. Right now nothing needs you." },
-        { target: '[data-tour="applications-pager"]', title: "More pages", body: "Twenty per page. Use the arrows to see the rest." },
+        { target: '[data-tour="page-header"]', title: "Everything Plato applied to", body: "Each job Plato works on for you, with where it stands. It updates live." },
+        { target: '[data-tour="applications-list"]', title: "Three columns", body: "What Plato is doing now, what needs you, and what was sent." },
+        { target: '[data-ai^="applications.row:"]', title: "Open one for the details", body: "What Plato did, the resume it used and the job post." },
+        { target: '[data-ai^="applications.retry:"]', title: "Try again", body: "When something went wrong on the employer's site, run it once more." },
+        { target: '[data-ai="applications.tab.applied"]', title: "See the whole list", body: "See all opens every application, twenty per page." },
+        ...SHELL.slice(2, 3),
+      ],
+    },
+  },
+  // ---------------------------------------------------------------- /applications/live
+  {
+    match: (p) => p === "/applications/live",
+    tour: {
+      id: "applications-live",
+      name: "Plato at work",
+      steps: [
+        { target: '[data-tour="page-header"]', title: "Plato at work", body: "The jobs Plato is applying to now. You can leave this page; it keeps going while Chrome is open." },
+        { target: '[data-tour="live-cvs"]', title: "Your tailored CVs", body: "One per job. Look at them, or press Let me check the rest and Plato waits for your OK." },
+        { target: '[data-tour="live-list"]', title: "Every job", body: "Where each one stands. Click one for the details." },
         ...SHELL.slice(2, 3),
       ],
     },
@@ -382,8 +376,7 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
       steps: [
         { target: '[data-tour="application-hero"]', title: "Plato paused this one", body: "The job, the company and why Plato stopped. It goes on as soon as you answer." },
         { target: '[data-tour="application-review"]', title: "Answer here", body: "The questions the form asks that Plato can't answer from your profile, or the check only a person can do. Answers are remembered for every employer." },
-        { target: '[data-tour="application-stepper"]', title: "Where it is", body: "The stages from queued to sent. The highlighted one is now." },
-        { target: '[data-tour="application-steps"]', title: "Every step so far", body: "What Plato or the extension did, with times." },
+        { target: '[data-tour="application-steps"]', title: "What Plato did", body: "The steps so far. Open every step to see the times." },
         { target: '[data-tour="application-sent"]', title: "What Plato prepared", body: "The resume it picked and the answers it filled in so far." },
         { target: '[data-ai="application.withdraw"]', title: "Don't want it?", body: "Remove takes it off Plato's list. It asks you to confirm first." },
         ...SHELL.slice(2, 3),
@@ -397,7 +390,7 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
       name: "Application",
       steps: [
         { target: '[data-tour="application-hero"]', title: "Not sure it was sent", body: "The form was filled but no confirmation page was seen, so it may or may not have reached the employer." },
-        { target: '[data-tour="application-actions"]', title: "Check the site", body: "Open the employer's site or your email to see if it arrived before applying again." },
+        { target: '[data-tour="application-review"]', title: "Was it sent?", body: "Check the employer's site or your email, then say yes or no." },
         { target: '[data-tour="application-confirmation"]', title: "Why Plato isn't sure", body: "Plato counts it as sent only when the employer's page confirms it, or you confirm you pressed Submit." },
         { target: '[data-tour="application-steps"]', title: "Every step", body: "What the extension did in your browser, with times." },
         { target: '[data-tour="application-proof"]', title: "What the page looked like", body: "A screenshot of the employer's page at the end, when one was saved." },
@@ -447,8 +440,7 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
       steps: [
         { target: 'nav[aria-label="Breadcrumb"]', title: "One application", body: "Applications takes you back to the list, on the same tab." },
         { target: '[data-tour="application-hero"]', title: "Where it stands", body: "The job, the company and one line on what is happening now." },
-        { target: '[data-tour="application-stepper"]', title: "Stages", body: "From queued to sent. The highlighted one is now." },
-        { target: '[data-tour="application-steps"]', title: "Live steps", body: "Each step shows here as it happens, with times." },
+        { target: '[data-tour="application-steps"]', title: "What Plato did", body: "Each step shows here as it happens. Open every step to see the times." },
         { target: '[data-tour="application-sent"]', title: "What Plato prepared", body: "The resume and answers for this job, and the confirmation once it is sent." },
         { target: '[data-tour="application-job"]', title: "The job", body: "Location, salary, your match and the search it came from." },
         { target: '[data-ai="application.withdraw"]', title: "Changed your mind?", body: "Remove takes it off Plato's list. It asks you to confirm first." },

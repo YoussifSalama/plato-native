@@ -23,6 +23,13 @@
 .pb-jobs .jb-acts :is(.btn, .iconbtn):active { transform: scale(0.97); }
 .pb-jobs :is(.btn, .iconbtn, .pg, .sit, .utab, .fpc, .opt, .jb-link):focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
 
+/* A job the company took down: kept in its search, quiet, no Apply. */
+.pb-jobs .row.gone { background: #f8fafc; cursor: default; }
+.pb-jobs .row.gone:hover { border-color: #e1e8f0; box-shadow: none; transform: none; }
+.pb-jobs .row.gone .jb-title, .pb-jobs .row.gone:hover .jb-title { color: #4a5b73; cursor: default; }
+.pb-jobs .row.gone .mpill { background: #eef2f7; color: #4a5b73; }
+.pb-jobs .jb-closed { display: inline-flex; align-items: center; justify-content: center; min-width: 76px; height: 38px; padding: 0 12px; border-radius: 12px; background: #eef2f7; color: #4a5b73; font-size: 13.5px; font-weight: 700; animation: jb-in 0.25s ease both; }
+
 /* Match % as a cobalt-soft pill in rows (SPEC U5), with "why this match" on hover / focus. */
 .pb-jobs .mpill { position: relative; flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 999px; background: #e8f1fc; color: #0a57b8; font-size: 13px; font-weight: 800; letter-spacing: -0.01em; cursor: default; }
 .pb-jobs .mpill:focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }

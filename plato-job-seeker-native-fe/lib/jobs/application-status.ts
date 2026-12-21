@@ -50,9 +50,6 @@ const NEEDS: Record<NeedsInput["reason"], string> = {
 export const isVerifySubmission = (app: { status: ApplicationStatus; needs_input?: NeedsInput | null }) =>
   app.status === "EXTENSION_ACTIVE" && app.needs_input?.reason === "verify_submission"
 
-export const needsAttention = (app: { status: ApplicationStatus; needs_input?: NeedsInput | null }) =>
-  app.status === "NEEDS_INPUT" || app.status === "NEEDS_USER_VERIFICATION" || isVerifySubmission(app)
-
 // Label, tone and hint for an application, aware of the VERIFY case.
 export const statusView = (app: { status: ApplicationStatus; needs_input?: NeedsInput | null }) =>
   isVerifySubmission(app)
@@ -73,7 +70,7 @@ export function applicationReason(app: { status: ApplicationStatus; error?: stri
 // Can Plato run this one again? Anything that ended without being sent,
 // except rows that are waiting for the seeker's answers or details.
 export const canRetry = (app: { status: ApplicationStatus; needs_input?: NeedsInput | null }) =>
-  app.status === "FAILED" || app.status === "EXPIRED" || app.status === "SKIPPED" || (app.status === "NEEDS_INPUT" && app.needs_input?.reason === "ready")
+  app.status === "FAILED" || app.status === "SKIPPED" || (app.status === "NEEDS_INPUT" && app.needs_input?.reason === "ready")
 
 // Can the seeker pick this job for a new application? Not while Plato is on it, and not once it is sent (owner,
 // 1 Dec: applied jobs are not checkable again); failed or cancelled can be tried again.
@@ -90,11 +87,6 @@ export const retryLabel = (app: { status: ApplicationStatus; failure_kind?: stri
   app.status === "SKIPPED" && app.failure_kind === "ineligible" ? "Apply anyway" : app.status === "NEEDS_INPUT" ? "Run again" : "Try again"
 
 export const applicationHref = (id: string) => `/applications/${id}`
-
-// Worker step -> position on the shared 6-stage stepper (0 = Analyzing jobs,
-// already behind us once an application exists).
-export const STEP_STAGE: Record<string, number> = { claimed: 1, checking: 1, mapping: 2, drafting: 2, needs_input: 3, filling: 4, human_check: 4, verified: 4, submitting: 4, retrying: 4, submitted: 6 }
-export const STATUS_STAGE: Record<ApplicationStatus, number> = { QUEUED: 1, IN_PROGRESS: 4, NEEDS_INPUT: 3, NEEDS_USER_VERIFICATION: 4, SUBMITTED: 6, FAILED: 4, EXPIRED: 1, SKIPPED: 1, EXTENSION_ACTIVE: 4 }
 
 // "about 40 sec" / "about 6 min": an estimate, so never more precise than that.
 export const roughly = (seconds: number) => (seconds < 90 ? `about ${Math.max(10, Math.round(seconds / 10) * 10)} sec` : `about ${Math.round(seconds / 60)} min`)

@@ -52,7 +52,7 @@ export const MISSING_LANGUAGE_CAP = 55;
 // A language the posting only prefers ("French is a plus"): a few points off.
 export const PREFERRED_LANGUAGE_COST = 5;
 // Bump on any change to the parts or weights: stored rows below it are re-scored on boot.
-export const FIT_VERSION = 5;
+export const FIT_VERSION = 6;
 // Relevance (skills, role, meaning) at which the context parts count in full; below it they count less.
 const RELEVANT = 0.75;
 
@@ -123,7 +123,8 @@ export interface FitResult {
 }
 
 type Reason = { text: string; good: boolean; weight: number };
-type Part = { value: number; reasons: Reason[] } | null;
+// `core` (skills only): the share of the posting's specific skills (not basics) the seeker has; null when it lists none.
+type Part = { value: number; reasons: Reason[]; core?: number | null } | null;
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
@@ -373,6 +374,8 @@ export function seekerSkillSet(skills: string[], roles: string[] = []) {
   for (const raw of skills) {
     const c = skillCanon(raw);
     add(c);
+    // Its own spelling too: the dictionary's name can hide a part match ("Labor Law" in "Egyptian Labor Law").
+    add(canonSkill(raw));
     for (const t of skillShows(skillName(raw))) add(canonSkill(t));
     const bare = c.replace(SKILL_FILLER, '');
     if (bare !== c) add(bare);
@@ -409,13 +412,11 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
   // A skill most work asks for is still the core of theirs ("Customer service" for a customer service agent).
   // A language skill ("Arabic fluency", "English communication") of a language they speak is theirs.
   const spoken = spokenLanguages(seeker);
-  const speaksIt = (label: string) => {
-    const langs = Object.keys(LANGUAGES).filter((l) => langIn(label, l));
-    if (!langs.length || !langs.every((l) => spoken.has(l))) return false;
-    let rest = label.toLowerCase();
-    for (const l of langs) rest = rest.replace(LANG_RE_ALL[l], ' ');
-    return rest.split(/[^a-z0-9]+/).every((w) => !w || LANGUAGE_WORDS.has(w));
-  };
+  const speaksIt = (label: string) =>
+    isLanguageSkill(label) &&
+    Object.keys(LANGUAGES)
+      .filter((l) => langIn(label, l))
+      .every((l) => spoken.has(l));
   const common = seeker.commonSkills && {
     has: (c: string) => !!seeker.commonSkills?.has(c) && !typical?.has(c),
   };
@@ -428,17 +429,27 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
   let count = 0;
   // The posting's main stack: its first three skills that are not commodity ones.
   let main = 0;
+  let coreTotal = 0;
+  let coreGot = 0;
   const missedMain: string[] = [];
   list.forEach(([c, label], i) => {
     // Postings list their main skills first.
-    const w = (1 / (1 + i * 0.15)) * (commodity(c, common) ? 0.35 : 1);
-    const own = skillCredit(c, have) || (speaksIt(label) ? 1 : 0);
+    // A language is a basic, like the skills most work asks for: it weighs little either way.
+    const basic = commodity(c, common) || isLanguageSkill(label);
+    const w = (1 / (1 + i * 0.15)) * (basic ? 0.35 : 1);
+    const own =
+      Math.max(skillCredit(c, have), skillCredit(canonSkill(label), have)) ||
+      (speaksIt(label) ? 1 : 0);
     // Typical of their occupation, left out of the CV: most likely theirs, not proven.
     const credit = own || (typical?.has(c) ? 0.5 : 0);
     total += w;
     got += w * credit;
+    if (!basic) {
+      coreTotal += w;
+      coreGot += w * credit;
+    }
     if (own > 0) count++;
-    if (!commodity(c, common) && main < 3) {
+    if (!basic && main < 3) {
       main++;
       if (credit === 0) missedMain.push(label);
     }
@@ -460,7 +471,7 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
       good: false,
       weight: 14,
     });
-  return { value, reasons };
+  return { value, reasons, core: coreTotal ? coreGot / coreTotal : null };
 }
 
 // ---------- title / role ----------
@@ -596,8 +607,18 @@ export function titleWords(title: string): string[] {
     ),
   ];
 }
+// Short forms titles use for the same words ("HR Specialist", "Human Resources Business Partner").
+const TITLE_SHORT: [RegExp, string][] = [
+  [/\bhuman resources?\b/gi, 'hr'],
+  [/\bquality assurance\b/gi, 'qa'],
+  [/\binformation technology\b/gi, 'it'],
+  [/\buser experience\b/gi, 'ux'],
+  [/\buser interface\b/gi, 'ui'],
+];
 function canonTitle(title: string) {
-  return canonSkill(title.replace(/\b(sr|jr)\./gi, '$1 '));
+  let t = title.replace(/\b(sr|jr)\./gi, '$1 ');
+  for (const [re, short] of TITLE_SHORT) t = t.replace(re, short);
+  return canonSkill(t);
 }
 const wordWeight = (w: string) => GENERIC[w] ?? 1;
 const sumW = (ws: string[]) => ws.reduce((n, w) => n + wordWeight(w), 0);
@@ -629,6 +650,7 @@ function titlePart(
   job: JobFacts,
   kin: Kin | null,
   skills: number | null,
+  core: number | null,
 ): Part {
   const byWords = wordsTitlePart(seeker, job);
   if (!kin) return byWords;
@@ -644,7 +666,8 @@ function titlePart(
         ? Math.min(0.75, Math.max(0.55, w))
         : // Other work, but the title says nearly their own, or most of the posting's skills are theirs: the codes
           // may miss a neighbour (telesales for a sales rep, AP assistant for an accountant).
-          w >= 0.75 || (skills ?? 0) >= 0.5
+          // Basics alone ("Communication", "English") never make other work close.
+          w >= 0.75 || ((skills ?? 0) >= 0.5 && (core ?? 0) >= 0.4)
           ? 0.45
           : Math.min(0.2, w);
   const reasons: Reason[] =
@@ -1038,6 +1061,14 @@ const LANG_RE = Object.fromEntries(
   ]),
 );
 const langIn = (text: string, lang: string) => LANG_RE[lang].test(text);
+/** A skill that is only a language ("Arabic fluency", "English proficiency (B2)"), not "English literature". */
+function isLanguageSkill(label: string) {
+  const langs = Object.keys(LANGUAGES).filter((l) => langIn(label, l));
+  if (!langs.length) return false;
+  let rest = label.toLowerCase();
+  for (const l of langs) rest = rest.replace(LANG_RE_ALL[l], ' ');
+  return rest.split(/[^a-z0-9]+/).every((w) => !w || LANGUAGE_WORDS.has(w));
+}
 const LANG_RE_ALL = Object.fromEntries(
   Object.entries(LANG_RE).map(([l, re]) => [l, new RegExp(re.source, 'gi')]),
 );
@@ -1108,7 +1139,13 @@ export function fitScore(
   const skills = skillsPart(seeker, job, kin);
   const all: Record<FitPartKey, Part> = {
     skills,
-    title: titlePart(seeker, job, kin, skills?.value ?? null),
+    title: titlePart(
+      seeker,
+      job,
+      kin,
+      skills?.value ?? null,
+      skills?.core ?? null,
+    ),
     experience: experiencePart(seeker, job),
     place: placePart(seeker, job),
     salary: salaryPart(seeker, job),

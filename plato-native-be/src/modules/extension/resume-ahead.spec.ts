@@ -51,7 +51,7 @@ it('a failed build frees the job, a saved CV is reused, and a cut-off one is pic
   await add(3, { resume_state: 'tailoring' }); // the server restarted in the middle of it
   await add(4, { state: 'CANCELLED' });
   await prisma.careerResume.create({
-    data: { job_seeker_id: 's1', job_id: 'j2' },
+    data: { job_seeker_id: 's1', job_id: 'j2', approved: true },
   });
   await svc.kick('s1');
   expect(states(prisma)).toEqual(['failed', 'ready', 'ready', 'waiting']);

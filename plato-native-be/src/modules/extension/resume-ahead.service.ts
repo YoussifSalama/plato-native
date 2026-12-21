@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CareerResumesService } from '../career/career-resumes.service';
+import { fromOldWriter } from '../career/old-writer';
 import { CAREER_RESUMES } from './resume-file.service';
 
 const AT_ONCE = 3;
@@ -80,9 +81,10 @@ export class ResumeAheadService {
       // Made on an earlier try, or by the seeker on the review screen: never a second build.
       const have = await this.prisma.careerResume.findFirst({
         where: mine,
-        select: { id: true },
+        orderBy: { created_at: 'desc' },
+        select: { approved: true, edited: true, strategy: true },
       });
-      if (have) state = 'ready';
+      if (have && !fromOldWriter(have)) state = 'ready';
       else {
         const job = await this.prisma.job.findUniqueOrThrow({
           where: { id: item.job_id },

@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { StorageService } from '../documents/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { fromOldWriter } from './old-writer';
 import { ResumeEngine } from '../resume/resume-engine.service';
 import { applyEdits, DocEdits } from '../resume/resume-edit';
 import { ResumeDoc, ResumeStrategy } from '../resume/resume.types';
@@ -271,6 +272,7 @@ export class CareerResumesService {
     });
     if (
       existing &&
+      !fromOldWriter(existing) &&
       !opts.rebuild &&
       !opts.confirmedSkills?.length &&
       !opts.ignoreGaps

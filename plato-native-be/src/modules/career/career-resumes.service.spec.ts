@@ -167,6 +167,30 @@ describe('CareerResumesService.forJob (Jobs → Tailor & apply)', () => {
     expect(engine.build).not.toHaveBeenCalled();
   });
 
+  it('made by the old writer and never approved or edited: written again, not reused', async () => {
+    const old = {
+      id: 'r0',
+      job_id: JOB,
+      title: 't',
+      approved: false,
+      edited: false,
+      version: 1,
+      doc: null,
+      strategy: { checks: [{ name: 'claims_gate', detail: '2 removed' }] },
+    };
+    const first = setup({ existing: old });
+    await first.svc.forJob('u', JOB, {});
+    expect(first.engine.build).toHaveBeenCalledTimes(1);
+    const now = setup({
+      existing: {
+        ...old,
+        strategy: { checks: [{ name: 'claims_gate', detail: 'resume-v2' }] },
+      },
+    });
+    await now.svc.forJob('u', JOB, {});
+    expect(now.engine.build).not.toHaveBeenCalled();
+  });
+
   it('skill gaps come back to the review screen to answer', async () => {
     const { svc } = setup({
       build: { status: 'needs_input', kind: 'skill_gaps', gaps: ['Python'] },

@@ -9,7 +9,20 @@ const esc = (s: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 // One date format everywhere, the one ATS parsers read best: "Mar 2019" (a bare year stays a year).
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 export const month = (d: string | null) => {
   const m = /^(\d{4})(?:-(\d{2}))?/.exec(d ?? '');
   if (!m) return d ?? '';

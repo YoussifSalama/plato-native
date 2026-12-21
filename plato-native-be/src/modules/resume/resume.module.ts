@@ -5,7 +5,7 @@ import { ResumeEngine } from './resume-engine.service';
 import { ResumeProfileController } from './resume-profile.controller';
 import { ResumeProfileService } from './resume-profile.service';
 
-// The apply flow's CV engine; the general one here is its fallback.
+// Every CV Plato writes: the resume-v2 engine, drawn by the shared document and PDF.
 @Module({
   imports: [AuthModule, ResumeV2Module],
   controllers: [ResumeProfileController],

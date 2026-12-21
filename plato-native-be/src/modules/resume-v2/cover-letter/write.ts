@@ -3,6 +3,7 @@ import { metered } from '../../usage/usage';
 import { JdAnalysis } from '../jd-analyzer';
 import { Fact } from '../truth-extractor';
 import { PickedFact, pickFacts } from './pick';
+import { inline } from '../cv/cv.engine';
 import { areaOf, factPhrase } from './phrase';
 import { skillsIn } from '../terms';
 import {
@@ -69,6 +70,11 @@ export type CoverLetterResult =
       usage: CoverLetterUsage;
     };
 
+// "your focus on cases connects", "your intensive care cases connect".
+const agree = (point: string) => {
+  const head = point.split(/\s+(?:of|on|in|for|to|with|at|from|by)\s+/i)[0];
+  return /[^su]s$/i.test(head) && !/is$/i.test(head) ? 'connect' : 'connects';
+};
 const cut = (s: string, n: number) =>
   s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s;
 
@@ -77,8 +83,11 @@ export async function coverLetter(
   jd: JdAnalysis,
   name?: string | null,
   contact?: Contact | null,
+  // The apply flow: a letter from whatever the CV holds. With fewer than 2 requirements proven its strongest facts
+  // stand in, and a company phrase the model got wrong is left out instead of blocking the letter.
+  lenient = false,
 ): Promise<CoverLetterResult> {
-  const used = pickFacts(facts, jd, 2);
+  const used = pickFacts(facts, jd, 2, lenient);
   const facts_used: FactUsed[] = used.map((u: PickedFact) => ({
     fact_id: u.fact_id,
     requirement: u.requirement,
@@ -127,7 +136,9 @@ export async function coverLetter(
     .trim();
   // "ETIC, Full Stack Developer (Node.js + React), Senior Associate" -> "Full Stack Developer (Node.js + React)".
   const roleTitle =
-    title.split(/,\s+/).find((p) => jd.role && p.includes(jd.role)) ??
+    title
+      .split(/,\s+|\s+[-–—|]\s+/)
+      .find((p) => jd.role && p.includes(jd.role)) ??
     jd.role ??
     title;
   const [f1, f2] = used.map((u) => factPhrase(u.value));
@@ -149,7 +160,18 @@ export async function coverLetter(
   const areas = [
     ...new Set(used.map((u) => areaOf(u.value, u.requirement, titleSkills))),
   ];
-  const p3 = `${P3_START} built ${f1.name} and ${f2.name}, and how I would apply the same approach to ${roleTitle} work at ${jd.company}, specifically ${areas.join(' and ')}.`;
+  // Facts that built one nameable thing each are named ("the Acme Fleet backend"). Any other work is named by the
+  // skill it shows and where it was done: "how I handled bank reconciliation and accounts payable at Delta Foods".
+  const named = f1.named && f2.named;
+  const both = (xs: (string | null)[]) =>
+    [...new Set(xs.filter((x): x is string => !!x))].join(' and ');
+  const topics = both(used.map((u) => u.topic && inline(u.topic)));
+  const places = both(
+    used.map((u) => u.company?.split(/\s+[–—-]\s+/)[0] ?? null),
+  );
+  const p3 = named
+    ? `${P3_START} built ${f1.name} and ${f2.name}, and how I would apply the same approach to ${roleTitle} work at ${jd.company}, specifically ${areas.join(' and ')}.`
+    : `${P3_START} handled ${topics || 'this work'}${places ? ` at ${places}` : ''}, and how I would apply the same approach to ${roleTitle} work at ${jd.company}.`;
 
   const call = async (input: string) => {
     const agent = new Agent({
@@ -201,8 +223,8 @@ export async function coverLetter(
 
   const p1For = (point: string | null) =>
     point
-      ? `${P1_START} ${title} at ${jd.company} because your ${point} connects to how I ${f1.ref}${at(f1)}.`
-      : `${P1_START} ${title} at ${jd.company} because how I ${f1.ref}${at(f1)} directly matches your ${used[0].requirement} requirement.`;
+      ? `${P1_START} ${title} at ${jd.company} because your ${point} ${agree(point)} to how I ${f1.ref}${at(f1)}.`
+      : `${P1_START} ${title} at ${jd.company} because how I ${f1.ref}${at(f1)} ${used[0].requirement ? `directly matches your ${used[0].requirement.split(' / ').map(inline).join(' / ')} requirement` : 'fits this role'}.`;
 
   let point: string | null = null;
   let pointWhy: string[] = [];
@@ -216,30 +238,46 @@ export async function coverLetter(
         qa: null,
         usage,
       };
-    point = await call(prompt);
+    point = await call(prompt).catch((e) => {
+      if (!lenient) throw e;
+      return '';
+    });
     pointWhy = pointReasons(point);
     // One retry with the reasons, only if it fits the budget.
     const again = `${prompt}\nYour last answer failed: ${pointWhy.join('; ')}.`;
     if (
+      point &&
       pointWhy.length &&
       usage.total_tokens + est(INSTRUCTIONS.length + again.length) + MAX_OUT <=
         BUDGET
     ) {
-      point = await call(again);
+      point = await call(again).catch((e) => {
+        if (!lenient) throw e;
+        return '';
+      });
       pointWhy = pointReasons(point);
     }
   }
 
-  const body = [p1For(point), p2, p3].join('\n\n');
-  const r = qaLetter({
-    letter: body,
-    title,
-    company: jd.company,
-    company_specific: jd.company_specific,
-    used,
-    facts,
-    posting: [roleTitle],
-  });
+  const check = (point: string | null, note: string | null) => {
+    const body = [p1For(point), p2, p3].join('\n\n');
+    const r = qaLetter({
+      letter: body,
+      title,
+      company: jd.company,
+      company_specific: note,
+      used,
+      facts,
+      posting: [roleTitle],
+      named,
+    });
+    return { body, r };
+  };
+  let { body, r } = check(point, jd.company_specific);
+  if (lenient && (pointWhy.length || !r.passed)) {
+    pointWhy = [];
+    ({ body, r } = check(null, null));
+  }
   const reasons = [...pointWhy, ...r.reasons];
   if (usage.total_tokens > BUDGET)
     reasons.push(`tokens: ${usage.total_tokens}, budget ${BUDGET}`);

@@ -44,11 +44,11 @@ export interface Contact {
 
 const HEADINGS: [RegExp, string][] = [
   [
-    /^(professional |work |relevant )?(experience|employment( history)?|work history|career history)$/i,
+    /^(professional |work |relevant |clinical |teaching |nursing |industry |practical |field )?(experiences?|employment( history)?|work history|career history)$/i,
     'experience',
   ],
   [
-    /^(technical |core |key )?(skills|competencies|tech stack|technologies)( & tools| and tools)?$/i,
+    /^((technical|core|key|professional|relevant|clinical|computer|hard|main|additional) )?(skills|competenc(ies|es)|expertise|tech stack|technologies)( & tools| and tools| & expertise| and expertise)?$|^areas of expertise$|^(it|software|computer) skills$/i,
     'skills',
   ],
   [/^(education|academic background|qualifications)$/i, 'education'],
@@ -57,7 +57,7 @@ const HEADINGS: [RegExp, string][] = [
     'projects',
   ],
   [
-    /^(certifications?|certificates|licenses( & certifications)?|courses|training)$/i,
+    /^((professional )?certifications?|certificates|licen[sc]es( (&|and) certifications)?|(training )?courses|training)$/i,
     'certifications',
   ],
   [/^languages$/i, 'languages'],
@@ -65,7 +65,7 @@ const HEADINGS: [RegExp, string][] = [
   [/^(achievements|awards|honou?rs)$/i, 'achievements'],
   [/^(volunteer(ing)?|activities|interests)$/i, 'other'],
 ];
-const sectionOf = (line: string) => {
+export const sectionOf = (line: string) => {
   const t = line.replace(/[:•|]+$/, '').trim();
   if (t.length > 40) return null;
   return HEADINGS.find(([re]) => re.test(t))?.[1] ?? null;

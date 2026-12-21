@@ -4,6 +4,7 @@ import { Fact, Job } from '../truth-extractor';
 import {
   allBullets,
   Contact,
+  Reach,
   EducationEntry,
   missingContact,
   gapList,
@@ -89,12 +90,15 @@ export async function tailorCv(
     projects?: { title: string; link: string | null }[];
     education?: EducationEntry[];
     languages?: string[];
+    noJobTitle?: string;
     now?: Date;
+    // The contact fields this CV cannot go out without; all three unless the caller says less.
+    need?: readonly Reach[];
   },
   rephrase: typeof rephraseBullets = rephraseBullets,
 ): Promise<CvResult> {
   // No CV without a way to reach the candidate: checked before any model call.
-  const missing = missingContact(input.contact);
+  const missing = missingContact(input.contact, input.need);
   if (missing.length) throw new ContactMissingError(missing);
   const plan = planCv(input);
   const bullets = allBullets(plan);
@@ -168,8 +172,15 @@ export async function tailorCv(
     };
   });
 
-  const markdown = renderCv(plan, rewrites);
-  const blocked = qaCv(markdown, plan, input.jobs, rewrites);
+  let markdown = renderCv(plan, rewrites);
+  let blocked = qaCv(markdown, plan, input.jobs, rewrites);
+  // A rewrite got past its own check but not the whole CV's: the facts' own words go out instead.
+  if (blocked.length && rewrites.size) {
+    rewrites.clear();
+    for (const b of report) b.used = 'code';
+    markdown = renderCv(plan);
+    blocked = qaCv(markdown, plan, input.jobs);
+  }
   if (blocked.length) throw new CvBlockedError(blocked);
 
   const match = matchJd(input.jd, input.facts, input.jobs);

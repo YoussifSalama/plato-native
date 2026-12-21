@@ -138,6 +138,7 @@ export interface QaInput {
   company_specific: string | null;
   used: PickedFact[]; // the facts the letter was written from
   facts: Fact[]; // all of the seeker's facts (skills proven anywhere in the CV)
+  named?: boolean; // paragraph 3 names each fact (else the skill and the place it was done)
   posting?: string[]; // other words the letter quotes from the posting (role, requirement names)
 }
 export interface QaResult {
@@ -155,6 +156,7 @@ export function qaLetter({
   used,
   facts,
   posting = [],
+  named = true,
 }: QaInput): QaResult {
   const reasons: string[] = [];
   const paras = paragraphsOf(letter);
@@ -262,7 +264,7 @@ export function qaLetter({
   for (const u of used) {
     const { project, scope, name } = factPhrase(u.value);
     if (!project) continue;
-    if (p3Text.split(name).join(' ').includes(project))
+    if (named && p3Text.split(name).join(' ').includes(project))
       reasons.push(
         `third paragraph names "${project}" outside the fact name "${name}"`,
       );
@@ -296,7 +298,7 @@ export function qaLetter({
     const own = [...termsOf(u.value)].filter(
       (w) => !others.some((o) => o.has(w)),
     );
-    if (!own.some((w) => p3.has(w)))
+    if (named && !own.some((w) => p3.has(w)))
       reasons.push(`third paragraph does not name fact ${u.fact_id}`);
   });
 
@@ -311,7 +313,7 @@ export function qaLetter({
     if (extra.length)
       reasons.push(`first paragraph repeats fact detail: ${extra.join(', ')}`);
     const known = termsOf(
-      `${f1.ref} ${f1.project ?? ''} ${company_specific ?? ''} ${title} ${company}`,
+      `${f1.ref} ${f1.project ?? ''} ${company_specific ?? ''} ${title} ${company} ${used[0].requirement}`,
     );
     const p1Terms = termsOf(p1Text);
     const detail = [...termsOf(f1.full)].filter(
@@ -335,7 +337,7 @@ export function qaLetter({
       `third paragraph repeats numbers: ${numberValues(p3Rest, true).join(', ')}`,
     );
   for (const f of [f1, f2].filter(Boolean)) {
-    if (!p3Text.includes(f.name))
+    if (named && !p3Text.includes(f.name))
       reasons.push(`third paragraph lacks the fact name "${f.name}"`);
     for (const x of [...f.scope, f.ref, f.short])
       if (x && p3Text.toLowerCase().includes(x.toLowerCase()))

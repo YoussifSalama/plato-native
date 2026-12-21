@@ -1,4 +1,5 @@
-import { proven, skillsIn } from '../terms';
+import { inline, plainOpening, strongVerb } from '../cv/cv.engine';
+import { groupOf, proven, skillsIn } from '../terms';
 
 // A fact's wording for the letter, in code (0 AI). The fact's own words, never widened: "Acme Fleet
 // (...): Built about 70% of the NestJS backend across 10 modules: trips, ..." gives the project
@@ -12,6 +13,7 @@ export interface FactPhrase {
   ref: string; // paragraph 1's short reference: scope + object, no list ("built about 70% of the NestJS backend")
   name: string; // paragraph 3's name for it, no numbers or scope: "the Acme Fleet backend", "the operations dashboard"
   head: string; // the thing it is about: "backend", "dashboard"
+  named: boolean; // it built one nameable thing, so "how I built <name>" reads right
 }
 
 // A fact that opens with a role, not a verb: "Sole developer of ..." -> "was the sole developer of ...".
@@ -19,6 +21,24 @@ const ROLE_OPENER =
   /^(sole|solo|lead|main|primary|principal|co-?founder|founder|owner|maintainer|author|creator|(\w+\s){0,2}(developer|engineer|architect|owner|maintainer|designer))\b/i;
 const SCOPE =
   /\b(?:about|around|roughly|nearly|over|almost)?\s*\d+(?:\.\d+)?\s*%|\b(?:part|portion|half|most|some|parts) of\b|\b\d+\s+of\s+(?:the\s+)?\d+\b/gi;
+
+/** The verb of a fact that made something: only then may the letter say "how I built" it. */
+const BUILDING =
+  /^(re)?(buil[dt]|develop|creat|design|implement|engineer|architect|set up|launch|ship|rebuil)/i;
+export const builds = (value: string) =>
+  BUILDING.test(actionOf(value)) || ROLE_OPENER.test(actionOf(value));
+const actionOf = (value: string) =>
+  value.trim().replace(/^[^:]{3,200}?:\s+(?=[A-Z])/, '');
+/** The fact reads after "I": it opens with a verb that is not a gerund, or with a role ("Sole developer of"). */
+export const sayable = (value: string) => {
+  const a = actionOf(value);
+  if (ROLE_OPENER.test(a)) return true;
+  return (
+    plainOpening(a) === a.replace(/^\p{Ll}/u, (c) => c.toUpperCase()) &&
+    strongVerb(a) &&
+    !/^\w+ing\b/i.test(a)
+  );
+};
 
 const lowerFirst = (s: string) =>
   // "Built" -> "built"; an acronym or name ("AWS", "NestJS") keeps its case.
@@ -62,6 +82,8 @@ export function areaOf(
     ) ??
     own.find((s) => wants.some((w) => proven([s]).has(w))) ??
     null;
+  // Outside the dictionary the skill is the area itself ("wound care"), not a kind of product.
+  if (skill && groupOf(skill) === 'Skills') return inline(skill);
   return skill ? `${skill} ${plural(p.head)}` : plural(p.head);
 }
 
@@ -81,7 +103,11 @@ export function factPhrase(value: string): FactPhrase {
     .trim();
   const scope = [...action.matchAll(SCOPE)].map((x) => x[0].trim());
   // The reference: the short version cut before its detail, unless that would drop the scope.
-  const at = short.search(DETAIL);
+  // ... or before its second clause ("prepared the statements, cutting closing time from ...").
+  const stops = [short.search(DETAIL), short.search(/,\s/)].filter(
+    (x) => x > 0 && short.slice(0, x).split(/\s+/).length >= 3,
+  );
+  const at = stops.length ? Math.min(...stops) : -1;
   const ref = asClause(
     at > 0 && scope.every((x) => short.slice(0, at).includes(x))
       ? short.slice(0, at)
@@ -103,5 +129,10 @@ export function factPhrase(value: string): FactPhrase {
     ref,
     name,
     head,
+    named:
+      builds(value) &&
+      !skillsIn(head).length &&
+      (okProject !== null || /\b(the|a|an)\s+[^,]+$/i.test(ref)) &&
+      !/\s(used|by|for|in|with|and|to|under)\s/i.test(object),
   };
 }

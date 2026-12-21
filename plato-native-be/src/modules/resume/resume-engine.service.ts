@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PDFParse } from 'pdf-parse';
 import { IEnvParams } from '../../types/config/env.types';
@@ -6,13 +6,7 @@ import { rangeOf } from '../resume-v2/cv/cv.engine';
 import { ResumeV2Service } from '../resume-v2/resume-v2.service';
 import { analyzeJob, writeResume } from './resume-ai';
 import { AtsReport, buildAts, chooseHeadline } from './resume-ats';
-import {
-  buildDoc,
-  findGaps,
-  provenSkills,
-  canon,
-  verifyParsedText,
-} from './resume-checks';
+import { buildDoc, findGaps, canon, verifyParsedText } from './resume-checks';
 import { buildFacts } from './resume-facts';
 import { resumePdf } from './resume-render';
 import { ResumeProfileService } from './resume-profile.service';
@@ -37,7 +31,7 @@ export interface BuildInput {
   mode: 'interactive' | 'auto';
   targetRole: string | null;
   jobDescription: string | null;
-  // The stored job this is for (auto mode): its CV comes from the resume-v2 engine when that fits.
+  // The stored job this is for, when there is one.
   job?: { id: string; company: string };
   // Where the job is (ISO). Decides the market unless `market` is given.
   jobCountry?: string | null;
@@ -78,8 +72,8 @@ async function parsePdf(pdf: Buffer) {
   }
 }
 
-// One engine for the Career chat and for auto-apply. Rules in code, the model
-// only reads and words, and every claim passes the gate before it is printed.
+// One engine for the Career chat, the Tailor screen and applying: resume-v2 writes every CV, for any profession;
+// this turns it into the document and the PDF. `suggest` only rewords a part the seeker is editing.
 @Injectable()
 export class ResumeEngine {
   private readonly logger = new Logger(ResumeEngine.name);
@@ -88,7 +82,7 @@ export class ResumeEngine {
   constructor(
     private readonly profiles: ResumeProfileService,
     config: ConfigService,
-    @Optional() private readonly v2?: ResumeV2Service,
+    private readonly v2: ResumeV2Service,
   ) {
     this.env = config.get<IEnvParams>('env')!;
   }
@@ -157,34 +151,26 @@ export class ResumeEngine {
     }).doc;
   }
 
-  // The resume-v2 CV (facts from the CV's own lines, checked in code) in this engine's document, so the PDF, the
-  // review screen, edits and scores work on it as on any other. null = that engine does not fit this job.
-  private async buildV2(
+  // The resume-v2 CV (facts from the CV's and profile's own lines, checked in code) in the shared document, so the
+  // PDF, the review screen, edits and scores work on it.
+  private async write(
     input: BuildInput,
     p: ResumeProfile,
     strategy: ResumeStrategy,
     confirmed: string[],
-  ): Promise<BuildResult | null> {
-    const proven = provenSkills(p, confirmed);
-    const made = await this.v2!.tailor(
+  ): Promise<BuildResult> {
+    const made = await this.v2.tailor(
       input.jobSeekerId,
-      {
-        id: input.job!.id,
-        title: input.targetRole ?? p.headline,
-        company: input.job!.company,
-        description: input.jobDescription,
-      },
-      {
-        name: p.fullName,
-        email: p.email,
-        phone: p.phone,
-        linkedin: p.links.linkedin,
-        city: p.location,
-        skills: [...p.skills, ...confirmed].filter((s) => proven.has(canon(s))),
-        companies: p.experiences.map((e) => e.company),
-      },
+      input.targetRole || input.jobDescription
+        ? {
+            id: input.job?.id ?? null,
+            title: input.targetRole ?? p.headline,
+            company: input.job?.company ?? '',
+            description: input.jobDescription,
+          }
+        : null,
+      { profile: p, confirmed },
     );
-    if (!made) return null;
     const { parts } = made.cv;
     const gaps = findGaps(
       made.cv.gaps.filter((g) => g.need === 'must').map((g) => g.skill),
@@ -260,23 +246,25 @@ export class ResumeEngine {
           r.any_of[0] ??
           [],
       );
-    const ats = buildAts(
-      doc,
-      {
-        text: doc.headline,
-        jobTitle: made.jd.role,
-        aligned: parts.held,
-        note: '',
-      },
-      {
-        required: names(made.jd.must_have),
-        preferred: names(made.jd.nice_to_have),
-        keywords: [],
-      },
-    );
+    const ats = !input.jobDescription
+      ? null
+      : buildAts(
+          doc,
+          {
+            text: doc.headline,
+            jobTitle: made.jd.role,
+            aligned: parts.held,
+            note: '',
+          },
+          {
+            required: names(made.jd.must_have),
+            preferred: names(made.jd.nice_to_have),
+            keywords: [],
+          },
+        );
     const { pdf, checks } = await this.render(doc, strategy);
     this.logger.log(
-      `Resume built (v2): score ${made.cv.score.total}, ${checks.map((c) => `${c.name}=${c.ok}`).join(' ')}`,
+      `Resume built: score ${made.cv.score.total}, ${checks.map((c) => `${c.name}=${c.ok}`).join(' ')}`,
     );
     return {
       status: 'built',
@@ -311,71 +299,6 @@ export class ResumeEngine {
       overrides: profile.marketOverrides,
     });
 
-    const confirmed = input.confirmedSkills ?? [];
-    if (!interactive && input.job && input.jobDescription && this.v2) {
-      const made = await this.buildV2(
-        input,
-        profile,
-        strategy,
-        confirmed,
-      ).catch((e) => {
-        this.logger.warn(
-          `resume-v2 did not make this CV, using the general engine: ${(e as Error).message}`,
-        );
-        return null;
-      });
-      if (made) return made;
-    }
-    const job = input.jobDescription
-      ? await analyzeJob(this.env.applyResumeModel, {
-          title: input.targetRole ?? profile.headline ?? 'Role',
-          company: '',
-          description: input.jobDescription,
-        })
-      : null;
-    const gaps = job ? findGaps(job.required, profile, confirmed) : [];
-    if (gaps.length && !input.ignoreGaps)
-      return { status: 'needs_input', kind: 'skill_gaps', gaps };
-
-    const facts = buildFacts(profile);
-    const written = await writeResume(this.env.applyResumeModel, {
-      profile,
-      facts,
-      strategy,
-      targetRole: input.targetRole,
-      job: job && {
-        required: job.required,
-        preferred: job.preferred,
-        keywords: job.keywords,
-      },
-    });
-    const headline = chooseHeadline(profile, input.targetRole, confirmed);
-    const jobTerms = job
-      ? [...job.required, ...job.preferred, ...job.keywords]
-      : [];
-    const { doc, dropped } = buildDoc(
-      written,
-      profile,
-      facts,
-      strategy,
-      gaps,
-      confirmed,
-      { headline: headline.text, terms: jobTerms },
-    );
-    const ats = buildAts(doc, headline, job);
-
-    const { pdf, checks: renderChecks } = await this.render(doc, strategy);
-    const checks: Check[] = [
-      ...renderChecks,
-      {
-        name: 'claims_gate',
-        ok: true,
-        detail: `${dropped} unsupported line(s) removed`,
-      },
-    ];
-    this.logger.log(
-      `Resume built: ${checks.map((c) => `${c.name}=${c.ok}`).join(' ')}`,
-    );
-    return { status: 'built', pdf, doc, strategy, checks, ats, gaps };
+    return this.write(input, profile, strategy, input.confirmedSkills ?? []);
   }
 }

@@ -20,6 +20,7 @@ export interface JdAnalysis {
   top_keywords: string[]; // 12-15, most important first
   or_groups: string[][];
   company_specific: string | null; // one line about the company or role from the posting itself
+  terms?: string[]; // the skills the posting names in its own words (posting-terms.ts), any profession
 }
 
 // A line that marks its skills as a plus, not a must.
@@ -33,14 +34,24 @@ const MUST_HEADING =
 
 const ROLE =
   /\b((?:senior|junior|lead|principal|staff|mid(?:-level)?)\s+)?((?:[a-z+.#/-]+\s){0,3}?(?:developer|engineer|architect|designer|analyst|scientist|manager|consultant|administrator|specialist|programmer))\b/i;
+const GRADE =
+  /\b(senior|sr\.?|junior|jr\.?|lead|principal|staff(?= )|chief|entry[- ]level|mid[- ]level|full[- ]time|part[- ]time|remote|hybrid|urgent(ly)?|hiring|needed|required|fresh(er)?|graduate)(?![a-z])/gi;
 /** The role words of a title: "ETIC, Full Stack Developer( Node.js + React), Senior Associate" -> "Full Stack Developer". */
 export function roleOf(title: string): string | null {
   const m = title.replace(/\(.*?\)/g, ' ').match(ROLE);
-  return m
-    ? m[2]
-        .replace(/\s+/g, ' ')
-        .trim()
-        .replace(/^\w/, (c) => c.toUpperCase())
+  if (m)
+    return m[2]
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^\w/, (c) => c.toUpperCase());
+  // Every other profession: the title's first part, without its grade ("Senior Accountant - Cairo" -> "Accountant").
+  const first = title
+    .replace(/\(.*?\)/g, ' ')
+    .split(/\s*[,|/]\s*|\s+[-–—]\s+/)
+    .map((p) => p.replace(GRADE, ' ').replace(/\s+/g, ' ').trim())
+    .find(Boolean);
+  return first && first.split(' ').length <= 5
+    ? first.replace(/^\w/, (c) => c.toUpperCase())
     : null;
 }
 
@@ -179,6 +190,25 @@ export function analyzeJd(
     for (const s of prefSkills) push(nice, [s], line, 1);
     if (!rest.length) continue;
     const isNice = NICE.test(line.replace(pref?.[0] ?? '', ''));
+    // "an ERP system such as SAP or Oracle", "CRM (Salesforce or HubSpot)": one requirement, met by any of them.
+    const like = line.match(
+      /^(.*?)(?:,?\s+(?:such as|like|e\.g\.?,?)|\s*\((?:e\.g\.?,?|such as|like)?(?=[^)]* or ))\s*([^);.]+)/i,
+    );
+    const kind = like && skillsIn(like[1].split(' ').slice(-4).join(' ')).pop();
+    const kinds = kind ? skillsIn(like[2]) : [];
+    if (kind && kinds.length && rest.includes(kind)) {
+      const any = [
+        kind,
+        ...kinds.filter((s) => rest.includes(s) && s !== kind),
+      ];
+      or_groups.push(any);
+      push(isNice ? nice : must, any, line, isNice ? 1 : 3);
+      rest.splice(0, rest.length, ...rest.filter((s) => !any.includes(s)));
+      if (!rest.length) continue;
+      for (const s of rest)
+        push(isNice ? nice : must, [s], line, isNice ? 1 : 3);
+      continue;
+    }
     // "one of these languages (Python, Node)", "React or Vue": one requirement, any of them.
     const isOr =
       (/\b(one of|either)\b/i.test(line) && rest.length >= 2) ||

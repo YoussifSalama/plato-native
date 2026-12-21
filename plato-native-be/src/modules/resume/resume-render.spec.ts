@@ -11,11 +11,30 @@ const doc: ResumeDoc = {
   skills: ['Node.js', 'PostgreSQL'],
   learning: [],
   experiences: [
-    { title: 'Senior Engineer', company: 'Acme', start: '2019-03-01', end: null, bullets: ['Built the payments API.'] },
-    { title: 'Engineer', company: 'Globex', start: '2016-03', end: '2019-02', bullets: [] },
+    {
+      title: 'Senior Engineer',
+      company: 'Acme',
+      start: '2019-03-01',
+      end: null,
+      bullets: ['Built the payments API.'],
+    },
+    {
+      title: 'Engineer',
+      company: 'Globex',
+      start: '2016-03',
+      end: '2019-02',
+      bullets: [],
+    },
   ],
   projects: [],
-  educations: [{ institution: 'Cairo University', degree: 'B.Sc.', field: 'Computer Engineering', end: '2015' }],
+  educations: [
+    {
+      institution: 'Cairo University',
+      degree: 'B.Sc.',
+      field: 'Computer Engineering',
+      end: '2015',
+    },
+  ],
   certifications: [],
   languages: [{ language: 'English', proficiency: 'Fluent' }],
   template: 'modern',
@@ -25,16 +44,31 @@ const doc: ResumeDoc = {
 describe('resume template: what an ATS can parse', () => {
   const html = resumeHtml(doc);
   it('one column of real text: no tables, images, columns, text boxes, header or footer', () => {
-    expect(html).not.toMatch(/<(table|img|svg|canvas|header|footer|iframe)\b|column-count|columns:|position:\s*(absolute|fixed)|float:/i);
+    expect(html).not.toMatch(
+      /<(table|img|svg|canvas|header|footer|iframe)\b|column-count|columns:|position:\s*(absolute|fixed)|float:/i,
+    );
   });
   it('name and contact are in the body, before the first section', () => {
     const body = html.slice(html.indexOf('<body>'));
-    expect(body.indexOf('youssif@example.com')).toBeGreaterThan(body.indexOf('Youssif Salama'));
-    expect(body.indexOf('youssif@example.com')).toBeLessThan(body.indexOf('<h2>'));
-    expect(html).toContain('youssif@example.com | +20 100 123 4567 | Cairo, Egypt');
+    expect(body.indexOf('youssif@example.com')).toBeGreaterThan(
+      body.indexOf('Youssif Salama'),
+    );
+    expect(body.indexOf('youssif@example.com')).toBeLessThan(
+      body.indexOf('<h2>'),
+    );
+    expect(html).toContain(
+      'youssif@example.com | +20 100 123 4567 | Cairo, Egypt',
+    );
   });
   it('standard headings, standard fonts, plain separators', () => {
-    for (const h of ['Summary', 'Skills', 'Experience', 'Education', 'Languages']) expect(html).toContain(`<h2>${h}</h2>`);
+    for (const h of [
+      'Summary',
+      'Skills',
+      'Experience',
+      'Education',
+      'Languages',
+    ])
+      expect(html).toContain(`<h2>${h}</h2>`);
     expect(html).toMatch(/font:[^;]*(Calibri|Arial)/);
     expect(html).toContain('Node.js, PostgreSQL');
     expect(html).not.toContain('·');

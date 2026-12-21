@@ -22,6 +22,10 @@ export const MAX_BULLETS_PER_JOB = 4;
 export const MAX_PROJECTS = 3;
 export const MAX_BULLETS_PER_PROJECT = 2;
 export const MAX_SKILLS = 20;
+// A CV that shares fewer skills than this with the posting would show a near-empty Skills section: the candidate's
+// own skills fill it.
+export const FEW_SKILLS = 5;
+export const FILL_SKILLS_TO = 8;
 
 export const BANNED = [
   'results-driven',
@@ -81,12 +85,17 @@ export interface CvInput {
   projects?: { title: string; link: string | null }[];
   education?: EducationEntry[];
   languages?: string[];
+  // What stands as the headline when there is no job yet ("Accounting graduate").
+  noJobTitle?: string;
   now?: Date;
 }
 
+export type Reach = 'email' | 'phone' | 'linkedin';
 /** Contact fields a CV cannot go out without. */
-export const missingContact = (c: Contact | null | undefined) =>
-  (['email', 'phone', 'linkedin'] as const).filter((k) => !c?.[k]?.trim());
+export const missingContact = (
+  c: Contact | null | undefined,
+  need: readonly Reach[] = ['email', 'phone', 'linkedin'],
+) => need.filter((k) => !c?.[k]?.trim());
 /** One line under the name, verbatim from Facts: City | Phone | Email | LinkedIn. No AI touches it. */
 export const contactLine = (c: Contact) =>
   [c.city, c.phone, c.email, c.linkedin]
@@ -330,14 +339,18 @@ export function headlineOf(
   jobs: Job[],
   ctx: TruthContext,
   now: Date,
+  noJobTitle = '',
 ): { headline: string; held: boolean; realTitle: string } {
   const sorted = sortJobs(jobs, now);
   const latest =
-    (sorted.find((j) => !INTERN.test(j.title)) ?? sorted[0])?.title ?? '';
+    (sorted.find((j) => !INTERN.test(j.title)) ?? sorted[0])?.title ??
+    noJobTitle;
   if (!heldRole(jd, jobs))
     return { headline: latest, held: false, realTitle: latest };
   const role = jd.role!;
-  const segments = jd.title.split(/,(?![^(]*\))/).map((s) => s.trim());
+  const segments = jd.title
+    .split(/,(?![^(]*\))|\s+[-–—|]\s+/)
+    .map((s) => s.trim());
   let seg = segments.find((s) => lc(s).includes(lc(role))) ?? role;
   seg = seg
     .replace(/\s*\(\s*/g, ' (')
@@ -388,11 +401,29 @@ export function skillGroups(
           : s;
     else if (byImplied.has(s)) label = `${byImplied.get(s)} (${s})`;
     if (!label || count >= MAX_SKILLS) continue;
-    count++;
     const g = groupOf(s);
+    // Outside the dictionary the candidate's own words stand alone: "Bank reconciliations", no bracket.
+    if (g === 'Skills') label = direct.has(s) ? s : byImplied.get(s)!;
+    if (groups.get(g)?.includes(label)) continue;
+    count++;
     groups.set(g, [...(groups.get(g) ?? []), label]);
   }
-  return ['Languages', 'Frameworks', 'Tools', 'Cloud', 'Certifications']
+  const shown = lc([...groups.values()].flat().join(' | '));
+  for (const s of count < FEW_SKILLS ? factSkills : []) {
+    if (count >= FILL_SKILLS_TO) break;
+    if (shown.includes(lc(s)) || ctx.jdSkills.has(s)) continue;
+    count++;
+    const g = groupOf(s);
+    groups.set(g, [...(groups.get(g) ?? []), s]);
+  }
+  return [
+    'Skills',
+    'Languages',
+    'Frameworks',
+    'Tools',
+    'Cloud',
+    'Certifications',
+  ]
     .filter((g) => groups.get(g)?.length)
     .map((g) => ({ group: g, items: groups.get(g)! }));
 }
@@ -413,6 +444,15 @@ export function relevance(text: string, ctx: TruthContext): number {
   return skillScore + kw + Math.min(numTokens(text).length, 3) * 0.1;
 }
 
+/** "Responsible for monthly closing" -> "Monthly closing": the empty opening goes, what was done stays. */
+export const plainOpening = (text: string) =>
+  text
+    .replace(
+      /^(was |were )?(mainly |also |fully )?(responsible for|worked on|helped with|duties included?|in charge of)\s*:?\s*(the |all )?/i,
+      '',
+    )
+    .replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+
 /**
  * A fact cut to MAX_WORDS without changing what it says: a bracketed skill list keeps only the skills that
  * prove a JD skill, other brackets go, then a trailing ": list" is dropped; a lead-in before a colon moves
@@ -424,7 +464,7 @@ export function trimBullet(text: string, ctx: TruthContext): string {
       .trim()
       .replace(/[,;:\s]+$/, '')
       .replace(/([^.!?])$/, '$1.');
-  let t = text.replace(/\s+/g, ' ').trim();
+  let t = plainOpening(text.replace(/\s+/g, ' ').trim());
   const long = () => wordCount(t) > MAX_WORDS;
   if (long())
     t = t.replace(/\s*\(([^)]*)\)/g, (_all, inner: string) => {
@@ -505,18 +545,27 @@ function entryBullets(
   max: number,
   next: () => string,
 ): PlannedBullet[] {
-  return facts
-    .map((f, i) => ({ f, i, r: relevance(f.value, ctx) }))
-    .sort((a, b) => b.r - a.r || a.i - b.i)
-    .slice(0, max)
-    .map(({ f, r }) => ({
-      id: next(),
-      fact_id: f.fact_id,
-      text: trimBullet(f.value, ctx),
-      relevance: Math.round(r * 10) / 10,
-      xyz: xyzFits(f.value),
-      owner: ownerWord(f.value),
-    }));
+  return (
+    facts
+      .map((f, i) => ({
+        f,
+        i,
+        r: relevance(f.value, ctx),
+        text: trimBullet(f.value, ctx),
+      }))
+      // A line that is itself a cliché ("Passionate team player") says nothing a CV can use.
+      .filter((x) => wordCount(x.text) > 1 && !bannedIn(x.text).length)
+      .sort((a, b) => b.r - a.r || a.i - b.i)
+      .slice(0, max)
+      .map(({ f, r, text }) => ({
+        id: next(),
+        fact_id: f.fact_id,
+        text,
+        relevance: Math.round(r * 10) / 10,
+        xyz: xyzFits(f.value),
+        owner: ownerWord(f.value) && ownerWord(text),
+      }))
+  );
 }
 
 // ---------- verbs (natural's POS tagger) ----------
@@ -545,7 +594,14 @@ const joinList = (xs: string[]) =>
 export function resultClause(facts: Fact[], ctx: TruthContext): string | null {
   const cands: { c: string; score: number }[] = [];
   for (const f of facts) {
-    if (f.type !== 'experience' || !numTokens(f.value).length) continue;
+    if (
+      f.type !== 'experience' ||
+      !numTokens(f.value).length ||
+      FIRST_PERSON.test(f.value) ||
+      MEASURED.test(f.value) ||
+      bannedIn(f.value).length
+    )
+      continue;
     const base = relevance(f.value, ctx);
     for (const raw of f.value.replace(/\s*\([^)]*\)/g, '').split(/;\s*|,\s+/)) {
       const c = raw.trim().replace(/[.]+$/, '');
@@ -578,10 +634,14 @@ export function buildSummary(
     .filter(([s]) => ctx.skills.has(s))
     .sort((a, b) => b[1] - a[1])
     .map(([s]) => s);
+  const role = lc(realTitle);
+  const technical =
+    /develop|engineer|programmer|design|analy|scien|architect/.test(role);
   const domainSkills = usable
     .filter((s) => ['Languages', 'Frameworks'].includes(groupOf(s)))
     .slice(0, 2);
-  const role = lc(realTitle);
+  if (!technical || !domainSkills.length)
+    return plainSummary(realTitle, yearsText, facts, ctx, entries, usable);
   const field = /develop|engineer|programmer/.test(role)
     ? 'development'
     : /design/.test(role)
@@ -589,9 +649,7 @@ export function buildSummary(
       : /analy|scien/.test(role)
         ? 'analytics'
         : 'delivery';
-  const domain = domainSkills.length
-    ? `${joinList(domainSkills)} ${field}`
-    : `production ${field}`;
+  const domain = `${joinList(domainSkills)} ${field}`;
   const line1 = `${realTitle}${yearsText ? ` with ${yearsText}` : ''} in ${domain}.`;
   let top = usable.filter((s) => !domainSkills.includes(s)).slice(0, 3);
   if (!top.length)
@@ -601,11 +659,68 @@ export function buildSummary(
   const result =
     resultClause(facts, ctx) ??
     (entries.length
-      ? `production work at ${joinList(entries.slice(0, 2).map((e) => e.company))}`
-      : 'delivered production work');
-  const line2 = top.length
-    ? `Specialized in ${joinList(top)}, proven by ${result}.`
-    : `Proven by ${result}.`;
+      ? `work at ${joinList(entries.slice(0, 2).map((e) => e.company))}`
+      : null);
+  const line2 = `Specialized in ${joinList(top.length ? top : domainSkills)}${result ? `, proven by ${result}` : ''}.`;
+  return [line1, line2];
+}
+
+// "Financial reporting" reads "financial reporting" inside a sentence; a name or an acronym keeps its capitals.
+export const inline = (s: string) =>
+  groupOf(s) === 'Skills' &&
+  /^[A-Z][a-z]+(?= [a-z]|$)/.test(s) &&
+  /^(VB|NN|JJ|RB|IN)/.test(tagOf(s.split(' ')[0])) &&
+  !/^NNP/.test(tagOf(s.split(' ')[0]))
+    ? s[0].toLowerCase() + s.slice(1)
+    : s;
+
+/**
+ * The summary of every other profession: "Accountant with 5+ years of experience in financial reporting and bank
+ * reconciliations." then "Skilled in IFRS, Excel and payroll, proven by [result]." Only the candidate's own skills.
+ */
+function plainSummary(
+  realTitle: string,
+  yearsText: string | null,
+  facts: Fact[],
+  ctx: TruthContext,
+  entries: PlannedEntry[],
+  usable: string[],
+): [string, string] {
+  const own = [
+    ...new Set(facts.filter((f) => f.type === 'skill').map((f) => f.value)),
+  ];
+  // The posting's skills in the candidate's words, then the rest of their own.
+  const by = proven(own);
+  const list = [
+    ...new Set([
+      ...usable.map((s) => (own.includes(s) ? s : by.get(s)!)),
+      ...own,
+    ]),
+  ]
+    .filter(Boolean)
+    .map(inline);
+  const places = [...new Set(entries.map((e) => e.company).filter(Boolean))];
+  const at = places.length ? ` at ${joinList(places.slice(0, 2))}` : '';
+  const years = yearsText ? ` with ${yearsText} of experience` : '';
+  const field = list.slice(0, 2);
+  const rest = list.slice(2, 5);
+  const link = yearsText
+    ? ' in'
+    : entries.length
+      ? ' experienced in'
+      : ' with skills in';
+  const line1 = field.length
+    ? `${realTitle}${years}${link} ${joinList(field)}.`
+    : `${realTitle}${years || at}.`;
+  const result = resultClause(facts, ctx) ?? (at ? `work${at}` : null);
+  const school = facts.find((f) => f.type === 'education')?.value;
+  const line2 = rest.length
+    ? `Skilled in ${joinList(rest)}${result ? `, proven by ${result}` : ''}.`
+    : result
+      ? `Proven by ${result}.`
+      : school
+        ? `Education: ${school.replace(/\.$/, '')}.`
+        : 'Education and projects are below.';
   return [line1, line2];
 }
 
@@ -628,7 +743,13 @@ export function planCv(input: CvInput): CvPlan {
   const now = input.now ?? new Date();
   const { facts, jobs, jd } = input;
   const ctx = truthContext(facts, jobs, jd);
-  const { headline, held, realTitle } = headlineOf(jd, jobs, ctx, now);
+  const { headline, held, realTitle } = headlineOf(
+    jd,
+    jobs,
+    ctx,
+    now,
+    input.noJobTitle,
+  );
   const yrs = experienceYears(jobs, now);
   if (yrs.years !== null) ctx.allowNumbers.add(String(yrs.years));
 
@@ -783,6 +904,10 @@ export function qaBullet(
     );
   if (!xyz && MEASURED.test(o))
     r.push('"as measured by" on a fact that is not XYZ');
+  if (/^accomplished\b/i.test(o) && !MEASURED.test(o))
+    r.push(
+      '"accomplished" without its measure: the fact\'s own verb says more',
+    );
   if (/\n/.test(o)) r.push('more than one line');
   if (wordCount(o) > MAX_WORDS) r.push(`over ${MAX_WORDS} words`);
   const on = new Set(numTokens(o));
@@ -819,6 +944,13 @@ export function qaBullet(
   );
   if (novel.length > MAX_NEW_WORDS)
     r.push(`adds words not in its fact: ${novel.join(', ')}`);
+  // ", achieving favorable terms": a result clause the fact does not have, however short.
+  const outcome = o.match(/,\s+(?:thereby |thus )?([a-z]+ing)\b[^,]*$/i);
+  if (
+    outcome &&
+    stemsOf(outcome[0]).filter((x) => !stemsOf(src).includes(x)).length > 1
+  )
+    r.push(`adds an outcome not in its fact: ${outcome[0].slice(2)}`);
   const banned = bannedIn(o);
   if (banned.length) r.push(`banned phrase: ${banned.join(', ')}`);
   const black = blacklistedIn(o, src);
@@ -846,10 +978,17 @@ export function qaCv(
     .split('\n')
     .filter((l) => !l.startsWith('# ') && l !== plan.contact)
     .join('\n');
+  // An employer's or a school's name is not a phrase of ours ("Dynamic Systems").
+  const names = [
+    ...jobs.flatMap((j) => [j.company, j.title]),
+    ...plan.projects.map((p) => p.title),
+    ...plan.education,
+  ].filter(Boolean);
+  const prose = names.reduce((t, n) => t.split(n).join(' '), body);
   // "as measured by" only in a bullet whose fact passed the XYZ check.
   const xyzOk = new Set(
     allBullets(plan)
-      .filter((b) => b.xyz)
+      .filter((b) => b.xyz || !rewrites.has(b.id))
       .map((b) => `- ${rewrites.get(b.id) ?? b.text}`),
   );
   const forced = body
@@ -871,7 +1010,7 @@ export function qaCv(
   if (badNums.length) r.push(`number not in Facts: ${badNums.join(', ')}`);
   const badSkills = skillsIn(body).filter((s) => !ctx.skills.has(s));
   if (badSkills.length) r.push(`skill not in Facts: ${badSkills.join(', ')}`);
-  const banned = bannedIn(body);
+  const banned = bannedIn(prose);
   if (banned.length) r.push(`banned phrase: ${banned.join(', ')}`);
   const black = blacklistedIn(body, ctx.text);
   if (black.length)
@@ -882,7 +1021,7 @@ export function qaCv(
   if (
     plan.heldRole
       ? !lc(plan.headline).includes(lc(plan.realTitle))
-      : !jobs.some((j) => j.title === plan.headline)
+      : jobs.length && !jobs.some((j) => j.title === plan.headline)
   )
     r.push('headline is not a title the candidate held');
   for (const e of plan.experience)

@@ -1,8 +1,8 @@
-// The apply flow's CV: the resume-v2 engine first, the general one when it does not fit. No model, no browser.
+// Every CV Plato writes comes from resume-v2, for any profession. No model, no browser.
 const words = jest.fn();
 jest.mock('@openai/agents', () => ({ Agent: class {}, run: words }));
 jest.mock('./resume-ai', () => ({
-  analyzeJob: jest.fn(() => Promise.reject(new Error('general engine'))),
+  analyzeJob: jest.fn(() => Promise.reject(new Error('the old writer'))),
   writeResume: jest.fn(),
 }));
 jest.mock('./resume-render', () => ({
@@ -16,8 +16,13 @@ jest.mock('pdf-parse', () => ({
 }));
 // natural ships an ESM-only dependency Jest cannot load.
 jest.mock('natural', () => ({
-  TfIdf: class {},
-  WordTokenizer: class {},
+  TfIdf: class {
+    addDocument = () => undefined;
+    tfidf = () => 0;
+  },
+  WordTokenizer: class {
+    tokenize = (s: string) => s.split(/\W+/);
+  },
   stopwords: [],
 }));
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
@@ -78,21 +83,28 @@ const profile = {
   marketOverrides: {},
   totalYears: 5,
 };
-const engine = (over: object = {}, analysis: object = jd) => {
+const engine = (
+  over: object = {},
+  analysis: object = jd,
+  cv: string | null = CV,
+) => {
   const prisma = {
     jobSeekerDocument: {
-      findFirst: () => Promise.resolve({ name: 'cv.pdf', extracted_text: CV }),
+      findFirst: () =>
+        Promise.resolve(cv && { name: 'cv.pdf', extracted_text: cv }),
     },
     resumeV2JdCache: {
       findUnique: () => Promise.resolve({ analysis, usage: { model: 'x' } }),
     },
   };
-  const v2 = new ResumeV2Service(prisma as never, {} as never, {} as never);
-  return new ResumeEngine(
-    { load: () => Promise.resolve({ ...profile, ...over }) } as never,
-    { get: () => ({}) } as never,
-    v2,
+  const profiles = { load: () => Promise.resolve({ ...profile, ...over }) };
+  const v2 = new ResumeV2Service(
+    prisma as never,
+    {} as never,
+    {} as never,
+    profiles as never,
   );
+  return new ResumeEngine(profiles as never, { get: () => ({}) } as never, v2);
 };
 const input = {
   jobSeekerId: 's1',
@@ -130,19 +142,113 @@ it('skills nothing shows are asked about first, unless the seeker already chose'
   });
 });
 
-it('not a job it fits, or a profile changed since the CV: the general engine', async () => {
-  const nurse = {
-    ...jd,
-    title: 'Nurse',
-    role: 'Nurse',
-    must_have: [],
-    nice_to_have: [],
-    top_keywords: [],
-  };
-  await expect(engine({}, nurse).build(input)).rejects.toThrow(
-    'general engine',
+const built = async (e: ResumeEngine, over: object = {}) => {
+  const r = await e.build({ ...input, ...over });
+  if (r.status !== 'built') throw new Error(r.kind);
+  return r;
+};
+const NURSE_CV = `Sara Nabil
+Alexandria, Egypt | +20 111 222 3333 | sara@example.com
+Clinical Experience
+Registered Nurse | Al Salam Hospital | Jun 2020 – Present
+• Responsible for wound care of 8 patients per shift.
+• Administered medication and trained 15 nurses on infection control.
+Clinical Skills
+Patient assessment, Wound care, IV therapy, Communication
+Education
+Alexandria University
+Bachelor of Nursing, 2020`;
+const nurseJob = {
+  title: 'Staff Nurse',
+  company: 'Green Crescent',
+  role: 'Nurse',
+  terms: [
+    'wound care',
+    'medication administration',
+    'infection control',
+    'ventilator management',
+  ],
+  must_have: [
+    req('Wound care'),
+    req('Medication administration'),
+    req('Infection control'),
+    req('Ventilator management'),
+  ],
+  nice_to_have: [],
+  top_keywords: ['Wound care', 'Medication administration'],
+  or_groups: [],
+  company_specific: null,
+};
+
+it('a profession the dictionary knows nothing about: its skills come from the posting and the CV', async () => {
+  const r = await built(
+    engine(
+      { experiences: [exp('Al Salam Hospital')], links: {}, skills: [] },
+      nurseJob,
+      NURSE_CV,
+    ),
+    { targetRole: 'Staff Nurse' },
   );
-  await expect(
-    engine({ experiences: [exp('Globex'), exp('Umbrella')] }).build(input),
-  ).rejects.toThrow('general engine');
+  expect(r.doc.headline).toBe('Nurse');
+  expect(r.doc.skills).toEqual(
+    expect.arrayContaining([
+      'Wound care',
+      'Medication administration', // "Administered medication"
+      'Infection control',
+      'Patient assessment',
+    ]),
+  );
+  expect(r.doc.skills).not.toContain('Communication');
+  expect(r.gaps).toEqual(['Ventilator management']);
+  expect(r.doc.summary).toMatch(/^Nurse with \d+\+? years of experience in /);
+  expect(r.doc.summary).not.toMatch(/production|development/);
+  expect(r.doc.experiences[0].bullets.join(' ')).not.toMatch(/responsible/i);
+});
+
+it('jobs changed in the profile since the CV: written from the profile', async () => {
+  const r = await built(
+    engine({
+      experiences: [
+        { ...exp('Umbrella'), description: 'Built 5 React apps.' },
+        exp('Globex'),
+      ],
+    }),
+  );
+  expect(r.doc.experiences.map((e) => e.company)).toEqual([
+    'Umbrella',
+    'Globex',
+  ]);
+  expect(r.doc.experiences[0].bullets).toEqual(['Built 5 React apps.']);
+});
+
+it('no CV file, no job yet, no posting: still a CV', async () => {
+  const r = await built(
+    engine(
+      {
+        experiences: [],
+        headline: '',
+        skills: ['Canva', 'Market research'],
+        educations: [
+          {
+            institution: 'Mansoura University',
+            degree: 'Bachelor of Commerce',
+            field: 'Marketing',
+            end: '2026-06',
+          },
+        ],
+      },
+      jd,
+      null,
+    ),
+    {
+      mode: 'interactive',
+      market: 'US',
+      targetRole: null,
+      jobDescription: null,
+      job: undefined,
+    },
+  );
+  expect(r.doc.headline).toBe('Marketing graduate');
+  expect(r.doc.skills).toEqual(['Canva', 'Market research', 'AWS']);
+  expect(r.ats).toBeNull();
 });

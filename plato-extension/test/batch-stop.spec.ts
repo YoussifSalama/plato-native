@@ -42,13 +42,13 @@ describe('the Needs-you card by kind of stop', () => {
     expect(d.text).toContain('Plato hit a problem on its own side');
     expect(d.text).toContain('HTTP 500');
     expect(d.card.querySelector('input, textarea, button.opt')).toBeNull();
-    expect(d.buttons).toEqual(['Try again', 'Open the tab']);
+    expect(d.buttons).toEqual(['Try again', 'Go to that tab']);
   });
   it('a human check names the check and offers the tab and "I solved it, continue"', () => {
     const d = draw({ step: 'needs-user', message: 'questions', detail: 'hCaptcha challenge appeared right after Submit on the Lever form. Plato does not solve human checks.', stop: 'captcha' });
-    expect(d.text).toContain('A human check stopped Plato');
+    expect(d.text).toContain('Do the human check in that tab');
     expect(d.text).toContain('hCaptcha');
-    expect(d.buttons).toEqual(['Open the tab', 'I solved it, continue']);
+    expect(d.buttons).toEqual(['Go to that tab', 'I solved it, continue']);
     d.card.querySelector<HTMLButtonElement>('#continue-i1')!.click();
     expect(d.a.batch.retry).toHaveBeenCalledWith(item);
   });
@@ -56,7 +56,7 @@ describe('the Needs-you card by kind of stop', () => {
     const d = draw({ step: 'needs-user', message: 'questions', detail: 'The site did not accept the submission. Its words: “flagged as possible spam”', stop: 'refused' });
     expect(d.text).toContain('did not accept');
     expect(d.text).toContain('flagged as possible spam');
-    expect(d.buttons).toEqual(['Open the tab', 'I submitted it', 'Try again']);
+    expect(d.buttons).toEqual(['Go to that tab', 'I submitted it', 'Try again']);
   });
   it('an older engine with only words still gets a form (one free answer), and words about a lost page get the error card', () => {
     const legacy = draw({ step: 'needs-user', message: 'questions', detail: 'Are you authorised to work in Peru?' });

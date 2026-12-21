@@ -4,6 +4,7 @@
 // presses a control, submits, or sends anything. Ported from the v3 spike driver (scripts/v3-spike/cdp-browser.ts).
 import { pageState, type PageState } from '../dom/page-state';
 import { deepQueryAll } from '../dom/deep';
+import { ownCovers } from './overlay';
 
 export interface Point {
   x: number;
@@ -305,7 +306,9 @@ export async function ready(doc: Document, ref: string, capMs = 4000): Promise<R
     const point = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     const still = !!last && Math.abs(last.left - r.left) < 1 && Math.abs(last.top - r.top) < 1 && Math.abs(last.width - r.width) < 1;
     const inView = point.y >= 0 && point.x >= 0 && point.y <= view.innerHeight && point.x <= view.innerWidth;
-    const hit = inView && typeof doc.elementFromPoint === 'function' ? doc.elementFromPoint(point.x, point.y) : null;
+    const top = inView && typeof doc.elementFromPoint === 'function' ? doc.elementFromPoint(point.x, point.y) : null;
+    // the page lock sits over everything while Plato works; its own press passes through it (executor through())
+    const hit = top && ownCovers.has(top) ? (doc.elementsFromPoint(point.x, point.y).find((e) => !ownCovers.has(e)) ?? null) : top;
     const label = (el as Ctl).labels?.[0];
     const reachable = !hit || hit === el || el.contains(hit) || hit.contains(el) || (!!label && (hit === label || label.contains(hit)));
     why =

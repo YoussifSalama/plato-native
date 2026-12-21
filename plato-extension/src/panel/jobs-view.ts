@@ -16,7 +16,10 @@ const label = (s: string) => NAMES[s.toUpperCase()] ?? s.charAt(0) + s.slice(1).
 export const siteOf = (x: SearchJob) => (x.site ?? x.source).toUpperCase();
 /** The loaded jobs the site chip leaves visible (a chip for a site no longer on the page counts as none). */
 export const visibleJobs = (j: { jobs: SearchJob[]; site?: string | null }) => (j.site && j.jobs.some((x) => siteOf(x) === j.site) ? j.jobs.filter((x) => siteOf(x) === j.site) : j.jobs);
-export const canStart = (i: ApiItem, s: PanelState, registry: Registry) => !!i.provider && registry.policyOf(i.provider, s.policy) === 'FILL_ONLY' && !!registry.get(i.provider)?.adapter;
+/** Plato can apply on this job's site at all. */
+export const supported = (i: ApiItem, s: PanelState, registry: Registry) => !!i.provider && registry.policyOf(i.provider, s.policy) === 'FILL_ONLY' && !!registry.get(i.provider)?.adapter;
+/** It may open now: a job whose CV is being made, or waits for the seeker's OK, keeps its place in the line. */
+export const canStart = (i: ApiItem, s: PanelState, registry: Registry) => !i.held && supported(i, s, registry);
 export const blockedWhy = (i: ApiItem, s: PanelState, registry: Registry) => (!i.provider || registry.policyOf(i.provider, s.policy) !== 'FILL_ONLY' ? 'Not available: this site is not enabled for Plato yet.' : 'Not available yet: nothing is built for this site.');
 /** Queued on Plato: waiting server items that are not part of the batch running now. */
 export const queuedItems = (s: PanelState) => s.items.filter((i) => i.state === 'PENDING' && !(s.run && s.run.status === 'running' && s.run.itemIds.includes(i.id)));
@@ -74,7 +77,7 @@ export function renderJobs(doc: Document, s: PanelState, a: Actions, registry: R
     for (const i of queued) {
       const key: PickKey = `item:${i.id}`;
       const remove = h(doc, 'button', { class: 'btn ghost sm', type: 'button', text: 'Remove', disabled: s.busy, onclick: () => a.jobs.dropItem(i.id), attrs: { 'aria-label': `Remove ${i.job?.title ?? 'job'} from the queue` } });
-      list.append(row(doc, { key, title: i.job?.title ?? 'Job', company: i.job?.company ?? '', where: i.batch?.label ? `“${i.batch.label}” search` : 'Picked on Plato', via: i.provider ? (registry.get(i.provider)?.label ?? i.provider) : '', off: canStart(i, s, registry) ? null : blockedWhy(i, s, registry), on: j.picked.includes(key), locked: running, extra: remove }, a, !!s.busy));
+      list.append(row(doc, { key, title: i.job?.title ?? 'Job', company: i.job?.company ?? '', where: i.batch?.label ? `“${i.batch.label}” search` : 'Picked on Plato', via: i.provider ? (registry.get(i.provider)?.label ?? i.provider) : '', off: supported(i, s, registry) ? null : blockedWhy(i, s, registry), on: j.picked.includes(key), locked: running, extra: remove }, a, !!s.busy));
     }
     out.push(list);
   }
@@ -158,7 +161,7 @@ export function renderDock(doc: Document, s: PanelState, a: Actions) {
     return dock;
   }
   dock.append(
-    h(doc, 'div', { class: 'row' }, h(doc, 'span', { class: 'cnt num', id: 'picked' }, String(n), h(doc, 'small', { text: ` / ${MAX_BATCH_JOBS}` })),
+    h(doc, 'div', { class: 'row' }, h(doc, 'span', { class: 'cnt num', id: 'picked' }, String(n), n > MAX_BATCH_JOBS ? null : h(doc, 'small', { text: ` / ${MAX_BATCH_JOBS}` })),
       h(doc, 'span', { class: 'lbl' }, h(doc, 'b', { text: n ? `${n} job${n === 1 ? '' : 's'} selected` : 'Pick jobs to apply to' }), n >= MAX_BATCH_JOBS ? 'That’s the most for one round. Remove one to add another.' : n ? `Room for ${MAX_BATCH_JOBS - n} more in this round.` : `Up to ${MAX_BATCH_JOBS} per batch.`),
       btn(doc, 'Review and apply', () => a.jobs.sheet(true), 'btn primary', { disabled: !n || s.busy, id: 'review' })),
     h(doc, 'div', { class: `cap${n >= MAX_BATCH_JOBS ? ' full' : ''}` }, ...Array.from({ length: MAX_BATCH_JOBS }, (_, i) => h(doc, 'i', { class: i < n ? 'on' : '' }))));
@@ -194,7 +197,7 @@ export function renderSheet(doc: Document, s: PanelState, a: Actions): Node[] {
     h(doc, 'div', { class: 'grab' }),
     h(doc, 'div', { class: 'sh' }, h(doc, 'h2', { id: 'sheet-title', text: 'Apply to these jobs?' }), h(doc, 'p', { text: 'Plato applies to them for you, in your own browser.' })),
     h(doc, 'div', { class: 'sb' },
-      h(doc, 'div', { class: 'bigcount' }, h(doc, 'b', { class: 'num', text: String(n) }), h(doc, 'span', { text: `of ${MAX_BATCH_JOBS} jobs${n < MAX_BATCH_JOBS ? ` · room for ${MAX_BATCH_JOBS - n} more` : ' · full'}` })),
+      h(doc, 'div', { class: 'bigcount' }, h(doc, 'b', { class: 'num', text: String(n) }), h(doc, 'span', { text: n > MAX_BATCH_JOBS ? 'jobs from Plato' : `of ${MAX_BATCH_JOBS} jobs${n < MAX_BATCH_JOBS ? ` · room for ${MAX_BATCH_JOBS - n} more` : ' · full'}` })),
       list,
       sentBefore ? banner(doc, 'warn', 'alert', `${sentBefore} already marked as applied`, 'Plato sends a new application to each. Check the site or your email first if you are not sure.') : null,
       n < MAX_BATCH_JOBS ? btn(doc, '+ Add more jobs', () => a.jobs.sheet(false), 'btn ghost sm') : null,

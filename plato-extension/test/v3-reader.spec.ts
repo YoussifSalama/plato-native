@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { describeAt, describeElement, find, focusInfo, formInput, handle, readPage, ready, resolve } from '../src/content/v3-reader';
+import { ownCovers } from '../src/content/overlay';
 
 // A synthetic application form (not a copy of any site): labels, a select that reveals a field, a file input,
 // a required consent box, an off-screen honeypot, a step button and the Submit control.
@@ -165,6 +166,19 @@ describe('ready: a press only once the control can really be pressed', () => {
     at(banner);
     const r = await ready(document, ref, 300);
     expect(r).toEqual({ ok: false, reason: 'Not pressed: something covers it: div "We use cookies" (close or answer that first).' });
+  });
+  it('Plato’s own page lock on top is looked through; a banner under it still counts', async () => {
+    const ref = refOf(readPage(document, 'interactive'), 'Submit application');
+    const lock = document.createElement('div');
+    ownCovers.add(lock);
+    at(lock);
+    const under = (...els: Element[]) => (document.elementsFromPoint = () => els);
+    under(lock, $('submit'), document.body);
+    expect(await ready(document, ref, 500)).toMatchObject({ ok: true });
+    const banner = document.createElement('div');
+    banner.textContent = 'We use cookies';
+    under(lock, banner, $('submit'));
+    expect(await ready(document, ref, 300)).toMatchObject({ ok: false });
   });
   it('a disabled control waits, then says why (a field above may still need a value)', async () => {
     const ref = refOf(readPage(document, 'interactive'), 'Submit application');

@@ -2,7 +2,7 @@ import type { AskQuestion, Review, SeekerAnswer, SubmitMode } from '../v3/contra
 import type { StopKind } from '../v3/run';
 import type { ReconcileAction } from '../core/reconcile';
 import type { ReviewState } from '../core/form-review';
-import type { BatchRun, Row } from '../core/batch-runner';
+import type { BatchRun, OutcomeKind, Row } from '../core/batch-runner';
 import type { ApiItem, PolicyMap, RunSettings, SearchCard, SearchJob } from '../core/types';
 import type { Registry } from '../providers/registry';
 import { renderChat, type Assistant } from './assistant';
@@ -18,7 +18,7 @@ export const tabsOf = (s: Pick<PanelState, 'settings' | 'capacity'>) => tabsFor(
 // from third-party listings and must never be parsed as HTML.
 // The panel: header, Jobs | Batch nav, one scrolling body, the batch dock pinned at the bottom.
 export type SessionStep = 'preparing' | 'review' | 'armed' | 'needs-user';
-export type BatchTab = 'summary' | 'line' | 'sent' | 'needs'; // a finished batch's Summary, and the three job tabs
+export type BatchTab = 'summary' | 'jobs'; // the two sub-tabs of a finished round
 export type PickKey = `item:${string}` | `job:${string}`; // a queued server item, or a job from a search
 export interface JobsState {
   searches: SearchCard[];
@@ -42,6 +42,14 @@ export interface Toast {
   text: string;
   kind?: 'ok' | 'err';
 }
+export interface DoneToday {
+  itemId: string;
+  title: string;
+  company: string;
+  kind: OutcomeKind;
+  note: string;
+  at: number;
+}
 export interface PanelState {
   status: 'loading' | 'unpaired' | 'ready';
   error?: string;
@@ -52,6 +60,9 @@ export interface PanelState {
   sessions: Record<string, { step: SessionStep; message?: string; detail?: string; stop?: StopKind; ask?: AskQuestion[]; code?: string }>; // stop/ask: why a v3 run stopped and the questions to draw; code: the error code the seeker can copy
   reviews?: Record<string, Review>; // item id -> the backend's list of what was filled, for a job stopped before Submit
   progress: Record<string, string>; // item id -> the last journal line (what Plato is doing on that page)
+  did?: Record<string, { uploaded?: boolean; filled: number }>; // item id -> what this run really put on its form (the steps on its card)
+  here?: string; // the item whose tab is the one on screen
+  today?: DoneToday[]; // jobs that ended in this browser today, newest first
   cards: Record<string, ReconcileAction>;
   formReviews?: Record<string, ReviewState>; // engine v2 bookkeeping; not drawn
   pendingOutbox: number;
@@ -91,6 +102,7 @@ export interface JobsActions {
 }
 export interface BatchActions {
   stop(what: 'ask' | 'no' | 'yes'): void;
+  pause(on: boolean): void; // jobs already open finish; no new one starts until the seeker carries on
   cancelJob(item: ApiItem): void; // one running or queued job
   release(item: ApiItem): void; // an interrupted job this panel no longer holds
   resume(): void; // reattach interrupted jobs whose tab is still open
@@ -107,7 +119,7 @@ export interface BatchActions {
   ticket(item: ApiItem): void; // open the chat on this job's problem
   newBatch(): void; // after a finished batch: back to Jobs with an empty selection
   retryFailed(): void; // a new selection from the failed jobs of the finished batch
-  tab(tab: BatchTab): void; // Summary (a finished batch) | In line | Sent | Needs you
+  tab(tab: BatchTab): void; // a finished round: Summary | Job by job
   answerMany(items: ApiItem[], text: string, answers?: SeekerAnswer[]): void; // forms asking the same questions: one answer, each job continues
   skipMany(items: ApiItem[]): void; // jobs waiting on the seeker that they let go: cancelled before Submit, nothing sent
 }
@@ -148,11 +160,20 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 }
 export const btn = (doc: Document, text: string, onclick: () => void, cls = 'btn', o: { disabled?: boolean; icon?: IconName; id?: string } = {}) =>
   h(doc, 'button', { class: cls, onclick, disabled: o.disabled, id: o.id, type: 'button' }, o.icon ? icon(doc, o.icon) : null, text);
-// The company tile: a letter on a hue from the name (real logos when image assets ship).
-export function avatar(doc: Document, company: string, cls = 'av') {
-  const el = h(doc, 'span', { class: cls, text: (company.trim().charAt(0) || '?').toUpperCase() });
-  const hue = [...company].reduce((a, c) => a + c.charCodeAt(0) * 7, 0) % 360;
-  el.style.setProperty('background', `hsl(${hue} 52% 46%)`);
+// The company tile, as on Plato (web components/board-ui.tsx CompanyTile): its logo, else its website's icon, else initials.
+export function avatar(doc: Document, company: string, cls = 'av', job?: { logo?: string | null; icon?: string | null } | null) {
+  const words = company.trim().split(/\s+/).filter(Boolean);
+  const mark = ((words.length > 1 ? words[0]!.charAt(0) + words[1]!.charAt(0) : company.trim().slice(0, 2)) || '?').toUpperCase();
+  const el = h(doc, 'span', { class: cls, text: mark, attrs: { 'aria-hidden': 'true' } });
+  const sources = [job?.logo, job?.icon].filter((x): x is string => !!x && x.startsWith('https://'));
+  const next = () => {
+    const src = sources.shift();
+    if (!src) return void el.replaceChildren(mark);
+    const img = h(doc, 'img', { attrs: { alt: '', src, referrerpolicy: 'no-referrer' } });
+    img.addEventListener('error', next);
+    el.replaceChildren(img);
+  };
+  if (sources.length) next();
   return el;
 }
 export const banner = (doc: Document, kind: 'info' | 'warn' | 'err', ico: IconName, title: string | null, text: string, ...acts: Child[]) =>
@@ -184,9 +205,9 @@ export function render(doc: Document, root: HTMLElement, s: PanelState, a: Actio
 function header(doc: Document, s: PanelState, a: Actions) {
   const linked = s.status !== 'unpaired';
   const live = !!s.run && s.run.status === 'running';
-  const conn = h(doc, 'div', { class: `conn${linked && s.policy ? ' ok' : ''}` }, h(doc, 'i'), h(doc, 'span', { text: !linked ? 'Not connected' : s.policy ? 'Connected' : 'Offline · showing the last known state' }));
+  const conn = h(doc, 'div', { class: `conn${linked && s.policy ? ' ok' : ''}` }, h(doc, 'i'), h(doc, 'span', { text: !linked ? 'Not connected' : s.policy ? `Connected${s.settings?.name ? ` · ${s.settings.name}` : ''}` : 'Offline' }));
   const more = h(doc, 'button', { class: 'ibtn', id: 'menu-btn', type: 'button', onclick: () => a.menu(!s.menuOpen), attrs: { 'aria-label': 'Menu', 'aria-expanded': String(!!s.menuOpen) } }, icon(doc, 'more'));
-  return h(doc, 'header', { class: 'hdr' }, h(doc, 'span', { class: `mark${live ? ' live' : ''}`, text: 'P' }), h(doc, 'div', { class: 'ttl' }, h(doc, 'h1', { text: 'Plato Apply' }), conn), linked ? more : null);
+  return h(doc, 'header', { class: 'hdr' }, h(doc, 'span', { class: `mark${live ? ' live' : ''}`, text: 'P' }), h(doc, 'h1', { text: 'Plato Apply' }), conn, linked ? more : null);
 }
 function menu(doc: Document, s: PanelState, a: Actions) {
   const item = (text: string, fn: () => void) => h(doc, 'button', { type: 'button', text, onclick: () => (a.menu(false), fn()), attrs: { role: 'menuitem' } });
@@ -284,6 +305,7 @@ function renderInner(doc: Document, root: HTMLElement, s: PanelState, a: Actions
   else stack.append(...renderJobs(doc, s, a, registry));
   root.append(body);
   if (s.view === 'jobs') root.append(renderDock(doc, s, a));
+  else root.append(h(doc, 'a', { class: 'openplato', id: 'open-plato', href: `${__WEB_ORIGIN__}/applications/live`, attrs: { target: '_blank', rel: 'noreferrer' } }, 'Open Plato'));
 
   if (s.toasts.length) root.append(h(doc, 'div', { class: 'toasts' }, ...s.toasts.map((t) => h(doc, 'div', { class: `toast${t.kind ? ` ${t.kind}` : ''}`, text: t.text, attrs: { role: 'status' } }))));
   if (s.sheet) root.append(...renderSheet(doc, s, a));

@@ -52,6 +52,9 @@ export interface Overlay {
 export const LOCK_TEXT = 'Plato is filling this form. Press Stop to take over.';
 const GUARDED = ['keydown', 'keyup', 'keypress', 'paste', 'drop', 'mousedown', 'mouseup', 'click', 'pointerdown', 'pointerup', 'auxclick', 'contextmenu'];
 
+// Plato's own cover over the page: the "is something on top of this button?" check must look through it.
+export const ownCovers = new WeakSet<Element>();
+
 export function createOverlay(doc: Document, onStop: () => void): Overlay {
   let host: HTMLElement | undefined;
   let root: ShadowRoot | undefined;
@@ -68,6 +71,7 @@ export function createOverlay(doc: Document, onStop: () => void): Overlay {
 
   const build = () => {
     host = doc.createElement('div');
+    ownCovers.add(host);
     root = host.attachShadow({ mode: 'closed' });
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(CSS);

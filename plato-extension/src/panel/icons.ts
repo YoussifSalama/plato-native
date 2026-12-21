@@ -19,6 +19,8 @@ const PATHS: Record<string, string[]> = {
   wifi: ['M12 20h.01', 'M8.5 16.4a5 5 0 0 1 7 0', 'M5 12.9a10 10 0 0 1 14 0', 'M1.4 9.4a15 15 0 0 1 21.2 0'],
   ext: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],
   stop: ['M5 5h14v14H5z'],
+  pause: ['M9 5v14', 'M15 5v14'],
+  play: ['M7 5v14l11-7z'],
   chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
 };
 export type IconName = keyof typeof PATHS;

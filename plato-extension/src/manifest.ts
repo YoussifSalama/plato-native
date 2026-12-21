@@ -40,7 +40,7 @@ export function buildManifest(o: { flavor: Flavor; apiOrigin: string; webOrigin?
         "default-src 'none'",
         "script-src 'self'",
         `connect-src ${o.apiOrigin}`,
-        "img-src 'self' data:",
+        "img-src 'self' data: https:", // company logos: they come from the employers' own hosts
         "style-src 'self'",
         "frame-src 'none'",
         "form-action 'none'",

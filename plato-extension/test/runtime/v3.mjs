@@ -49,9 +49,20 @@ const ARMED = /Press Submit on the job page yourself|Plato lost the page|human c
 const itemOnServer = (i) => api.items.find((x) => x.id === i);
 const turnsFor = (i) => api.v3log.filter((l) => l.item === i);
 const resultsFor = (i) => turnsFor(i).flatMap((l) => l.body.results ?? []);
-// the next job's tab opens by itself when a slot frees: arm the wait BEFORE the click that frees it
-const nextTab = () => { const p = ctx.waitForEvent('page', { timeout: 60000 }); p.catch(() => undefined); return p; };
-const loaded = async (p) => { const tab = await p; await tab.waitForLoadState('domcontentloaded'); return tab; };
+const ended = (p, n, word, timeout) => p.locator(`#done-today [data-item="${n}"], #bsection-jobs [data-item="${n}"]`).filter({ hasText: new RegExp(word, 'i') }).first().waitFor({ state: 'attached', timeout }); // the Done today line, or its row once the round is over
+// A job that waits for the person frees its slot, so the next job's tab may open at any time: tabs are told apart by the
+// order the jobs start in, never by "the next page that opens".
+const ORDER = ['1', '2', '6', '7', '8'];
+const jobTabs = [];
+const keepTab = (p) => /:4012\//.test(p.url()) && !jobTabs.includes(p) && jobTabs.push(p);
+ctx.on('page', (p) => (keepTab(p), p.on('framenavigated', () => keepTab(p))));
+const tabOf = async (n) => {
+  const i = ORDER.indexOf(String(n));
+  for (let t = 0; t < 600 && !jobTabs[i]; t++) await new Promise((r) => setTimeout(r, 100));
+  if (!jobTabs[i]) throw new Error(`no tab opened for job ${n}`);
+  await jobTabs[i].waitForLoadState('domcontentloaded');
+  return jobTabs[i];
+};
 
 console.log(`Runtime tests, engine v3 (fixtures build, extension ${id})`);
 await T('the built manifest is the same approved one (engine is a build define, not a permission)', async () => {
@@ -83,9 +94,8 @@ await T('the batch starts only from the sheet; while it runs the Jobs view is lo
   const sheet = await panel.locator('#sheet').textContent();
   ok(/One round at a time/.test(sheet) && /another round when this one finishes/.test(sheet), 'the sheet states the rule');
   ok(/Apply to 5 jobs/.test(sheet), `the sheet counts the jobs: ${sheet.slice(0, 200)}`);
-  const opened = nextTab();
   await panel.locator('#start-batch').click();
-  tab = await loaded(opened);
+  tab = await tabOf(1);
   await panel.locator('#batch-head').waitFor();
   eq(await panel.locator('#tab-batch').getAttribute('aria-selected'), 'true', 'the panel switches to the batch');
   await panel.locator('#tab-jobs').click();
@@ -110,25 +120,23 @@ await T('flow A (v3): the brain fills every field through the executor; armed BE
   ok(resultsFor('1').every((r) => r.state?.tabs?.length === 1), 'every result carries the browser state');
   eq(api.log.filter((l) => l.path === '/extension/v1/items/1/transition' && l.method === 'POST').length, 4); // PREPARING FILLING REVIEW AWAITING
   // "Submit for me": the seeker's go-ahead; the brain presses Submit once and reads the page's own words
-  const opened = nextTab(); // job 2 starts once job 1 is done
   await row(panel, 1).getByRole('button', { name: 'Submit for me' }).click();
   await tab.waitForURL('**/confirmed.html', { timeout: 30000 });
   eq(fixture.submits, 1);
-  await row(panel, 1).locator('.pill').filter({ hasText: 'Sent' }).waitFor({ state: 'attached', timeout: 20000 });
+  await ended(panel, 1, 'sent', 20000);
   eq([itemOnServer('1').state, itemOnServer('1').detail?.marker], ['SUBMITTED_CONFIRMED', 'Application received']);
   const pressed = resultsFor('1').filter((r) => /\(Submit\)/.test(r.text ?? ''));
   eq(pressed.length, 1, 'exactly one Submit press reported to the brain');
   eq(fixture.submits, 1, 'extra submit');
-  ok(/Application received/.test(await row(panel, 1).textContent()), 'the row quotes the page’s confirmation');
   await tab.close();
-  tab = await loaded(opened);
+  tab = await tabOf(2);
 });
 
 await T('the Submit gate: a brain that presses Submit before it is allowed is refused, the rest of its turn is not executed, nothing is sent', async () => {
   const before = fixture.submits;
   await row(panel, 2).getByText(ARMED).first().waitFor({ timeout: 90000 });
   const bad = resultsFor('2').filter((r) => !r.ok);
-  ok(bad.some((r) => /Refused: Submit is not allowed/.test(r.error ?? '')), `the press was refused: ${JSON.stringify(bad.map((r) => r.error))}`);
+  ok(bad.some((r) => /^Not pressed: this control sends the application/.test(r.error ?? '')), `the press was refused: ${JSON.stringify(bad.map((r) => r.error))}`);
   ok(bad.some((r) => /Not executed: an earlier action/.test(r.error ?? '')), 'the type after the refused press was not executed');
   eq(fixture.submits, before, 'the refused press reached the site');
   eq(await tab.locator('#fn').inputValue(), 'Youssif', 'the run carried on after the refusal and filled the form');
@@ -137,46 +145,45 @@ await T('the Submit gate: a brain that presses Submit before it is allowed is re
 
 await T('interrupted: the panel reloads with job 2 armed and its form still open -> the batch is found again, job 2 goes to "Please check" (VERIFY, never resent), the next job starts by itself; the person settles job 2', async () => {
   const before = fixture.submits;
-  const opened = nextTab(); // job 6 starts when the reloaded panel finds a free slot
   await panel.reload();
   await panel.locator('#batch-head').waitFor({ timeout: 15000 });
   await row(panel, 2).getByText(/cannot tell whether this was sent/).waitFor({ timeout: 15000 });
   eq([itemOnServer('2').state, itemOnServer('2').verify_reason], ['VERIFY', 'form_still_open_after_restart']);
   eq(fixture.submits, before, 'submitted during reconcile');
-  ok(/1 of 5 finished/.test(await panel.locator('#batch-head').textContent()), 'the batch record survived the reload');
+  ok(/1 of 5 done|Applying [23] of 5/.test(await panel.locator('#batch-head').textContent()), 'the batch record survived the reload');
   await row(panel, 2).getByRole('button', { name: 'It was not' }).click();
-  await row(panel, 2).locator('.pill').filter({ hasText: 'Didn’t go through' }).waitFor({ state: 'attached', timeout: 10000 });
+  await ended(panel, 2, 'didn’t go through', 10000);
   eq(itemOnServer('2').state, 'FAILED');
   await tab.close();
-  tab = await loaded(opened);
+  tab = await tabOf(6);
 });
 
-await T('captcha stop and resume: a human check seen by the page stops the run for the seeker; after they solve it, "I did it, continue" continues the same conversation (event solved) and the form is filled', async () => {
+await T('captcha stop and resume: a human check seen by the page stops the run for the seeker; after they solve it, "I did it, continue" starts the conversation and the form is filled', async () => {
   const before = fixture.submits;
   await row(panel, 6).getByText(/human check \(captcha\)/).waitFor({ timeout: 90000 });
-  eq(turnsFor('6').map((l) => l.body.event), ['start'], 'the run stopped on the turn the check was seen');
+  eq(turnsFor('6').map((l) => l.body.event), [], 'the page itself showed the check: no AI turn was spent on it');
   eq(await tab.locator('#check').isVisible(), true, 'the engine did not clear the human check itself');
   eq(await tab.locator('#fn').inputValue(), '', 'nothing filled behind the human check');
   await tab.locator('#human').click(); // the seeker solves it on the page
   await panel.locator('#continue-6').click();
   await row(panel, 6).getByText(/Press Submit on the job page yourself/i).waitFor({ timeout: 60000 });
   const events = turnsFor('6').map((l) => l.body.event);
-  ok(events[0] === 'start' && events[1] === 'solved' && events.length > 2 && events.slice(2).every((e) => e === 'results'), `turn events: ${events.join(',')}`);
+  ok(events[0] === 'solved' && events[1] === 'start' && events.length > 2 && events.slice(2).every((e) => e === 'results'), `turn events: ${events.join(',')}`);
   const val = (sel) => tab.locator(sel).inputValue();
   eq([await val('#fn'), await val('#ln'), await val('#em')], ['Youssif', 'Salama', 'y@example.com'], 'filled after the check was solved');
   eq(itemOnServer('6').state, 'AWAITING_SUBMIT', 'armed once complete, Submit left to the person');
   eq(fixture.submits, before, 'nothing was sent');
-  const opened = nextTab();
   await row(panel, 6).getByRole('button', { name: 'I submitted it' }).click(); // the person's word, recorded as such
-  await row(panel, 6).locator('.pill').filter({ hasText: 'Sent' }).waitFor({ state: 'attached', timeout: 10000 });
+  await ended(panel, 6, 'sent', 10000);
   eq(itemOnServer('6').state, 'SUBMITTED_ATTESTED');
   await tab.close();
-  tab = await loaded(opened);
+  tab = await tabOf(7);
 });
 
 await T('seeker-answer resume: the brain asks two structured questions; the row shows a stepper (Yes/No pills, then a sentence); the answers rerun the job with event seeker_answer, the text lines and the structured answers, and the run reaches SUBMIT_READY', async () => {
   const before = fixture.submits;
   const answer = 'Acme builds the tools I use every day.';
+  tab = await tabOf(7);
   await row(panel, 7).getByText(/Are you willing to relocate to Lima\?/).waitFor({ timeout: 90000 });
   eq(turnsFor('7').map((l) => l.body.event), ['start', 'results'], 'the run stopped on the ASK');
   eq(await tab.locator('#msg').inputValue(), '', 'nothing written before the seeker answered');
@@ -198,23 +205,22 @@ Why do you want to work at Acme? → ${answer}`, 'the text the brain reads');
   eq([await tab.locator('#fn').inputValue(), await tab.locator('#terms').isChecked()], ['Youssif', true], 'the rest of the form filled');
   eq(itemOnServer('7').state, 'AWAITING_SUBMIT', 'armed once complete, Submit left to the person');
   eq(fixture.submits, before, 'nothing was sent');
-  const opened = nextTab();
   await row(panel, 7).getByRole('button', { name: 'I submitted it' }).click();
-  await row(panel, 7).locator('.pill').filter({ hasText: 'Sent' }).waitFor({ state: 'attached', timeout: 10000 });
+  await ended(panel, 7, 'sent', 10000);
   await tab.close();
-  tab = await loaded(opened);
+  tab = await tabOf(8);
 });
 
-await T('one Submit only: after Submit is allowed, an Enter in a text field (a real form submit in Chrome) is cancelled, the rest of that turn is not run, and the Submit press then sends the application exactly once', async () => {
+await T('one Submit only: after Submit is allowed, an Enter in a text field (a real form submit in Chrome) is the one press; the Submit click after it is not run, and exactly one application is sent', async () => {
   const before = fixture.submits;
+  tab = await tabOf(8);
   await row(panel, 8).getByText(ARMED).first().waitFor({ timeout: 90000 });
   eq(itemOnServer('8').state, 'AWAITING_SUBMIT', 'armed once complete');
   await row(panel, 8).getByRole('button', { name: 'Submit for me' }).click();
   await tab.waitForURL('**/confirmed.html', { timeout: 30000 });
-  await row(panel, 8).locator('.pill').filter({ hasText: 'Sent' }).waitFor({ state: 'attached', timeout: 20000 });
-  const errors = resultsFor('8').filter((r) => !r.ok).map((r) => r.error);
-  ok(errors.some((e) => /Submit only with the Submit control itself/.test(e)), `the Enter was refused: ${JSON.stringify(errors)}`);
-  ok(errors.some((e) => /Not executed: an earlier action/.test(e)), 'the Submit click after the refused Enter was not run in that turn');
+  await ended(panel, 8, 'sent', 20000);
+  const [, enter, click] = resultsFor('8').slice(-4);
+  eq([enter.submit_pressed, click.ok], [true, false], `the Enter was the press, the click after it was refused: ${JSON.stringify([enter, click])}`);
   eq(fixture.submits, before + 1, 'exactly one application reached the site');
   eq(itemOnServer('8').state, 'SUBMITTED_CONFIRMED');
   await tab.close();

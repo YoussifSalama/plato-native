@@ -74,7 +74,7 @@ export function renderReviewCard(doc: Document, key: string, review: Review, o: 
     // the gate refuses Back/Continue once armed (CONTRACT: gate limit): Plato can only change this page
     root.append(h(doc, 'p', { class: 'rv-hint', id: `review-pages-${key}`, text: 'Plato can change only the fields on the page the form is on now. To change an answer on an earlier page, open the tab and fix it there by hand.' }));
   }
-  root.append(hint, h(doc, 'div', { class: 'chips' }, okBtn, fixBtn, h(doc, 'button', { class: 'btn sm', type: 'button', onclick: o.onOpen, disabled: o.busy }, icon(doc, 'ext'), 'Open the tab')));
+  root.append(hint, h(doc, 'div', { class: 'chips' }, okBtn, fixBtn, h(doc, 'button', { class: 'btn sm', type: 'button', onclick: o.onOpen, disabled: o.busy }, icon(doc, 'ext'), 'Go to that tab')));
   paint();
   return root;
 }

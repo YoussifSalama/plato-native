@@ -9,8 +9,9 @@ function setup(token: string | null = null) {
   const onLinked = vi.fn();
   const onApplyNow = vi.fn(async () => undefined);
   const onOpenSearch = vi.fn(async () => undefined);
-  const handle = createAutoLink({ webOrigin: WEB, tokens: tokens as never, exchange: api.exchange, version: '0.2.0', onLinked, onApplyNow, onOpenSearch });
-  return { handle, tokens, api, onLinked, onApplyNow, onOpenSearch };
+  const onShowItem = vi.fn(async () => true);
+  const handle = createAutoLink({ onShowItem, webOrigin: WEB, tokens: tokens as never, exchange: api.exchange, version: '0.2.0', onLinked, onApplyNow, onOpenSearch });
+  return { handle, tokens, api, onLinked, onApplyNow, onOpenSearch, onShowItem };
 }
 
 describe('auto-link from the logged-in Plato web app', () => {
@@ -44,6 +45,18 @@ describe('auto-link from the logged-in Plato web app', () => {
     bad.api.exchange.mockRejectedValueOnce(new Error('expired'));
     expect(await bad.handle({ type: 'plato:pair', code: 'ABCDEFGH' }, WEB)).toMatchObject({ linked: false });
     expect(bad.tokens.set).not.toHaveBeenCalled();
+  });
+
+  it('"Finish in Chrome" brings the job up, and says so when this browser has no tab for it', async () => {
+    const itemId = 'b'.repeat(24);
+    const { handle, onShowItem } = setup('t');
+    expect(await handle({ type: 'plato:show-item', itemId }, WEB)).toEqual({ installed: true, linked: true });
+    expect(onShowItem).toHaveBeenCalledWith(itemId);
+    onShowItem.mockResolvedValueOnce(false);
+    expect(await handle({ type: 'plato:show-item', itemId }, WEB)).toMatchObject({ error: expect.stringContaining('not open') });
+    expect(await handle({ type: 'plato:show-item', itemId: 'x' }, WEB)).toBeNull();
+    expect(await handle({ type: 'plato:show-item', itemId }, 'https://evil.test')).toBeNull();
+    expect(await setup().handle({ type: 'plato:show-item', itemId }, WEB)).toMatchObject({ linked: false, error: expect.any(String) });
   });
 
   it('"Apply now" hands valid job ids to the panel, only from Plato and only when linked', async () => {

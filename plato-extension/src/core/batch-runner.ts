@@ -22,6 +22,8 @@ export interface JobMeta {
   title: string;
   company: string;
   provider: string | null;
+  logo?: string | null; // the company's logo, else its website's icon (both given by Plato)
+  icon?: string | null;
 }
 export interface BatchRun {
   id: string;
@@ -32,6 +34,7 @@ export interface BatchRun {
   startedAt: number;
   finishedAt: number | null;
   status: 'running' | 'finished';
+  paused?: boolean; // the seeker pressed Pause: jobs already open finish, no new one starts
   started: Record<string, number>; // item id -> when this panel opened it
   outcomes: Record<string, Outcome>;
 }
@@ -57,6 +60,7 @@ export interface Row {
 export interface Live {
   sessions: Record<string, { step: SessionStep; message?: string } | undefined>;
   tabsAlive: Set<string>;
+  busy?: Set<string>; // a run of this panel is on it right now: the server dropping it is this run's own doing, its outcome comes next
 }
 export interface RunStore {
   get(): Promise<BatchRun | null>;
@@ -81,7 +85,7 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
     const outcome = run!.outcomes[id];
     if (outcome) return { status: outcome.kind, outcome };
     const item = items.find((i) => i.id === id);
-    if (!item) return { status: 'gone' };
+    if (!item) return { status: live.busy?.has(id) ? 'running' : 'gone' };
     const sess = live.sessions[id];
     // VERIFY waits for the person's word, whichever browser armed it: any linked browser may settle it.
     if (item.state === 'VERIFY') return { status: 'verify', item };
@@ -100,14 +104,14 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
       return run;
     },
     isActive: () => !!run && run.status === 'running',
-    /** Refused while a batch is active, above the cap, empty, or with a repeated job. */
-    start(items: { itemId: string; meta: JobMeta }[], label: string, autoSubmit: boolean): BatchRun {
+    /** Refused while a batch is active, above the cap (jobs already queued on Plato pass their own), empty, or with a repeated job. */
+    start(items: { itemId: string; meta: JobMeta }[], label: string, autoSubmit: boolean, max = MAX_BATCH_JOBS): BatchRun {
       if (run && run.status === 'running') {
         const left = run.itemIds.filter((id) => !run!.outcomes[id]).length;
         throw new BatchError('active', `A batch is already running (${left} of ${run.itemIds.length} still to go). Wait for it to finish.`);
       }
       if (!items.length) throw new BatchError('empty', 'Pick at least one job.');
-      if (items.length > MAX_BATCH_JOBS) throw new BatchError('cap', `A batch holds at most ${MAX_BATCH_JOBS} jobs.`);
+      if (items.length > max) throw new BatchError('cap', `A batch holds at most ${max} jobs.`);
       if (new Set(items.map((i) => i.itemId)).size !== items.length || new Set(items.map((i) => i.meta.jobId)).size !== items.length) throw new BatchError('dup', 'A job can only be in a batch once.');
       run = { id: `run-${now().toString(36)}`, label, itemIds: items.map((i) => i.itemId), meta: Object.fromEntries(items.map((i) => [i.itemId, i.meta])), autoSubmit, startedAt: now(), finishedAt: null, status: 'running', started: {}, outcomes: {} };
       void save();
@@ -123,15 +127,35 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
       void save();
       return run;
     },
+    /** Jobs sent from Plato while a batch runs join it: one line, one batch. Returns how many were new. */
+    add(items: { itemId: string; meta: JobMeta }[]): number {
+      if (!run || run.status !== 'running') return 0;
+      const jobs = new Set(run.itemIds.filter((id) => !run!.outcomes[id]).map((id) => run!.meta[id]!.jobId)); // a job that ended here may be tried again as a new item
+      const fresh = items.filter((i) => !run!.itemIds.includes(i.itemId) && !jobs.has(i.meta.jobId));
+      for (const i of fresh) {
+        run.itemIds.push(i.itemId);
+        run.meta[i.itemId] = i.meta;
+      }
+      if (fresh.length) void save();
+      return fresh.length;
+    },
+    pause(on: boolean) {
+      if (!run || run.status !== 'running') return;
+      run.paused = on;
+      void save();
+    },
     has: (id: string) => !!run && run.itemIds.includes(id),
     markStarted(id: string) {
       if (!run || !run.itemIds.includes(id) || run.started[id]) return;
       run.started[id] = now();
       void save();
     },
-    /** An outcome this panel caused (or saw). The first one wins: an item never changes its mind. */
+    /**
+     * An outcome this panel caused (or saw). The first one wins: an item never changes its mind. Only "gone", a guess made
+     * when a refresh sees the item missing before this panel wrote down why, gives way to what really happened.
+     */
     record(id: string, kind: OutcomeKind, note: string) {
-      if (!run || !run.itemIds.includes(id) || run.outcomes[id]) return;
+      if (!run || !run.itemIds.includes(id) || (run.outcomes[id] && (run.outcomes[id].kind !== 'gone' || kind === 'gone'))) return;
       const st = run.started[id];
       run.outcomes[id] = { kind, note: note.slice(0, 300), at: now(), ...(st && { ms: now() - st }) };
       void save();
@@ -148,7 +172,7 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
      */
     settle(items: ApiItem[], live: Live): Row[] {
       if (!run) return [];
-      for (const id of run.itemIds) if (!run.outcomes[id] && !items.some((i) => i.id === id)) api.record(id, 'gone', 'Settled outside this panel (another browser, or the Plato web app).');
+      for (const id of run.itemIds) if (!run.outcomes[id] && !live.busy?.has(id) && !items.some((i) => i.id === id)) api.record(id, 'gone', 'Settled outside this panel (another browser, or the Plato web app).');
       const rows = api.rows(items, live);
       if (run.status === 'running' && !rows.some((r) => OPEN.includes(r.status))) {
         run.status = 'finished';

@@ -28,10 +28,12 @@ export interface ApiItem {
   lease_expires_at: string | null;
   detail: Record<string, unknown> | null;
   verify_reason: string | null;
-  job?: { title: string; company: string; url: string; apply_url?: string | null } | null;
+  job?: { title: string; company: string; url: string; apply_url?: string | null; logo?: string | null; icon?: string | null } | null;
   batch?: { label: string | null; created_at: string } | null;
   mine?: boolean; // false = another linked browser holds it right now // which pick / search the job came from
   resume_choice?: 'profile' | 'tailored' | null; // which resume this application uploads (asked once)
+  held?: 'tailoring' | 'review' | null; // not its turn yet: its CV is being made, or waits for the seeker's OK on Plato. The server refuses a claim
+  web_answer?: { answers: { id: string; label: string; value: string }[]; at: string } | null; // the seeker answered this job's questions on Plato: carry on with these
 }
 
 export type ProviderPolicy = 'FILL_ONLY' | 'BLOCKED';
@@ -181,6 +183,7 @@ export interface Decision {
 
 // How the extension applies for this seeker (GET/POST /extension/v1/settings).
 export interface RunSettings {
+  name?: string | null; // the seeker's first name, for the header
   autoSubmit: boolean;
   coverLetter: boolean;
   speed: 'careful' | 'smart' | 'fast';

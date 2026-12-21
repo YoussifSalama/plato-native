@@ -42,6 +42,23 @@ describe('start: the guards live in the runner, not in the buttons', () => {
     expect(() => r.start([...pick(['1']), { itemId: '2', meta: { jobId: 'j1', title: '', company: '', provider: null } }], 'x', true)).toThrow(/only be in a batch once/);
     expect(r.current()).toBeNull();
   });
+  it('jobs queued on Plato start past the cap, join a running round once each, and pause is kept', () => {
+    const m = mem();
+    const r = createBatchRunner(m.store, clock);
+    expect(r.add(pick(['1']))).toBe(0); // no round yet
+    r.start(pick(Array.from({ length: 14 }, (_, i) => `a${i}`)), 'x', true, 14);
+    expect(r.add(pick(['a0', 'n1']))).toBe(1);
+    expect(r.current()!.itemIds).toHaveLength(15);
+    // the same job again: only once its first try has ended
+    const again = [{ itemId: 'n1b', meta: pick(['n1'])[0]!.meta }];
+    expect(r.add(again)).toBe(0);
+    r.record('n1', 'failed', 'no');
+    expect(r.add(again)).toBe(1);
+    r.pause(true);
+    expect(m.saved()?.paused).toBe(true);
+    r.pause(false);
+    expect(r.current()!.paused).toBe(false);
+  });
   it('a finished batch no longer blocks; a new one may start, and clear() removes the record', async () => {
     const m = mem();
     const r = createBatchRunner(m.store, clock);
@@ -103,8 +120,14 @@ describe('rows and settle: the batch seen through the server list and what this 
     let rows = r.settle([item('2', 'VERIFY'), item('3', 'FILLING')], live({ 3: { step: 'review' } }));
     expect(rows.map((x) => x.status)).toEqual(['submitted', 'verify', 'running']);
     expect(r.isActive()).toBe(true);
+    // 3 left the server's list while this panel's run is still on it (it just sent it): not "done elsewhere"
+    rows = r.settle([item('2', 'VERIFY')], { ...quiet, busy: new Set(['3']) });
+    expect(rows.map((x) => x.status)).toEqual(['submitted', 'verify', 'running']);
     rows = r.settle([item('2', 'VERIFY')], quiet); // 3 vanished: settled elsewhere
     expect(rows.map((x) => x.status)).toEqual(['submitted', 'verify', 'gone']);
+    r.record('3', 'submitted', 'You confirmed it was sent.'); // the refresh came first; what really happened wins
+    r.record('3', 'failed', 'late');
+    expect(r.current()?.outcomes['3']?.kind).toBe('submitted');
     expect(r.current()?.status).toBe('finished');
     expect(r.isActive()).toBe(false);
   });

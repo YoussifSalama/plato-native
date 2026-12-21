@@ -6,7 +6,7 @@ import { fixtureProvider } from '../src/providers/fixture';
 import { createRegistry } from '../src/providers/registry';
 
 const CSP = (api: string) =>
-  `default-src 'none'; script-src 'self'; connect-src ${api}; img-src 'self' data:; style-src 'self'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'`;
+  `default-src 'none'; script-src 'self'; connect-src ${api}; img-src 'self' data: https:; style-src 'self'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'`;
 
 describe('production manifest (pinned exactly)', () => {
   const m = buildManifest({ flavor: 'production', apiOrigin: 'https://api.plato.test', webOrigin: 'https://jobs.plato.test', registry: createRegistry(DEFINITIONS) });

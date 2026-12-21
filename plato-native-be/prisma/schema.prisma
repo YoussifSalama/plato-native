@@ -1101,6 +1101,8 @@ model ApplyBatch {
   // "auto" = Submit without stopping unless a sensitive answer is unverified; "review" = stop before every Submit.
   // Unset (a batch made on the web). Submit is held when this OR the seeker's current setting is "review".
   submit_mode   String?
+  // "Let me check each CV first": a job with a tailored CV waits until that CV is approved (stage.ts heldBy).
+  hold          Boolean?
 
   @@index([job_seeker_id])
   @@map("apply_batches")
@@ -1125,6 +1127,13 @@ model ApplyBatchItem {
   // The resume file actually uploaded: { career_resume_id?, storage_key, kind: "approved" | "saved" | "built" | "profile_fallback", reason? }.
   // Its own column for the same reason as resume_choice; the application page opens this exact file.
   resume_sent    Json?
+  // The tailored CV made ahead of the application: "waiting" | "tailoring" | "ready" | "failed". Unset = none is made
+  // ahead (the profile's CV, or a row from before 20 Dec 2026): the upload itself builds it when it is missing.
+  resume_state   String?
+  // What the run stopped to ask the seeker, while it waits: { kind, text, questions?, at }. Cleared when it carries on.
+  waiting        Json?
+  // The seeker's answers given on the web: { text, answers, at }. The panel picks them up and carries on.
+  web_answer     Json?
   // The seeker chose to apply again to a job Plato already marked as sent (the AI can be wrong about a submit).
   reapply        Boolean?
   // Evidence/reason for the latest state (page marker, verify reason, failure_kind).

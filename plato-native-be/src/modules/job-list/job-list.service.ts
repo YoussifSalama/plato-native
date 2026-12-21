@@ -6,6 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { companySpellings } from '../discovery/company-spellings';
 import { INDEX_FEEDS } from '../discovery/adapters/local-index.adapter';
+import { JobFreshnessService } from '../discovery/job-freshness.service';
 import { textWhere } from '../discovery/match-text';
 import { CADENCE_DAYS } from '../insights/alert-rules';
 import { titleAlertJobs } from '../insights/insights.service';
@@ -33,7 +34,13 @@ export class JobListService {
   constructor(
     private readonly discovery: DiscoveryService,
     private readonly prisma: PrismaService,
+    private readonly freshness: JobFreshnessService,
   ) {}
+
+  /** Which of the jobs on screen have closed (job-freshness.service.ts checkSeen). */
+  check(jobSeekerId: string, ids: string[]) {
+    return this.freshness.checkSeen(jobSeekerId, ids);
+  }
 
   async list(jobSeekerId: string, query: ListQuery) {
     const {
@@ -88,6 +95,7 @@ export class JobListService {
       tab,
       runIds,
       jobWhere: board,
+      withClosed: !!runIds || tab === 'saved',
     };
     return this.discovery.getMatches(jobSeekerId, { skip, take, filters });
   }

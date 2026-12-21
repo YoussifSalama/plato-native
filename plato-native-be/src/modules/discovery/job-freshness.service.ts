@@ -23,11 +23,11 @@ export function listingGone(status: number, body: string): boolean | null {
 // Only places whose pages answer plain requests and tell the truth when a job
 // closes. Boards that block bots (LinkedIn, Indeed, Glassdoor...) are never
 // polled: a block would look like "closed".
-// ponytail: Ashby is a single-page app whose closed jobs still return 200; add a check through its API if needed.
 export const CHECKABLE: JobSource[] = [
   JobSource.GREENHOUSE,
   JobSource.LEVER,
   JobSource.WORKABLE,
+  JobSource.ASHBY,
   JobSource.REMOTIVE,
   JobSource.JOBICY,
   JobSource.REMOTEOK,
@@ -36,11 +36,38 @@ export const CHECKABLE: JobSource[] = [
 const BATCH = 100;
 const RECHECK_MS = 3 * 86_400_000;
 const EVERY_MS = 6 * 3_600_000;
+const SEEN_RECHECK_MS = 86_400_000;
 const UA = 'Plato/1.0 (checking whether a posting is still open)';
 
+// Providers whose listing pages answer plain requests honestly (see CHECKABLE), and their hosts.
+export const PROBE_PROVIDERS = new Set([
+  'greenhouse',
+  'lever',
+  'workable',
+  'ashby',
+  'smartrecruiters',
+]);
+const PROBE_HOSTS =
+  /(^|\.)(greenhouse\.io|lever\.co|workable\.com|ashbyhq\.com|smartrecruiters\.com)$/;
+
+export function canProbe(url: string): boolean {
+  try {
+    return PROBE_HOSTS.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Greenhouse and Workable send a closed job's link to the company's jobs page (200, no "closed" words); an open
+// job's link keeps its id wherever it ends up, the company's own site included (checked live, 21 Dec).
+export function lostItsJob(url: string, landed: string): boolean {
+  const id =
+    /greenhouse\.io\/.*?(?:\/jobs\/|[?&]token=)(\d+)/.exec(url)?.[1] ??
+    /workable\.com\/.*?\/j\/([A-Z0-9]+)/i.exec(url)?.[1];
+  return !!id && !!landed && !landed.includes(id);
+}
+
 // One look at a listing page: true closed, false open, null don't know.
-// Providers whose listing pages answer plain requests honestly (see CHECKABLE).
-export const PROBE_PROVIDERS = new Set(['greenhouse', 'lever', 'workable']);
 
 export async function probeListing(url: string): Promise<boolean | null> {
   try {
@@ -49,6 +76,7 @@ export async function probeListing(url: string): Promise<boolean | null> {
       redirect: 'follow',
       signal: AbortSignal.timeout(8_000),
     });
+    if (res.ok && lostItsJob(url, res.url)) return true;
     return listingGone(res.status, (await res.text()).slice(0, 200_000));
   } catch {
     return null;
@@ -74,6 +102,46 @@ export class JobFreshnessService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy() {
     this.timers.forEach(clearTimeout);
+  }
+
+  /**
+   * The jobs on the page a seeker is looking at: which are closed now. Free (one plain request a job), only their own
+   * matches on sites that answer honestly, and at most once a day per job, whoever looks. A site that blocks or times
+   * out says nothing, so the job stays as it was.
+   */
+  async checkSeen(jobSeekerId: string, ids: string[], now = new Date()) {
+    const mine = await this.prisma.jobSeekerJobMatch.findMany({
+      where: { job_seeker_id: jobSeekerId, job_id: { in: ids } },
+      select: { job_id: true },
+    });
+    const jobs = await this.prisma.job.findMany({
+      where: { id: { in: mine.map((m) => m.job_id) } },
+      select: {
+        id: true,
+        url: true,
+        apply_url: true,
+        expired_at: true,
+        checked_at: true,
+      },
+    });
+    const closed = jobs.filter((j) => j.expired_at).map((j) => j.id);
+    const due = jobs.filter(
+      (j) =>
+        !j.expired_at &&
+        canProbe(j.apply_url || j.url) &&
+        !(j.checked_at && +now - +j.checked_at < SEEN_RECHECK_MS),
+    );
+    await Promise.all(
+      due.map(async (j) => {
+        const gone = await probeListing(j.apply_url || j.url);
+        await this.prisma.job.update({
+          where: { id: j.id },
+          data: { checked_at: now, ...(gone && { expired_at: now }) },
+        });
+        if (gone) closed.push(j.id);
+      }),
+    );
+    return { closed };
   }
 
   async checkBatch(limit = BATCH) {

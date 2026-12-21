@@ -5,7 +5,9 @@ import {
   normalizeCompany,
 } from '../discovery/company';
 import { DiscoveryService } from '../discovery/discovery.service';
+import { ApplicationsBoardService } from '../apply/applications-board.service';
 import { extensionProgress } from '../extension/progress';
+import type { Waiting } from '../extension/stage';
 import { JobListService } from '../job-list/job-list.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -13,7 +15,6 @@ import {
   firstName,
   recentActivity,
   recentEvents,
-  waitingItems,
   weeklyGoal,
   WEEK_DAYS,
   type AppRow,
@@ -57,6 +58,16 @@ const WORKING = [
   'AWAITING_SUBMIT',
 ];
 
+// What the card says for each kind of step (stage.ts Waiting).
+const REASON: Record<Waiting['kind'], string> = {
+  ask: 'questions',
+  captcha: 'human_check',
+  verify: 'verify_submission',
+  review: 'ready',
+  site: 'other',
+  stop: 'other',
+};
+
 /**
  * Home (design board 2a) in one read: greeting, the week's numbers with named periods, the weekly goal, what Plato
  * is applying to now, top matches, the applications funnel and latest events, roles at followed companies, and what
@@ -68,6 +79,7 @@ export class HomeService {
     private readonly prisma: PrismaService,
     private readonly discovery: DiscoveryService,
     private readonly jobList: JobListService,
+    private readonly boards: ApplicationsBoardService,
   ) {}
 
   private async seeker(userId: string) {
@@ -91,44 +103,42 @@ export class HomeService {
     const country =
       (seeker.location as { country?: string } | null)?.country || undefined;
 
-    const [apps, newMatches, top, following, live] = await Promise.all([
-      this.prisma.jobApplication.findMany({
-        where: { job_seeker_id: id },
-        select: {
-          id: true,
-          job_id: true,
-          status: true,
-          outcome: true,
-          outcome_at: true,
-          submitted_at: true,
-          created_at: true,
-          updated_at: true,
-          needs_input: true,
-        },
-      }) as Promise<AppRow[]>,
-      // The Jobs badge's "N new" (discovery-stats newThisWeek): the list's own jobs found in the last 7 days.
-      this.discovery.newMatchCount(id, now),
-      this.discovery.getMatches(id, {
-        take: 3,
-        filters: { tab: 'discover', sort: 'best', acceptsCountry: country },
-      }),
-      this.jobList.followedCompanyJobs(id, 3),
-      extensionProgress(this.prisma, id),
-    ]);
+    const [apps, newMatches, top, following, live, waiting] = await Promise.all(
+      [
+        this.prisma.jobApplication.findMany({
+          where: { job_seeker_id: id },
+          select: {
+            id: true,
+            job_id: true,
+            status: true,
+            outcome: true,
+            outcome_at: true,
+            submitted_at: true,
+            created_at: true,
+            updated_at: true,
+            needs_input: true,
+          },
+        }) as Promise<AppRow[]>,
+        // The Jobs badge's "N new" (discovery-stats newThisWeek): the list's own jobs found in the last 7 days.
+        this.discovery.newMatchCount(id, now),
+        this.discovery.getMatches(id, {
+          take: 3,
+          filters: { tab: 'discover', sort: 'best', acceptsCountry: country },
+        }),
+        this.jobList.followedCompanyJobs(id, 3),
+        extensionProgress(this.prisma, id),
+        // Exactly the Applications page's "Needs you", so the two never disagree.
+        this.boards.list(id, 'needs', 0, 3),
+      ],
+    );
 
     const stats = applicationStats(apps, now);
     const events = recentEvents(apps, 3);
-    const waiting = waitingItems(apps);
     const activity = recentActivity(apps, now);
     const current = live.recent.find((r) => WORKING.includes(r.state)) as
       { company: string; title: string } | undefined;
     // Only the rows shown get their job read.
-    const shownJobIds = [
-      ...new Set([
-        ...events.map((e) => e.app.job_id),
-        ...waiting.slice(0, 3).map((w) => w.app.job_id),
-      ]),
-    ];
+    const shownJobIds = [...new Set(events.map((e) => e.app.job_id))];
     const jobs = shownJobIds.length
       ? await this.prisma.job.findMany({
           where: { id: { in: shownJobIds } },
@@ -174,15 +184,21 @@ export class HomeService {
         waiting: live.counts.waiting,
       },
       waiting: {
-        total: waiting.length,
-        items: waiting.slice(0, 3).map((w) => ({
-          application_id: w.app.id,
-          reason: w.reason,
-          message: w.message,
-          questions: w.questions.slice(0, 3),
-          question_count: w.questions.length,
-          at: w.app.updated_at,
-          job: jobOf(w.app.job_id),
+        total: waiting.total,
+        items: waiting.items.map((w) => ({
+          application_id: w.application_id,
+          reason: REASON[w.need?.kind ?? 'stop'],
+          message: w.need?.text ?? null,
+          questions: (w.need?.questions ?? []).slice(0, 3).map((q) => q.label),
+          question_count: w.need?.questions?.length ?? 0,
+          at: w.at,
+          job: {
+            id: w.job_id,
+            title: w.title,
+            company: w.company,
+            company_logo: w.logo,
+            company_domain: w.domain,
+          },
         })),
       },
       matches: {
@@ -241,7 +257,7 @@ export class HomeService {
         })),
       },
       // The sidebar's counts, by the same rules (Jobs "N new", Applications amber badge).
-      badges: { new_matches: newMatches, needs_you: waiting.length },
+      badges: { new_matches: newMatches, needs_you: waiting.total },
     };
   }
 

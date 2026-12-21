@@ -27,6 +27,14 @@ export const matches = (row: Row, where: Row = {}, uniques: string[][] = []): bo
     return matchOne(row[k], cond);
   });
 
+// `{ unset: true }` removes the field, like Prisma on Mongo.
+const write = (row: Row, data: Row) => {
+  for (const [k, v] of Object.entries(data))
+    if (v && typeof v === 'object' && (v as Row).unset === true) delete row[k];
+    else row[k] = v;
+  return row;
+};
+
 export function model(opts: { defaults?: () => Row; uniques?: string[][] } = {}) {
   const rows: Row[] = [];
   let n = 0;
@@ -46,10 +54,10 @@ export function model(opts: { defaults?: () => Row; uniques?: string[][] } = {})
     findFirst: async ({ where }: any) => find(where)[0] ?? null,
     findMany: async ({ where }: any = {}) => find(where ?? {}),
     count: async ({ where }: any = {}) => find(where ?? {}).length,
-    update: async ({ where, data }: any) => Object.assign(find(where)[0], data),
+    update: async ({ where, data }: any) => write(find(where)[0], data),
     updateMany: async ({ where, data }: any) => {
       const hit = find(where);
-      hit.forEach((r) => Object.assign(r, data));
+      hit.forEach((r) => write(r, data));
       return { count: hit.length };
     },
     deleteMany: async ({ where }: any) => {

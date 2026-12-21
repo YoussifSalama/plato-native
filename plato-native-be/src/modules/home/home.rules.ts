@@ -129,28 +129,6 @@ export function recentEvents(apps: AppRow[], take = 3) {
     .slice(0, take);
 }
 
-/** "Waiting for you": what the apply flow needs from the seeker, newest first. */
-export function waitingItems(apps: AppRow[]) {
-  return apps
-    .filter(needsYou)
-    .sort((x, y) => y.updated_at.getTime() - x.updated_at.getTime())
-    .map((a) => {
-      const n = needsOf(a);
-      const reason =
-        a.status === 'NEEDS_USER_VERIFICATION'
-          ? 'human_check'
-          : (n.reason ?? 'questions');
-      return {
-        app: a,
-        reason,
-        message: typeof n.message === 'string' ? n.message : null,
-        questions: (Array.isArray(n.questions) ? n.questions : [])
-          .map((q) => (typeof q?.label === 'string' ? q.label.trim() : ''))
-          .filter(Boolean),
-      };
-    });
-}
-
 /** What Plato did lately, for the greeting line ("Since yesterday Plato applied to 2 jobs..."). */
 export function recentActivity(apps: AppRow[], now = Date.now()) {
   const since = new Date(now - SUMMARY_HOURS * 3_600_000);

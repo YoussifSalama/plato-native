@@ -1,8 +1,10 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   NotFoundException,
+  Post,
   Query,
   Req,
   UseGuards,
@@ -61,6 +63,13 @@ const listQuerySchema = z.object({
   since: z.coerce.date().optional(),
 });
 
+const checkSchema = z.object({
+  ids: z
+    .array(z.string().regex(/^[a-f0-9]{24}$/i))
+    .min(1)
+    .max(20),
+});
+
 @Controller('job-seeker/job-list')
 @UseGuards(JwtAuthGuard)
 export class JobListController {
@@ -80,6 +89,14 @@ export class JobListController {
     const parsed = listQuerySchema.safeParse(query);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues);
     return this.jobList.list(await this.seekerId(req.userId), parsed.data);
+  }
+
+  // After a page of jobs shows: which of them have been taken down since.
+  @Post('check')
+  async check(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const parsed = checkSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+    return this.jobList.check(await this.seekerId(req.userId), parsed.data.ids);
   }
 
   @Get('following-counts')

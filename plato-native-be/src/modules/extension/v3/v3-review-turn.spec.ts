@@ -12,6 +12,7 @@ function setup(mode: 'auto' | 'review' | null, replies: string[], setting: 'auto
   process.env.ANTHROPIC_API_KEY ??= 'test';
   const saved: unknown[] = [];
   const batches = {
+    setWaiting: jest.fn(async () => undefined),
     assertWorking: jest.fn(() => Promise.resolve({ job_id: 'j1', batch_id: 'b1', detail: {} })),
     submitModeOf: jest.fn(() => Promise.resolve(mode)),
     saveReview: jest.fn((_id: string, r: unknown) => Promise.resolve(void saved.push(structuredClone(r)))),

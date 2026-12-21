@@ -16,11 +16,12 @@ export const settingsPatchSchema = z
     resumeMode: z.enum(['profile', 'tailored']), // what goes into resume upload fields: the profile's, or one built per job
     createAccounts: z.boolean(), // the extension may create and sign in to job-site accounts (password made and kept in the browser); off = none, and the saved ones are wiped
     resumeAsk: z.boolean(), // Jobs (2c) asks "Tailor my CV or send it as it is" before each batch; off = "Do this every time": resumeMode is used without asking
+    resumeReview: z.boolean(), // "Tailor, but let me check each CV first": with resumeMode 'tailored', each job waits for the seeker's OK on its CV (3a)
   })
   .partial()
   .strict();
 export type ExtensionSettings = Required<z.infer<typeof settingsPatchSchema>>;
-export const DEFAULT_SETTINGS: ExtensionSettings = { autoSubmit: false, submitMode: 'review', coverLetter: true, speed: 'smart', customMessage: '', resumeMode: 'profile', createAccounts: true, resumeAsk: true }; // createAccounts on by default (owner, 2026-11-23): Plato makes the job-site account itself
+export const DEFAULT_SETTINGS: ExtensionSettings = { autoSubmit: false, submitMode: 'review', coverLetter: true, speed: 'smart', customMessage: '', resumeMode: 'profile', createAccounts: true, resumeAsk: true, resumeReview: false }; // createAccounts on by default (owner, 2026-11-23): Plato makes the job-site account itself
 
 export const readSettings = (raw: unknown): ExtensionSettings => {
   const p = settingsPatchSchema.safeParse(raw ?? {});
@@ -34,7 +35,7 @@ export class ExtensionSettingsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async get(jobSeekerId: string) {
-    const seeker = await this.prisma.jobSeeker.findUniqueOrThrow({ where: { id: jobSeekerId }, select: { extension_settings: true } });
+    const seeker = await this.prisma.jobSeeker.findUniqueOrThrow({ where: { id: jobSeekerId }, select: { extension_settings: true, user: { select: { full_name: true } } } });
     // The resume an application uses: the approved one, else the newest Plato built, else the uploaded CV.
     const resume =
       (await this.prisma.careerResume.findFirst({ where: { job_seeker_id: jobSeekerId, approved: true }, orderBy: { created_at: 'desc' }, select: { title: true, version: true } })) ??
@@ -44,6 +45,7 @@ export class ExtensionSettingsService {
     return {
       ...s,
       tabs: SPEED_TABS[s.speed],
+      name: seeker.user?.full_name?.trim().split(/\s+/)[0] ?? null, // the panel's "Connected · Raef"
       resume: resume ? `${resume.title} (v${resume.version})` : (cv?.name ?? null),
     };
   }

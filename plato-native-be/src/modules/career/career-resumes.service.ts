@@ -18,7 +18,7 @@ import {
   THRESHOLDS,
 } from '../resume/resume-score';
 import { resolveCountry } from '../discovery/countries';
-import type { AtsReport } from '../resume/resume-ats';
+import { buildAts, type AtsReport } from '../resume/resume-ats';
 import { resumeChanges } from './resume-changes';
 import type { ResumeCard } from './career.service';
 
@@ -132,9 +132,16 @@ export class CareerResumesService {
       where: { job_seeker_id: row.job_seeker_id, target_role: row.target_role },
       _max: { version: true },
     });
+    // A CV made for a job stays that job's CV, and an approved one stays approved: the wording is the seeker's own.
+    if (row.job_id && row.approved)
+      await this.prisma.careerResume.updateMany({
+        where: { job_seeker_id: row.job_seeker_id, job_id: row.job_id },
+        data: { approved: false },
+      });
     const saved = await this.prisma.careerResume.create({
       data: {
         job_seeker_id: row.job_seeker_id,
+        ...(row.job_id && { job_id: row.job_id, approved: row.approved }),
         thread_id: row.thread_id,
         title: row.title,
         target_role: row.target_role,
@@ -338,6 +345,62 @@ export class CareerResumesService {
       changes: doc ? resumeChanges(profile, doc, ats) : [],
       // How well this resume fits the job, and whether Plato may send it unasked.
       score: doc && ats ? this.matchFor(profile, doc, ats, job.title) : null,
+      // The seeker's own CV and this one, both measured the same way on this job's words ("Match 76% to 91%").
+      match: doc && ats ? this.beforeAfter(profile, doc, ats, job.title) : null,
+    };
+  }
+
+  private beforeAfter(
+    profile: Awaited<ReturnType<ResumeProfileService['load']>>,
+    doc: ResumeDoc,
+    ats: AtsReport,
+    jobTitle: string,
+  ) {
+    const keywords = [...(ats.matched ?? []), ...(ats.missing ?? [])];
+    // A report stored before the headline was kept has none.
+    const headline = ats.headline ?? {
+      text: doc.headline,
+      jobTitle: null,
+      aligned: false,
+      note: '',
+    };
+    const own: ResumeDoc = {
+      ...doc,
+      headline: profile.headline,
+      summary: profile.summary,
+      skills: profile.skills,
+      learning: [],
+      experiences: profile.experiences.map((e) => ({
+        title: e.title,
+        company: e.company,
+        start: e.start,
+        end: e.end,
+        bullets: [e.description ?? '', e.technologies.join(', ')].filter(
+          Boolean,
+        ),
+      })),
+      projects: profile.projects.map((p) => ({
+        name: p.name,
+        role: p.role,
+        url: p.url,
+        bullets: [p.description, p.technologies.join(', ')].filter(Boolean),
+      })),
+    };
+    const measure = (d: ResumeDoc, headline: AtsReport['headline']) => {
+      const report = buildAts(d, headline, {
+        required: [],
+        preferred: [],
+        keywords,
+      })!;
+      return this.matchFor(profile, d, report, jobTitle).score;
+    };
+    return {
+      before: measure(own, {
+        ...headline,
+        text: profile.headline,
+        aligned: false,
+      }),
+      after: measure(doc, headline),
     };
   }
 

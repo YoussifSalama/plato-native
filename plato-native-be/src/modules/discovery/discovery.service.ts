@@ -123,6 +123,8 @@ export interface MatchFilters {
   postedWithinDays?: number;
   // Extra job conditions built by a caller (the Jobs page's multi-value filters, job-list.filters.ts).
   jobWhere?: Prisma.JobWhereInput[];
+  // One search, or Saved: jobs that closed since stay in the list, last, so the page can tag them "Closed".
+  withClosed?: boolean;
   // Only matches found since then (the Following tab's "N new").
   discoveredSince?: Date;
 }
@@ -706,14 +708,19 @@ export class DiscoveryService implements OnModuleInit {
     const placed = {
       ...titles,
       countries: input.countries,
-      remoteTypes: input.remoteTypes.length ? input.remoteTypes : titles.remoteTypes,
+      remoteTypes: input.remoteTypes.length
+        ? input.remoteTypes
+        : titles.remoteTypes,
       willingToRelocate: !input.countries.length,
       residenceCountry: input.residenceCountry,
     };
     const count = async (filter: Record<string, unknown>) =>
       (
         (await this.prisma.job.aggregateRaw({
-          pipeline: [{ $match: filter }, { $count: 'n' }] as Prisma.InputJsonValue[],
+          pipeline: [
+            { $match: filter },
+            { $count: 'n' },
+          ] as Prisma.InputJsonValue[],
         })) as unknown as { n: number }[]
       )[0]?.n ?? 0;
     const [found, inPlace, raw] = await Promise.all([
@@ -721,7 +728,11 @@ export class DiscoveryService implements OnModuleInit {
       count(indexFilter(placed)),
       this.prisma.job.findRaw({
         filter: indexFilter(placed) as Prisma.InputJsonValue,
-        options: { projection: { _id: 1 }, sort: { posted_at: -1 }, limit: 2000 },
+        options: {
+          projection: { _id: 1 },
+          sort: { posted_at: -1 },
+          limit: 2000,
+        },
       }) as unknown as Promise<{ _id: { $oid: string } }[]>,
     ]);
     const rows = await this.prisma.job.findMany({
@@ -1151,7 +1162,9 @@ export class DiscoveryService implements OnModuleInit {
       analyzed: runs.reduce((n, r) => n + r.fetched, 0),
       quality,
       // By where each job is posted, as the seeker sees it (never the index vendor's name).
-      bySource: Object.fromEntries(count(matches.map((m) => sourceLabel(m.job)))),
+      bySource: Object.fromEntries(
+        count(matches.map((m) => sourceLabel(m.job))),
+      ),
       byRemoteType: Object.fromEntries(
         count(matches.map((m) => m.job.remote_type)),
       ),
@@ -1275,14 +1288,31 @@ export class DiscoveryService implements OnModuleInit {
       },
     } satisfies Prisma.JobSeekerJobMatchInclude;
     const sort = filters.sort ?? 'best';
+    // Mongo sorts a missing date before any date: open jobs first, closed ones after them.
+    const closedLast: Prisma.JobSeekerJobMatchOrderByWithRelationInput[] =
+      filters.withClosed ? [{ job: { expired_at: 'asc' } }] : [];
+    const closed = filters.withClosed
+      ? await this.prisma.jobSeekerJobMatch.count({
+          // One `job` condition, not two: Prisma on Mongo fails a count that joins the same relation twice.
+          where: {
+            ...where,
+            job: {
+              AND: [
+                where.job as Prisma.JobWhereInput,
+                { expired_at: { not: null } },
+              ],
+            },
+          },
+        })
+      : 0;
     const [items, total] =
       sort === 'newest'
-        ? await this.newestPage(where, include, skip, take)
+        ? await this.newestPage(where, include, skip, take, closedLast)
         : await Promise.all([
             this.prisma.jobSeekerJobMatch.findMany({
               where,
               include,
-              orderBy: sortOrder(sort),
+              orderBy: [...closedLast, ...sortOrder(sort)],
               skip,
               take,
             }),
@@ -1320,6 +1350,8 @@ export class DiscoveryService implements OnModuleInit {
     ]);
     return {
       total,
+      // How many of `total` have closed (only counted when they are listed: one search, or Saved).
+      closed,
       items: items.map((m) => {
         const match_percent = fitPercent(m, maxScore);
         const { applications, ...rawJob } = m.job;
@@ -1370,12 +1402,17 @@ export class DiscoveryService implements OnModuleInit {
     include: I,
     skip: number,
     take: number,
+    first: Prisma.JobSeekerJobMatchOrderByWithRelationInput[] = [],
   ) {
     return Promise.all([
       this.prisma.jobSeekerJobMatch.findMany({
         where,
         include,
-        orderBy: [{ job: { posted_day: 'desc' } }, ...sortOrder('best')],
+        orderBy: [
+          ...first,
+          { job: { posted_day: 'desc' } },
+          ...sortOrder('best'),
+        ],
         skip,
         take,
       }),
@@ -1649,9 +1686,9 @@ export class DiscoveryService implements OnModuleInit {
         : {}),
     };
     // Mongo: `expired_at: null` misses rows where the key was never written.
-    const and: Prisma.JobWhereInput[] = [
-      { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },
-    ];
+    const and: Prisma.JobWhereInput[] = filters.withClosed
+      ? []
+      : [{ OR: [{ expired_at: null }, { expired_at: { isSet: false } }] }];
     // Still open: a job-index row while expired_at is null, whatever its age (the ingest closes it); any other
     // row while a source saw it within MAX_POSTING_AGE_DAYS.
     if (tab === 'discover' || tab === 'recommended')
@@ -1659,6 +1696,7 @@ export class DiscoveryService implements OnModuleInit {
         OR: [
           { feed: { in: INDEX_FEEDS } },
           { updated_at: { gte: postedCutoff() } },
+          ...(filters.withClosed ? [{ expired_at: { not: null } }] : []),
         ],
       });
     if (filters.level) and.push(levelWhere(filters.level));

@@ -209,17 +209,17 @@ export const PAGES: Record<string, PageEntry> = {
   review: {
     path: '/jobs/review',
     purpose:
-      "Review your tailored resumes (/jobs/review?ids=...): Plato writes one resume per ticked job, one at a time; the left list shows each job's state (queued, writing, ready to review, check skills, failed, approved). The open job shows either progress while it is written, a skills check (tick the skills the job asks for that are really yours, then Write the resume or Use my original resume), an error with Try again, or what changed from the profile (summary, experience order, keywords) with a match score, Approve, Edit and Use my original resume. Nothing is sent until Approve all & apply. Opened without jobs it only says to pick jobs on Jobs first.",
+      'Check the resumes Plato wrote for the jobs it is applying to now (?job=<jobId> opens one; ?ids=<jobId>,<jobId> starts tailoring those jobs and waits for the OK on each). The left list shows each job and where its resume is (writing, to review, approved, original, applying, sent), ten per page. The open one shows what changed from the profile (summary, experience order, keywords), the match before and after, View full resume, Edit and Use my original resume. When the seeker asked to check first, each job is applied to as soon as they approve it; otherwise Plato is already sending and this page is only for looking.',
     controls: [
       {
         id: 'review.approve',
-        label: 'Approve',
-        does: 'Approves the resume shown for this job and moves to the next one',
+        label: 'Approve and next',
+        does: 'Approves the resume shown (Plato applies to that job) and opens the next one to review',
       },
       {
         id: 'review.approve-all',
         label: 'Approve all & apply (N)',
-        does: 'Approves every written resume and opens the apply dialog with them',
+        does: 'Stops waiting: Plato applies to every job left, each with its resume',
       },
     ],
   },
@@ -272,24 +272,24 @@ export const PAGES: Record<string, PageEntry> = {
   applications: {
     path: '/applications',
     purpose:
-      "Every application: tiles (sent in 30 days, sent this week, went through, need you), tabs All / Needs you / In progress / Sent / Didn't go through, a table (job, status, date, resume used, an action per row: See what was sent, Retry, Watch live) with 20 per page. A paused application's answer form is on its own page (/applications/<id>). With no applications yet it shows 'No applications yet' and a Find jobs link. A warning card on top says when Plato still needs your details before it can apply. Paths: ?tab=active|applied|problems|needs, ?thread=<searchId>.",
+      "Every application in three columns: Plato is on it, Needs you (the form's question is answered right there) and Applied, plus a line for the ones that didn't go through. See all opens one list, 20 per page: ?tab=active|needs|applied|problems. Pressing a job opens its details on the side. /applications/live is 'Plato at work': the round running now, each job's state, the tailored CVs, and 'Let me check the rest' / 'Keep sending'. With nothing yet it shows a Find jobs link. A card on top says when Plato still needs the seeker's details before it can apply.",
     controls: [
       {
         id: 'applications.tab.<tab>',
         label: 'Status tabs',
-        does: 'Filters the list by status',
+        does: 'Opens the full list of that status',
         tpl: 'applications.tab.',
       },
       {
         id: 'applications.row:<applicationId>',
         label: 'An application',
-        does: 'Opens that application (/applications/<id>)',
+        does: 'Opens its details on the side (See everything opens /applications/<id>)',
         tpl: 'applications.row:',
       },
       {
         id: 'applications.retry:<applicationId>',
         label: 'Retry',
-        does: 'Puts a failed application back in the queue',
+        does: 'Tries a failed application again (asks which CV to send first)',
         tpl: 'applications.retry:',
       },
     ],
@@ -297,7 +297,7 @@ export const PAGES: Record<string, PageEntry> = {
   application: {
     path: '/applications/<applicationId>',
     purpose:
-      "One application. The top card says where it stands and the one next step: Answer what Plato needs (paused: the answer form is just below), Check the employer's site (not sure it was sent), Retry (didn't go through), Heard back? Mark it (sent). Then the steps Plato or the extension took, what was sent (confirmation, a screenshot as proof, the resume used with Open/Download PDF, the answers filled in), the job, 'Did you hear back?' (sent only) and the small print. Remove takes it off the list.",
+      "One application. The top card says where it stands, with Try again (didn't go through), the CV that was sent and the job post. When it needs the seeker, the question or the check is just below it. Then what Plato did, what was sent (confirmation, a screenshot as proof, the resume used, the answers filled in), 'Did you hear back?' (sent only), the job and the small print. Remove takes it off the list.",
     controls: [
       { id: 'application.back', label: 'Back', does: 'Back to /applications' },
       {

@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   Res,
   Sse,
@@ -18,6 +19,7 @@ import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JobSeekerService } from '../user/job-seeker.service';
 import { ApplyService } from './apply.service';
+import { ApplicationsBoardService, GROUPS } from './applications-board.service';
 import { OUTCOMES } from './outcome';
 
 const answersSchema = z.object({
@@ -57,6 +59,11 @@ addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;e.preven
 v.onerror=()=>{document.getElementById('m').textContent='Not running (finished or not started).'};
 </script>`;
 
+const pageSchema = z.object({
+  skip: z.coerce.number().int().min(0).default(0),
+  take: z.coerce.number().int().min(1).max(50).default(10),
+});
+
 const intakeSchema = z.object({
   facts: z.record(z.string(), z.string().max(1000).nullable()), // 1000: the motivation paragraph
 });
@@ -69,6 +76,7 @@ export class ApplyController {
   constructor(
     private readonly applyService: ApplyService,
     private readonly jobSeekerService: JobSeekerService,
+    private readonly boards: ApplicationsBoardService,
   ) {}
 
   private async requireJobSeekerId(userId: string) {
@@ -92,6 +100,62 @@ export class ApplyController {
     return this.applyService
       .events(jobSeekerId)
       .pipe(map((data) => ({ data })));
+  }
+
+  // The Applications page (4a): the first page of every column.
+  @Get('board')
+  async board(@Req() req: AuthenticatedRequest, @Query() query: unknown) {
+    const p = pageSchema.safeParse(query);
+    if (!p.success) throw new BadRequestException('Invalid page');
+    return this.boards.board(
+      await this.requireJobSeekerId(req.userId),
+      p.data.take,
+    );
+  }
+
+  // One column's next page.
+  @Get('list')
+  async list(@Req() req: AuthenticatedRequest, @Query() query: unknown) {
+    const p = pageSchema.extend({ group: z.enum(GROUPS) }).safeParse(query);
+    if (!p.success) throw new BadRequestException('Invalid page');
+    return this.boards.list(
+      await this.requireJobSeekerId(req.userId),
+      p.data.group,
+      p.data.skip,
+      p.data.take,
+    );
+  }
+
+  // Plato at work (3b): the round on screen. only=cvs: the jobs whose tailored CV can be checked (3a).
+  @Get('live')
+  async live(@Req() req: AuthenticatedRequest, @Query() query: unknown) {
+    const p = pageSchema
+      .extend({
+        only: z.literal('cvs').optional(),
+        job: z
+          .string()
+          .regex(/^[0-9a-f]{24}$/)
+          .optional(), // the page this job is on
+      })
+      .safeParse(query);
+    if (!p.success) throw new BadRequestException('Invalid page');
+    return this.boards.live(
+      await this.requireJobSeekerId(req.userId),
+      p.data.skip,
+      p.data.take,
+      p.data.only,
+      p.data.job,
+    );
+  }
+
+  // One application as the lists show it: where it stands and the one thing it needs.
+  @Get(':id/row')
+  async row(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const row = /^[0-9a-f]{24}$/.test(id)
+      ? await this.boards.row(await this.requireJobSeekerId(req.userId), id)
+      : null;
+    if (!row) throw new NotFoundException('Application not found');
+    return row;
   }
 
   // Is the application snapshot complete enough to apply without asking?

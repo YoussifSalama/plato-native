@@ -45,6 +45,7 @@ import {
 } from './answers.service';
 import { ResumeFileService, resumeChoiceSchema } from './resume-file.service';
 import { extensionProgress } from './progress';
+import { ResumeAheadService } from './resume-ahead.service';
 import { dropSchema, QueueService } from './queue.service';
 import {
   ExtensionSettingsService,
@@ -74,6 +75,8 @@ export class ExtensionWebController {
     private readonly searches: SearchesService,
     private readonly prismaRef: PrismaService,
     private readonly settings: ExtensionSettingsService,
+    private readonly ahead: ResumeAheadService,
+    private readonly answersSvc: AnswersService,
   ) {}
 
   private async seekerId(req: AuthenticatedRequest) {
@@ -91,8 +94,14 @@ export class ExtensionWebController {
 
   // The web app's progress sidebar (and the Plato AI) read this: what the extension is doing now.
   @Get('progress')
-  async progress(@Req() req: AuthenticatedRequest) {
-    return extensionProgress(this.prismaRef, await this.seekerId(req));
+  async progress(
+    @Req() req: AuthenticatedRequest,
+    @Query('since') since?: string, // the seeker's midnight, for "Done today"
+  ) {
+    const from = since ? new Date(since) : undefined;
+    if (from && Number.isNaN(from.getTime()))
+      throw new BadRequestException('Invalid date');
+    return extensionProgress(this.prismaRef, await this.seekerId(req), from);
   }
 
   // Where the extension stopped and asked the seeker, by site and reason: what to fix next.
@@ -149,13 +158,79 @@ export class ExtensionWebController {
   async createBatch(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const parsed = batchSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Invalid request');
-    return this.batches.createBatch(
-      await this.seekerId(req),
+    const seekerId = await this.seekerId(req);
+    const made = await this.batches.createBatch(
+      seekerId,
       parsed.data.jobIds,
       undefined,
       parsed.data.resumes,
       parsed.data.reapply,
       parsed.data.submitMode,
+      parsed.data.hold,
+    );
+    void this.ahead.kick(seekerId); // its tailored CVs, in the background
+    return made;
+  }
+
+  // "Let me check the rest" / "Keep sending" on Plato at work.
+  @Post('round/hold')
+  async hold(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const p = holdSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.setHold(await this.seekerId(req), p.data.hold);
+  }
+
+  // Check each CV: "Use my original resume" for one job.
+  @Post('items/:id/resume')
+  async chooseResume(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const p = resumeChoiceSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.chooseResume(
+      await this.seekerId(req),
+      id,
+      p.data.choice,
+    );
+  }
+
+  // Applications > Needs you: the answers to what a running application asked. Kept for every later form too.
+  @Post('items/:id/answers')
+  async answerItem(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const p = webAnswersSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    const jobSeekerId = await this.seekerId(req);
+    const answers = await this.batches.answerFromWeb(
+      jobSeekerId,
+      id,
+      p.data.answers,
+    );
+    await this.answersSvc.remember(
+      { jobSeekerId, deviceId: 'web', scopes: [] },
+      answers.map((a) => ({ question: a.label, value: a.value })),
+    );
+    return { saved: answers.length };
+  }
+
+  // Applications > Needs you: "Was it sent?" for one the site never confirmed.
+  @Post('items/:id/settle')
+  async settleItem(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const p = z.object({ sent: z.boolean() }).safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.settleFromWeb(
+      await this.seekerId(req),
+      id,
+      p.data.sent,
     );
   }
 
@@ -172,6 +247,13 @@ export class ExtensionWebController {
 }
 
 const featuredSchema = z.object({ featured: z.boolean() });
+const holdSchema = z.object({ hold: z.boolean() });
+const webAnswersSchema = z.object({
+  answers: z
+    .array(z.object({ id: z.string().max(40), value: z.string().max(1000) }))
+    .min(1)
+    .max(8),
+});
 // code: the error code the panel shows the seeker (PL-XXXXXX); detail: the raw error behind the stop, for us only
 const stopSchema = z.object({
   reason: z.string().min(1).max(60),
@@ -218,6 +300,8 @@ const batchSchema = z.object({
   reapply: z.boolean().optional(),
   // "Apply for me" (auto) or "Check with me before each Submit" (review); unset = the seeker's setting decides
   submitMode: z.enum(['auto', 'review']).optional(),
+  // "Let me check each CV first": tailored jobs wait for the OK on their CV; unset = the seeker's setting decides
+  hold: z.boolean().optional(),
 });
 
 export const transitionSchema = z.object({
@@ -322,10 +406,10 @@ export class ExtensionApiController {
   // The seeker picked jobs in the wizard: same batch the web creates.
   @Post('apply-batches')
   @ExtensionScopes('apply:write')
-  createBatch(@Req() req: ExtensionRequest, @Body() body: unknown) {
+  async createBatch(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = batchSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    return this.batches.createBatch(
+    const made = await this.batches.createBatch(
       req.extension.jobSeekerId,
       p.data.jobIds,
       p.data.searchId,
@@ -333,6 +417,8 @@ export class ExtensionApiController {
       p.data.reapply,
       p.data.submitMode,
     );
+    void this.ahead.kick(req.extension.jobSeekerId);
+    return made;
   }
 
   // Audit log of the tab-opening consent, a decline carries the seeker's reason.
@@ -507,6 +593,7 @@ export class ExtensionApiController {
   @Get('batches')
   @ExtensionScopes('apply:read')
   list(@Req() req: ExtensionRequest) {
+    void this.ahead.kick(req.extension.jobSeekerId); // CVs a server restart left unmade
     return this.batches.list(req.extension);
   }
 
@@ -598,5 +685,6 @@ export class ExtensionApiController {
     private readonly resumeFiles: ResumeFileService,
     private readonly proofs: ProofService,
     private readonly errorLog: ErrorLogService,
+    private readonly ahead: ResumeAheadService,
   ) {}
 }

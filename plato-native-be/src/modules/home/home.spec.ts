@@ -6,7 +6,6 @@ import {
   needsYou,
   recentActivity,
   recentEvents,
-  waitingItems,
   weeklyGoal,
   type AppRow,
 } from './home.rules';
@@ -71,36 +70,6 @@ describe('home rules', () => {
     ).toBe(true);
     expect(needsYou(app({ status: 'EXTENSION_ACTIVE' }))).toBe(false);
     expect(needsYou(app({ status: 'SUBMITTED' }))).toBe(false);
-  });
-
-  it('waiting items list the questions, newest first', () => {
-    const w = waitingItems([
-      app({
-        status: 'NEEDS_INPUT',
-        updated_at: daysAgo(3),
-        needs_input: { reason: 'questions', questions: [{ label: 'Salary' }] },
-      }),
-      app({
-        status: 'NEEDS_INPUT',
-        updated_at: daysAgo(1),
-        needs_input: {
-          reason: 'questions',
-          message: 'Needs 2 answers',
-          questions: [{ label: ' Notice period ' }, { label: 'Visa' }, {}],
-        },
-      }),
-      app({ status: 'NEEDS_USER_VERIFICATION', updated_at: daysAgo(2) }),
-      app(),
-    ]);
-    expect(w.map((x) => x.reason)).toEqual([
-      'questions',
-      'human_check',
-      'questions',
-    ]);
-    expect(w[0]).toMatchObject({
-      message: 'Needs 2 answers',
-      questions: ['Notice period', 'Visa'],
-    });
   });
 
   it('each event carries its own time, newest first', () => {
@@ -289,17 +258,39 @@ describe('HomeService', () => {
         ],
       })),
     };
+    const boards: any = {
+      list: jest.fn(async () => ({
+        total: 1,
+        items: [
+          {
+            application_id: 'aB',
+            job_id: 'jB',
+            title: 'Analyst',
+            company: 'Odion',
+            logo: null,
+            domain: null,
+            at: new Date(),
+            need: {
+              kind: 'ask',
+              text: 'One question',
+              questions: [{ id: 's', label: 'Salary', type: 'text' }],
+            },
+          },
+        ],
+      })),
+    };
     return {
-      svc: new HomeService(prisma, discovery, jobList),
+      svc: new HomeService(prisma, discovery, jobList, boards),
       prisma,
       discovery,
       jobList,
+      boards,
       calls,
     };
   };
 
   it("reads only the caller's seeker, and scopes every query to it", async () => {
-    const { svc, discovery, jobList, calls } = setup();
+    const { svc, discovery, jobList, boards, calls } = setup();
     const home = await svc.overview('user-1');
     expect(calls['jobSeeker.findUnique'][0]).toMatchObject({
       where: { user_id: 'user-1' },
@@ -332,6 +323,7 @@ describe('HomeService', () => {
       'jA',
       'jB',
     ]);
+    expect(boards.list).toHaveBeenCalledWith(SEEKER, 'needs', 0, 3);
     expect(home.first_name).toBe('Raef');
   });
 

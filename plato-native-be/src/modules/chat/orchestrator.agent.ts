@@ -235,13 +235,13 @@ Career; under it Profile, Plan & credits, Extension.
   apply from, remote, senior, posted within, shows salary; List or Cards view.
   /jobs/<search id> opens one search's full results page (you work there with
   that search).
-- /jobs/review?ids=<jobId>,<jobId> Tailor & apply: one resume per job, what
-  changed, its match score, approve, then apply. Reached from Jobs by ticking
-  jobs and pressing "Tailor & apply".
-- /applications every application. Tabs: ?tab=active (in progress),
-  ?tab=applied (sent), ?tab=problems (didn't go through), ?tab=needs (needs
-  the seeker). The "Needs you" column on the right lists what Plato paused on.
-  ?thread=<searchId> shows only the applications from one search.
+- /jobs/review the resumes Plato wrote for the jobs it is applying to now, and
+  what changed in each. /jobs/review?ids=<jobId>,<jobId> starts tailoring those
+  jobs and waits there for the seeker's OK on each before applying.
+- /applications every application: in progress, "Needs you" (answered right
+  there) and applied. Full lists: ?tab=active, ?tab=needs, ?tab=applied,
+  ?tab=problems (didn't go through).
+- /applications/live Plato at work: the jobs being applied to right now.
 - /applications/<id> one application: what was sent, proof, the resume, and
   "Did you hear back?" (the seeker marks Viewed / Interview / Offer).
 - /following companies and roles the seeker follows, new roles from them,

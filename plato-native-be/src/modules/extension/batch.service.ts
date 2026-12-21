@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
-import { jobCompany } from '../discovery/company';
+import { companyMark, jobCompany } from '../discovery/company';
 import {
   BadRequestException,
   ConflictException,
@@ -37,6 +37,9 @@ import {
 } from './provider-policy';
 import type { StoredReview } from './v3/v3-contract';
 import { requireApplyTokens } from './apply-tokens';
+import { readSettings } from './settings';
+import { currentRound, holds } from './round';
+import type { Waiting } from './stage';
 
 const OBJECT_ID = /^[0-9a-f]{24}$/;
 const MAX_BATCH = 50;
@@ -111,6 +114,7 @@ export class ExtensionBatchService {
     resumes?: Record<string, 'profile' | 'tailored'>,
     reapply?: boolean,
     submitMode?: 'auto' | 'review',
+    hold?: boolean,
   ) {
     const ids = [...new Set(jobIds)];
     if (
@@ -219,12 +223,10 @@ export class ExtensionBatchService {
     });
     // A posting taken down ("Sorry, we couldn't find anything here") never reaches the queue: look once, close it in
     // the index so no search shows it again, and tell the caller (owner, 30 Nov). Only pages that answer honestly.
-    // Never a job-index row: the ingest closes those from the feed's expired list (checked above).
     const closed = await Promise.all(
       accepted.map(async (a) => {
         if (!PROBE_PROVIDERS.has(a.provider)) return false;
         const job = jobs.find((j) => j.id === a.job_id)!;
-        if (job.feed) return false;
         if (!(await probeListing(job.apply_url || job.url))) return false;
         await this.prisma.job.update({
           where: { id: a.job_id },
@@ -257,9 +259,19 @@ export class ExtensionBatchService {
       requestedTitles?: string[];
       titles?: string[];
     };
+    // Which CV each job goes with: the one picked for it, else the seeker's standing choice. Kept on the item from the
+    // start, so a tailored CV can be made before the job's turn (resume-ahead.service.ts).
+    const seeker = await this.prisma.jobSeeker?.findUnique({
+      where: { id: jobSeekerId },
+      select: { extension_settings: true },
+    });
+    const prefs = seeker ? readSettings(seeker.extension_settings) : null;
+    const choiceOf = (jobId: string) => resumes?.[jobId] ?? prefs?.resumeMode;
+    const tailored = accepted.some((a) => choiceOf(a.job_id) === 'tailored');
     const batch = await this.prisma.applyBatch.create({
       data: {
         job_seeker_id: jobSeekerId,
+        ...(tailored && (hold ?? prefs?.resumeReview) && { hold: true }),
         ...(submitMode && { submit_mode: submitMode }),
         ...(run && {
           search_id: run.id,
@@ -275,7 +287,10 @@ export class ExtensionBatchService {
             batch_id: batch.id,
             job_seeker_id: jobSeekerId,
             ...a,
-            ...(resumes?.[a.job_id] && { resume_choice: resumes[a.job_id] }),
+            ...(choiceOf(a.job_id) && { resume_choice: choiceOf(a.job_id) }),
+            ...(choiceOf(a.job_id) === 'tailored' && {
+              resume_state: 'waiting',
+            }),
           },
         }),
       );
@@ -311,6 +326,8 @@ export class ExtensionBatchService {
         company: true,
         org_domain: true,
         company_url: true,
+        org_logo: true,
+        raw: true,
         url: true,
         apply_url: true,
       },
@@ -319,13 +336,18 @@ export class ExtensionBatchService {
     const batches: any[] =
       (await this.prisma.applyBatch.findMany?.({
         where: { id: { in: [...new Set(rows.map((r) => r.batch_id))] } },
-        select: { id: true, created_at: true, label: true },
+        select: { id: true, created_at: true, label: true, hold: true },
       })) ?? [];
+    const held = await holds(this.prisma, p.jobSeekerId, rows, batches);
     return rows.map((r) => {
       const j = jobs.find((x) => x.id === r.job_id);
       const bt = batches.find((x) => x.id === r.batch_id);
       return {
         ...dto(r),
+        // Not its turn yet: its CV is being made, or the seeker wants to see it first. Claiming it is refused.
+        held: held.get(r.id) ?? null,
+        // The seeker answered on the web: the panel carries the run on with these.
+        web_answer: r.web_answer ?? null,
         // false = another linked browser is working on it right now (holds a live lease): never take
         // it over from here. No lease (VERIFY, or the sweep released it) = any linked browser may settle it.
         mine:
@@ -340,6 +362,7 @@ export class ExtensionBatchService {
           ? {
               title: j.title,
               company: jobCompany(j),
+              ...tileOf(j),
               url: j.url,
               apply_url: j.apply_url,
             }
@@ -372,6 +395,109 @@ export class ExtensionBatchService {
     await this.prisma.applyBatchItem.update({
       where: { id: item.id },
       data: { detail: { ...prev, stops } as object },
+    });
+    // The questions themselves (v3-session.service.ts) say more than the panel's one line: never written over.
+    if (!item.waiting)
+      await this.setWaiting(item.id, {
+        kind: /captcha|human/i.test(stop.reason) ? 'captcha' : 'stop',
+        text: stop.message || 'One step on the site needs you.',
+      });
+  }
+
+  /** What the run is asking the seeker now; null = it carried on. */
+  async setWaiting(itemId: string, w: Omit<Waiting, 'at'> | null) {
+    await this.prisma.applyBatchItem
+      .update({
+        where: { id: itemId },
+        data: w
+          ? { waiting: { ...w, at: new Date().toISOString() } as object }
+          : { waiting: { unset: true }, web_answer: { unset: true } },
+      })
+      .catch((e: Error) =>
+        this.logger.warn(`item ${itemId}: waiting not saved (${e.message})`),
+      );
+  }
+
+  // ---- web (cookie): the round on screen ---------------------------------
+
+  /** "Let me check the rest" / "Keep sending": jobs not started yet wait for the OK on their CV, or stop waiting. */
+  async setHold(jobSeekerId: string, hold: boolean) {
+    const { batches } = await currentRound(this.prisma, jobSeekerId);
+    await this.prisma.applyBatch.updateMany({
+      where: { id: { in: batches.map((b) => b.id) } },
+      data: { hold },
+    });
+    return { hold };
+  }
+
+  /** "Use my original resume" for one job that has not started (or back to the tailored one). */
+  async chooseResume(
+    jobSeekerId: string,
+    itemId: string,
+    choice: 'profile' | 'tailored',
+  ) {
+    const r = OBJECT_ID.test(itemId)
+      ? await this.prisma.applyBatchItem.updateMany({
+          where: { id: itemId, job_seeker_id: jobSeekerId, state: 'PENDING' },
+          data: { resume_choice: choice },
+        })
+      : { count: 0 };
+    if (r.count !== 1)
+      throw new ConflictException('This application already started');
+    return { resume_choice: choice };
+  }
+
+  /** The seeker's answers given on the web, for the browser that holds the job to carry on with. */
+  async answerFromWeb(
+    jobSeekerId: string,
+    itemId: string,
+    given: { id: string; value: string }[],
+  ) {
+    const item = OBJECT_ID.test(itemId)
+      ? await this.prisma.applyBatchItem.findFirst({
+          where: { id: itemId, job_seeker_id: jobSeekerId },
+        })
+      : null;
+    if (!item) throw new NotFoundException('Item not found');
+    const asked = item.waiting as Waiting | null;
+    if (asked?.kind !== 'ask' || (TERMINAL as string[]).includes(item.state))
+      throw new ConflictException(
+        'This application is not waiting for answers',
+      );
+    const answers = (asked.questions ?? []).flatMap((q) => {
+      const value = given.find((g) => g.id === q.id)?.value.trim();
+      return value ? [{ id: q.id, label: q.label, value }] : [];
+    });
+    const missing = (asked.questions ?? []).filter(
+      (q) => q.required !== false && !answers.some((a) => a.id === q.id),
+    );
+    if (missing.length || !answers.length)
+      throw new BadRequestException(
+        `Still unanswered: ${missing.map((q) => q.label).join('; ')}`,
+      );
+    await this.prisma.applyBatchItem.update({
+      where: { id: item.id },
+      data: { web_answer: { answers, at: new Date().toISOString() } },
+    });
+    return answers;
+  }
+
+  /** "Was it sent?", answered on the web for an application the site never confirmed. */
+  async settleFromWeb(jobSeekerId: string, itemId: string, sent: boolean) {
+    const p: ExtensionPrincipal = { jobSeekerId, deviceId: 'web', scopes: [] };
+    const item = await this.item(p, itemId);
+    if (item.state !== 'VERIFY' || !item.attempt_id)
+      throw new ConflictException('This application is not waiting for that');
+    return this.transition(p, itemId, {
+      attempt_id: item.attempt_id,
+      seq: item.seq + 1,
+      to: sent ? 'SUBMITTED_ATTESTED' : 'FAILED',
+      detail: sent
+        ? {}
+        : {
+            failure_kind: 'not_submitted',
+            message: 'You checked the site: it was not sent.',
+          },
     });
   }
 
@@ -482,6 +608,19 @@ export class ExtensionBatchService {
       throw new ConflictException(`Item is ${item.state}`);
     if (!item.provider || this.policy(item.provider) !== 'FILL_ONLY')
       throw new ForbiddenException('This provider is blocked');
+    // A round on hold, or a CV still being made: the server says no too, whatever the browser's build knows.
+    const batch = await this.prisma.applyBatch.findFirst({
+      where: { id: item.batch_id },
+    });
+    const held = batch
+      ? (await holds(this.prisma, p.jobSeekerId, [item], [batch])).get(item.id)
+      : undefined;
+    if (held)
+      throw new ConflictException(
+        held === 'review'
+          ? 'Waiting for the OK on its CV'
+          : 'Its CV is still being made',
+      );
 
     const app = await this.prisma.jobApplication.findUnique({
       where: {
@@ -511,6 +650,8 @@ export class ExtensionBatchService {
         device_id: p.deviceId,
         lease_expires_at: inMs(LEASE_MS),
         detail: { lock },
+        waiting: { unset: true }, // what an earlier try stopped for
+        web_answer: { unset: true },
       },
     });
     if (claimed.count !== 1)
@@ -672,7 +813,13 @@ export class ExtensionBatchService {
         seq: t.seq,
         detail: next,
         lease_expires_at: done || t.to === 'VERIFY' ? null : inMs(LEASE_MS),
+        // Back at work on the form: nothing is asked any more.
+        ...((t.to === 'PREPARING' || t.to === 'FILLING') && {
+          waiting: { unset: true },
+        }),
+        // 'web' (settleFromWeb) is not a linked browser: the row keeps the one that worked on it.
         ...(item.device_id !== p.deviceId &&
+          p.deviceId !== 'web' &&
           !PRE_ARMED.includes(state) && { device_id: p.deviceId }),
       },
     });
@@ -1054,6 +1201,17 @@ export class ExtensionBatchService {
   }
 }
 
+// The panel's company tile: the logo, else the website's icon. ponytail: the same public favicon service as the web's
+// CompanyTile (board-ui.tsx), named here so the extension itself holds no third-party address.
+const tileOf = (j: Parameters<typeof companyMark>[0]) => {
+  const { logo, domain } = companyMark(j);
+  return {
+    logo,
+    icon: domain
+      ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`
+      : null,
+  };
+};
 const dto = (i: any) => ({
   id: i.id,
   batch_id: i.batch_id,

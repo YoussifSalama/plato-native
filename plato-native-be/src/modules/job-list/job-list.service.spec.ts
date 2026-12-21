@@ -11,7 +11,7 @@ describe('JobListService.list with a search id', () => {
     };
     return {
       discovery,
-      svc: new JobListService(discovery as never, {} as never),
+      svc: new JobListService(discovery as never, {} as never, {} as never),
     };
   };
 
@@ -34,5 +34,15 @@ describe('JobListService.list with a search id', () => {
     expect(discovery.getMatches.mock.calls[0][1].filters.runIds).toEqual([
       'r1',
     ]);
+  });
+
+  it('keeps closed jobs (tagged) in one search and in Saved, not in All jobs', async () => {
+    const { discovery, svc } = make(['r1']);
+    await svc.list('s1', { threadId: 'mine' });
+    await svc.list('s1', { tab: 'saved' });
+    await svc.list('s1', {});
+    expect(
+      discovery.getMatches.mock.calls.map((c) => c[1].filters.withClosed),
+    ).toEqual([true, true, false]);
   });
 });

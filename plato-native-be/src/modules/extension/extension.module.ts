@@ -20,6 +20,7 @@ import {
   DOC_STORAGE,
   ResumeFileService,
 } from './resume-file.service';
+import { ResumeAheadService } from './resume-ahead.service';
 import { StorageService } from '../documents/storage.service';
 import { ResumeModule } from '../resume/resume.module';
 import { DocumentsModule } from '../documents/documents.module';
@@ -58,6 +59,7 @@ import { ProofService } from './proof.service';
     OrchestratorService,
     AnswersService,
     ResumeFileService,
+    ResumeAheadService,
     { provide: CAREER_RESUMES, useExisting: CareerResumesService },
     { provide: DOC_STORAGE, useExisting: StorageService },
     QueueService,

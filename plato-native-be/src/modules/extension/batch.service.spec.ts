@@ -2,7 +2,7 @@
 import { ExtensionBatchService, HISTORY_CAP, withHistory } from './batch.service';
 import { limiter } from './extension-auth.guard';
 import { PROVIDER_POLICY } from './provider-policy';
-import { fakePrisma } from './testing/fake-prisma';
+import { fakePrisma, model } from './testing/fake-prisma';
 import { probeListing } from '../discovery/job-freshness.service';
 
 // No network in tests: every posting answers "don't know" unless a test says otherwise.
@@ -176,7 +176,10 @@ describe('list', () => {
     prisma.job.rows[0].company = 'Acme';
     const [row] = await svc.list(A);
     expect(row.id).toBe(it.id);
-    expect(row.job).toEqual({ title: 'Dev', company: 'Acme', url: 'https://x.test/1', apply_url: null });
+    expect(row.job).toEqual({ title: 'Dev', company: 'Acme', logo: null, icon: null, url: 'https://x.test/1', apply_url: null });
+    // the company tile: the index's logo, and the website's icon behind it
+    Object.assign(prisma.job.rows[0], { org_logo: 'https://cdn.acme.test/l.png', org_domain: 'acme.test' });
+    expect((await svc.list(A))[0].job).toMatchObject({ logo: 'https://cdn.acme.test/l.png', icon: expect.stringContaining('domain=acme.test') });
   });
 });
 
@@ -452,6 +455,21 @@ describe('lease, heartbeat and recovery', () => {
   });
 });
 
+describe('"Was it sent?" answered on the web', () => {
+  it('settles only an application that waits for it', async () => {
+    const { prisma, svc } = setup();
+    const it1 = await item(prisma, svc);
+    await expect(svc.settleFromWeb('seeker1', it1.id, true)).rejects.toThrow('not waiting');
+    const c = await svc.claim(A, it1.id);
+    await drive(svc, A, c, armed);
+    await svc.transition(A, it1.id, { attempt_id: c.attempt_id, seq: armed.length + 1, to: 'VERIFY', detail: { reason: 'user_unsure' } });
+    expect(await svc.settleFromWeb('seeker1', it1.id, true)).toMatchObject({ state: 'SUBMITTED_ATTESTED' });
+    // the web is not a browser: writing 'web' into the device id made Mongo refuse the whole update
+    expect(prisma.applyBatchItem.rows.find((r: any) => r.id === it1.id)?.device_id).toBe(A.deviceId);
+    await expect(svc.settleFromWeb('seeker1', it1.id, false)).rejects.toThrow('not waiting');
+  });
+});
+
 describe('VERIFY: the seeker is told once per attempt', () => {
   const toVerify = async (svc: any, prisma: any, p = A) => {
     const it = await item(prisma, svc);
@@ -556,4 +574,63 @@ it('a posting the company took down never reaches the queue and leaves the index
   expect(r.rejected).toEqual([{ job_id: gone.id, reason: 'closed' }]);
   expect(prisma.job.rows.find((j: any) => j.id === gone.id)?.expired_at).toBeInstanceOf(Date);
   (probeListing as jest.Mock).mockImplementation(async () => null);
+});
+
+describe('a round on hold, and CVs made ahead', () => {
+  const tailored = async () => {
+    const t = setup();
+    (t.prisma as any).jobSeeker = { findUnique: async () => ({ extension_settings: { resumeMode: 'tailored', resumeReview: true } }) };
+    (t.prisma as any).careerResume = model();
+    const it = await item(t.prisma, t.svc);
+    const row = t.prisma.applyBatchItem.rows[0]!;
+    return { ...t, it, row };
+  };
+  it('the seeker setting decides the CV and the hold; the job waits for its CV, then for the OK, then goes', async () => {
+    const { prisma, svc, it: i, row } = await tailored();
+    expect(row).toMatchObject({ resume_choice: 'tailored', resume_state: 'waiting' });
+    expect(prisma.applyBatch.rows[0]).toMatchObject({ hold: true });
+    await expect(svc.claim(A, i.id)).rejects.toThrow('still being made');
+    row.resume_state = 'ready';
+    expect((await svc.list(A))[0]).toMatchObject({ held: 'review' });
+    await expect(svc.claim(A, i.id)).rejects.toThrow('OK on its CV');
+    await (prisma as any).careerResume.create({ data: { job_seeker_id: 'seeker1', job_id: i.job_id, approved: true } });
+    expect((await svc.claim(A, i.id)).state).toBe('CLAIMED');
+  });
+  it('"Keep sending" and "Use my original" both let a job go without the OK', async () => {
+    const a = await tailored();
+    a.row.resume_state = 'ready';
+    await a.svc.setHold('seeker1', false);
+    expect((await a.svc.claim(A, a.it.id)).state).toBe('CLAIMED');
+    const b = await tailored();
+    b.row.resume_state = 'ready';
+    await b.svc.chooseResume('seeker1', b.it.id, 'profile');
+    expect((await b.svc.claim(A, b.it.id)).state).toBe('CLAIMED');
+    await expect(b.svc.chooseResume('seeker1', b.it.id, 'tailored')).rejects.toThrow('already started');
+  });
+});
+
+describe('questions answered on the web', () => {
+  const asking = async () => {
+    const t = setup();
+    const it = await item(t.prisma, t.svc);
+    const c = await t.svc.claim(A, it.id);
+    await drive(t.svc, A, c, upToReview);
+    await t.svc.setWaiting(it.id, { kind: 'ask', text: 'One question', questions: [{ id: 'notice', label: 'Notice period?', type: 'text' }, { id: 'extra', label: 'Anything else?', type: 'text', required: false }] });
+    return { ...t, it };
+  };
+  it('keeps the question over the panel line, takes the answer, and stops asking when the run carries on', async () => {
+    const { svc, it: i, prisma } = await asking();
+    await svc.recordStop(A, i.id, { reason: 'questions', message: 'Needs your answer' });
+    expect((prisma.applyBatchItem.rows[0] as any).waiting.kind).toBe('ask');
+    expect(await svc.answerFromWeb('seeker1', i.id, [{ id: 'notice', value: ' 1 month ' }])).toEqual([{ id: 'notice', label: 'Notice period?', value: '1 month' }]);
+    expect((await svc.list(A))[0]).toMatchObject({ web_answer: { answers: [{ id: 'notice' }] } });
+    await svc.setWaiting(i.id, null);
+    expect((await svc.list(A))[0].web_answer).toBeNull();
+    await expect(svc.answerFromWeb('seeker1', i.id, [{ id: 'notice', value: 'x' }])).rejects.toThrow('not waiting');
+  });
+  it('refuses a missing required answer and another seeker', async () => {
+    const { svc, it: i } = await asking();
+    await expect(svc.answerFromWeb('seeker1', i.id, [{ id: 'extra', value: 'hi' }])).rejects.toThrow('Notice period?');
+    await expect(svc.answerFromWeb('seeker2', i.id, [{ id: 'notice', value: 'x' }])).rejects.toThrow('not found');
+  });
 });

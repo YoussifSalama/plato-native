@@ -1,0 +1,419 @@
+import { Injectable } from '@nestjs/common';
+import type { ApplyBatch, ApplyBatchItem } from '@prisma/client';
+import { companyMark, jobCompany } from '../discovery/company';
+import { approvedJobs, currentRound, holds } from '../extension/round';
+import {
+  type Stage,
+  stageOf,
+  type Waiting,
+  waitingOf,
+} from '../extension/stage';
+import { PrismaService } from '../prisma/prisma.service';
+
+// What the Applications page (board 4a) and "Plato at work" (board 3b) show. A job sent to the extension has no
+// application row until a browser takes it, so both are read together here and the pages never have to merge them.
+export const GROUPS = ['progress', 'needs', 'sent', 'failed'] as const;
+export type Group = (typeof GROUPS)[number];
+const PROBLEMS = ['FAILED', 'EXPIRED', 'SKIPPED'] as const;
+const OPEN = [
+  'QUEUED',
+  'IN_PROGRESS',
+  'NEEDS_INPUT',
+  'NEEDS_USER_VERIFICATION',
+  'EXTENSION_ACTIVE',
+] as const;
+const DONE_ITEMS = [
+  'SUBMITTED_CONFIRMED',
+  'SUBMITTED_ATTESTED',
+  'FAILED',
+  'SKIPPED',
+  'CANCELLED',
+] as const;
+const ONLINE_MS = 90_000; // as extension/progress.ts
+
+type AppLite = {
+  id: string;
+  job_id: string;
+  status: string;
+  engine: string | null;
+  needs_input: unknown;
+  verify_attempt: string | null;
+  failure_kind: string | null;
+  error: string | null;
+  submitted_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+};
+const APP = {
+  id: true,
+  job_id: true,
+  status: true,
+  engine: true,
+  needs_input: true,
+  verify_attempt: true,
+  failure_kind: true,
+  error: true,
+  submitted_at: true,
+  created_at: true,
+  updated_at: true,
+} as const;
+const JOB = {
+  id: true,
+  title: true,
+  company: true,
+  location: true,
+  url: true,
+  apply_url: true,
+  org_domain: true,
+  org_logo: true,
+  company_url: true,
+  raw: true,
+} as const;
+
+type Entry = {
+  job_id: string;
+  app?: AppLite;
+  item?: ApplyBatchItem;
+  stage: Stage;
+  percent: number;
+  step: string;
+  need: Waiting | null;
+  at: Date;
+};
+
+// The rows the server-side worker owns, in the same words.
+function fromApp(app: AppLite): Entry {
+  const base = { job_id: app.job_id, app, at: app.updated_at };
+  const asks = app.needs_input as {
+    reason?: string;
+    message?: string;
+    questions?: Waiting['questions'];
+  } | null;
+  if (app.status === 'SUBMITTED')
+    return {
+      ...base,
+      stage: 'sent',
+      percent: 100,
+      step: 'Sent',
+      need: null,
+      at: app.submitted_at ?? app.updated_at,
+    };
+  if ((PROBLEMS as readonly string[]).includes(app.status))
+    return {
+      ...base,
+      stage: app.status === 'SKIPPED' ? 'skipped' : 'failed',
+      percent: 0,
+      step: app.status === 'SKIPPED' ? 'Skipped' : "Didn't go through",
+      need: null,
+    };
+  const need: Waiting | null =
+    app.status === 'NEEDS_USER_VERIFICATION'
+      ? {
+          kind: 'captcha',
+          text: "The site wants to check that you're a person.",
+        }
+      : app.status === 'NEEDS_INPUT'
+        ? {
+            kind: asks?.questions?.length ? 'ask' : 'stop',
+            text:
+              asks?.message ?? 'The form asks something Plato cannot answer.',
+            questions: asks?.questions,
+          }
+        : app.status === 'EXTENSION_ACTIVE' && app.verify_attempt
+          ? waitingOf({ state: 'VERIFY' })
+          : null;
+  if (need)
+    return { ...base, stage: 'needs', percent: 80, step: 'Needs you', need };
+  return app.status === 'QUEUED'
+    ? { ...base, stage: 'ready', percent: 15, step: 'Next in line', need: null }
+    : {
+        ...base,
+        stage: 'working',
+        percent: 80,
+        step: 'Filling the form',
+        need: null,
+      };
+}
+
+// "Plato at work" reads top down: what needs the seeker, what is happening now, what is next, what is done.
+const RANK: Record<Stage, number> = {
+  needs: 0,
+  working: 1,
+  ready: 2,
+  tailoring: 3,
+  sent: 4,
+  failed: 5,
+  skipped: 6,
+  cancelled: 7,
+};
+
+@Injectable()
+export class ApplicationsBoardService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** The first page of every group in one read, and how many tailored CVs wait for the seeker's OK. */
+  async board(jobSeekerId: string, take: number) {
+    const open = await this.open(jobSeekerId);
+    const [progress, needs, sent, failed] = await Promise.all(
+      GROUPS.map((g) => this.list(jobSeekerId, g, 0, take, open)),
+    );
+    return { progress, needs, sent, failed, cvs_to_check: open.toCheck };
+  }
+
+  async list(
+    jobSeekerId: string,
+    group: Group,
+    skip: number,
+    take: number,
+    known?: Awaited<ReturnType<ApplicationsBoardService['open']>>,
+  ) {
+    const open = known ?? (await this.open(jobSeekerId));
+    if (group === 'progress' || group === 'needs') {
+      const all = open.entries.filter(
+        (e) => (e.stage === 'needs') === (group === 'needs'),
+      );
+      return {
+        items: await this.hydrate(jobSeekerId, all.slice(skip, skip + take)),
+        total: all.length,
+      };
+    }
+    // Settled applications: any number of them, so the database pages them. A job Plato is on again is not settled.
+    const where = {
+      job_seeker_id: jobSeekerId,
+      status: group === 'sent' ? ('SUBMITTED' as const) : { in: [...PROBLEMS] },
+      ...(open.jobs.length && { job_id: { notIn: open.jobs } }),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.jobApplication.findMany({
+        where,
+        orderBy:
+          group === 'sent'
+            ? [{ submitted_at: 'desc' }, { id: 'desc' }]
+            : [{ updated_at: 'desc' }, { id: 'desc' }],
+        skip,
+        take,
+        select: APP,
+      }),
+      this.prisma.jobApplication.count({ where }),
+    ]);
+    return { items: await this.hydrate(jobSeekerId, rows.map(fromApp)), total };
+  }
+
+  /** One application as the same row every list shows; null = not this seeker's. */
+  async row(jobSeekerId: string, applicationId: string) {
+    const app = await this.prisma.jobApplication.findFirst({
+      where: { id: applicationId, job_seeker_id: jobSeekerId },
+      select: APP,
+    });
+    if (!app) return null;
+    const item = await this.prisma.applyBatchItem.findFirst({
+      where: {
+        job_seeker_id: jobSeekerId,
+        job_id: app.job_id,
+        state: { notIn: [...DONE_ITEMS] },
+      },
+      orderBy: { created_at: 'desc' },
+    });
+    if (!item) return (await this.hydrate(jobSeekerId, [fromApp(app)]))[0];
+    const batches = await this.prisma.applyBatch.findMany({
+      where: { id: item.batch_id },
+    });
+    const held = await holds(this.prisma, jobSeekerId, [item], batches);
+    return (
+      await this.hydrate(jobSeekerId, [
+        { ...this.fromItem(item, held.get(item.id)), app },
+      ])
+    )[0];
+  }
+
+  /**
+   * The round on screen: its counts, its tailored CVs, and one page of its jobs. `only` keeps the ones Plato made a CV
+   * for (also when the seeker then chose their own); `job` asks for the page that job is on.
+   */
+  async live(
+    jobSeekerId: string,
+    skip: number,
+    take: number,
+    only?: 'cvs',
+    job?: string,
+  ) {
+    const { batches, items, running } = await currentRound(
+      this.prisma,
+      jobSeekerId,
+    );
+    const held = await holds(this.prisma, jobSeekerId, items, batches);
+    const entries = items.map((i) => this.fromItem(i, held.get(i.id)));
+    const counts: Record<string, number> = {};
+    for (const e of entries) counts[e.stage] = (counts[e.stage] ?? 0) + 1;
+    const tailored = items.filter((i) => i.resume_choice === 'tailored');
+    const made = items.filter((i) => i.resume_state);
+    const ok = await approvedJobs(
+      this.prisma,
+      jobSeekerId,
+      made.map((i) => i.job_id),
+    );
+    const shown = only ? entries.filter((e) => e.item!.resume_state) : entries;
+    if (!only) shown.sort((a, b) => RANK[a.stage] - RANK[b.stage]);
+    const at = job ? shown.findIndex((e) => e.job_id === job) : -1;
+    const from = at >= 0 ? Math.floor(at / take) * take : skip;
+    const devices = await this.prisma.extensionDevice.findMany({
+      where: { job_seeker_id: jobSeekerId, revoked_at: null },
+      select: { last_used_at: true },
+    });
+    const seen = Math.max(
+      0,
+      ...devices.map((d) => d.last_used_at?.getTime() ?? 0),
+    );
+    return {
+      running,
+      started_at: batches.at(-1)?.created_at ?? null,
+      label: batches.length === 1 ? (batches[0].label ?? null) : null,
+      hold: batches.some((b: ApplyBatch) => b.hold),
+      online: Date.now() - seen < ONLINE_MS,
+      linked: devices.length > 0,
+      counts: {
+        total: items.length,
+        sent: counts.sent ?? 0,
+        working: counts.working ?? 0,
+        needs: counts.needs ?? 0,
+        ready: counts.ready ?? 0,
+        tailoring: counts.tailoring ?? 0,
+        failed: (counts.failed ?? 0) + (counts.skipped ?? 0),
+      },
+      cvs: {
+        total: tailored.length,
+        // a failed build goes with the profile's CV: it is not waited for
+        ready: tailored.filter(
+          (i) => i.resume_state !== 'waiting' && i.resume_state !== 'tailoring',
+        ).length,
+        to_check: [...held.values()].filter((h) => h === 'review').length,
+        // answered on "Check each CV": approved, their own CV chosen, or already gone
+        settled: made.filter(
+          (i) =>
+            i.state !== 'PENDING' ||
+            i.resume_choice !== 'tailored' ||
+            ok.has(i.job_id),
+        ).length,
+        made: made.length,
+      },
+      skip: from,
+      items: await this.hydrate(jobSeekerId, shown.slice(from, from + take)),
+      total: shown.length,
+    };
+  }
+
+  private fromItem(item: ApplyBatchItem, held?: 'tailoring' | 'review'): Entry {
+    const s = stageOf(item, held ?? null);
+    return {
+      job_id: item.job_id,
+      item,
+      ...s,
+      need: s.stage === 'needs' ? waitingOf(item) : null,
+      at: item.updated_at,
+    };
+  }
+
+  // Everything not settled yet: the extension's open jobs, then the applications no open job covers.
+  // ponytail: read whole and paged in memory; a seeker has tens of open jobs, never thousands.
+  private async open(jobSeekerId: string) {
+    const items = await this.prisma.applyBatchItem.findMany({
+      where: { job_seeker_id: jobSeekerId, state: { notIn: [...DONE_ITEMS] } },
+      orderBy: { created_at: 'asc' },
+      take: 500,
+    });
+    const jobs = [...new Set(items.map((i) => i.job_id))];
+    const [batches, apps] = await Promise.all([
+      this.prisma.applyBatch.findMany({
+        where: { id: { in: [...new Set(items.map((i) => i.batch_id))] } },
+      }),
+      this.prisma.jobApplication.findMany({
+        where: {
+          job_seeker_id: jobSeekerId,
+          status: { in: [...OPEN] },
+          ...(jobs.length && { job_id: { notIn: jobs } }),
+        },
+        orderBy: { created_at: 'asc' },
+        take: 500,
+        select: APP,
+      }),
+    ]);
+    const held = await holds(this.prisma, jobSeekerId, items, batches);
+    const entries = [
+      ...items.map((i) => this.fromItem(i, held.get(i.id))),
+      ...apps.map(fromApp),
+    ].sort((a, b) => b.percent - a.percent); // the furthest along first; equal ones keep their place in line
+    return {
+      entries,
+      jobs,
+      toCheck: [...held.values()].filter((h) => h === 'review').length,
+    };
+  }
+
+  private async hydrate(jobSeekerId: string, entries: Entry[]) {
+    if (!entries.length) return [];
+    const ids = [...new Set(entries.map((e) => e.job_id))];
+    const mine = { job_seeker_id: jobSeekerId, job_id: { in: ids } };
+    const [jobs, apps, cvs, sentFiles] = await Promise.all([
+      this.prisma.job.findMany({ where: { id: { in: ids } }, select: JOB }),
+      this.prisma.jobApplication.findMany({
+        where: mine,
+        select: { ...APP, resume_key: true },
+      }),
+      this.prisma.careerResume.findMany({
+        where: mine,
+        orderBy: { created_at: 'desc' },
+        select: { id: true, job_id: true, approved: true, created_at: true },
+      }),
+      this.prisma.applyBatchItem.findMany({
+        where: mine,
+        orderBy: { created_at: 'desc' },
+        select: { job_id: true, resume_sent: true },
+      }),
+    ]);
+    return entries.map((e) => {
+      const job = jobs.find((j) => j.id === e.job_id);
+      const app = apps.find((a) => a.job_id === e.job_id);
+      const made = cvs.filter((c) => c.job_id === e.job_id);
+      const cv = made.find((c) => c.approved) ?? made[0];
+      const file = (e.item?.resume_sent ??
+        sentFiles.find((s) => s.job_id === e.job_id && s.resume_sent)
+          ?.resume_sent) as { kind?: string } | null | undefined;
+      const mark = job ? companyMark(job) : null;
+      return {
+        key: e.item?.id ?? app?.id ?? e.job_id,
+        item_id: e.item?.id ?? null,
+        application_id: app?.id ?? null,
+        job_id: e.job_id,
+        title: job?.title ?? 'Job',
+        company: job ? jobCompany(job) : '',
+        location: job?.location ?? null,
+        logo: mark?.logo ?? null,
+        domain: mark?.domain ?? null,
+        url: job?.url ?? job?.apply_url ?? null,
+        stage: e.stage,
+        percent: e.percent,
+        step: e.step,
+        need: e.need,
+        // The answers were given here; the browser has not carried on yet.
+        answered: !!e.item?.web_answer,
+        // The tailored CV made for this job, to look at; whether a file already went up, and which kind.
+        resume: cv ? { id: cv.id, approved: cv.approved } : null,
+        resume_choice: e.item?.resume_choice ?? null,
+        cv_sent:
+          file?.kind === 'profile_fallback'
+            ? 'profile'
+            : file || app?.resume_key
+              ? 'tailored'
+              : null,
+        failure_kind: app?.failure_kind ?? null,
+        error:
+          e.stage === 'failed' || e.stage === 'skipped'
+            ? (app?.error ?? null)
+            : null,
+        engine: app?.engine ?? (e.item ? 'EXTENSION' : null),
+        created_at: e.item?.created_at ?? app?.created_at ?? null,
+        at: e.at,
+      };
+    });
+  }
+}

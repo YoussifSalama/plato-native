@@ -14,6 +14,7 @@ const JOB = 'a'.repeat(24);
 const profile = {
   summary: 'ERP consultant.',
   skills: ['SAP'],
+  projects: [],
   experiences: [
     {
       title: 'ERP Consultant',
@@ -63,8 +64,15 @@ function setup(
           status: 'built',
           pdf: Buffer.from('%PDF'),
           doc: {
+            headline: 'Presales Consultant',
             summary: 'Presales consultant for applied AI.',
-            experiences: profile.experiences,
+            skills: ['SAP'],
+            learning: [],
+            projects: [],
+            experiences: profile.experiences.map((e) => ({
+              ...e,
+              bullets: [],
+            })),
           },
           strategy: {},
           checks: [],
@@ -83,6 +91,30 @@ function setup(
     created,
   };
 }
+
+it('edit: the wording changes, the CV stays its job’s and stays approved', async () => {
+  const { svc, prisma, engine, created } = setup();
+  const doc = (await engine.build()).doc;
+  const row = {
+    id: 'r0',
+    job_seeker_id: 's1',
+    job_id: JOB,
+    approved: true,
+    title: 'T',
+    target_role: 'R',
+    strategy: {},
+    doc,
+  };
+  (svc as any).owned = async () => row;
+  engine.render = async () => ({ pdf: Buffer.from('%PDF'), checks: [] });
+  prisma.careerResume.aggregate = async () => ({ _max: { version: 1 } });
+  await svc.edit('u1', 'r0', { summary: 'New words.' } as any);
+  expect(created[0]).toMatchObject({ job_id: JOB, approved: true });
+  expect(prisma.careerResume.updateMany).toHaveBeenCalledWith({
+    where: { job_seeker_id: 's1', job_id: JOB },
+    data: { approved: false },
+  });
+});
 
 describe('CareerResumesService.forJob (Jobs → Tailor & apply)', () => {
   it('a job Plato never found for this seeker: 404, nothing built', async () => {

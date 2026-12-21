@@ -22,6 +22,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { searchCvOfBatch } from '../../discovery/search-cv-of-batch';
 import { recordUsage } from '../../usage/usage';
 import { requireApplyTokens } from '../apply-tokens';
+import type { Waiting } from '../stage';
 import { ExtensionBatchService } from '../batch.service';
 import { CandidateService } from '../candidate.service';
 import type { ExtensionPrincipal } from '../extension.service';
@@ -197,6 +198,32 @@ export const registrable = (host: string) => {
       : 2;
   return parts.slice(-n).join('.');
 };
+
+/** What the web shows while a run waits for the seeker (ApplyBatchItem.waiting); null = this outcome asks nothing. */
+export function waitingFor(o: Outcome): Omit<Waiting, 'at'> | null {
+  switch (o.kind) {
+    case 'ask':
+      return { kind: 'ask', text: o.question, questions: o.questions };
+    case 'submit_ready':
+      return o.review.hold
+        ? {
+            kind: 'review',
+            text: 'The form is filled. Look at the answers, then Plato sends it.',
+          }
+        : null;
+    case 'captcha':
+      return {
+        kind: 'captcha',
+        text: "The site wants to check that you're a person.",
+      };
+    case 'site':
+      return { kind: 'site', text: o.reason };
+    case 'blocked':
+      return { kind: 'stop', text: o.reason };
+    default:
+      return null;
+  }
+}
 
 @Injectable()
 export class V3SessionService {
@@ -388,7 +415,12 @@ export class V3SessionService {
       });
     if (user.length) s.messages.push({ role: 'user', content: user });
     s.lastAt = Date.now();
-    return this.advance(s);
+    // The seeker answered, or the run started again: the web stops asking.
+    if (req.event !== 'results') await this.batches.setWaiting(itemId, null);
+    const out = await this.advance(s);
+    const asked = 'outcome' in out ? waitingFor(out.outcome) : null;
+    if (asked) await this.batches.setWaiting(itemId, asked);
+    return out;
   }
 
   /** One model call; the calls it returns are checked and handed to the executor. A refused call is answered here and the model asked again. */

@@ -20,8 +20,8 @@ describe('queue narrowing', () => {
 
 describe('settings', () => {
   it('fills defaults and ignores junk', () => {
-    expect(readSettings(null)).toEqual({ autoSubmit: false, submitMode: 'review', coverLetter: true, speed: 'smart', customMessage: '', resumeMode: 'profile', createAccounts: true, resumeAsk: true });
-    expect(readSettings({ speed: 'fast', evil: 1 })).toEqual({ autoSubmit: false, submitMode: 'review', coverLetter: true, speed: 'smart', customMessage: '', resumeMode: 'profile', createAccounts: true, resumeAsk: true }); // strict: unknown keys reject the whole object
+    expect(readSettings(null)).toEqual({ autoSubmit: false, submitMode: 'review', coverLetter: true, speed: 'smart', customMessage: '', resumeMode: 'profile', createAccounts: true, resumeAsk: true, resumeReview: false });
+    expect(readSettings({ speed: 'fast', evil: 1 })).toEqual({ autoSubmit: false, submitMode: 'review', coverLetter: true, speed: 'smart', customMessage: '', resumeMode: 'profile', createAccounts: true, resumeAsk: true, resumeReview: false }); // strict: unknown keys reject the whole object
     expect(readSettings({ speed: 'fast' }).speed).toBe('fast');
     expect(SPEED_TABS.smart).toBe(4);
     expect(readSettings({ createAccounts: false }).createAccounts).toBe(false); // job-site accounts: on unless the seeker turned them off

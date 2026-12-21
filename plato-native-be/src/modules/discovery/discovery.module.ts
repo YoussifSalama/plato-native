@@ -44,6 +44,7 @@ import { SearchCvService } from './search-cv.service';
     PublicBoardsAdapter,
     MatchingService,
     LocalIndexAdapter,
+    JobFreshnessService,
   ],
 })
 export class DiscoveryModule {}

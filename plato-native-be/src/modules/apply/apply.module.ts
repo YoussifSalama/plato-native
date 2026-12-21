@@ -10,6 +10,7 @@ import { AshbyApplyAdapter } from './adapters/ashby.adapter';
 import { ApplyEventsBus } from './apply-events.bus';
 import { ApplyController } from './apply.controller';
 import { ApplyService } from './apply.service';
+import { ApplicationsBoardService } from './applications-board.service';
 import { AdapterHelper } from './adapters/helpers/adapters.helper';
 
 @Module({
@@ -18,6 +19,7 @@ import { AdapterHelper } from './adapters/helpers/adapters.helper';
   exports: [ApplyService, ApplyEventsBus],
   providers: [
     ApplyService,
+    ApplicationsBoardService,
     ApplyEventsBus,
     LeverApplyAdapter,
     WorkableApplyAdapter,

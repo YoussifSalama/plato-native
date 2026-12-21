@@ -1,0 +1,124 @@
+import { ApplicationsBoardService } from './applications-board.service';
+import { fakePrisma, model } from '../extension/testing/fake-prisma';
+
+const S = 's1';
+const setup = async () => {
+  const prisma: any = { ...fakePrisma(), careerResume: model() };
+  const batch = await prisma.applyBatch.create({
+    data: { job_seeker_id: S, hold: true },
+  });
+  const job = (n: number) =>
+    prisma.job.create({ data: { title: `Role ${n}`, company: `Co ${n}` } });
+  const add = async (n: number, state: string, x: object = {}) => {
+    const j = await job(n);
+    return prisma.applyBatchItem.create({
+      data: {
+        job_seeker_id: S,
+        batch_id: batch.id,
+        job_id: j.id,
+        state,
+        updated_at: new Date(),
+        ...x,
+      },
+    });
+  };
+  const app = async (n: number, status: string, x: object = {}) => {
+    const j = await job(n);
+    return prisma.jobApplication.create({
+      data: { job_seeker_id: S, job_id: j.id, status, ...x },
+    });
+  };
+  return { prisma, add, app, svc: new ApplicationsBoardService(prisma) };
+};
+
+it('every job is in one column only, queued web jobs included, and a retried one leaves "did not go through"', async () => {
+  const { add, app, svc, prisma } = await setup();
+  await add(1, 'PENDING');
+  const asking = await add(2, 'REVIEW', {
+    waiting: { kind: 'ask', text: 'Notice period?', questions: [] },
+  });
+  await prisma.jobApplication.create({
+    data: {
+      job_seeker_id: S,
+      job_id: asking.job_id,
+      status: 'EXTENSION_ACTIVE',
+    },
+  });
+  await app(3, 'SUBMITTED', { submitted_at: new Date() });
+  const failed = await app(4, 'FAILED', { error: 'Closed' });
+  await app(5, 'NEEDS_INPUT', { needs_input: { message: 'Your phone?' } });
+  let b = await svc.board(S, 10);
+  expect([b.progress, b.needs, b.sent, b.failed].map((g) => g.total)).toEqual([
+    1, 2, 1, 1,
+  ]);
+  expect(b.needs.items.map((i) => i.need?.text).sort()).toEqual([
+    'Notice period?',
+    'Your phone?',
+  ]);
+  expect(b.failed.items[0]).toMatchObject({ title: 'Role 4', error: 'Closed' });
+  await add(9, 'PENDING', { job_id: failed.job_id }); // tried again
+  b = await svc.board(S, 10);
+  expect([b.progress.total, b.failed.total]).toEqual([2, 0]);
+});
+
+it('live: one round with its counts, its CVs, and the ones waiting for the OK', async () => {
+  const { add, svc, prisma } = await setup();
+  const t = { resume_choice: 'tailored' };
+  await add(1, 'SUBMITTED_CONFIRMED', { ...t, resume_state: 'ready' });
+  await add(2, 'FILLING', { ...t, resume_state: 'ready' });
+  const ready = await add(3, 'PENDING', { ...t, resume_state: 'ready' });
+  await add(4, 'PENDING', { ...t, resume_state: 'tailoring' });
+  let r = await svc.live(S, 0, 10);
+  expect(r).toMatchObject({
+    running: true,
+    hold: true,
+    counts: { total: 4, sent: 1, working: 1, ready: 1, tailoring: 1 },
+    cvs: { total: 4, ready: 3, to_check: 1 },
+  });
+  expect(r.items[0].stage).toBe('working');
+  await prisma.careerResume.create({
+    data: { job_seeker_id: S, job_id: ready.job_id, approved: true },
+  });
+  r = await svc.live(S, 0, 10);
+  expect(r.cvs.to_check).toBe(0);
+});
+
+it('live: `job` asks for the page that job is on, `only` keeps the CVs Plato made', async () => {
+  const { add, svc } = await setup();
+  for (const n of [1, 2, 3])
+    await add(n, 'PENDING', {
+      resume_choice: 'tailored',
+      resume_state: 'ready',
+    });
+  const last = await add(4, 'PENDING', {
+    resume_choice: 'tailored',
+    resume_state: 'ready',
+  });
+  await add(5, 'PENDING', { resume_choice: 'profile' });
+  const r = await svc.live(S, 0, 2, 'cvs', last.job_id);
+  expect(r).toMatchObject({ skip: 2 });
+  expect(r.items.map((i) => i.job_id)).toContain(last.job_id);
+  const all = await svc.live(S, 0, 10, 'cvs');
+  expect(all.items).toHaveLength(4);
+});
+
+it('row: one application as the list shows it, with its open run; another seeker’s is not found', async () => {
+  const { prisma, add, app, svc } = await setup();
+  const sent = await app(1, 'SUBMITTED', { submitted_at: new Date() });
+  expect(await svc.row(S, sent.id)).toMatchObject({
+    stage: 'sent',
+    title: 'Role 1',
+  });
+  const run = await add(2, 'REVIEW', {
+    waiting: { kind: 'ask', text: 'Notice period?', questions: [] },
+  });
+  const open = await prisma.jobApplication.create({
+    data: { job_seeker_id: S, job_id: run.job_id, status: 'EXTENSION_ACTIVE' },
+  });
+  expect(await svc.row(S, open.id)).toMatchObject({
+    stage: 'needs',
+    item_id: run.id,
+    need: { text: 'Notice period?' },
+  });
+  expect(await svc.row('someone-else', sent.id)).toBeNull();
+});

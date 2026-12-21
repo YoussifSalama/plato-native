@@ -24,6 +24,18 @@ The stack does not start without these values (compose stops with "set ADMIN_DOM
 3. Deploy. Caddy gets the certificate for the new host by itself once DNS points to the VPS.
 4. Open `https://<ADMIN_DOMAIN>/signup`, sign up with your email from `SUPER_ADMIN_EMAIL`, enter your own key when asked, and scan the QR code with an authenticator app.
 
+## Job index: required once, or searches find nothing
+
+Searches read only the job index in the database (`SEARCH_OUTSIDE_SOURCES=off`). A server that never had it filled has no jobs to show. The jobs already paid for are in the backup folder `plato-native-be/ingest-backup` on the machine that pulled them; loading them costs nothing.
+
+1. In `/opt/plato/.env`, set `FANTASTIC_JOBS_API_KEY` and keep `FANTASTIC_INGEST=off` for now.
+2. Copy the backup folder to the server (for example to `/opt/plato/ingest-backup`), then into the API's volume:
+   `docker cp /opt/plato/ingest-backup/. "$(docker ps -qf name=plato-api)":/app/ingest-backup/`
+3. Signed in on the admin panel as a super admin, run this in the browser console with your API domain:
+   `fetch('https://<API_DOMAIN>/admin/ingest/restore', { method: 'POST', credentials: 'include' })`
+4. Search on the site and check that jobs appear.
+5. Then set `FANTASTIC_INGEST=on` and restart the API: it pulls new jobs (paid, up to `FANTASTIC_MONTHLY_JOB_CAP`) and closes the expired ones every night. Only one machine may be `on` with the same key, or jobs are paid for twice.
+
 ## One-time steps for the 2026-11-26 work
 
 - `npm run prisma:push` in `plato-native-be`, against the production database. It creates the unique index on `guests.token_hash` and the guest indexes. The other schema changes need no push.

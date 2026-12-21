@@ -81,6 +81,8 @@ services:
       ADMIN_URL: https://${ADMIN_DOMAIN:?set ADMIN_DOMAIN in .env}
       SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:?set SUPER_ADMIN_EMAIL in .env}
       SUPER_ADMIN_KEY: ${SUPER_ADMIN_KEY:?set SUPER_ADMIN_KEY in .env}
+    volumes:
+      - ingest-backup:/app/ingest-backup # every paid page of jobs: must outlive the container
     depends_on:
       mongo:
         condition: service_healthy
@@ -149,5 +151,6 @@ volumes:
   mongo-key:
   redis-data:
   vectors-data:
+  ingest-backup:
   caddy-data:
   caddy-config:

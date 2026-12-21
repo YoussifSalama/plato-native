@@ -3,5 +3,6 @@ dist
 .env
 .env.*
 coverage
+ingest-backup
 scripts/v3-spike
 *.md

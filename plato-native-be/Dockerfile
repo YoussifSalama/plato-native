@@ -20,6 +20,8 @@ COPY --from=build /app/prisma ./prisma
 # The company catalogue sheet (data/company_sources.csv), read by CompanyCatalogService.
 COPY --from=build /app/data ./data
 COPY --from=build /app/package.json ./
+# Paid job pages are saved here before the database (ingest.service.ts); docker-compose keeps it on a volume.
+RUN mkdir ingest-backup && chown node:node ingest-backup
 USER node
 EXPOSE 3000
 CMD ["sh", "-c", "npx prisma db push --skip-generate --accept-data-loss=false && node dist/main"]

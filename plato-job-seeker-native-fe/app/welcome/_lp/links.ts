@@ -17,11 +17,12 @@ export const NAV = [
   { href: "#faq", label: "FAQ" },
 ];
 
-// Where the job index comes from (plato-native-be ingest): employers' own hiring systems, by the names seekers see
-// (discovery/source-label.ts), and LinkedIn. The page never promises a count.
+// Boards the search really uses (plato-native-be discovery adapters; labels as in the app's SOURCE_LABEL). Which of
+// them a search reaches depends on the seeker's country, so the page never promises a count.
 export const SOURCES: [string, string][] = [
-  ["LinkedIn", "#0a66c2"], ["Greenhouse", "#24a47f"], ["Lever", "#1e1d2b"], ["Workday", "#0875e1"], ["Ashby", "#5b4cf0"], ["Workable", "#1a9e8f"],
-  ["SmartRecruiters", "#00b3a4"], ["SuccessFactors", "#0a6ed1"], ["iCIMS", "#1f3c88"], ["BambooHR", "#73c41d"], ["JazzHR", "#e5484d"], ["Company sites", "#334155"],
+  ["LinkedIn", "#0a66c2"], ["Indeed", "#2557a7"], ["Google Jobs", "#4285f4"], ["Glassdoor", "#0caa41"], ["Wuzzuf", "#0055d9"], ["Bayt", "#e55b13"],
+  ["GulfTalent", "#0b6e4f"], ["Naukrigulf", "#4a90e2"], ["Greenhouse", "#24a47f"], ["Lever", "#1e1d2b"], ["Ashby", "#5b4cf0"], ["Workable", "#1a9e8f"],
+  ["Wellfound", "#e5484d"], ["Built In", "#2b6cb0"], ["ZipRecruiter", "#4a90e2"], ["Remote OK", "#ff4742"], ["We Work Remotely", "#1e1d2b"], ["Himalayas", "#5b4cf0"],
 ];
 
 // Every feature is on every plan; plans differ by tokens. Paid plans can't be bought yet (payments are off in the

@@ -24,7 +24,7 @@ export function Marquee() {
   const row = [...SOURCES, ...SOURCES];
   return (
     <div className="marquee" aria-label="Job sources Plato searches">
-      <div className="lbl">One search across company career sites and LinkedIn</div>
+      <div className="lbl">One search across the boards for your country</div>
       <div className="track">
         {row.map(([n, c], i) => <span className="src" key={i}><i style={{ background: c }}>{n[0]}</i>{n}</span>)}
       </div>
@@ -41,7 +41,7 @@ export const RULES: [string, string][] = [
   ["The extension talks only to Plato", "Its network access is fixed to Plato's server in its security policy. No analytics, no third-party code."],
 ];
 
-export function Rules({ title = "How Plato treats your applications." }: { title?: string }) {
+export function Rules({ title = "The rules Plato follows on every application." }: { title?: string }) {
   return (
     <section className="sec">
       <div className="wrap">
@@ -73,7 +73,7 @@ export function Closing({ title = "Start with your CV." }: { title?: string }) {
 
 export const FAQ_HOME: [string, string][] = [
   ["Do I need an account to try it?", "No. Upload your CV and Plato runs a first search on LinkedIn for the roles in it, from the last 30 days. You see your two best matches free; sign up to see all of them and apply. Your CV and the search come with you."],
-  ["Where do the jobs come from?", "Plato keeps its own job index, refreshed every day: openings from employers' own career sites (Greenhouse, Lever, Workday, Ashby, Workable and many more) and from LinkedIn, with duplicates merged and closed jobs taken out. A search reads that index, so results come back in seconds."],
+  ["Which job boards does Plato search?", "LinkedIn, Indeed, Google Jobs, Glassdoor, Wuzzuf, Bayt, GulfTalent, Greenhouse, Lever, Ashby, Workable, remote-job boards and more. Which ones a search reaches depends on your country. Only postings from the last 30 days, with duplicates merged."],
   ["Does Plato press Submit for me?", "Yes, once per application, in a tab you can see. Pick up to ten jobs and press Start; the Chrome extension fills each form from your profile and submits it. It stops for anything it can't answer and for human checks."],
   ["Which sites can it apply on?", "Jobs that start on Greenhouse, Lever, Ashby, Workable, SmartRecruiters, BambooHR, Recruitee, Teamtailor, Personio, JazzHR, LinkedIn, Indeed and Wuzzuf, including when the posting continues on the employer's own careers site."],
   ["Does it create accounts on job sites?", "When a site needs an account to apply, Plato can create one for you and sign in to it later. It stops and hands over to you for email codes, single sign-on, or accounts it didn't create. You can turn this off in your apply settings."],

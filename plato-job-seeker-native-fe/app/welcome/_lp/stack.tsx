@@ -22,7 +22,7 @@ export function Stack({ head, children }: { head: ReactNode; children: ReactNode
         const h = c.offsetHeight || 1;
         const covered = Math.min(1, Math.max(0, 1 - (nTop - top) / h)); // 0 when the next card is a card-height away, 1 when on top
         c.style.setProperty("--s", String(1 - covered * 0.06 * (cards.length - i - 1 > 0 ? 1 : 0)));
-        c.style.setProperty("--b", String(1 - covered * 0.06));
+        c.style.setProperty("--b", String(1 - covered * 0.35));
       });
     };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(paint); };

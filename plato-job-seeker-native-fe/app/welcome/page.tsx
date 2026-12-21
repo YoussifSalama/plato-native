@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import "./landing.css"
 import { CONTACT, LOGIN, PRIVACY, SEARCH, SECURITY, SIGNUP, TERMS } from "./_lp/links"
 import { AlertsMock, ApplicationsMock, ApplyLogMock, AskMock, CareerMock, PaletteMock, ProfileMock, ResultsMock, SearchMock, TokensMock, VoiceMock } from "./_lp/mocks"
-import { Closing, Faq, FAQ_HOME, Marquee, Plans, Rules } from "./_lp/sections"
+import { Beams, Closing, Faq, FAQ_HOME, Marquee, Plans, Rules } from "./_lp/sections"
 import { SCard, Stack } from "./_lp/stack"
 import { Logo, Nav } from "./_lp/nav"
 import { Motion } from "./_lp/motion"
@@ -12,7 +12,7 @@ import { Motion } from "./_lp/motion"
 // it) or log in. Moved from plato-landing's home, which becomes the company site.
 export const metadata: Metadata = {
   title: "Plato Job Seeker · Upload your CV, see the jobs that fit you",
-  description: "Upload your CV. Plato searches company career sites and LinkedIn for your roles, ranks every posting against your CV and applies from your own browser. Applying costs nothing; your first search needs no account.",
+  description: "Upload your CV. Plato searches the job boards for your roles, ranks every posting against your CV and applies from your own browser. Applying costs nothing; your first search needs no account.",
 }
 
 export default function Welcome() {
@@ -22,44 +22,36 @@ export default function Welcome() {
       <Nav />
       <main>
         <header className="hero" id="top">
-          <div className="wrap hero-grid">
-            <div className="hero-copy">
-              <span className="badge">
-                <b>Free</b>First search, no account
-              </span>
-              <h1>
-                Upload your CV. <span className="grad">See the jobs that fit you.</span>
-              </h1>
-              <p className="sub">Plato searches company career sites and LinkedIn for your roles, ranks every posting against your CV, and applies for you from your own browser. Applying costs nothing.</p>
-              <div className="cta">
-                <a className="btn white lg" href={SEARCH}>
-                  Find jobs from your CV
-                </a>
-                <a className="btn ghost-dark lg" href={LOGIN}>
-                  Log in
-                </a>
-              </div>
-              <p className="sub" style={{ marginTop: 18, fontSize: 13.5 }}>
-                Your first search runs on LinkedIn, free. Sign up and your CV and results come with you.
-              </p>
-              <div className="stats" aria-label="Plato in numbers">
-                <span>Postings from the last</span>
-                <span className="num">30 days</span>
-                <span>Jobs per batch, up to</span>
-                <span className="num">10</span>
-                <span>Submit presses per job</span>
-                <span className="num">1</span>
-                <span>Cost to apply</span>
-                <span className="num">$0</span>
-              </div>
+          <Beams />
+          <div className="hero-center">
+            <span className="badge">
+              <b>Free</b>First search, no account
+            </span>
+            <h1>
+              Upload your CV. <span className="grad">See the jobs that fit you.</span>
+            </h1>
+            <p className="sub">Plato searches the job boards for your roles, ranks every posting against your CV, and applies for you from your own browser. Applying costs nothing.</p>
+            <div className="cta">
+              <a className="btn white lg" href={SEARCH}>
+                Find jobs from your CV
+              </a>
+              <a className="btn ghost-dark lg" href={LOGIN}>
+                Log in
+              </a>
             </div>
-            <div className="hero-visual">
-              {/* Plain #eff3f8 until there is a candid desk photo: put it in public/images and set it as the .hero-photo background. */}
-              <div className="hero-photo" aria-hidden />
-              <div className="hero-shot">
-                <ApplyLogMock />
-              </div>
-            </div>
+            <p className="sub" style={{ marginTop: 18, fontSize: 13.5 }}>
+              Your first search runs on LinkedIn, free. Sign up and your CV and results come with you.
+            </p>
+          </div>
+          <div className="stats" aria-label="Plato in numbers">
+            <span>Postings from the last</span>
+            <span className="num">30 days</span>
+            <span>Jobs per batch, up to</span>
+            <span className="num">10</span>
+            <span>Submit presses per job</span>
+            <span className="num">1</span>
+            <span>Cost to apply</span>
+            <span className="num">$0</span>
           </div>
         </header>
 
@@ -109,7 +101,7 @@ export default function Welcome() {
               <SCard i={0} step="01 / Your CV" title="Your profile, from your CV." text="Plato reads your CV once: roles, skills, experience, work rights. It asks only for what's missing, and keeps your preferences for every search." tags={["Upload CV", "Only what's missing", "Preferences"]}>
                 <ProfileMock />
               </SCard>
-              <SCard i={1} step="02 / Search" title="One search, every career site." text="Plato's own job index: employers' career sites (Greenhouse, Lever, Workday and more) and LinkedIn, refreshed daily, with duplicates merged into one card and closed jobs taken out." tags={["Company career sites", "LinkedIn", "No duplicates"]}>
+              <SCard i={1} step="02 / Search" title="One search, many boards." text="LinkedIn, Indeed, Google Jobs, Wuzzuf, Bayt and more, depending on your country. Only the last 30 days, with duplicates merged into one card. You watch each stage." tags={["Your country's boards", "Last 30 days", "No duplicates"]}>
                 <SearchMock />
               </SCard>
               <SCard i={2} step="03 / Rank" title="Ranked against your CV." text="Every posting gets a match score and the skills and roles it matched. Excellent and Strong matches come first." tags={["Match score", "What matched", "Best first"]}>

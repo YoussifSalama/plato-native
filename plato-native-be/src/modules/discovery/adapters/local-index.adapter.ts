@@ -253,23 +253,24 @@ function placeClause(query: IndexQuery): Record<string, unknown> | null {
 export const FOUND = { named: 0, near: 1, skill: 2 } as const;
 
 /** Jobs of the searched occupations; `near` = the work close to them (taxi driver and van driver, chef and cook). */
-function occupationClause(codes: string[], near: boolean) {
+function occupationClauses(codes: string[]) {
   // One occupation only: a title read as a whole group ("English Teacher" as secondary school teachers) says too
   // little, so the group's jobs, and jobs read as the group alone, come with the near ones.
-  const same = [{ occupation: { $in: codes.filter((c) => c !== groupOf(c)) } }];
-  if (!near) return same[0];
+  const same = { occupation: { $in: codes.filter((c) => c !== groupOf(c)) } };
   const around = nearWork(codes);
-  return {
-    $and: [
-      {
-        $or: [
-          { occupation: { $in: around.codes } },
-          ...around.groups.map((g) => ({ occupation: { $regex: `^${g}` } })),
-        ],
-      },
-      { $nor: same },
+  const close = {
+    $or: [
+      same,
+      { occupation: { $in: around.codes } },
+      ...around.groups.map((g) => ({ occupation: { $regex: `^${g}` } })),
     ],
   };
+  // A job whose words match but whose occupation is known and far ("Cook" in "Brand Manager (Cookievore)",
+  // "Account" in "Accounts Payable Specialist"): listed with the near ones, not as the job asked for.
+  const far = codes.length
+    ? { occupation: { $nin: [null, ''] }, $nor: [close] }
+    : null;
+  return { same, close, far };
 }
 
 /**
@@ -299,15 +300,21 @@ export function indexFilter(
         ? { $and: [stem, { title: { $regex: role, $options: 'i' } }] }
         : stem;
     });
-  if (text === 'named' && titled.length)
+  const { same, close, far } = occupationClauses(codes);
+  const named = titled.length ? { $or: titled } : null;
+  if (text === 'named' && named)
     and.push({
       $or: [
-        ...titled,
-        ...(codes.length ? [occupationClause(codes, false)] : []),
+        far ? { $and: [named, { $nor: [far] }] } : named,
+        ...(codes.length ? [same] : []),
       ],
     });
-  if (text === 'near')
-    and.push(occupationClause(codes, true), { $nor: titled });
+  if (text === 'near') {
+    const around = {
+      $and: [close, { $nor: [same, ...(named ? [named] : [])] }],
+    };
+    and.push(far && named ? { $or: [around, { $and: [named, far] }] } : around);
+  }
 
   const place = placeClause(query);
   if (place) and.push(place);

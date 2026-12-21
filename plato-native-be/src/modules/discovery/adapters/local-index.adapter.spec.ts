@@ -223,19 +223,30 @@ describe('indexFilter: the job index (2026-12-14)', () => {
     );
     expect(t).toContain('"title":{"$regex":"Staff');
     expect(t).toContain('"occupation":{"$in":["2221.2"]}');
-    // One occupation asked for: the rest of its group is only near.
-    expect(t).not.toContain('^2221');
+    // Title words count unless the job's occupation is known and far (its group or near work is not far).
+    expect(t).toContain('"$nor":[{"occupation":{"$nin":[null,""]}');
   });
 
   it('a title read as a whole group keeps its other jobs for the near ones', () => {
     const t = text(
       indexFilter({ ...base, titles: ['مدرس'], occupations: ['2330'] }),
     );
-    expect(t).toContain('"occupation":{"$in":[]}');
-    expect(t).not.toContain('^2330');
+    expect(t).toContain('"occupation":{"$in":[]}}]}');
     expect(
       text(indexFilter({ ...base, occupations: ['2330'] }, 'near')),
     ).toContain('"occupation":{"$regex":"^2330"}');
+  });
+
+  it('a job whose words match but whose occupation is far is listed with the near ones', () => {
+    const near = text(
+      indexFilter(
+        { ...base, titles: ['Cook'], occupations: ['5120.1'] },
+        'near',
+      ),
+    );
+    expect(near).toContain(
+      '{"$and":[{"$or":[{"title":{"$regex":"Cook(s|es)?(?![A-Za-z])","$options":"i"}}]},{"occupation":{"$nin":[null,""]}',
+    );
   });
 
   it('near: the group without the job itself; a mixed group has no near jobs', () => {

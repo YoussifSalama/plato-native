@@ -125,6 +125,9 @@ model Job {
   profession  String?
   employment  String?
   dedupe_key  String?
+  // The kind of work, one per job: an ESCO code ("8322.2") or its general group ("8322"); see modules/occupation.
+  // Null = not read yet, '' = the title names no job in the list.
+  occupation String?
   // The posting was found closed. Hidden from results; checked_at is when we last looked.
   expired_at  DateTime?
   checked_at  DateTime?
@@ -146,7 +149,19 @@ model Job {
   @@index([work_arrangement])
   @@index([experience_level])
   @@index([posted_at])
+  @@index([occupation])
   @@map("jobs")
+}
+
+// A job title read once, in any language: the job in plain English and its occupation (modules/occupation).
+model JobTitle {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  key        String   @unique
+  plain      String
+  code       String?
+  created_at DateTime @default(now())
+
+  @@map("job_titles")
 }
 
 enum DiscoveryRunStatus {
@@ -215,6 +230,11 @@ model JobSeekerJobMatch {
   fit_reasons String[] @default([])
   // FIT_VERSION the row was scored with: boot re-scores rows below it after a weight change.
   fit_version Int?
+
+  // How the last search found it (local-index.adapter FOUND): 0 the job asked for, 1 a near occupation, 2 only a
+  // skill or its meaning; found_skills = the seeker's skills that brought it ("Payroll").
+  found_rank   Int      @default(0)
+  found_skills String[] @default([])
 
   // Seeker actions on this match.
   saved    Boolean   @default(false)

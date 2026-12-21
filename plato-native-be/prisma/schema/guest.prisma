@@ -37,8 +37,10 @@ model GuestSearch {
   guest    Guest              @relation(fields: [guest_id], references: [id], onDelete: Cascade)
   status   DiscoveryRunStatus @default(RUNNING)
   query    Json
-  // Best first (BM25 against the CV); the first two are the open ones.
+  // Best first (the job asked for before near ones, then BM25 against the CV); the first two are the open ones.
   job_ids  String[]           @default([]) @db.ObjectId
+  // How each of job_ids was found, same order (JobSeekerJobMatch.found_rank): a claimed search keeps it.
+  found_ranks Int[]           @default([])
   error    String?
   // Live progress for the page while it runs: { phase, runs: [{ title, place, count }], found, kept }.
   progress Json?

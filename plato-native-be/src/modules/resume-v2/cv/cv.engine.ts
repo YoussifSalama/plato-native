@@ -193,17 +193,20 @@ export function truthContext(
   const factSkills = new Set<string>();
   const vocab = new Set<string>();
   const all: string[] = [];
-  const read = (t: string) => {
+  const read = (t: string, claim = true) => {
     all.push(t);
     numTokens(t).forEach((n) => numbers.add(n));
-    skillsIn(t).forEach((s) => factSkills.add(s));
+    // A link in the contact line is not a skill ("LinkedIn").
+    if (claim) skillsIn(t).forEach((s) => factSkills.add(s));
     tokens(t).forEach((w) => vocab.add(w));
   };
   for (const f of facts) {
-    [f.value, f.proof_line, f.date ?? '', f.company ?? ''].forEach(read);
+    [f.value, f.proof_line, f.date ?? '', f.company ?? ''].forEach((t) =>
+      read(t, f.type !== 'contact'),
+    );
     if (f.type === 'skill') factSkills.add(f.value);
   }
-  for (const j of jobs) [j.title, j.company, j.date].forEach(read);
+  for (const j of jobs) [j.title, j.company, j.date].forEach((t) => read(t));
   const skills = new Set(proven([...factSkills]).keys());
 
   const jdSkills = new Map<string, number>();
@@ -612,6 +615,7 @@ export function resultClause(facts: Fact[], ctx: TruthContext): string | null {
       const nounish =
         c[0] === lc(c[0]) &&
         !/^VB/.test(tagOf(first)) &&
+        !first.endsWith('ed') && // "proven by mentored 40 students" does not read
         !/^(and|or|but|with|to|from|by|for)$/.test(first);
       if (gerund || nounish)
         cands.push({ c, score: base + (gerund ? 0.5 : 0) });
@@ -1058,6 +1062,13 @@ export interface Score {
   detail: Record<string, string>;
 }
 
+// The contact line holds links, not claims: it proves no skill.
+const noContact = (md: string) =>
+  md
+    .split('\n')
+    .filter((l) => !/\S@\S+\.\S/.test(l))
+    .join('\n');
+
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
 /**
@@ -1090,7 +1101,7 @@ export function scoreCv(
   const title = 15 * share * (plan.heldRole ? 1 : 0.5);
   detail.title = `${Math.round(share * 100)}% of the role's words in the headline; role ${plan.heldRole ? 'held in a real job' : 'not held'}`;
 
-  const cvProves = new Set(proven(skillsIn(md)).keys());
+  const cvProves = new Set(proven(skillsIn(noContact(md))).keys());
   const met = (anyOf: string[]) => anyOf.some((s) => cvProves.has(s));
   const must = match.requirements.filter((r) => r.need === 'must');
   const nice = match.requirements.filter((r) => r.need === 'nice');
@@ -1231,7 +1242,7 @@ export function keywordRows(
       return { keyword: k, found: true, where: where.join(', ') };
     const orBy = jd.or_groups
       .find((g) => g.includes(k))
-      ?.find((s) => s !== k && proven(skillsIn(md)).has(s));
+      ?.find((s) => s !== k && proven(skillsIn(noContact(md))).has(s));
     if (orBy)
       return { keyword: k, found: true, where: `OR group, met by ${orBy}` };
     return {

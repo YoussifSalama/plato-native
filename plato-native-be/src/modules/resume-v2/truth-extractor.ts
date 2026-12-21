@@ -109,6 +109,9 @@ function titleAndCompany(
     .filter(Boolean);
   const org = (s: string) => s.split(/\s+·\s+/)[0].trim();
   if (parts.length >= 2) return { title: parts[0], company: org(parts[1]) };
+  // "Developer · Acme Cairo · Full-time"
+  const dots = header.split(/\s+·\s*/).filter(Boolean);
+  if (dots.length >= 2) return { title: dots[0], company: dots[1].trim() };
   // Title on the date line, company on the next one (or the other way round): the next line.
   return {
     title: parts[0] ?? '',
@@ -120,14 +123,43 @@ const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
 const PHONE = /\+?\d[\d\s().-]{6,}\d/;
 const LINKEDIN = /(https?:\/\/)?(www\.)?linkedin\.com\/[^\s|,]+/i;
 const CITY = /^\p{Lu}[\p{L} .'-]+(,\s*\p{Lu}[\p{L} .'-]+)?$/u;
+// The text of a link in the header ("Portfolio · GitHub · LinkedIn"), not a place.
+const LINK_LABEL =
+  /^(linked ?in|git ?hub|git ?lab|behance|dribbble|portfolio|website|blog|medium|twitter|facebook|instagram|kaggle|stack ?overflow|e-?mail|phone|resume|cv)$/i;
 const SCHOOL =
   /universit|college|institut|school|academy|centre|center|faculty/i;
 
+// A project written as one sentence: "Margins (freelance) — property platform with an in-app CMS and a 5-step". The
+// name, and the start of its description. A PDF that lost the dash leaves two spaces; then the name must look like one.
+function projectSentence(raw: string): { title: string; text: string } | null {
+  const m = raw.trim().match(/^(\p{Lu}.{1,79}?)(\s+[—–]\s+| {2,})(\S.*)$/u);
+  if (!m || raw.includes('\t') || RANGE.test(raw)) return null;
+  const text = m[3].replace(/\s+/g, ' ');
+  // A short tail is part of the name: "Margins — Real-Estate Developer Platform".
+  if (text.split(' ').length < 6) return null;
+  // A bracket the line never closes is dropped from the name.
+  const title = m[1].replace(/\s*\([^)]*$/, '').trim();
+  const named = title
+    .replace(/\s*\(.*$/, '')
+    .split(/\s+/)
+    .every((w) => /^[\p{Lu}\d&]/u.test(w) || GLUE.test(w));
+  return title && (/[—–]/.test(m[2]) || named) ? { title, text } : null;
+}
+
+// Some PDFs map their dashes, brackets and bullets to private characters nobody can read. By where one stands: a
+// bullet at the start of a line, a dash between spaces or digits; anywhere else it is dropped.
+const readable = (text: string) =>
+  text
+    .replace(/^[^\S\n]*[\uE000-\uF8FF]+[^\S\n]+/gm, '• ')
+    .replace(/(?<=\d)[\uE000-\uF8FF](?=\d)|(?<=\s)[\uE000-\uF8FF](?=\s)/g, '–')
+    .replace(/[\uE000-\uF8FF]/g, '');
+
 export function extractFacts(cvText: string): TruthResult {
   // Tabs kept apart: a PDF row "Cairo University<TAB>GPA 3.2/4.0" is two cells.
-  const rows = cvText
+  const rows = readable(cvText)
     .split(/\r?\n/)
     .map((raw) => ({
+      raw,
       line: raw.replace(/\s+/g, ' ').trim(),
       cells: raw
         .split(/\t+/)
@@ -193,9 +225,30 @@ export function extractFacts(cvText: string): TruthResult {
         set('linkedin', part.match(LINKEDIN)?.[0]);
         if (!EMAIL.test(part) && !/[a-z]\.[a-z]/i.test(part))
           set('phone', part.match(PHONE)?.[0]);
-        if (i > 0 && !part.includes(':') && CITY.test(part)) set('city', part);
+        if (
+          i > 0 &&
+          !part.includes(':') &&
+          CITY.test(part) &&
+          !LINK_LABEL.test(part.trim())
+        )
+          set('city', part);
       }
       continue;
+    }
+    if (
+      section === 'projects' &&
+      !BULLET.test(line) &&
+      (!open || /[.!?]$/.test((open as { text: string }).text))
+    ) {
+      const p = projectSentence(rows[i].raw);
+      if (p) {
+        flush();
+        job = { title: p.title, company: p.title, date: '' };
+        projects.push({ title: p.title, link: null });
+        add('project', p.title, line);
+        open = { text: p.text, job }; // its next lines join it
+        continue;
+      }
     }
     // A project with no dates: "Margins — Real-Estate Developer Platform<TAB>margins-development.vercel.app".
     if (

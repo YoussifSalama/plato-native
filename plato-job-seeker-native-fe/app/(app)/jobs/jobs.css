@@ -30,6 +30,9 @@
 .pb-jobs .row.gone .mpill { background: #eef2f7; color: #4a5b73; }
 .pb-jobs .jb-closed { display: inline-flex; align-items: center; justify-content: center; min-width: 76px; height: 38px; padding: 0 12px; border-radius: 12px; background: #eef2f7; color: #4a5b73; font-size: 13.5px; font-weight: 700; animation: jb-in 0.25s ease both; }
 
+/* An old posting on a site nobody can check: a caution, still open to apply. */
+.pb-jobs .jb-old { flex: none; font-size: 12px; font-weight: 600; color: #8a5200; background: #fff4dd; padding: 3px 8px; border-radius: 7px; }
+
 /* Match % as a cobalt-soft pill in rows (SPEC U5), with "why this match" on hover / focus. */
 .pb-jobs .mpill { position: relative; flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 999px; background: #e8f1fc; color: #0a57b8; font-size: 13px; font-weight: 800; letter-spacing: -0.01em; cursor: default; }
 .pb-jobs .mpill:focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }

@@ -301,6 +301,18 @@ describe('transitions', () => {
     expect(app(prisma)).toMatchObject({ status: 'FAILED', failure_kind: 'blocked_by_site', error: 'CAPTCHA wall' });
   });
 
+  it("a posting the browser found closed is closed for everyone, on the page's own words only", async () => {
+    for (const [message, shut] of [
+      ['No longer accepting applications', true],
+      ['This job is not open in your country', false],
+    ] as const) {
+      const { prisma, svc } = setup();
+      const c = await svc.claim(A, (await item(prisma, svc)).id);
+      await drive(svc, A, c, [['PREPARING'], ['SKIPPED', { reason: 'closed', message }]]);
+      expect(!!prisma.job.rows.find((j: any) => j.id === c.job_id)?.expired_at).toBe(shut);
+    }
+  });
+
   it('once armed, nothing can fail or skip it, and only Stop before Submit can cancel it', async () => {
     const { prisma, svc } = setup();
     const c = await svc.claim(A, (await item(prisma, svc)).id);

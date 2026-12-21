@@ -42,7 +42,20 @@ export class JobListService {
     return this.freshness.checkSeen(jobSeekerId, ids);
   }
 
+  /** The list page, each job marked when it is old and nobody has checked it ("may be closed"). */
   async list(jobSeekerId: string, query: ListQuery) {
+    const page = await this.page(jobSeekerId, query);
+    const old = await this.freshness.mayBeClosed(page.items.map((m) => m.job));
+    return {
+      ...page,
+      items: page.items.map((m) => ({
+        ...m,
+        job: { ...m.job, maybe_closed: old.has(m.job.id) },
+      })),
+    };
+  }
+
+  private async page(jobSeekerId: string, query: ListQuery) {
     const {
       skip = 0,
       take = 20,

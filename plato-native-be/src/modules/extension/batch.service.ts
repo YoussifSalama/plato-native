@@ -27,6 +27,7 @@ import { limiter } from './extension-auth.guard';
 import {
   PROBE_PROVIDERS,
   probeListing,
+  saysClosed,
 } from '../discovery/job-freshness.service';
 import { roleKey } from '../apply/eligibility';
 import { ExtensionPrincipal } from './extension.service';
@@ -826,6 +827,17 @@ export class ExtensionBatchService {
     if (r.count !== 1) throw new ConflictException('Item changed; reload it');
     const updated = await this.item(p, itemId);
     await this.mirror(updated, t.to, state);
+    // One seeker's browser found the posting closed: closed for everyone, but only on the page's own words, never on a
+    // bare "closed". Listed again by a source, it opens again.
+    if (
+      t.to === 'SKIPPED' &&
+      d.reason === 'closed' &&
+      saysClosed(d.message ?? '')
+    )
+      await this.prisma.job.update({
+        where: { id: item.job_id },
+        data: { expired_at: new Date(), checked_at: new Date() },
+      });
     return dto(updated);
   }
 

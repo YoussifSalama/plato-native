@@ -975,6 +975,11 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
         error: error.message,
         failure_kind: 'closed',
       });
+      // The site itself said so: closed for every seeker, not only this one.
+      await this.prisma.job.update({
+        where: { id: app.job_id },
+        data: { expired_at: new Date(), checked_at: new Date() },
+      });
       return this.emit(app, 'expired', error.message, 'EXPIRED');
     }
     if (error instanceof SkipApplicationError) {

@@ -104,3 +104,28 @@ it('checkSeen: looks at the open, checkable, not-checked-today jobs of this seek
   });
   fetchMock.mockRestore();
 });
+
+it('mayBeClosed: only old jobs nobody checks; an index row counts once the nightly closed list stops arriving', async () => {
+  const now = new Date('2026-12-21T12:00:00Z');
+  const job = (id: string, over = {}) => ({
+    id,
+    url: `https://www.linkedin.com/jobs/view/${id}`,
+    apply_url: null,
+    posted_at: new Date(+now - 40 * 86_400_000),
+    expired_at: null,
+    feed: null,
+    ...over,
+  });
+  const jobs = [
+    job('1'), // old, no way to check
+    job('2', { posted_at: new Date(+now - 10 * 86_400_000) }),
+    job('3', { expired_at: now }), // known closed
+    job('4', { url: 'https://jobs.lever.co/acme/4' }), // Plato looks at it itself
+    job('5', { feed: 'JB' }), // the feed's closed list arrived
+    job('6', { feed: 'ATS' }), // it did not
+    job('7', { posted_at: null }), // no date to state
+  ];
+  const findMany = jest.fn().mockResolvedValue([{ feed: 'JB' }]);
+  const svc = new JobFreshnessService({ ingestRun: { findMany } } as never);
+  expect([...(await svc.mayBeClosed(jobs as never, now))]).toEqual(['1', '6']);
+});

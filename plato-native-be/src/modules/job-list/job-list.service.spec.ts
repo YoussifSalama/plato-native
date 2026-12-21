@@ -11,7 +11,11 @@ describe('JobListService.list with a search id', () => {
     };
     return {
       discovery,
-      svc: new JobListService(discovery as never, {} as never, {} as never),
+      svc: new JobListService(
+        discovery as never,
+        {} as never,
+        { mayBeClosed: () => Promise.resolve(new Set()) } as never,
+      ),
     };
   };
 

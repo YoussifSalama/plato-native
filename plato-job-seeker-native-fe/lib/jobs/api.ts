@@ -186,6 +186,8 @@ export type JobMatch = {
     posted_at: string | null
     // Set when the posting was found taken down: the row says "Closed" and cannot be applied to.
     expired_at?: string | null
+    // Posted long ago and on a site nobody can check: the row says it may be closed.
+    maybe_closed?: boolean
     // One company, one spelling (the server normalises it) and, when the posting gave its own
     // website, the domain for its logo.
     company_domain?: string | null

@@ -4,7 +4,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { JobSource } from '@prisma/client';
+import { Job, JobSource } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MAX_POSTING_AGE_DAYS, postedCutoff } from './discovery-run.helpers';
 
@@ -16,9 +16,12 @@ const CLOSED_WORDS =
 
 export function listingGone(status: number, body: string): boolean | null {
   if (status === 404 || status === 410) return true;
-  if (status >= 200 && status < 300) return CLOSED_WORDS.test(body);
+  if (status >= 200 && status < 300) return saysClosed(body);
   return null;
 }
+
+/** The page's own words say the job is closed. */
+export const saysClosed = (words: string) => CLOSED_WORDS.test(words);
 
 // Only places whose pages answer plain requests and tell the truth when a job
 // closes. Boards that block bots (LinkedIn, Indeed, Glassdoor...) are never
@@ -37,6 +40,10 @@ const BATCH = 100;
 const RECHECK_MS = 3 * 86_400_000;
 const EVERY_MS = 6 * 3_600_000;
 const SEEN_RECHECK_MS = 86_400_000;
+// An open-looking job this old that nobody has checked may be closed: the list says so.
+const OLD_MS = 30 * 86_400_000;
+// The feed's nightly closed list keeps index rows true; missed this long, they count as unchecked too.
+const FEED_STALE_MS = 3 * 86_400_000;
 const UA = 'Plato/1.0 (checking whether a posting is still open)';
 
 // Providers whose listing pages answer plain requests honestly (see CHECKABLE), and their hosts.
@@ -102,6 +109,42 @@ export class JobFreshnessService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy() {
     this.timers.forEach(clearTimeout);
+  }
+
+  /**
+   * Which of these jobs are old and unchecked ("Posted 40 days ago, may be closed"). Not the ones Plato can look at
+   * itself (checkSeen does), nor index rows while the feed's closed list keeps arriving.
+   */
+  async mayBeClosed(
+    jobs: Pick<
+      Job,
+      'id' | 'url' | 'apply_url' | 'posted_at' | 'expired_at' | 'feed'
+    >[],
+    now = new Date(),
+  ): Promise<Set<string>> {
+    const old = jobs.filter(
+      (j) =>
+        !j.expired_at &&
+        j.posted_at &&
+        +now - +j.posted_at >= OLD_MS &&
+        !canProbe(j.apply_url || j.url),
+    );
+    const feeds = [...new Set(old.flatMap((j) => (j.feed ? [j.feed] : [])))];
+    const fresh = feeds.length
+      ? await this.prisma.ingestRun.findMany({
+          where: {
+            kind: 'EXPIRED',
+            status: 'DONE',
+            feed: { in: feeds },
+            started_at: { gte: new Date(+now - FEED_STALE_MS) },
+          },
+          select: { feed: true },
+        })
+      : [];
+    const kept = new Set(fresh.map((r) => r.feed));
+    return new Set(
+      old.filter((j) => !j.feed || !kept.has(j.feed)).map((j) => j.id),
+    );
   }
 
   /**

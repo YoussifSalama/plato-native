@@ -408,7 +408,9 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
   ];
   if (!list.length || !seeker.skills.length) return null;
   // Typical of their work counts only in their work (same or near): it says nothing about other work.
-  const typical = kin && kin.kin !== 'far' ? seeker.typicalSkills : undefined;
+  // Or other work by its code whose title still names their work ("Senior Sales Specialist" for a sales rep).
+  const own = (kin && kin.kin !== 'far') || sharesTitleWord(seeker, job);
+  const typical = own ? seeker.typicalSkills : undefined;
   // A skill most work asks for is still the core of theirs ("Customer service" for a customer service agent).
   // A language skill ("Arabic fluency", "English communication") of a language they speak is theirs.
   const spoken = spokenLanguages(seeker);
@@ -457,7 +459,8 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
   const share = got / total;
   // Missing the main stack (a Java job for a Node developer) weighs more than the shared basics.
   const stack = [1, 0.85, 0.65, 0.5][missedMain.length];
-  const value = clamp((share / 0.75) * stack);
+  // A posting of basics only ("English", "Communication", "Customer service" for a driver) says little: half at most.
+  const value = Math.min(clamp((share / 0.75) * stack), coreTotal ? 1 : 0.5);
   const reasons: Reason[] = [
     {
       text: `${count} of ${list.length} skills`,
@@ -643,6 +646,16 @@ export function workKin(seeker: SeekerFacts, job: JobFacts): Kin | null {
     near.groups.includes(groupOf(code)) ||
     (OCCUPATIONS.get(code)?.near ?? []).some((c) => all.includes(c));
   return { kin: isNear ? 'near' : 'far', searched: false };
+}
+
+/** A word of the job's title that is in one of the seeker's titles, beyond generic ones ("engineer", "specialist"). */
+function sharesTitleWord(seeker: SeekerFacts, job: JobFacts) {
+  const jw = titleWords(job.title).filter(
+    (w) => !GENERIC[w] && !MANAGES.has(w),
+  );
+  return [...seeker.searchedTitles, ...seeker.pastRoles].some((t) =>
+    titleWords(t).some((w) => jw.includes(w)),
+  );
 }
 
 function titlePart(

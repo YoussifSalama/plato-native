@@ -56,6 +56,7 @@ const search = {
     remoteTypes: ['remote'],
   },
   job_ids: ids,
+  found_ranks: [0, 2],
 };
 
 function setup({ hasCv = false } = {}) {

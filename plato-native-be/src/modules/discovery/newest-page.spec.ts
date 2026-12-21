@@ -31,11 +31,12 @@ it('newestPage pages in the database by posted day, then best fit', async () => 
   expect(count).toHaveBeenCalledWith({ where });
 });
 
-// The default list order: match % first, newest as the tie-break, id last.
-it('best sorts by match %, then newest posted day', () => {
+// The default list order: the job asked for before near ones, then match %, newest as the tie-break, id last.
+it('best sorts by how it was found, then match %, then newest posted day', () => {
   const o = sortOrder('best');
-  expect(o[0]).toEqual({ fit_score: 'desc' });
-  expect(o[1]).toEqual({ job: { posted_day: 'desc' } });
+  expect(o[0]).toEqual({ found_rank: 'asc' });
+  expect(o[1]).toEqual({ fit_score: 'desc' });
+  expect(o[2]).toEqual({ job: { posted_day: 'desc' } });
   expect(o[o.length - 1]).toEqual({ id: 'desc' });
 });
 

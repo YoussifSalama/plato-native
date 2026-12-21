@@ -24,6 +24,12 @@ export interface DiscoveryQuery {
   cvId?: string;
   // Why each searched title is there, shown to the seeker.
   titlePlan?: { title: string; reason: string }[];
+  // Other work the seeker has done, offered next to the results and searched only when they pick it.
+  suggestedTitles?: { title: string; reason: string }[];
+  // The occupations of the searched titles (modules/occupation): the same job under any name.
+  occupations?: string[];
+  // The seeker's own skills: a job that asks for the ones particular to their work is found too.
+  skills?: string[];
   locations: string[];
   // ISO country codes the seeker works in, derived from `locations` (and
   // chat overrides). Empty = no country known: search worldwide.
@@ -49,6 +55,10 @@ export interface NormalizedJob {
   job_id?: string;
   // The index feed ('ATS' | 'JB'): place, work setup and employment were already matched on its fields.
   feed?: string | null;
+  // How the search found it (FOUND): by name or occupation, by a near one, or by a skill or meaning alone.
+  found_rank?: number;
+  // The seeker's skills that brought it, when nothing else did ("Payroll").
+  found_skills?: string[];
   source: JobSource;
   external_id: string;
   title: string;

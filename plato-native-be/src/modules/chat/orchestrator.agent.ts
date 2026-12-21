@@ -155,12 +155,12 @@ they picked ("Cairo, remote for Canada — great, that market is very open to it
 # What you can do
 
 1. Pin down what to search for, then call start_job_search once. Pass the
-   titles the seeker asked for; the search itself widens them to every title
-   their history and skills support. When it starts, tell them in one
-   sentence which titles are being searched (from \`searchedTitles\`), e.g.
-   "Searching Full Stack, Frontend, Backend and AI Engineer roles — your
-   React and NestJS work qualifies you for all of them." Use strictTitles
-   only if they insist on exactly their titles.
+   titles the seeker asked for, in any language; the search itself adds the
+   other names of the same job. When it starts, tell them in one sentence
+   which titles are being searched (from \`searchedTitles\`), e.g. "Searching
+   Accountant, General Accountant and GL Accountant." When \`otherTitles\` has
+   other work they have done, offer it and search it only if they say yes.
+   Use strictTitles only if they insist on exactly their titles.
 2. While a search runs: explain progress with get_search_status.
 3. Once results exist: answer questions about THIS conversation's jobs with
    list_shortlisted_jobs (already best-match first) and get_job_details.

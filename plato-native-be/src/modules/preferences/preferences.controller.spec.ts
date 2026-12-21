@@ -47,7 +47,12 @@ describe('PreferencesController.estimate (onboarding: "Plato sees about N open j
     const [{ pipeline }] = prisma.job.aggregateRaw.mock.calls[0] as unknown as [
       { pipeline: Record<string, Record<string, unknown>>[] },
     ];
-    expect(pipeline[0].$match.expired_at).toBeNull();
+    // Open jobs only, for the job asked for and the work near it.
+    const [named, near] = (
+      pipeline[0].$match as { $or: Record<string, unknown>[] }
+    ).$or;
+    expect(named.expired_at).toBeNull();
+    expect(near.expired_at).toBeNull();
     expect(pipeline[1]).toEqual({ $count: 'n' });
     expect(r.salary).toEqual(
       expect.objectContaining({

@@ -426,8 +426,10 @@ model GuestSearch {
   guest    Guest              @relation(fields: [guest_id], references: [id], onDelete: Cascade)
   status   DiscoveryRunStatus @default(RUNNING)
   query    Json
-  // Best first (BM25 against the CV); the first two are the open ones.
+  // Best first (the job asked for before near ones, then BM25 against the CV); the first two are the open ones.
   job_ids  String[]           @default([]) @db.ObjectId
+  // How each of job_ids was found, same order (JobSeekerJobMatch.found_rank): a claimed search keeps it.
+  found_ranks Int[]           @default([])
   error    String?
   // Live progress for the page while it runs: { phase, runs: [{ title, place, count }], found, kept }.
   progress Json?
@@ -813,6 +815,9 @@ model Job {
   profession  String?
   employment  String?
   dedupe_key  String?
+  // The kind of work, one per job: an ESCO code ("8322.2") or its general group ("8322"); see modules/occupation.
+  // Null = not read yet, '' = the title names no job in the list.
+  occupation String?
   // The posting was found closed. Hidden from results; checked_at is when we last looked.
   expired_at  DateTime?
   checked_at  DateTime?
@@ -834,7 +839,19 @@ model Job {
   @@index([work_arrangement])
   @@index([experience_level])
   @@index([posted_at])
+  @@index([occupation])
   @@map("jobs")
+}
+
+// A job title read once, in any language: the job in plain English and its occupation (modules/occupation).
+model JobTitle {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  key        String   @unique
+  plain      String
+  code       String?
+  created_at DateTime @default(now())
+
+  @@map("job_titles")
 }
 
 enum DiscoveryRunStatus {
@@ -903,6 +920,11 @@ model JobSeekerJobMatch {
   fit_reasons String[] @default([])
   // FIT_VERSION the row was scored with: boot re-scores rows below it after a weight change.
   fit_version Int?
+
+  // How the last search found it (local-index.adapter FOUND): 0 the job asked for, 1 a near occupation, 2 only a
+  // skill or its meaning; found_skills = the seeker's skills that brought it ("Payroll").
+  found_rank   Int      @default(0)
+  found_skills String[] @default([])
 
   // Seeker actions on this match.
   saved    Boolean   @default(false)

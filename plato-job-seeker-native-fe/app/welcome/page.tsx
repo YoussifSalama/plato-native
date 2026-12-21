@@ -234,6 +234,7 @@ export default function Welcome() {
           <div className="foot-bottom">
             <span>© 2026 Plato Job Seeker · jobs.platohiring.com</span>
             <span>Made for job seekers who&apos;d rather interview than fill forms.</span>
+            <span>This service uses the ESCO classification of the European Commission.</span>
           </div>
         </div>
       </footer>

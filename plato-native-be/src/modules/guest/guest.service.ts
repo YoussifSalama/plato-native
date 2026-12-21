@@ -601,9 +601,17 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
         matchKeywords(snapshot),
         (a, b) => day(b) - day(a),
       );
+      // The job asked for first, near ones next, then those only a skill brought (the sort keeps the order above).
+      const foundAs = new Map(kept.map((j) => [j.job_id, j.found_rank ?? 0]));
+      const rank = (i: number) => foundAs.get(jobs[i].id) ?? 0;
+      order.sort((a, b) => rank(a) - rank(b));
       await this.prisma.guestSearch.update({
         where: { id },
-        data: { status: 'DONE', job_ids: order.map((i) => jobs[i].id) },
+        data: {
+          status: 'DONE',
+          job_ids: order.map((i) => jobs[i].id),
+          found_ranks: order.map(rank),
+        },
       });
     } catch (err) {
       this.logger.error(`Guest search ${id} failed`, err);
@@ -628,8 +636,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
   private indexCount = { n: 0, at: 0 };
   /** Open jobs in Plato's own index (same rule as the search: index feed, not expired), counted at most every 10 min; 0 when unknown. */
   private async indexTotal() {
-    if (Date.now() - this.indexCount.at < 10 * 60_000)
-      return this.indexCount.n;
+    if (Date.now() - this.indexCount.at < 10 * 60_000) return this.indexCount.n;
     try {
       const n = await this.prisma.job.count({
         where: {
@@ -809,7 +816,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
       },
     });
     const now = new Date();
-    for (const job_id of search.job_ids) {
+    for (const [i, job_id] of search.job_ids.entries()) {
       const save = picked.includes(job_id)
         ? { saved: true, saved_at: now }
         : {};
@@ -822,6 +829,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
           job_id,
           discovery_run_id: run.id,
           discovery_run_ids: [run.id],
+          found_rank: search.found_ranks[i] ?? 0,
           ...save,
         },
         update: {

@@ -1,6 +1,5 @@
-// What kind of job is this? Plato is for professional (white-collar) work, so
-// every posting gets a profession, an employment type, and manual-labour roles
-// are dropped. Rules over the title (and the board's own type text); no model.
+// What kind of job is this? Every posting gets a profession and an employment type.
+// Rules over the title (and the board's own type text); no model.
 
 export type Profession =
   | 'engineering'
@@ -103,19 +102,4 @@ export function employmentOf(
   if (/contract|contractor|fixed[\s-]?term/.test(t)) return 'contract';
   if (/full[\s_-]?time|permanent/.test(t)) return 'full_time';
   return null;
-}
-
-// Manual or on-the-ground labour: out of scope. A single word is not enough
-// ("Delivery Manager", "Security Engineer"), so a professional title word
-// overrides, and most terms are phrases.
-const PROFESSIONAL =
-  /\b(engineer|developer|analyst|manager|director|consultant|architect|scientist|designer|accountant|specialist|officer|lead|head|programmer|researcher|strategist|coordinator|executive)\b/i;
-const BLUE_COLLAR =
-  /\b(driver|chauffeur|courier|rider|delivery (driver|rider|partner|associate)|warehouse (associate|worker|operative|picker|assistant)|picker|packer|forklift|loader|cleaner|janitor|housekeep(er|ing)|maid|laborer|labourer|construction worker|welder|electrician|plumber|carpenter|mason|painter|mechanic|(maintenance|hvac|automotive|auto|electrical|mechanical|plumbing|appliance|vehicle|car|field service) technician|technician apprentice|fitter|machine operator|production operator|assembler|factory worker|security guard|guard|watchman|doorman|cashier|shelf stacker|store (assistant|associate)|barista|waiter|waitress|bartender|dishwasher|line cook|kitchen (hand|assistant)|farm ?hand|gardener|landscaper|caretaker|porter|bellhop|valet|tailor|butcher|baker)\b/i;
-
-// "Technician" alone is office work as often as not (help desk, lab, pharmacy, accounting): only the manual
-// kinds named in BLUE_COLLAR are dropped.
-export function isBlueCollar(title: string): boolean {
-  if (PROFESSIONAL.test(title)) return false;
-  return BLUE_COLLAR.test(title);
 }

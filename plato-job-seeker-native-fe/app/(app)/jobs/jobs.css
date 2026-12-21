@@ -136,3 +136,19 @@
   .pb-jobs *, .pb-jobs *::before, .pb-jobs *::after, .pb-jobs.jc-back { animation: none !important; transition: none !important; }
   .pb-jobs .row:hover, .pb-jobs .opt:not(.on):hover, .pb-jobs :is(.btn, .iconbtn):active { transform: none !important; }
 }
+
+/* What this search looked for, above its results (search-titles.tsx). */
+.pb-jobs .st { display: flex; flex-direction: column; gap: 10px; flex: none; padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid #e1e8f0; animation: jb-in 0.3s ease both; }
+.pb-jobs .st-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pb-jobs .st-label { font-size: 13px; font-weight: 700; color: #4a5b73; margin-right: 2px; }
+.pb-jobs :is(.st-chip, .st-add) { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; font: 600 13px var(--pb-sans); }
+.pb-jobs .st-chip { background: #e8f1fc; color: #0a57b8; }
+.pb-jobs .st-chip button { display: inline-flex; padding: 3px; margin-right: -5px; border: 0; border-radius: 999px; background: none; color: inherit; cursor: pointer; transition: background 0.15s ease; }
+.pb-jobs .st-chip button:hover { background: #cfe1f8; }
+.pb-jobs .st-add { border: 1px dashed #b8c7d9; background: #fff; color: #33445c; cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease; }
+.pb-jobs .st-add:hover { border-color: #0a57b8; color: #0a57b8; }
+.pb-jobs :is(.st-chip button, .st-add):focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
+.pb-jobs .st-input { height: 30px; width: 190px; padding: 0 11px; border-radius: 999px; border: 1px solid #0a57b8; outline: none; background: #fff; font: 500 13px var(--pb-sans); color: #0b1b33; }
+.pb-jobs .st-btn { height: 36px; padding: 0 14px; font-size: 13.5px; }
+.pb-jobs .st-few { margin: 0; font-size: 13.5px; font-weight: 600; color: #0b1b33; }
+.pb-jobs .st-err { margin: 0; font-size: 13px; font-weight: 600; color: #b42318; }

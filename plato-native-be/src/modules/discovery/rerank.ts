@@ -37,7 +37,7 @@ const SCHEMA = {
 };
 
 const PROMPT = `You rank jobs for one job seeker. For EVERY job listed, give:
-- fit: 0-100, how well the job suits this seeker: the role itself first, then level (years, seniority), then stack and domain. A different profession scores under 30 even if words overlap.
+- fit: 0-100, how well the job suits this seeker: the role itself first, then level (years, seniority), then the skills, tools, licences and field the job asks for. The same job under another name or in another language is the same job. A different profession scores under 30 even if words overlap.
 - reason: one short sentence (max 120 characters) to the seeker, in second person, naming the concrete match and the main gap if any. No praise, no filler.
 Use only the facts given. Return every job id exactly once.`;
 
@@ -58,7 +58,11 @@ export async function rerankRun(
         shortlisted: true,
         hidden: false,
       },
-      orderBy: [{ fit_score: 'desc' }, { match_score: 'desc' }],
+      orderBy: [
+        { found_rank: 'asc' },
+        { fit_score: 'desc' },
+        { match_score: 'desc' },
+      ],
       take: TOP,
       select: {
         id: true,

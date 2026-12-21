@@ -9,6 +9,7 @@ import { AppService } from './app.service';
 import envConfig from './config/env/env.config';
 import { PrismaModule } from './modules/prisma/prisma.module';
 import { SemanticModule } from './modules/semantic/semantic.module';
+import { OccupationModule } from './modules/occupation/occupation.module';
 import { UserModule } from './modules/user/user.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DocumentsModule } from './modules/documents/documents.module';
@@ -54,6 +55,7 @@ import { RateLimitStoreService } from './modules/extension/rate-limit-store.serv
     }),
     PrismaModule,
     SemanticModule,
+    OccupationModule,
     UserModule,
     AuthModule,
     DocumentsModule,

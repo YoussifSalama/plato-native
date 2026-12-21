@@ -5,6 +5,8 @@ import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
 import { countriesOf, countryPattern, resolveCountry } from '../countries';
 import { SemanticService } from '../../semantic/semantic.service';
 import { outsideSourcesOn } from '../platform-switches';
+import { groupOf, nearWork } from '../../occupation/occupations';
+import { tradeSkills } from '../trade-skills';
 
 // The job index (src/modules/ingest fills it): rows with `feed` set, open while expired_at is null, whatever
 // their age (owner: "an open job shows whatever its age"). A search reads only this collection and filters
@@ -64,11 +66,10 @@ export function roleWordPattern(title: string): string | null {
 // "Full Stack Developer" → /full[\s/-]*stack/i so hyphen/spacing variants match; "UI/UX" → ui[\s/-]*ux.
 export function titlePattern(title: string): string {
   const stem = title.trim().replace(ROLE_SUFFIX, '').trim() || title.trim();
-  return stem
-    .split(/[\s/-]+/)
-    .filter(Boolean)
-    .map(titleWordPattern)
-    .join('[\\s/-]*');
+  const words = stem.split(/[\s/-]+/).filter(Boolean);
+  // The last word stops there, but for a plural: "Cook" is not "Cookievore", "Account" not "Accountant".
+  const end = /[a-z]$/i.test(words.at(-1) ?? '') ? '(s|es)?(?![A-Za-z])' : '';
+  return words.map(titleWordPattern).join('[\\s/-]*') + end;
 }
 
 // Fantastic's work_arrangement values, by the seeker's work setup.
@@ -147,6 +148,7 @@ export type IndexQuery = Pick<
       | 'excludeKeywords'
       | 'excludeCompanies'
       | 'postedWithinDays'
+      | 'occupations'
     >
   >;
 
@@ -247,42 +249,65 @@ function placeClause(query: IndexQuery): Record<string, unknown> | null {
   return real.length === 1 ? real[0] : { $or: real };
 }
 
+// The list shows them in this order: the job asked for, then near ones, then jobs only a skill or meaning brought.
+export const FOUND = { named: 0, near: 1, skill: 2 } as const;
+
+/** Jobs of the searched occupations; `near` = the work close to them (taxi driver and van driver, chef and cook). */
+function occupationClause(codes: string[], near: boolean) {
+  // One occupation only: a title read as a whole group ("English Teacher" as secondary school teachers) says too
+  // little, so the group's jobs, and jobs read as the group alone, come with the near ones.
+  const same = [{ occupation: { $in: codes.filter((c) => c !== groupOf(c)) } }];
+  if (!near) return same[0];
+  const around = nearWork(codes);
+  return {
+    $and: [
+      {
+        $or: [
+          { occupation: { $in: around.codes } },
+          ...around.groups.map((g) => ({ occupation: { $regex: `^${g}` } })),
+        ],
+      },
+      { $nor: same },
+    ],
+  };
+}
+
 /**
  * The Mongo filter for open index jobs that fit a search: titles, place, work setup, employment, level,
  * visa and the words / companies left out. Shared by the search, the guest search, New search's preview
  * and onboarding's "Plato sees about N open jobs".
- * text: 'title' (default) = the title words; 'skills' = a key skill equal to a title's stem (a "DevOps"
- * skill for "DevOps Engineer") and not already a title hit; 'none' = no text rule (search by meaning).
+ * text: 'named' (default) = the title words, or a job of the same occupation under another name; 'near' = the work close
+ * to it; 'none' = no text rule (search by skill and by meaning).
  */
+/** The jobs a search lists by name: the job asked for and the work near it (counts that must match the search). */
+export const listedFilter = (query: IndexQuery) => ({
+  $or: [indexFilter(query), indexFilter(query, 'near')],
+});
+
 export function indexFilter(
   query: IndexQuery,
-  text: 'title' | 'skills' | 'none' = 'title',
+  text: 'named' | 'near' | 'none' = 'named',
 ): Record<string, unknown> {
   const and: Record<string, unknown>[] = [];
-  const titles = query.titles.map(titlePattern).filter(Boolean);
-  if (text === 'title' && titles.length)
-    and.push({
-      $or: query.titles
-        .filter((t) => titlePattern(t))
-        .map((t) => {
-          const stem = { title: { $regex: titlePattern(t), $options: 'i' } };
-          const role = roleWordPattern(t);
-          return role
-            ? { $and: [stem, { title: { $regex: role, $options: 'i' } }] }
-            : stem;
-        }),
+  const codes = query.occupations ?? [];
+  const titled = query.titles
+    .filter((t) => titlePattern(t))
+    .map((t) => {
+      const stem = { title: { $regex: titlePattern(t), $options: 'i' } };
+      const role = roleWordPattern(t);
+      return role
+        ? { $and: [stem, { title: { $regex: role, $options: 'i' } }] }
+        : stem;
     });
-  if (text === 'skills' && titles.length)
-    and.push(
-      {
-        $or: titles.map((t) => ({
-          key_skills: { $regex: `^(${t})$`, $options: 'i' },
-        })),
-      },
-      {
-        $nor: titles.map((t) => ({ title: { $regex: t, $options: 'i' } })),
-      },
-    );
+  if (text === 'named' && titled.length)
+    and.push({
+      $or: [
+        ...titled,
+        ...(codes.length ? [occupationClause(codes, false)] : []),
+      ],
+    });
+  if (text === 'near')
+    and.push(occupationClause(codes, true), { $nor: titled });
 
   const place = placeClause(query);
   if (place) and.push(place);
@@ -378,6 +403,53 @@ export class LocalIndexAdapter implements DiscoveryAdapter {
     return raw.map((r) => r._id.$oid);
   }
 
+  // Jobs under other names that ask for the skills particular to the seeker's work ("Payroll" for an accountant):
+  // the ones their own occupations ask for far more than the rest of the index does. Common skills never count.
+  private async bySkill(query: DiscoveryQuery) {
+    const own = [...new Set((query.skills ?? []).map((s) => s.trim()))]
+      .filter((s) => s.length > 1)
+      .slice(0, 60);
+    const codes = query.occupations ?? [];
+    if (!own.length || !codes.length) return new Map<string, string[]>();
+    const rows = (await this.prisma.job.findRaw({
+      filter: {
+        feed: { $in: INDEX_FEEDS },
+        expired_at: null,
+        // Only jobs whose occupation is read: the shares below are counted among them.
+        occupation: { $ne: null },
+        key_skills: {
+          $regex: `^(${own.map(escape).join('|')})$`,
+          $options: 'i',
+        },
+      },
+      options: { projection: { key_skills: 1, occupation: 1 } },
+    })) as unknown as {
+      _id: { $oid: string };
+      key_skills: string[];
+      occupation: string;
+    }[];
+    const groups = [...new Set(codes.map(groupOf))];
+    const [all, inTrade] = await Promise.all(
+      [undefined, groups].map((g) =>
+        this.prisma.job.count({
+          where: {
+            feed: { in: INDEX_FEEDS },
+            ...(g && { OR: g.map((x) => ({ occupation: { startsWith: x } })) }),
+          },
+        }),
+      ),
+    );
+    return tradeSkills(
+      own,
+      rows.map((r) => ({
+        id: r._id.$oid,
+        skills: r.key_skills,
+        inTrade: groups.includes(groupOf(r.occupation)),
+      })),
+      { all, inTrade },
+    );
+  }
+
   // Jobs in the index whose meaning is close to the searched titles though their words differ
   // ("React Engineer" for "Frontend Developer"), under the same place and level rules.
   private async byMeaning(query: DiscoveryQuery, max: number) {
@@ -403,24 +475,41 @@ export class LocalIndexAdapter implements DiscoveryAdapter {
   async discover(query: DiscoveryQuery): Promise<NormalizedJob[]> {
     if (!query.titles.length) return [];
     const max = INDEX_SEARCH_MAX;
-    // Title hits first (newest first), then key-skill hits, then meaning: the cap cuts the weakest.
-    const byTitle = await this.ids(indexFilter(query, 'title'), max);
-    const bySkill = await this.ids(
-      indexFilter(query, 'skills'),
-      max - byTitle.length,
-    );
-    const ids = [
-      ...new Set([
-        ...byTitle,
-        ...bySkill,
-        ...(await this.byMeaning(query, max)),
-      ]),
-    ].slice(0, max);
+    // The job asked for first (newest first), then near occupations, then skills, then meaning: the cap cuts the
+    // weakest.
+    const named = await this.ids(indexFilter(query), max);
+    const near = query.occupations?.length
+      ? await this.ids(indexFilter(query, 'near'), max - named.length)
+      : [];
+    const skilled = await this.bySkill(query);
+    const bySkill = skilled.size
+      ? await this.ids(
+          {
+            ...indexFilter(query, 'none'),
+            _id: { $in: [...skilled.keys()].map((id) => ({ $oid: id })) },
+          },
+          max,
+        )
+      : [];
+    const rank = new Map<string, number>();
+    const add = (ids: string[], r: number) =>
+      ids.forEach((id) => rank.has(id) || rank.set(id, r));
+    add(named, FOUND.named);
+    add(near, FOUND.near);
+    add(bySkill, FOUND.skill);
+    if (rank.size < max) add(await this.byMeaning(query, max), FOUND.skill);
+    const ids = [...rank.keys()].slice(0, max);
     if (!ids.length) return [];
     const rows = await this.prisma.job.findMany({ where: { id: { in: ids } } });
     const order = new Map(ids.map((id, i) => [id, i]));
     return rows
       .sort((a, b) => order.get(a.id)! - order.get(b.id)!)
-      .map(fromIndexRow);
+      .map((row) => ({
+        ...fromIndexRow(row),
+        found_rank: rank.get(row.id),
+        ...(rank.get(row.id) === FOUND.skill && {
+          found_skills: skilled.get(row.id) ?? [],
+        }),
+      }));
   }
 }

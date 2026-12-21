@@ -27,6 +27,16 @@ describe('titlePattern', () => {
     expect(re('محاسب').test('المحاسب العام')).toBe(true);
   });
 
+  it('the last word stops there, but for a plural', () => {
+    const re = (t: string) => new RegExp(titlePattern(t), 'iu');
+    expect(re('Cook').test('Brand Manager (Cookievore)')).toBe(false);
+    expect(re('Cook').test('Line Cooks')).toBe(true);
+    expect(re('Account Executive').test('Accountant Specialist')).toBe(false);
+    expect(re('Java Developer').test('JavaScript Developer')).toBe(false);
+    expect(re('Full Stack Developer').test('Fullstack-Engineer')).toBe(true);
+    expect(re('محاسب').test('محاسبين')).toBe(true);
+  });
+
   it('keeps single-word titles intact', () => {
     expect(
       new RegExp(titlePattern('Backend Engineer'), 'i').test(
@@ -78,7 +88,12 @@ describe('roleWordPattern: the title role word must be in the job title', () => 
     expect(f).toContain(
       JSON.stringify({
         $and: [
-          { title: { $regex: 'Product', $options: 'i' } },
+          {
+            title: {
+              $regex: 'Product(s|es)?(?![A-Za-z])',
+              $options: 'i',
+            },
+          },
           {
             title: {
               $regex: roleWordPattern('Product Designer'),
@@ -88,7 +103,9 @@ describe('roleWordPattern: the title role word must be in the job title', () => 
         ],
       }),
     );
-    expect(f).toContain('{"title":{"$regex":"Sales","$options":"i"}}');
+    expect(f).toContain(
+      `{"title":{"$regex":"Sales(s|es)?(?![A-Za-z])","$options":"i"}}`,
+    );
   });
 });
 
@@ -196,9 +213,39 @@ describe('indexFilter: the job index (2026-12-14)', () => {
     );
   });
 
-  it('skills pass: a key skill equal to the stem, title hits left to the first pass', () => {
-    const t = text(indexFilter(base, 'skills'));
-    expect(t).toContain('"key_skills":{"$regex":"^(Software)$"');
-    expect(t).toContain('$nor');
+  it('the job asked for: its title words, or the same occupation under another name', () => {
+    const t = text(
+      indexFilter({
+        ...base,
+        titles: ['Staff Nurse'],
+        occupations: ['2221.2'],
+      }),
+    );
+    expect(t).toContain('"title":{"$regex":"Staff');
+    expect(t).toContain('"occupation":{"$in":["2221.2"]}');
+    // One occupation asked for: the rest of its group is only near.
+    expect(t).not.toContain('^2221');
+  });
+
+  it('a title read as a whole group keeps its other jobs for the near ones', () => {
+    const t = text(
+      indexFilter({ ...base, titles: ['مدرس'], occupations: ['2330'] }),
+    );
+    expect(t).toContain('"occupation":{"$in":[]}');
+    expect(t).not.toContain('^2330');
+    expect(
+      text(indexFilter({ ...base, occupations: ['2330'] }, 'near')),
+    ).toContain('"occupation":{"$regex":"^2330"}');
+  });
+
+  it('near: the group without the job itself; a mixed group has no near jobs', () => {
+    const near = text(
+      indexFilter({ ...base, occupations: ['8322.2', '2149.9'] }, 'near'),
+    );
+    expect(near).toContain('"occupation":{"$regex":"^8322"}');
+    expect(near).toContain(
+      '"$nor":[{"occupation":{"$in":["8322.2","2149.9"]}}',
+    );
+    expect(near).not.toContain('^2149');
   });
 });

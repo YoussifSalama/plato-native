@@ -4,13 +4,12 @@ import { Agent, run } from '@openai/agents';
 import { z } from 'zod';
 import { metered } from '../usage/usage';
 
-// The title someone gives themselves is one keyword. Their history and
-// skills usually qualify them for several: a "Software Engineer" who shipped
-// React and NestJS can be hired as Full Stack, Frontend or Backend Developer.
-// Every search is planned from that evidence, even when they name one title.
+// A search looks for the job that was asked for, under the names employers give it ("Accountant" is also posted as
+// "General Accountant"; a "Software Engineer" who shipped React and NestJS as Full Stack, Frontend or Backend
+// Developer). Other work the seeker has done is offered beside the results and searched only when they pick it
+// (owner, 21 Dec 2026). Any profession, any language.
 
 export const MAX_TITLES = 8;
-const MIN_PLANNED = 4;
 
 export interface TitleEvidence {
   // What the seeker (or the chat agent) asked to search for.
@@ -59,7 +58,8 @@ export function cleanTitle(raw: string): string {
     .trim();
 }
 
-const key = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
+// Letters of any script: with a-z alone every Arabic title had the same empty key, and all but one were dropped.
+const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, '');
 
 // Requested titles always lead and always survive the cap.
 export function mergeTitles(...groups: string[][]): string[] {
@@ -67,7 +67,7 @@ export function mergeTitles(...groups: string[][]): string[] {
   const out: string[] = [];
   for (const raw of groups.flat()) {
     const title = cleanTitle(raw);
-    if (title.length < 3 || title.length > 60) continue;
+    if (title.length < 2 || title.length > 60) continue;
     if (seen.has(key(title))) continue;
     seen.add(key(title));
     out.push(title);
@@ -75,35 +75,50 @@ export function mergeTitles(...groups: string[][]): string[] {
   return out.slice(0, MAX_TITLES);
 }
 
-// Teaching / mentoring stints are real history but not what a job search is
-// for, unless the seeker asked for them or lists them as a target role.
-const OFF_DIRECTION =
-  /\b(instructor|teacher|mentor|trainer|lecturer|tutor|teaching assistant)\b/i;
-
-function onDirection(titles: string[], e: TitleEvidence): string[] {
-  const wanted = new Set(mergeTitles(e.requested, e.preferenceRoles).map(key));
-  return titles.filter((t) => wanted.has(key(t)) || !OFF_DIRECTION.test(t));
+export interface TitlePlan {
+  /** Searched: what was asked for, under its other names. */
+  titles: PlannedTitle[];
+  /** Offered: other work they have done. */
+  others: PlannedTitle[];
 }
 
-// No model needed: what they asked for, what they want, what they have been.
-export function fallbackTitles(e: TitleEvidence): PlannedTitle[] {
-  const requested = new Set(mergeTitles(e.requested).map(key));
-  const wanted = new Set(mergeTitles(e.preferenceRoles).map(key));
-  return onDirection(
-    mergeTitles(
-      e.requested,
+export const MAX_OTHERS = 5;
+
+/** What the search is for: the titles asked, else the target roles, else the latest job. */
+const askedOf = (e: TitleEvidence) =>
+  [
+    e.requested,
+    e.preferenceRoles,
+    e.experiences.slice(0, 1).map((x) => x.title),
+  ]
+    .map((g) => mergeTitles(g))
+    .find((g) => g.length) ?? [];
+
+const reasonFor = (e: TitleEvidence, title: string) => {
+  const has = (g: string[]) =>
+    mergeTitles(g).some((t) => key(t) === key(title));
+  return has(e.requested)
+    ? 'You asked for it'
+    : has(e.preferenceRoles)
+      ? 'One of your target roles'
+      : 'A role you have held';
+};
+
+// No model needed: what they asked for is searched; the rest of what they want and have been is offered.
+export function fallbackPlan(e: TitleEvidence): TitlePlan {
+  const asked = askedOf(e);
+  const taken = new Set(asked.map(key));
+  const plan = (title: string) => ({ title, reason: reasonFor(e, title) });
+  return {
+    titles: asked.map(plan),
+    others: mergeTitles(
       e.preferenceRoles,
       e.experiences.map((x) => x.title),
-    ),
-    e,
-  ).map((title) => ({
-    title,
-    reason: requested.has(key(title))
-      ? 'You asked for it'
-      : wanted.has(key(title))
-        ? 'One of your target roles'
-        : 'A role you have held',
-  }));
+    )
+      .filter((t) => !taken.has(key(t)))
+      .slice(0, MAX_OTHERS)
+      .map(plan),
+  };
 }
 
 // Models like to echo "You asked for it" onto titles nobody asked for.
@@ -114,35 +129,34 @@ function honestReason(reason: string | undefined): string | undefined {
   return cleaned ? cleaned[0].toUpperCase() + cleaned.slice(1) : undefined;
 }
 
-const planSchema = z.object({
-  titles: z.array(z.object({ title: z.string(), reason: z.string() })),
-});
+const planned = z.array(z.object({ title: z.string(), reason: z.string() }));
+const planSchema = z.object({ titles: planned, others: planned });
 
-const INSTRUCTIONS = `You plan the job titles a job search should use for one person.
-You receive what they asked to search for and the evidence of what they can do: past roles with technologies and descriptions, skills, target roles, seniority.
+const INSTRUCTIONS = `You plan the job titles a job search should use for one person, of any profession.
+You receive \`asked\` (the job the search is for) and the evidence of what they can do: past roles with technologies and descriptions, skills, target roles, seniority.
 
-Return 6 to 8 job titles, most relevant first.
+Return two lists.
+titles: 3 to 8 titles that find the asked job, closest first.
+- Every asked title first, as written. When it is not in English, follow it with its usual English title.
+- Then the other names employers post the same work under: accountant -> General Accountant, Financial Accountant; nurse -> Registered Nurse, Staff Nurse; driver -> Delivery Driver, Van Driver; sales representative -> Sales Executive, Account Executive; HR specialist -> HR Generalist, HR Officer.
+- When the asked title is broad, the kinds of it their history or skills really show: a Software Engineer with React and Node -> Full Stack Developer, Backend Developer, Frontend Developer, Node.js Developer; an accountant with payroll and payables work -> Payroll Accountant, Accounts Payable Accountant.
+- Nothing that is another job, even when they have done it.
+others: up to 5 other jobs their history or skills really support, that are not the asked job (an English teacher who also worked in customer service -> Customer Service Representative). Empty when there are none.
 
-Rules:
-- Titles must be what EMPLOYERS WRITE ON JOB POSTINGS ("Backend Developer", "Data Engineer"), never skills ("React"), never sentences.
-- Always include every requested title, first.
-- Cover every distinct role family their history shows (someone who worked as backend dev AND database administrator gets both).
-- Add adjacent titles their skills clearly support even if they never held them: a full stack developer with React + Node evidence -> Frontend Developer, Backend Developer; heavy LLM/AI integration work -> AI Engineer; React Native work -> Mobile Developer. The same holds outside tech: an accountant with payables and payroll work -> Accounts Payable Accountant, Payroll Accountant, General Accountant; a sales rep -> Sales Executive, Account Manager, Business Development Representative; a recruiter -> Talent Acquisition Specialist, HR Generalist; a nurse -> Registered Nurse, Staff Nurse.
-- After the role families, fill up with the specialised titles employers really post when one tool or area dominates their work ("Node.js Developer", "React Developer"; "SAP Accountant", "Tax Accountant"; "Google Ads Specialist").
-- Include common wording variants only when they are really different searches ("Software Engineer" vs "Full Stack Developer"); not trivial respellings ("Fullstack" vs "Full Stack").
-- No seniority words (Senior, Junior, Lead). No locations. No company names.
-- Only titles the evidence supports. No management, data science, DevOps or design titles unless the history or skills show real work in them.
-- Stay in the direction of what was requested: hands-on roles first. Teaching, mentoring or management roles from their history are included only if requested or listed in preferenceRoles.
-- reason: at most 12 words, naming the concrete evidence ("3 years React at Acme", "NestJS + PostgreSQL APIs"). Write "You asked for it" ONLY for titles in \`requested\`; never for any other title.`;
+Both lists:
+- Titles are what EMPLOYERS WRITE ON JOB POSTINGS, never skills ("React"), never sentences. No seniority words (Senior, Junior, Lead), places or company names.
+- No trivial respellings ("Fullstack" next to "Full Stack").
+- No management titles unless they asked for one or have held one.
+- reason: at most 12 words to the person, naming the concrete evidence ("3 years React at Acme", "Payroll and payables at Acme"); for another name of the asked job, "Another name for <asked title>". Write "You asked for it" only for asked titles.`;
 
-// Returns the planned titles; falls back to the deterministic plan on any
-// model failure, so a search never blocks on this step.
+// Returns the plan; falls back to the deterministic one on any model failure, so a search never blocks on this step.
 export async function planTitles(
   model: string,
   evidence: TitleEvidence,
   timeoutMs = 15_000,
-): Promise<PlannedTitle[]> {
-  const fallback = fallbackTitles(evidence);
+): Promise<TitlePlan> {
+  const fallback = fallbackPlan(evidence);
+  const asked = fallback.titles.map((t) => t.title);
   try {
     const agent = new Agent({
       name: 'Search Title Planner',
@@ -152,7 +166,10 @@ export async function planTitles(
       outputType: planSchema,
     });
     const input = JSON.stringify({
-      ...evidence,
+      asked,
+      targetRoles: evidence.preferenceRoles,
+      seniority: evidence.seniority,
+      yearsExperience: evidence.yearsExperience,
       experiences: evidence.experiences.slice(0, 12).map((x) => ({
         ...x,
         description: x.description?.slice(0, 500) ?? null,
@@ -168,30 +185,33 @@ export async function planTitles(
         ),
       ),
     ]);
-    const planned = result.finalOutput?.titles ?? [];
-    const reasons = new Map(
-      planned.map((p) => [key(cleanTitle(p.title)), p.reason.trim()]),
-    );
-    // Requested first, then the model's plan, then history as a safety net
-    // if the model came back thin.
-    const titles = onDirection(
-      mergeTitles(
-        evidence.requested,
-        planned.map((p) => p.title),
-        planned.length < MIN_PLANNED ? fallback.map((f) => f.title) : [],
-      ),
-      evidence,
+    const out = result.finalOutput ?? { titles: [], others: [] };
+    const known = [...fallback.titles, ...fallback.others];
+    const withReason = (list: { title: string; reason: string }[]) => {
+      const said = new Map(
+        list.map((p) => [key(cleanTitle(p.title)), p.reason.trim()]),
+      );
+      return (title: string): PlannedTitle => ({
+        title,
+        reason:
+          known.find((f) => key(f.title) === key(title))?.reason ??
+          honestReason(said.get(key(title))) ??
+          'Fits your background',
+      });
+    };
+    const titles = mergeTitles(
+      asked,
+      out.titles.map((p) => p.title),
     );
     if (!titles.length) return fallback;
-    const requested = new Set(mergeTitles(evidence.requested).map(key));
-    return titles.map((title) => ({
-      title,
-      reason: requested.has(key(title))
-        ? 'You asked for it'
-        : (honestReason(reasons.get(key(title))) ??
-          fallback.find((f) => key(f.title) === key(title))?.reason ??
-          'Fits your background'),
-    }));
+    const taken = new Set(titles.map(key));
+    return {
+      titles: titles.map(withReason(out.titles)),
+      others: mergeTitles(out.others.map((p) => p.title))
+        .filter((t) => !taken.has(key(t)))
+        .slice(0, MAX_OTHERS)
+        .map(withReason(out.others)),
+    };
   } catch {
     return fallback;
   }

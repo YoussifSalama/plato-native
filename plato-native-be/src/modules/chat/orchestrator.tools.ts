@@ -18,7 +18,7 @@ const startJobSearchParams = z.object({
     .min(1)
     .max(3)
     .describe(
-      'The 1-3 job titles the seeker ASKED for, in their words. Do not add related titles yourself: the search automatically plans up to 8 titles from their work history and skills (e.g. "Software Engineer" also searches Full Stack / Frontend / Backend Developer when their background supports it).',
+      'The 1-3 job titles the seeker ASKED for, in their words. Do not add related titles yourself: the search adds the other names of the same job by itself (e.g. "Accountant" also searches General Accountant and GL Accountant), and hands back other work they have done as otherTitles.',
     ),
   strictTitles: z
     .boolean()
@@ -73,7 +73,7 @@ export const startJobSearchTool = tool<
 >({
   name: 'start_job_search',
   description:
-    'Start ONE background search for THIS conversation over Plato\'s own job index: open jobs from company career sites (Greenhouse, Lever, Workday, Workable and other hiring systems) and LinkedIn, refreshed every day. No outside site is called during a search. Refuses while a search is already running here, and refuses to repeat an identical search that finished in the last 30 minutes unless force=true. Never use it to answer questions about progress — use get_search_status for that.',
+    "Start ONE background search for THIS conversation over Plato's own job index: open jobs from company career sites (Greenhouse, Lever, Workday, Workable and other hiring systems) and LinkedIn, refreshed every day. No outside site is called during a search. Refuses while a search is already running here, and refuses to repeat an identical search that finished in the last 30 minutes unless force=true. Never use it to answer questions about progress — use get_search_status for that.",
   parameters: startJobSearchParams,
   execute: async (input, runContext) => {
     const ctx = runContext!.context;
@@ -121,6 +121,7 @@ export const startJobSearchTool = tool<
     ctx.events.push({ type: 'search_started', runId: run.id });
     const query = run.query as {
       titlePlan?: { title: string; reason: string }[];
+      suggestedTitles?: { title: string; reason: string }[];
     } | null;
     return JSON.stringify({
       started: !reused,
@@ -129,6 +130,8 @@ export const startJobSearchTool = tool<
       query: run.query,
       // Tell the seeker which titles are being searched and why.
       searchedTitles: query?.titlePlan ?? null,
+      // Other work they have done: not searched, only offered.
+      otherTitles: query?.suggestedTitles ?? [],
     });
   },
 });
@@ -156,7 +159,7 @@ export const getSearchStatusTool = tool<typeof noParams, OrchestratorContext>({
       thisConversation: latest ? summarizeRun(latest) : null,
       otherConversationsRunning: others,
       latencyNotes:
-        'A search reads Plato\'s own job index, so finding jobs takes seconds; ranking and the AI ordering of the top jobs take up to a minute.',
+        "A search reads Plato's own job index, so finding jobs takes seconds; ranking and the AI ordering of the top jobs take up to a minute.",
     });
   },
 });

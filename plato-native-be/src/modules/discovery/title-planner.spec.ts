@@ -1,6 +1,6 @@
 import {
   cleanTitle,
-  fallbackTitles,
+  fallbackPlan,
   MAX_TITLES,
   mergeTitles,
   TitleEvidence,
@@ -60,43 +60,42 @@ describe('title planner (deterministic parts)', () => {
     expect(many).toHaveLength(MAX_TITLES);
   });
 
-  it('one asked title still becomes every role the history shows', () => {
-    const plan = fallbackTitles(evidence);
-    expect(plan.map((p) => p.title)).toEqual([
-      'Software Engineer',
-      'Full Stack Developer',
-      'Backend Developer',
-      'Frontend Developer',
-      'Database Administrator',
+  it('titles in Arabic are different titles, and "HR" is one', () => {
+    expect(mergeTitles(['محاسب', 'سواق', 'HR'])).toEqual([
+      'محاسب',
+      'سواق',
+      'HR',
     ]);
-    expect(plan[0].reason).toBe('You asked for it');
-    expect(plan[1].reason).toBe('One of your target roles');
-    expect(plan[2].reason).toBe('A role you have held');
   });
 
-  it('keeps teaching stints out unless the seeker wants them', () => {
-    const taught = {
+  it('the asked title is searched; other past work is only offered', () => {
+    const plan = fallbackPlan(evidence);
+    expect(plan.titles).toEqual([
+      { title: 'Software Engineer', reason: 'You asked for it' },
+    ]);
+    expect(plan.others).toEqual([
+      { title: 'Full Stack Developer', reason: 'One of your target roles' },
+      { title: 'Backend Developer', reason: 'A role you have held' },
+      { title: 'Frontend Developer', reason: 'A role you have held' },
+      { title: 'Database Administrator', reason: 'A role you have held' },
+    ]);
+  });
+
+  it('a teacher who names no title is searched as a teacher: the latest job', () => {
+    const job = (title: string) => ({
+      title,
+      technologies: [],
+      description: null,
+      start: null,
+      end: null,
+    });
+    const plan = fallbackPlan({
       ...evidence,
-      experiences: [
-        ...evidence.experiences,
-        {
-          title: 'Backend Instructor',
-          technologies: [],
-          description: null,
-          start: null,
-          end: null,
-        },
-      ],
-    };
-    expect(fallbackTitles(taught).map((p) => p.title)).not.toContain(
-      'Backend Instructor',
-    );
-    const wantsIt = {
-      ...taught,
-      preferenceRoles: [...taught.preferenceRoles, 'Backend Instructor'],
-    };
-    expect(fallbackTitles(wantsIt).map((p) => p.title)).toContain(
-      'Backend Instructor',
-    );
+      requested: [],
+      preferenceRoles: [],
+      experiences: [job('English Teacher'), job('Call Center Agent')],
+    });
+    expect(plan.titles.map((p) => p.title)).toEqual(['English Teacher']);
+    expect(plan.others.map((p) => p.title)).toEqual(['Call Center Agent']);
   });
 });

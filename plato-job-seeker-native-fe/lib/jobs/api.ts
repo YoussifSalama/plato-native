@@ -93,8 +93,9 @@ export type DiscoveryRun = {
   thread_id: string | null
   status: "RUNNING" | "DONE" | "FAILED"
   // titles: everything searched (planned from the seeker's background).
-  // requestedTitles: what they asked for. titlePlan: why each title is there.
-  query: { cvId?: string; titles: string[]; locations: string[]; countries?: string[]; remoteTypes: string[]; jobTypes?: string[]; level?: string | null; postedWithinDays?: number | null; sentence?: string; requestedTitles?: string[]; titlePlan?: { title: string; reason: string }[] }
+  // requestedTitles: what they asked for. titlePlan: why each title is there. suggestedTitles: other work they
+  // have done, offered but not searched. The rest are the search's rules, kept so it can run again as it was.
+  query: { cvId?: string; titles: string[]; locations: string[]; countries?: string[]; remoteTypes: string[]; jobTypes?: string[]; level?: string | null; postedWithinDays?: number | null; sentence?: string; requestedTitles?: string[]; titlePlan?: { title: string; reason: string }[]; suggestedTitles?: { title: string; reason: string }[]; minMonthlyUsd?: number; residenceCountry?: string; includeKeywords?: string[]; excludeKeywords?: string[]; excludeCompanies?: string[]; salaryShownOnly?: boolean; remoteAnywhere?: boolean; willingToRelocate?: boolean; visaSponsorshipRequired?: boolean }
   progress: RunProgress | null
   fetched: number
   matched: number
@@ -321,6 +322,28 @@ export type SearchRules = {
   willingToRelocate?: boolean
   remoteAnywhere?: boolean // remote jobs abroad that hire from where the seeker lives
 }
+/** The same search with other titles, every rule kept; `wider` drops the level, work style and age rules. */
+export const replayOf = ({ thread_id, query: q }: DiscoveryRun, titles: string[], wider = false): StartSearch => ({
+  threadId: thread_id!,
+  exact: true,
+  strictTitles: true,
+  titles,
+  cvId: q.cvId,
+  countries: q.countries ?? [],
+  remoteTypes: wider ? [] : q.remoteTypes,
+  jobTypes: q.jobTypes ?? [],
+  visaSponsorshipRequired: !!q.visaSponsorshipRequired,
+  willingToRelocate: !!q.willingToRelocate,
+  level: wider || (q.level !== "entry" && q.level !== "mid" && q.level !== "senior") ? null : q.level,
+  postedWithinDays: wider ? null : (q.postedWithinDays ?? null),
+  salary: q.minMonthlyUsd ? { amount: q.minMonthlyUsd, currency: "USD", period: "MONTHLY" } : null,
+  residenceCountry: q.residenceCountry ?? null,
+  includeKeywords: q.includeKeywords,
+  excludeKeywords: q.excludeKeywords,
+  excludeCompanies: q.excludeCompanies,
+  salaryShownOnly: q.salaryShownOnly,
+  remoteAnywhere: q.remoteAnywhere,
+})
 // Live preview of the New search form over Plato's own index: what each rule removes, the best few left. No tokens.
 export type SearchPreview = { found: number; relocate: number; payBelow: number; noVisa: number; other: number; canTake: number; top: { id: string; title: string; company: string; location: string | null; fit: number }[] }
 const previewSearch = (body: SearchRules & { titles: string[]; countries: string[]; remoteTypes: string[]; jobTypes: string[]; visaSponsorshipRequired: boolean }) =>

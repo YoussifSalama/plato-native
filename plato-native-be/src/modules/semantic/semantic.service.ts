@@ -7,6 +7,7 @@ import {
 import { createHash } from 'crypto';
 import { Pool } from 'pg';
 import { PrismaService } from '../prisma/prisma.service';
+import { occupationNames } from '../occupation/occupations';
 import { EMBED_DIMS, embed, toPgVector } from './embeddings';
 
 /** What a job is embedded from: what it is, who hires, and the start of the posting. */
@@ -80,6 +81,12 @@ export class SemanticService implements OnModuleInit, OnModuleDestroy {
           PRIMARY KEY (seeker_id, key)
         );
         CREATE INDEX IF NOT EXISTS answer_vectors_hnsw ON answer_vectors USING hnsw (embedding vector_cosine_ops);
+        CREATE TABLE IF NOT EXISTS occupation_names (
+          name      text NOT NULL,
+          code      text NOT NULL,
+          embedding vector(${EMBED_DIMS}) NOT NULL,
+          PRIMARY KEY (name, code)
+        );
       `);
       this.ready = true;
       this.logger.log('semantic search on (pgvector)');
@@ -217,6 +224,70 @@ export class SemanticService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`nearest jobs failed: ${(e as Error).message}`);
       return [];
     }
+  }
+
+  private namesReady: Promise<void> | null = null;
+
+  /** Embeds the occupation names that have no vector yet: all of them once, nothing after that. */
+  private ensureOccupationNames() {
+    const work = async () => {
+      const { rows } = await this.pool!.query<{ name: string; code: string }>(
+        'SELECT name, code FROM occupation_names',
+      );
+      const have = new Set(rows.map((r) => `${r.code}|${r.name}`));
+      const todo = occupationNames().filter(
+        (n) => !have.has(`${n.code}|${n.name}`),
+      );
+      for (let i = 0; i < todo.length; i += 96) {
+        const part = todo.slice(i, i + 96);
+        const vectors = await embed(
+          part.map((n) => n.name),
+          'semantic.occupations',
+        );
+        await this.pool!.query(
+          `INSERT INTO occupation_names (name, code, embedding)
+           SELECT * FROM unnest($1::text[], $2::text[], $3::vector[]) ON CONFLICT DO NOTHING`,
+          [
+            part.map((n) => n.name),
+            part.map((n) => n.code),
+            vectors.map(toPgVector),
+          ],
+        );
+      }
+    };
+    this.namesReady ??= work().catch((e: Error) => {
+      this.namesReady = null; // tried again on the next call
+      throw e;
+    });
+    return this.namesReady;
+  }
+
+  /**
+   * For each job name, the codes of the `k` occupations closest in meaning, best first, then the closest 4 of the
+   * group given with it. Throws when it cannot tell.
+   */
+  async nearestOccupations(
+    jobs: { name: string; group: string }[],
+    k: number,
+  ): Promise<string[][]> {
+    if (!this.ready) throw new Error('the vector store is off');
+    await this.ensureOccupationNames();
+    const vectors = await embed(
+      jobs.map((j) => j.name),
+      'semantic.occupations',
+    );
+    // Every name is compared (36 thousand, no index): exact, and fast enough for a title read once.
+    return Promise.all(
+      vectors.map(async (v, i) => {
+        const { rows } = await this.pool!.query<{ code: string }>(
+          `WITH d AS (SELECT code, min(embedding <=> $1::vector) AS far FROM occupation_names GROUP BY code)
+           (SELECT code FROM d ORDER BY far LIMIT $2)
+           UNION ALL (SELECT code FROM d WHERE left(code, 4) = $3 ORDER BY far LIMIT 4)`,
+          [toPgVector(v), k, jobs[i].group],
+        );
+        return [...new Set(rows.map((r) => r.code))];
+      }),
+    );
   }
 
   /** Keeps a seeker's answered questions as vectors, so a form's new wording finds the old answer. */

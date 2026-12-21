@@ -27,6 +27,7 @@ import {
 } from "@/lib/jobs/api"
 import { runTitle, searchHref, tabFromParam, timeAgo } from "@/lib/jobs/links"
 import { ApplyChoose } from "./apply-choose"
+import { SearchTitles } from "./search-titles"
 import { whereLabel, whyLine, withinDays } from "./job-text"
 import "../jobs.css"
 
@@ -301,6 +302,9 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const flipIn = <T,>(xs: T[], v: T) => (xs.includes(v) ? xs.filter((x) => x !== v) : [...xs, v])
   const fCount = f ? [f.places.length > 0, f.egy, f.styles.length > 0, f.levels.length > 0, f.types.length > 0, f.days > 0, f.easy].filter(Boolean).length : 0
 
+  // Filters the seeker set here: with them on, a short list says nothing about the search itself.
+  const fOther = fCount - (f?.egy ? 1 : 0) > 0
+
   const total = data?.total ?? 0
   const closed = data?.closed ?? 0
   const openTotal = Math.max(0, total - closed)
@@ -308,6 +312,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const n = picked.length
   const jobWord = n === 1 ? "job" : "jobs"
   const searches = (threads ?? []).filter((t) => t.discovery_runs.length > 0).sort((a, b) => +new Date(b.updated_at) - +new Date(a.updated_at))
+  const thisRun = threadId ? searches.find((t) => t.id === threadId)?.discovery_runs[0] : undefined
   const firstEarlier = searches.findIndex((t) => !isToday(t.updated_at))
   const fresh = stats?.newThisWeek ?? 0
   const closedNote = `${closed} closed. Best match first, tick jobs to apply.`
@@ -422,6 +427,8 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
               ))}
               <span style={{ marginLeft: "auto", fontSize: 13, color: "#4A5B73", paddingBottom: 8 }}>Best match first</span>
             </div>
+
+            {thisRun?.status === "DONE" && tab === "discover" && <SearchTitles key={thisRun.id} run={thisRun} found={data && !loading && !q && !fOther ? openTotal : null} />}
 
             <div className="jb-list" aria-busy={loading} style={{ opacity: loading && data ? 0.6 : 1, transition: "opacity .2s ease" }}>
               {error && !loading && (

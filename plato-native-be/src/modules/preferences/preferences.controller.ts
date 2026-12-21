@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   NotFoundException,
+  Optional,
   HttpCode,
   Patch,
   Post,
@@ -26,7 +27,8 @@ import {
   preferenceEstimateSchema,
 } from './preferences.schema';
 import { PrismaService } from '../prisma/prisma.service';
-import { indexFilter } from '../discovery/adapters/local-index.adapter';
+import { listedFilter } from '../discovery/adapters/local-index.adapter';
+import { OccupationService } from '../occupation/occupation.service';
 import { resolveCountry } from '../discovery/countries';
 import { checkSalary } from '../discovery/salary-sanity';
 import { metered } from '../usage/usage';
@@ -63,6 +65,7 @@ export class PreferencesController {
     private readonly profileService: JobSeekerProfileService,
     private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
+    @Optional() private readonly occupations?: OccupationService,
   ) {}
 
   private async requireJobSeekerId(userId: string) {
@@ -518,8 +521,9 @@ export class PreferencesController {
       const res = (await this.prisma.job.aggregateRaw({
         pipeline: [
           {
-            $match: indexFilter({
+            $match: listedFilter({
               titles: p.roles,
+              occupations: (await this.occupations?.knownCodes(p.roles)) ?? [],
               locations: p.preferred_locations,
               remoteTypes,
               willingToRelocate: !!p.willing_to_relocate,

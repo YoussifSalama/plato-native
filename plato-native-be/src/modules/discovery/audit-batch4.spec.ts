@@ -2,7 +2,6 @@
 import { dedupeKey } from './dedupe';
 import { sameRole } from './dedupe-semantic';
 import { NO_SPONSOR } from './discovery-run.helpers';
-import { isBlueCollar } from './classify';
 import { jobMonthlyUsd } from './salary-sanity';
 import { titleHas } from './match-text';
 
@@ -33,13 +32,6 @@ describe('visa', () => {
     'No problem, visa sponsorship is available.',
     'Not sure? Visa sponsorship is provided.',
   ])('sponsor offered: %s', (t) => expect(NO_SPONSOR.test(t)).toBe(false));
-});
-
-describe('technician', () => {
-  it('professional technician titles are not blue collar', () => {
-    expect(isBlueCollar('IT Support Technician')).toBe(false);
-    expect(isBlueCollar('Lab Technician')).toBe(false);
-  });
 });
 
 describe('pay', () => {

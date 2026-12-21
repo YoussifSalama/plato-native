@@ -3,6 +3,7 @@ import BM25 from 'okapibm25';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobSeekerSnapshot } from './job-seeker-snapshot';
+import { sameWork } from '../occupation/occupations';
 import { SemanticService, minSimilarity } from '../semantic/semantic.service';
 import {
   FIT_JOB_SELECT,
@@ -40,11 +41,13 @@ export class MatchingService {
     // Titles the seeker asked for in this search: a job with one in its title is never cut for being far
     // from the profile (a search for a role next to the profile's lost its jobs, audit 2026-12-04).
     requested: string[] = [],
+    // Their occupations: the job asked for under another name or in another language is never cut either.
+    occupations: string[] = [],
   ) {
     const matches = await this.prisma.jobSeekerJobMatch.findMany({
       where: { ...only, job_seeker_id: jobSeekerId },
       // Only what scoring reads: index rows carry large fields (description_html, raw) and a seeker can have thousands.
-      include: { job: { select: FIT_JOB_SELECT } },
+      include: { job: { select: { ...FIT_JOB_SELECT, occupation: true } } },
     });
     if (!matches.length) return { ranked: 0, shortlisted: 0 };
 
@@ -68,8 +71,9 @@ export class MatchingService {
     );
     const top = Math.max(0, ...scores);
     const wanted = requested.map((t) => t.trim().toLowerCase()).filter(Boolean);
-    const asked = (title: string) =>
-      wanted.some((t) => title.toLowerCase().includes(t));
+    const asked = (job: { title: string; occupation: string | null }) =>
+      wanted.some((t) => job.title.toLowerCase().includes(t)) ||
+      (!!job.occupation && sameWork(job.occupation, occupations));
     // The match % (absolute 0-100, fit-score.ts) from the same pass: it orders the shortlist, BM25 breaks ties.
     const seeker = await seekerFitFacts(
       this.prisma,
@@ -88,7 +92,7 @@ export class MatchingService {
           match,
           // Same scale as BM25 (the tie-break).
           score: scores[index] * (0.5 + s) + top * 0.25 * s,
-          off: sim < minSimilarity() && !asked(match.job.title),
+          off: sim < minSimilarity() && !asked(match.job),
           absolute,
         };
       })

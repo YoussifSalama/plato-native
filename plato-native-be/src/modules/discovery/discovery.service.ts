@@ -44,7 +44,8 @@ import {
 } from './discovery-run.helpers';
 import {
   INDEX_FEEDS,
-  indexFilter,
+  FOUND,
+  listedFilter,
   LocalIndexAdapter,
 } from './adapters/local-index.adapter';
 import { outsideSourcesOn } from './platform-switches';
@@ -60,6 +61,7 @@ import { textWhere, titleHas, titleWhere } from './match-text';
 import { rerankRun } from './rerank';
 import { dedupeRun } from './dedupe-semantic';
 import { SemanticService } from '../semantic/semantic.service';
+import { OccupationService, codesOf } from '../occupation/occupation.service';
 import { applyHistory } from '../extension/apply-history';
 import { buildDiscoveryQuery } from './query-builder';
 import { DiscoveryQueryOverrides, mergeDiscoveryQuery } from './query-merge';
@@ -74,9 +76,9 @@ import { sourceLabel } from './source-label';
 import { previewSearch, type PreviewInput } from './search-preview';
 import type { CvAnalysis } from '../profile-extraction/cv-analysis.service';
 import { recordUsage, withDiscoveryRun } from '../usage/usage';
-import { employmentOf, isBlueCollar, professionOf } from './classify';
+import { employmentOf, professionOf } from './classify';
 import { dedupeJobs, dedupeKey } from './dedupe';
-import { mergeTitles, planTitles } from './title-planner';
+import { fallbackPlan, mergeTitles, planTitles } from './title-planner';
 import { postedDay, postedDayIfDated, syncPostedDays } from './posted-day';
 import { roleKey } from '../apply/eligibility';
 import { runNotification } from '../notifications/notification-factory';
@@ -129,6 +131,18 @@ export interface MatchFilters {
   discoveredSince?: Date;
 }
 
+/** Why a job is on the list: the skills that brought it when its name did not, then the fit's own reasons. */
+export const reasonsOf = (m: {
+  found_rank?: number;
+  found_skills?: string[];
+  fit_reasons?: string[];
+}): string[] => [
+  ...(m.found_rank === FOUND.skill && m.found_skills?.length
+    ? [`You know ${m.found_skills.slice(0, 2).join(' and ')}`]
+    : []),
+  ...(m.fit_reasons ?? []),
+];
+
 export function sortOrder(
   sort: MatchSort = 'best',
 ): Prisma.JobSeekerJobMatchOrderByWithRelationInput[] {
@@ -154,7 +168,10 @@ export function sortOrder(
     default:
       // The default (owner, 17 Dec): the match % shown, highest first; jobs with the same % newest posted
       // day first; then the model's re-rank and keyword + meaning score, then id so pages never overlap.
+      // Before all that, how the search found it (owner, 21 Dec): the job asked for, then near ones, then jobs only
+      // a skill brought.
       return [
+        { found_rank: 'asc' },
         { fit_score: 'desc' },
         { job: { posted_day: 'desc' } },
         { ai_fit: 'desc' },
@@ -280,6 +297,7 @@ export class DiscoveryService implements OnModuleInit {
     private readonly publicBoards: PublicBoardsAdapter,
     private readonly notifications: NotificationsBus,
     @Optional() private readonly semantic?: SemanticService,
+    @Optional() private readonly occupations?: OccupationService,
   ) {}
 
   // ponytail: read straight from env — DiscoveryService has no ConfigService today.
@@ -321,6 +339,9 @@ export class DiscoveryService implements OnModuleInit {
     let query = mergeDiscoveryQuery(buildDiscoveryQuery(snapshot), overrides);
     if (overrides?.sentence) query = { ...query, sentence: overrides.sentence };
     // Checked after the merge: titles asked for in chat count, not only saved roles.
+    // No title named: the search is for the latest job.
+    if (!query.titles.length && snapshot.experiences[0]?.title.trim())
+      query = { ...query, titles: [snapshot.experiences[0].title.trim()] };
     if (!query.titles.length)
       throw new BadRequestException(
         'Set at least one desired job title before discovering jobs',
@@ -337,31 +358,42 @@ export class DiscoveryService implements OnModuleInit {
       if (extra.length)
         query = { ...query, countries: [...query.countries, ...extra] };
     }
-    // What was asked names the search; what gets searched is planned from
-    // the seeker's whole background, even when they named a single title.
+    // What was asked names the search and is what gets searched, under its other names; other work the seeker has
+    // done is only offered (title-planner.ts).
     const requestedTitles = query.titles;
-    if (overrides?.strictTitles)
-      return {
-        ...query,
-        titles: mergeTitles(requestedTitles),
-        requestedTitles,
-      };
-    const titlePlan = await planTitles(this.titlePlannerModel, {
+    const search = async (titles: string[]) => ({
+      ...query,
+      titles,
+      requestedTitles,
+      occupations: this.occupations
+        ? codesOf(await this.occupations.of(titles))
+        : [],
+      skills: snapshot.skills.slice(0, 60),
+    });
+    const evidence = {
       requested: requestedTitles,
       preferenceRoles: snapshot.roles,
       skills: snapshot.skills,
       seniority: snapshot.seniority,
       yearsExperience: snapshot.yearsExperience,
       experiences: snapshot.experiences,
-    });
+    };
+    if (overrides?.strictTitles) {
+      const titles = mergeTitles(requestedTitles);
+      return {
+        ...(await search(titles)),
+        suggestedTitles: fallbackPlan({ ...evidence, requested: titles })
+          .others,
+      };
+    }
+    const plan = await planTitles(this.titlePlannerModel, evidence);
     this.logger.log(
-      `Search titles for [${requestedTitles.join(', ')}]: ${titlePlan.map((t) => t.title).join(' | ')}`,
+      `Search titles for [${requestedTitles.join(', ')}]: ${plan.titles.map((t) => t.title).join(' | ')}; offered: ${plan.others.map((t) => t.title).join(' | ') || 'none'}`,
     );
     return {
-      ...query,
-      titles: titlePlan.map((t) => t.title),
-      requestedTitles,
-      titlePlan,
+      ...(await search(plan.titles.map((t) => t.title))),
+      titlePlan: plan.titles,
+      suggestedTitles: plan.others,
     };
   }
 
@@ -577,7 +609,7 @@ export class DiscoveryService implements OnModuleInit {
         this.logger.warn(
           `Run ${runId}: ${j.source} sent a location that is not text`,
         );
-        const parts = Array.isArray(loc) ? loc : Object.values(loc as object);
+        const parts = Array.isArray(loc) ? loc : Object.values(loc);
         j.location =
           parts
             .map((p) => (typeof p === 'string' ? p : ''))
@@ -621,6 +653,7 @@ export class DiscoveryService implements OnModuleInit {
         undefined,
         await this.rankScope(jobSeekerId, runId, query.cvId),
         query.requestedTitles ?? query.titles.slice(0, 3),
+        query.occupations,
       );
       const filtered = await this.prisma.jobSeekerJobMatch.count({
         where: { discovery_run_ids: { has: runId }, shortlisted: true },
@@ -701,6 +734,7 @@ export class DiscoveryService implements OnModuleInit {
     if (!input.titles.length) return previewSearch([], input);
     const titles = {
       titles: input.titles,
+      occupations: (await this.occupations?.knownCodes(input.titles)) ?? [],
       locations: [],
       remoteTypes: ['any' as const],
       willingToRelocate: true,
@@ -724,10 +758,10 @@ export class DiscoveryService implements OnModuleInit {
         })) as unknown as { n: number }[]
       )[0]?.n ?? 0;
     const [found, inPlace, raw] = await Promise.all([
-      count(indexFilter(titles)),
-      count(indexFilter(placed)),
+      count(listedFilter(titles)),
+      count(listedFilter(placed)),
       this.prisma.job.findRaw({
-        filter: indexFilter(placed) as Prisma.InputJsonValue,
+        filter: listedFilter(placed) as Prisma.InputJsonValue,
         options: {
           projection: { _id: 1 },
           sort: { posted_at: -1 },
@@ -780,7 +814,7 @@ export class DiscoveryService implements OnModuleInit {
 
   /**
    * Put new jobs in the shared index without tying them to a seeker (the job-alert
-   * backfill). Same filters as a search: professional work, one row per posting.
+   * backfill): one row per posting.
    */
   async indexJobs(jobs: NormalizedJob[]): Promise<number> {
     return (await this.indexJobIds(jobs)).length;
@@ -789,7 +823,7 @@ export class DiscoveryService implements OnModuleInit {
   /** indexJobs, returning the stored rows' ids in the order given (the guest search keeps them). */
   async indexJobIds(jobs: NormalizedJob[]): Promise<string[]> {
     const ids: string[] = [];
-    for (const raw of dedupeJobs(jobs.filter((j) => !isBlueCollar(j.title)))) {
+    for (const raw of dedupeJobs(jobs)) {
       try {
         const { id } = await this.rowFor(raw);
         if (!ids.includes(id)) ids.push(id);
@@ -887,16 +921,11 @@ export class DiscoveryService implements OnModuleInit {
   ) {
     let matched = 0;
     const seen = new Set<string>();
-    // Professional work only, and one posting once even when several boards carry it.
-    const professional = jobs.filter((j) => !isBlueCollar(j.title));
-    if (professional.length !== jobs.length)
+    // One posting once, even when several boards carry it.
+    const unique = dedupeJobs(jobs);
+    if (unique.length !== jobs.length)
       this.logger.log(
-        `Run ${runId}: dropped ${jobs.length - professional.length} manual-labour posting(s)`,
-      );
-    const unique = dedupeJobs(professional);
-    if (unique.length !== professional.length)
-      this.logger.log(
-        `Run ${runId}: merged ${professional.length - unique.length} duplicate posting(s) across boards`,
+        `Run ${runId}: merged ${jobs.length - unique.length} duplicate posting(s) across boards`,
       );
     for (const raw of unique) {
       const key = `${raw.source}|${raw.url}`;
@@ -917,8 +946,12 @@ export class DiscoveryService implements OnModuleInit {
             job_id: row.id,
             discovery_run_id: runId,
             discovery_run_ids: [runId],
+            found_rank: raw.found_rank,
+            found_skills: raw.found_skills ?? [],
           },
           update: {
+            found_rank: raw.found_rank ?? 0,
+            found_skills: raw.found_skills ?? [],
             discovery_run_id: runId,
             discovery_run_ids: { push: runId },
           },
@@ -1376,7 +1409,7 @@ export class DiscoveryService implements OnModuleInit {
           match_percent,
           match_label: matchLabel(match_percent),
           // Why the % is what it is: "7 of 9 skills", "Your level", "Remote from Egypt" (fit-score.ts).
-          match_reasons: m.fit_reasons ?? [],
+          match_reasons: reasonsOf(m),
           // "Matches your SAP, ERP rollouts and presales" on the card.
           reasons: matchReasons(rawJob, terms),
           application_status: applications[0]?.status ?? null,
@@ -1553,7 +1586,7 @@ export class DiscoveryService implements OnModuleInit {
           },
           match_percent,
           match_label: matchLabel(match_percent),
-          match_reasons: m?.fit_reasons ?? [],
+          match_reasons: m ? reasonsOf(m) : [],
           reasons: matchReasons(rawJob, terms),
           application_status: applications[0]?.status ?? null,
           application_id: applications[0]?.id ?? null,
@@ -1818,7 +1851,7 @@ export class DiscoveryService implements OnModuleInit {
       };
       for (const t of q.requestedTitles ?? q.titles ?? []) {
         // "Full Stack" and "Fullstack" are one button; the spaced spelling finds both.
-        const key = (t ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const key = (t ?? '').toLowerCase().replace(/[^\p{L}\p{N}+#]/gu, '');
         const seen = searched.get(key);
         if (
           key &&

@@ -391,6 +391,10 @@ const getJobList = ({ places, styles, levels, jobTypes, easyApply, roleOnly, ...
   request<{ total: number; closed?: number; own?: number; items: JobMatch[] }>(apiClient.get("/job-seeker/job-list", { params: { ...rest, places: csvParam(places), styles: csvParam(styles), levels: csvParam(levels), jobTypes: csvParam(jobTypes), easyApply: easyApply ? "true" : undefined, roleOnly: roleOnly ? "true" : undefined } }))
 // Which of the jobs on screen have been taken down since they were found (the server looks at the job page, free).
 const checkJobsOpen = (ids: string[]) => request<{ closed: string[] }>(apiClient.post("/job-seeker/job-list/check", { ids }))
+// "Why this match": each part of one job's match % with its proof (worked out again from today's profile).
+export type FitDetail = { lines: string[]; have?: string[]; likely?: string[]; missing?: string[] }
+export type FitWhy = { score: number; parts: Record<string, number>; details: Record<string, FitDetail>; limits: string[] }
+const getFitWhy = (jobId: string) => request<FitWhy>(apiClient.get(`/job-seeker/job-list/${jobId}/why`))
 const getFollowingCounts = () => request<{ total: number; new: number }>(apiClient.get("/job-seeker/job-list/following-counts"))
 
 export type DiscoveryStats = {
@@ -552,6 +556,7 @@ export {
   getJobList,
   checkJobsOpen,
   getFollowingCounts,
+  getFitWhy,
   getDiscoveryStats,
   getFacets,
   previewSearch,

@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   NotFoundException,
+  Param,
   Post,
   Query,
   Req,
@@ -102,6 +103,16 @@ export class JobListController {
     const parsed = checkSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues);
     return this.jobList.check(await this.seekerId(req.userId), parsed.data.ids);
+  }
+
+  // "Why this match": each part of one job's match % with its proof.
+  @Get(':jobId/why')
+  async why(@Req() req: AuthenticatedRequest, @Param('jobId') jobId: string) {
+    if (!/^[a-f0-9]{24}$/i.test(jobId))
+      throw new BadRequestException('Bad job id');
+    const out = await this.jobList.why(await this.seekerId(req.userId), jobId);
+    if (!out) throw new NotFoundException('Job not in your matches');
+    return out;
   }
 
   @Get('following-counts')

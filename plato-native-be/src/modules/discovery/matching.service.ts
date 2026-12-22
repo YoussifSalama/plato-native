@@ -203,6 +203,63 @@ export class MatchingService {
     return updated;
   }
 
+  /**
+   * "Why this match" for one job on the Jobs page: the fit worked out again from the seeker's profile today,
+   * with the titles of the searches that found it, and each part's proof (fit-score.ts details). Reads only.
+   * No meaning part (it would embed the seeker: an AI call), as in refitMatches.
+   */
+  async explainFit(
+    jobSeekerId: string,
+    snapshot: JobSeekerSnapshot,
+    jobId: string,
+  ) {
+    const match = await this.prisma.jobSeekerJobMatch.findFirst({
+      where: { job_seeker_id: jobSeekerId, job_id: jobId },
+      select: {
+        discovery_run_id: true,
+        discovery_run_ids: true,
+        job: { select: FIT_JOB_SELECT },
+      },
+    });
+    if (!match) return null;
+    const runIds = [
+      ...new Set([
+        ...(match.discovery_run_ids ?? []),
+        ...(match.discovery_run_id ? [match.discovery_run_id] : []),
+      ]),
+    ];
+    const runs = runIds.length
+      ? await this.prisma.discoveryRun.findMany({
+          where: { id: { in: runIds }, job_seeker_id: jobSeekerId },
+          select: { query: true },
+        })
+      : [];
+    const requested = [
+      ...new Set(
+        runs.flatMap((r) => {
+          const t = (r.query as { titles?: unknown } | null)?.titles;
+          return Array.isArray(t)
+            ? t.filter((x): x is string => typeof x === 'string')
+            : [];
+        }),
+      ),
+    ];
+    const seeker = await seekerFitFacts(
+      this.prisma,
+      jobSeekerId,
+      snapshot,
+      requested,
+      await this.seekerWork(snapshot, [], requested, false),
+    );
+    const fit = fitOf(seeker, match.job);
+    return {
+      score: fit.score,
+      parts: fit.parts,
+      details: fit.details,
+      limits: fit.limits,
+    };
+  }
+
   // Cosine of each job to the seeker (CV roles, skills, recent work). Empty when the store is off.
   private async meaningFit(
     snapshot: JobSeekerSnapshot,

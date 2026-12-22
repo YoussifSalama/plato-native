@@ -12,6 +12,9 @@ import { CADENCE_DAYS } from '../insights/alert-rules';
 import { occupationWhere, wantedWork } from '../insights/seeker-work';
 import { OccupationService } from '../occupation/occupation.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { MatchingService } from '../discovery/matching.service';
+import { buildJobSeekerSnapshot } from '../discovery/job-seeker-snapshot';
+import { JobSeekerPreferenceService } from '../user/job-seeker-preference.service';
 import { boardWhere, type ListFilters } from './job-list.filters';
 
 export type ListQuery = Omit<
@@ -37,7 +40,20 @@ export class JobListService {
     private readonly prisma: PrismaService,
     private readonly freshness: JobFreshnessService,
     @Optional() private readonly occupations?: OccupationService,
+    @Optional() private readonly matching?: MatchingService,
+    @Optional() private readonly preferences?: JobSeekerPreferenceService,
   ) {}
+
+  /** "Why this match" for one of the seeker's jobs (MatchingService.explainFit); null when it is not theirs. */
+  async why(jobSeekerId: string, jobId: string) {
+    if (!this.matching || !this.preferences) return null;
+    const snapshot = await buildJobSeekerSnapshot(
+      this.prisma,
+      this.preferences,
+      jobSeekerId,
+    );
+    return this.matching.explainFit(jobSeekerId, snapshot, jobId);
+  }
 
   /** Which of the jobs on screen have closed (job-freshness.service.ts checkSeen). */
   check(jobSeekerId: string, ids: string[]) {

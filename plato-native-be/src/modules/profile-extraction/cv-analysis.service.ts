@@ -21,6 +21,14 @@ function parseDate(value: string | null | undefined): Date | undefined {
 }
 
 /** The analysis as the profile stores it (replaceProfile). */
+/** The text Plato reads: every ready document of a CV batch, each under its type and name. */
+export const cvText = (
+  docs: { type: string; name: string | null; extracted_text: string | null }[],
+) =>
+  docs
+    .map((d) => `# ${d.type}: ${d.name ?? 'document'}\n${d.extracted_text}`)
+    .join('\n\n');
+
 export function profileInputOf({
   extraction,
   evaluation,

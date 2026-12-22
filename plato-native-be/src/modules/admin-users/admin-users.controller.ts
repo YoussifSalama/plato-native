@@ -14,6 +14,7 @@ import { AdminGuard, AdminPage } from '../admin/admin-auth.guard';
 import { listRateLimits, rateLimiters } from '../extension/extension-token';
 import { pageOf, parseRange } from '../usage/usage-stats';
 import { AdminUsersService } from './admin-users.service';
+import { CvRereadService } from './cv-reread.service';
 
 const STATUSES = new Set(['all', 'verified', 'unverified', 'blocked']);
 
@@ -22,7 +23,22 @@ const STATUSES = new Set(['all', 'verified', 'unverified', 'blocked']);
 @UseGuards(AdminGuard)
 @AdminPage('users')
 export class AdminUsersController {
-  constructor(private readonly users: AdminUsersService) {}
+  constructor(
+    private readonly users: AdminUsersService,
+    private readonly reread: CvRereadService,
+  ) {}
+
+  // Read every seeker's CV again (after a CV reading fix); the page polls the progress.
+  @Get('reread-cvs')
+  rereadStatus() {
+    return this.reread.status();
+  }
+
+  @Post('reread-cvs')
+  @HttpCode(200)
+  rereadAll() {
+    return this.reread.start();
+  }
 
   @Get()
   list(

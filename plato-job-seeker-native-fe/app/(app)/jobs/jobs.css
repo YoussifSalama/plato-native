@@ -49,6 +49,7 @@
 
 /* Bulk bar: sticks to the bottom of the window while the list scrolls. */
 .pb-jobs .jb-bar { position: sticky; bottom: 16px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 16px; background: #fff; border: 1px solid #d5dfea; box-shadow: 0 8px 24px rgba(11, 27, 51, 0.08); transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.pb-jobs .jb-bar[hidden] { display: none; }
 .pb-jobs .jb-bar.on { border-color: #9dbbe3; box-shadow: 0 12px 30px rgba(10, 87, 184, 0.14); }
 .pb-jobs .jb-count { width: 28px; height: 28px; flex: none; border-radius: 50%; background: #0a57b8; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13.5px; font-weight: 800; animation: jb-pop 0.25s ease; }
 @keyframes jb-pop { from { transform: scale(0.6); } 60% { transform: scale(1.12); } to { transform: none; } }

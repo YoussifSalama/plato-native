@@ -313,6 +313,8 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const jobWord = n === 1 ? "job" : "jobs"
   const searches = (threads ?? []).filter((t) => t.discovery_runs.length > 0).sort((a, b) => +new Date(b.updated_at) - +new Date(a.updated_at))
   const thisRun = threadId ? searches.find((t) => t.id === threadId)?.discovery_runs[0] : undefined
+  // No search yet: the empty list is a start, not a filter miss (the Egypt filter is on by default).
+  const noSearch = tab === "discover" && !threadId && !!threads && !searches.length
   const firstEarlier = searches.findIndex((t) => !isToday(t.updated_at))
   const fresh = stats?.newThisWeek ?? 0
   const closedNote = `${closed} closed. Best match first, tick jobs to apply.`
@@ -464,10 +466,10 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                 <div className="jb-note">
                   <span className="ni">{tab === "saved" ? <Bookmark size={20} aria-hidden /> : <SearchX size={20} aria-hidden />}</span>
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <strong>{tab === "saved" ? "No saved jobs yet" : tab === "following" ? "Nothing new from who you follow" : fCount || q ? "No jobs match" : "No matches yet"}</strong>
-                    <p>{tab === "saved" ? "Tap the bookmark on a job to keep it here." : tab === "following" ? "New roles from the companies and job titles you follow show up here." : fCount || q ? "Change or clear the filters to see more jobs." : "Start a new search and Plato ranks every job for you."}</p>
+                    <strong>{tab === "saved" ? "No saved jobs yet" : tab === "following" ? "Nothing new from who you follow" : noSearch ? "No searches yet" : fCount || q ? "No jobs match" : "No matches yet"}</strong>
+                    <p>{tab === "saved" ? "Tap the bookmark on a job to keep it here." : tab === "following" ? "New roles from the companies and job titles you follow show up here." : noSearch ? "Search a job title and Plato ranks every open job for you, best match first." : fCount || q ? "Change or clear the filters to see more jobs." : "Start a new search and Plato ranks every job for you."}</p>
                   </span>
-                  {tab === "discover" && (fCount || q ? (
+                  {tab === "discover" && (!noSearch && (fCount || q) ? (
                     <button type="button" className="btn btn-s" onClick={() => (setF(EMPTY), setText(""), setQ(""))} style={{ height: 40 }}>
                       Clear filters
                     </button>
@@ -555,7 +557,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
               })}
             </div>
 
-            <div className={`jb-bar${n ? " on" : ""}`} role="region" aria-label="Selected jobs">
+            <div className={`jb-bar${n ? " on" : ""}`} role="region" aria-label="Selected jobs" hidden={!!data && !items.length}>
               {n > 0 ? (
                 <>
                   <span key={n} className="jb-count" aria-hidden>

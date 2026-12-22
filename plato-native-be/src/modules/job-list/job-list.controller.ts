@@ -32,7 +32,7 @@ const listQuerySchema = z.object({
   take: z.coerce.number().int().min(1).max(100).optional(),
   tab: z.enum(['discover', 'saved', 'following']).optional(),
   threadId: z.string().optional(),
-  sort: z.enum(['best', 'newest', 'salary', 'company']).optional(),
+  sort: z.enum(['best', 'role', 'newest', 'salary', 'company']).optional(),
   q: z.string().max(200).optional(),
   acceptsCountry: z.string().min(2).max(60).optional(),
   postedWithinDays: z.coerce.number().int().min(1).max(365).optional(),

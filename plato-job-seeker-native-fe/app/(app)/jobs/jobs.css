@@ -158,12 +158,13 @@
 
 /* Filters panel: one column, scrolls inside, header and footer stay put. Esc, the X, the button or a click outside close it. */
 .pb-jobs .fp-back { position: fixed; inset: 0; z-index: 14; background: rgba(11, 27, 51, 0.08); }
-.pb-jobs #fpanel { top: 75px; width: 440px; max-height: calc(100vh - 120px); outline: none; overflow: hidden; animation: fp-in 0.16s ease-out; }
+.pb-jobs #fpanel { top: 75px; max-height: calc(100vh - 120px); outline: none; overflow: hidden; animation: fp-in 0.16s ease-out; }
 @keyframes fp-in { from { opacity: 0; transform: translateY(-6px); } }
 .pb-jobs .fp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px 12px; border-bottom: 1px solid #eef2f7; }
 .pb-jobs .fp-head h2 { margin: 0; font-size: 17px; font-weight: 800; color: #0b1b33; }
 .pb-jobs .fp-head p { margin: 2px 0 0; font-size: 13px; color: #4a5b73; }
-.pb-jobs .fp-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px; display: flex; flex-direction: column; gap: 20px; }
+.pb-jobs .fp-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; align-items: start; }
+.pb-jobs .fp-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .pb-jobs .fph { margin-top: -4px; font-size: 12.5px; color: #4a5b73; }
 .pb-jobs .fp-sw { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13.5px; font-weight: 600; color: #33445c; cursor: pointer; }
 .pb-jobs .fp-sw small { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 500; color: #4a5b73; }
@@ -179,6 +180,7 @@
 .pb-jobs :is(.fp-clear, .fp-tag button, .sw):focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
 /* Phones: a sheet from the bottom, full width. */
 @media (max-width: 640px) {
+  .pb-jobs .fp-body { grid-template-columns: 1fr; }
   .pb-jobs .fp-back { background: rgba(11, 27, 51, 0.35); }
   .pb-jobs #fpanel { position: fixed; top: auto; bottom: 0; left: 0; right: 0; width: 100%; max-width: 100%; max-height: 85vh; border-radius: 20px 20px 0 0; animation-name: fp-up; }
   @keyframes fp-up { from { transform: translateY(24px); opacity: 0; } }
@@ -186,11 +188,16 @@
 }
 @media (prefers-reduced-motion: reduce) { .pb-jobs #fpanel { animation: none; } }
 
-/* The note after a save: bottom centre, Undo / View saved. */
-.pb-jobs .jb-note { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; pointer-events: none; }
-.pb-jobs .jb-note-in { pointer-events: auto; display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px; border-radius: 14px; background: #0b1b33; color: #fff; font: 600 14px var(--pb-sans); box-shadow: 0 12px 32px rgba(11, 27, 51, 0.3); animation: fp-in 0.16s ease-out; white-space: nowrap; }
-.pb-jobs .jb-note-in button { height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #9cc6ff; font: 700 14px var(--pb-sans); cursor: pointer; }
-.pb-jobs .jb-note-in button:hover { background: rgba(255, 255, 255, 0.1); }
-.pb-jobs .jb-note-in button:focus-visible { outline: 2px solid #9cc6ff; outline-offset: 1px; }
-.pb-jobs .jb-note-in .jb-note-x { width: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: #c3d0df; }
-@media (max-width: 640px) { .pb-jobs .jb-note { left: 12px; right: 12px; transform: none; bottom: 16px; } .pb-jobs .jb-note-in { white-space: normal; } }
+/* The toast after a save: one light card, bottom centre, Undo / View saved. */
+.pb-jobs .jb-toast-at { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; pointer-events: none; }
+.pb-jobs .jb-toast { pointer-events: auto; display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 8px; border-radius: 14px; background: #fff; border: 1px solid #d5dfea; box-shadow: 0 14px 36px rgba(11, 27, 51, 0.16); color: #0b1b33; font: 600 14px var(--pb-sans); white-space: nowrap; animation: jb-toast-in 0.2s cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes jb-toast-in { from { opacity: 0; transform: translateY(8px); } }
+.pb-jobs .jb-toast-ico { width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; background: #e8f1fc; color: #0a57b8; }
+.pb-jobs .jb-toast.bad .jb-toast-ico { background: #fdecea; color: #b42318; }
+.pb-jobs .jb-toast-text { padding: 0 10px 0 8px; }
+.pb-jobs .jb-toast button { height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #0a57b8; font: 700 14px var(--pb-sans); cursor: pointer; transition: background-color 0.15s ease; }
+.pb-jobs .jb-toast button:hover { background: #f0f6fe; }
+.pb-jobs .jb-toast button:focus-visible { outline: 2px solid #0a57b8; outline-offset: 1px; }
+.pb-jobs .jb-toast .jb-toast-x { width: 32px; padding: 0; margin-left: 2px; display: inline-flex; align-items: center; justify-content: center; color: #6b7b90; border-left: 1px solid #eef2f7; border-radius: 0 8px 8px 0; }
+@media (max-width: 640px) { .pb-jobs .jb-toast-at { left: 12px; right: 12px; transform: none; bottom: 16px; } .pb-jobs .jb-toast { white-space: normal; } .pb-jobs .jb-toast-text { flex: 1; } }
+@media (prefers-reduced-motion: reduce) { .pb-jobs .jb-toast { animation: none; } }

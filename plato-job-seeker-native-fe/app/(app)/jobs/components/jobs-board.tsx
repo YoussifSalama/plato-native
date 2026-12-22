@@ -38,8 +38,13 @@ const TOP = 10
 // The board's filters, on the engine's own results: match %, found by the searched role's name, place, age, style, level.
 // ponytail: job type and easy apply left the panel (office jobs are near all full-time; Plato applies either way);
 // the server still takes them, so a filter can come back with one chip row.
-type F = { places: string[]; egy: boolean; styles: BoardStyle[]; levels: BoardLevel[]; days: number; fit: number; role: boolean }
-const EMPTY: F = { places: [], egy: false, styles: [], levels: [], days: 0, fit: 0, role: false }
+type F = { places: string[]; egy: boolean; styles: BoardStyle[]; levels: BoardLevel[]; days: number; fit: number; role: boolean; roleFirst: boolean }
+const EMPTY: F = { places: [], egy: false, styles: [], levels: [], days: 0, fit: 0, role: false, roleFirst: false }
+// Show first: the highest match %, newest first on a tie (the default), or the role searched for, then near roles and skills.
+const ORDER_OPTS: [string, number][] = [
+  ["Highest match %", 0],
+  ["Role I searched", 1],
+]
 const FIT_OPTS: [string, number][] = [
   ["Any", 0],
   ["60%+", 60],
@@ -70,7 +75,7 @@ const snap = (v: number, opts: [string, number][]) => (v > 0 ? (opts.find(([, d]
 
 // The view lives in the URL, so refresh, back and a shared link open the same thing (owner, 15 Dec):
 // ?tab=saved|following (For you: none) &q= &page=2 &sel=<job ids> and, once the filters differ from the search's own,
-// &country=<code>|any &loc= &style= &lvl= &days= &fit= &role=1. Written with replace, never push.
+// &country=<code>|any &loc= &style= &lvl= &days= &fit= &role=1 &order=role. Written with replace, never push.
 // A search opens on its own matches, as many as its number on the left: its level, places, work style, job types
 // and age were already applied by the search's own (looser) rules, so copying them in as board filters hid jobs
 // the search found (119 on the left, 34 in the list, 15 Dec). Only "jobs I can apply to from <country>" starts on.
@@ -81,12 +86,12 @@ function filtersFromUrl(p: URLSearchParams, country: string): F | null {
   const c = p.get("country")
   if (c === null) return null
   const num = (k: string) => Math.max(0, Math.round(Number(p.get(k)) || 0))
-  return { places: csvOf(p.get("loc")).slice(0, 10), egy: c !== "any" && !!country, styles: pick(STYLE_OPTS, p.get("style")), levels: pick(LEVEL_OPTS, p.get("lvl")), days: snap(num("days"), POSTED_OPTS), fit: snap(num("fit"), FIT_OPTS), role: p.get("role") === "1" }
+  return { places: csvOf(p.get("loc")).slice(0, 10), egy: c !== "any" && !!country, styles: pick(STYLE_OPTS, p.get("style")), levels: pick(LEVEL_OPTS, p.get("lvl")), days: snap(num("days"), POSTED_OPTS), fit: snap(num("fit"), FIT_OPTS), role: p.get("role") === "1", roleFirst: p.get("order") === "role" }
 }
 
 const isClosed = (m: JobMatch) => !!m.job.expired_at
 // The note under the list after a save: Undo puts the job back as it was.
-type Note = { text: string; undo?: JobMatch; view?: boolean }
+type Note = { text: string; undo?: JobMatch; view?: boolean; bad?: boolean }
 
 const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toDateString()
 
@@ -167,7 +172,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
         tab,
         threadId: tab === "following" ? undefined : threadId,
         q: q.trim() || undefined,
-        sort: "best",
+        sort: f.roleFirst ? "role" : "best",
         acceptsCountry: f.egy && country ? country : undefined,
         postedWithinDays: f.days || undefined,
         places: f.places,
@@ -214,6 +219,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
     put("days", custom && f.days ? String(f.days) : "")
     put("fit", custom && f.fit ? String(f.fit) : "")
     put("role", custom && f.role ? "1" : "")
+    put("order", custom && f.roleFirst ? "role" : "")
     p.delete("type") // old links' filters the panel no longer has
     p.delete("easy")
     put("page", skip ? String(Math.floor(skip / PAGE) + 1) : "")
@@ -267,8 +273,8 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
 
   // What the list shows, for the Plato AI panel on a search's page.
   useEffect(() => {
-    if (data) onState?.({ items: data.items, filters: { q: q || undefined }, sort: "best" })
-  }, [data, onState, q])
+    if (data) onState?.({ items: data.items, filters: { q: q || undefined }, sort: f?.roleFirst ? "role" : "best" })
+  }, [data, onState, q, f?.roleFirst])
 
   // The assistant's list commands: a search text, or "apply to these / the top N".
   const handled = useRef<number | null>(null)
@@ -326,14 +332,14 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
       .catch(() => {
         flip(!on)
         setStats((s) => s && { ...s, saved: s.saved + (on ? -1 : 1) })
-        tell({ text: on ? "Couldn't save the job. Try again." : "Couldn't remove the job. Try again." })
+        tell({ text: on ? "Couldn't save the job. Try again." : "Couldn't remove the job. Try again.", bad: true })
       })
   }
   const submitSearch = () => setQ(text)
 
   const set = <K extends keyof F>(k: K, v: F[K]) => setF((x) => x && { ...x, [k]: v })
   const flipIn = <T,>(xs: T[], v: T) => (xs.includes(v) ? xs.filter((x) => x !== v) : [...xs, v])
-  const fCount = f ? [f.places.length > 0, f.egy, f.styles.length > 0, f.levels.length > 0, f.days > 0, f.fit > 0, f.role].filter(Boolean).length : 0
+  const fCount = f ? [f.places.length > 0, f.egy, f.styles.length > 0, f.levels.length > 0, f.days > 0, f.fit > 0, f.role, f.roleFirst].filter(Boolean).length : 0
 
   // Filters the seeker set here: with them on, a short list says nothing about the search itself.
   const fOther = fCount - (f?.egy ? 1 : 0) > 0
@@ -654,13 +660,14 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
             <header className="fp-head">
               <div>
                 <h2 id="fp-title">Filters</h2>
-                <p>The list updates as you choose.</p>
+                <p>Narrow this list. It updates as you choose.</p>
               </div>
               <button type="button" className="jc-x" onClick={closeFilters} aria-label="Close filters">
                 <X size={18} aria-hidden />
               </button>
             </header>
             <div className="fp-body">
+              <div className="fp-col">
               <div className="fpg">
                 <span className="fpl">Match</span>
                 <span className="fph">How well the job fits your CV.</span>
@@ -676,9 +683,15 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                 </label>
               </div>
               <div className="fpg">
+                <span className="fpl">Show first</span>
+                {one(ORDER_OPTS, f.roleFirst ? 1 : 0, (v) => set("roleFirst", v === 1), "Show first")}
+              </div>
+              <div className="fpg">
                 <span className="fpl">Posted</span>
                 {one(POSTED_OPTS, f.days, (v) => set("days", v), "Posted")}
               </div>
+              </div>
+              <div className="fp-col">
               <div className="fpg">
                 <span className="fpl">Location</span>
                 <div className="fp-loc">
@@ -723,6 +736,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                 <span className="fpl">Experience level</span>
                 {chips(LEVEL_OPTS, f.levels, (v) => set("levels", flipIn(f.levels, v)))}
               </div>
+              </div>
             </div>
             <footer className="fp-foot">
               <button type="button" className="fp-clear" disabled={!fCount} onClick={() => setF(EMPTY)}>
@@ -736,10 +750,11 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
         </>
       )}
 
-      <div className="jb-note" role="status" aria-live="polite">
+      <div className="jb-toast-at" role="status" aria-live="polite">
         {note && (
-          <div className="jb-note-in">
-            <span>{note.text}</span>
+          <div className={`jb-toast${note.bad ? " bad" : ""}`}>
+            <span className="jb-toast-ico">{note.bad ? <X size={15} aria-hidden /> : <Bookmark size={15} fill={note.undo?.saved ? "currentColor" : "none"} aria-hidden />}</span>
+            <span className="jb-toast-text">{note.text}</span>
             {note.view && (
               <button type="button" onClick={() => (setNote(null), setTab("saved"))}>
                 View saved
@@ -750,7 +765,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                 Undo
               </button>
             )}
-            <button type="button" className="jb-note-x" aria-label="Dismiss" onClick={() => setNote(null)}>
+            <button type="button" className="jb-toast-x" aria-label="Dismiss" onClick={() => setNote(null)}>
               <X size={14} aria-hidden />
             </button>
           </div>

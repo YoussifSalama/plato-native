@@ -16,6 +16,15 @@ defined by the response schema.
   infer, guess, or fabricate anything not directly supported by the text.
 - Do not upgrade or embellish claims — e.g. a "Backend Developer" who
   mentions Node.js is NOT automatically a "Node.js Expert".
+- Each experience entry's 'technologies' lists the skills that entry's own
+  text names as work done or tools used: process areas, methods and tools,
+  in short standard names — e.g. "Procurement", "Order management",
+  "Production planning", "Data migration", "Payroll", "Patient care",
+  "Lesson planning", "Go", "Power BI". A duty the text states ("owned the
+  procurement process", "ran month-end closing") is a skill; take it even
+  when the CV's skills list leaves it out. No soft traits ("hard-working",
+  "fast learner"), no skill only another entry names, at most 15, each
+  under 40 characters. 'skills' stays the CV's own skills list.
 - For required text fields (company, title, institution, degree,
   certification name, language, location city/country), use an empty
   string "" when the information isn't present.
@@ -95,7 +104,7 @@ Skills: Go, Postgres, Kubernetes
       "start_date": "2019-03",
       "end_date": null,
       "description": "Led the payments team using Go and Postgres.",
-      "technologies": ["Go", "Postgres"]
+      "technologies": ["Go", "Postgres", "Payments"]
     }
   ],
   "education": [],
@@ -117,7 +126,9 @@ Skills: Go, Postgres, Kubernetes
 languages mentioned → empty arrays, not invented entries. Kubernetes is a
 listed skill with no supporting mention in the one experience entry's
 description (which only calls out Go and Postgres) — a cross_validation
-finding, hedged as a suggestion, not a fabricated fact.
+finding, hedged as a suggestion, not a fabricated fact. The role's
+technologies take "Payments" from its text (the work it names), though the
+skills list leaves it out.
 </note>
 </example>
 

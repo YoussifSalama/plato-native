@@ -316,7 +316,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const firstEarlier = searches.findIndex((t) => !isToday(t.updated_at))
   const fresh = stats?.newThisWeek ?? 0
   const closedNote = `${closed} closed. Best match first, tick jobs to apply.`
-  const subtitle = tab === "following" ? (data ? `${total} ${since ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this follow" : "the companies and job titles you follow"}, best match first.` : " ") : data ? (tab === "saved" ? closed ? `${openTotal} saved still open, ${closedNote}` : `${total} saved ${total === 1 ? "job" : "jobs"}, best match first. Tick jobs to apply.` : closed ? `${openTotal} ${openTotal === 1 ? "match" : "matches"} still open, ${closedNote}` : `${total} ${total === 1 ? "match" : "matches"} from ${threadId ? "this search" : "your searches"}, best match first. Tick jobs to apply.`) : " "
+  const subtitle = tab === "following" ? (data ? `${total} ${since ? "new " : ""}${total === 1 ? "job" : "jobs"} from ${alertId ? "this company" : "the companies you follow"} in your line of work, best match first.` : " ") : data ? (tab === "saved" ? closed ? `${openTotal} saved still open, ${closedNote}` : `${total} saved ${total === 1 ? "job" : "jobs"}, best match first. Tick jobs to apply.` : closed ? `${openTotal} ${openTotal === 1 ? "match" : "matches"} still open, ${closedNote}` : `${total} ${total === 1 ? "match" : "matches"} from ${threadId ? "this search" : "your searches"}, best match first. Tick jobs to apply.`) : " "
   const countryName = country ? nameOf(country) : ""
   const tabs: { id: BoardTab; label: string; badge: string }[] = [
     { id: "discover", label: "For you", badge: "" },
@@ -465,7 +465,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                   <span className="ni">{tab === "saved" ? <Bookmark size={20} aria-hidden /> : <SearchX size={20} aria-hidden />}</span>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <strong>{tab === "saved" ? "No saved jobs yet" : tab === "following" ? "Nothing new from who you follow" : fCount || q ? "No jobs match" : "No matches yet"}</strong>
-                    <p>{tab === "saved" ? "Tap the bookmark on a job to keep it here." : tab === "following" ? "New roles from the companies and job titles you follow show up here." : fCount || q ? "Change or clear the filters to see more jobs." : "Start a new search and Plato ranks every job for you."}</p>
+                    <p>{tab === "saved" ? "Tap the bookmark on a job to keep it here." : tab === "following" ? "New roles in your line of work at the companies you follow show up here." : fCount || q ? "Change or clear the filters to see more jobs." : "Start a new search and Plato ranks every job for you."}</p>
                   </span>
                   {tab === "discover" && (fCount || q ? (
                     <button type="button" className="btn btn-s" onClick={() => (setF(EMPTY), setText(""), setQ(""))} style={{ height: 40 }}>

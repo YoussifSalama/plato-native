@@ -6,6 +6,8 @@ export interface DigestJob {
   location: string | null;
   remote: boolean;
   posted_at: Date | null;
+  // The seeker's match % (module 2); null when it could not be scored.
+  fit?: number | null;
   url: string;
 }
 
@@ -27,7 +29,9 @@ const ago = (d: Date | null, now: Date) => {
 const where = (j: DigestJob) =>
   [j.remote ? 'Remote' : null, j.location].filter(Boolean).join(' · ');
 
-// One digest email: the newest jobs first, at most DIGEST_TOP listed, the rest
+const pct = (j: DigestJob) => (j.fit == null ? '' : `${j.fit}% match`);
+
+// One digest email: the best matches first, at most DIGEST_TOP listed, the rest
 // counted with a link to see them all in Plato. Plain table layout, inline
 // styles: what email clients actually render.
 export function digestEmail(input: {
@@ -55,7 +59,7 @@ export function digestEmail(input: {
       <tr><td style="padding:14px 0;border-bottom:1px solid #ece9fb">
         <a href="${esc(j.url)}" style="font-size:16px;font-weight:700;color:#1b1340;text-decoration:none">${esc(j.title)}</a>
         <div style="font-size:14px;color:#4b4668;margin-top:2px">${esc(j.company)}${where(j) ? ` · ${esc(where(j))}` : ''}</div>
-        <div style="font-size:12px;color:#8a85a6;margin-top:2px">Posted ${esc(ago(j.posted_at, now))}</div>
+        <div style="font-size:12px;color:#8a85a6;margin-top:2px">${pct(j) ? `<b style="color:#4f3ff7">${pct(j)}</b> · ` : ''}Posted ${esc(ago(j.posted_at, now))}</div>
       </td></tr>`,
     )
     .join('');
@@ -79,7 +83,7 @@ export function digestEmail(input: {
     '',
     ...shown.map(
       (j) =>
-        `- ${j.title} at ${j.company}${where(j) ? ` (${where(j)})` : ''}\n  ${j.url}`,
+        `- ${j.title} at ${j.company}${where(j) ? ` (${where(j)})` : ''}${pct(j) ? ` · ${pct(j)}` : ''}\n  ${j.url}`,
     ),
     '',
     more > 0 ? `${more} more: ${allUrl}` : `Your alerts: ${allUrl}`,

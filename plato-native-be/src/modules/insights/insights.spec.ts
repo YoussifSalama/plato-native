@@ -7,18 +7,19 @@ jest.mock('../discovery/job-freshness.service', () => ({
 }));
 
 import { probeListing } from '../discovery/job-freshness.service';
-import { AlertMatcherService } from './alert-matcher.service';
+import { AlertMatcherService, SeekerWork } from './alert-matcher.service';
 import {
   headline,
   isDue,
   JobLike,
   matchesAlert,
+  placeOk,
   verdict,
   withinLimits,
 } from './alert-rules';
 import { digestEmail } from './digest-email';
 import { DigestService } from './digest.service';
-import { InsightsService, parseTitlePlace } from './insights.service';
+import { InsightsService } from './insights.service';
 import { normalizeCompany } from '../discovery/company';
 
 // A mock method that resolves to a fixed value.
@@ -46,95 +47,30 @@ const job = (
   checked_at: null as Date | null,
   url: 'https://example.com/job',
   apply_url: null as string | null,
+  // An accountant's job (ESCO 2411.1) unless a case says otherwise.
+  occupation: '2411.1' as string | null,
   ...over,
 });
 
+// A follow: the company Stripe unless a case says otherwise.
 const field = (over = {}) => ({
   id: 'a1',
   job_seeker_id: 's1',
-  kind: 'FIELD' as const,
-  title: 'Frontend Engineer',
+  kind: 'COMPANY' as 'COMPANY' | 'FIELD',
+  title: null as string | null,
   location: null as string | null,
   remote_only: false as boolean | null,
-  company: null as string | null,
-  company_key: null as string | null,
+  company: 'Stripe' as string | null,
+  company_key: 'stripe' as string | null,
   paused: false,
   created_at: daysAgo(10),
   updated_at: daysAgo(10),
   ...over,
 });
 
-describe('matchesAlert', () => {
-  it('a field alert finds the same role however the board words it', () => {
-    const a = field();
-    expect(matchesAlert(a, job({ title: 'Senior Frontend Developer' }))).toBe(
-      true,
-    );
-    expect(matchesAlert(a, job({ title: 'Backend Engineer' }))).toBe(false);
-  });
-
-  it("a followed title's role word must be in the job's title (builders are one family)", () => {
-    const d = field({ title: 'Product Designer' });
-    expect(matchesAlert(d, job({ title: 'Senior Product Designer' }))).toBe(
-      true,
-    );
-    expect(matchesAlert(d, job({ title: 'Product Manager' }))).toBe(false);
-    expect(matchesAlert(d, job({ title: 'Production Engineer' }))).toBe(false);
-    expect(
-      matchesAlert(
-        field({ title: 'Business Development' }),
-        job({ title: 'Business Development Manager' }),
-      ),
-    ).toBe(true);
-  });
-
-  it("a place narrows it, remote jobs count when they hire from the city's country; remote-only means remote only", () => {
-    const cairo = field({ location: 'Cairo' });
-    expect(matchesAlert(cairo, job({ location: 'Cairo, Egypt' }))).toBe(true);
-    expect(matchesAlert(cairo, job({ location: 'Berlin' }))).toBe(false);
-    // A city-only follow ("Product Designer · Cairo") no longer takes remote jobs placed in another country.
-    expect(
-      matchesAlert(
-        cairo,
-        job({ location: 'Berlin', remote_type: JobRemoteType.REMOTE }),
-      ),
-    ).toBe(false);
-    expect(
-      matchesAlert(
-        cairo,
-        job({ location: 'Anywhere', remote_type: JobRemoteType.REMOTE }),
-      ),
-    ).toBe(true);
-    expect(
-      matchesAlert(
-        cairo,
-        job({ location: 'Egypt', remote_type: JobRemoteType.REMOTE }),
-      ),
-    ).toBe(true);
-    const remote = field({ remote_only: true });
-    expect(matchesAlert(remote, job())).toBe(false);
-    expect(
-      matchesAlert(remote, job({ remote_type: JobRemoteType.REMOTE })),
-    ).toBe(true);
-  });
-
-  it('a country alert matches any place in it; a remote job placed elsewhere does not', () => {
-    const egypt = field({ location: 'Egypt' });
-    expect(matchesAlert(egypt, job({ location: 'Nasr City' }))).toBe(true);
-    expect(matchesAlert(egypt, job({ location: 'Giza, EG' }))).toBe(true);
-    const remoteIn = (location: string) =>
-      job({ location, remote_type: JobRemoteType.REMOTE });
-    expect(matchesAlert(egypt, remoteIn('Berlin, Germany'))).toBe(false);
-    expect(matchesAlert(egypt, remoteIn('Anywhere'))).toBe(true);
-  });
-
+describe('matchesAlert and placeOk', () => {
   it('following a company matches every spelling of it, and paused alerts match nothing', () => {
-    const c = field({
-      kind: 'COMPANY',
-      title: null,
-      company: 'Stripe',
-      company_key: 'stripe',
-    });
+    const c = field();
     expect(
       matchesAlert(c, job({ company: 'Stripe, Inc.', title: 'Accountant' })),
     ).toBe(true);
@@ -142,6 +78,42 @@ describe('matchesAlert', () => {
     expect(
       matchesAlert({ ...c, paused: true }, job({ company: 'Stripe' })),
     ).toBe(false);
+  });
+
+  it('a followed job title (older rows) sends nothing (owner, 22 Dec: companies only)', () => {
+    const t = field({
+      kind: 'FIELD',
+      title: 'Accountant',
+      company: null,
+      company_key: null,
+    });
+    expect(matchesAlert(t, job({ title: 'Accountant' }))).toBe(false);
+  });
+
+  it("a place narrows it, remote jobs count when they hire from the city's country; remote-only means remote only", () => {
+    const cairo = { location: 'Cairo', remote_only: false };
+    expect(placeOk(cairo, job({ location: 'Cairo, Egypt' }))).toBe(true);
+    expect(placeOk(cairo, job({ location: 'Berlin' }))).toBe(false);
+    const remoteIn = (location: string) =>
+      job({ location, remote_type: JobRemoteType.REMOTE });
+    expect(placeOk(cairo, remoteIn('Berlin'))).toBe(false);
+    expect(placeOk(cairo, remoteIn('Anywhere'))).toBe(true);
+    expect(placeOk(cairo, remoteIn('Egypt'))).toBe(true);
+    const remote = { location: null, remote_only: true };
+    expect(placeOk(remote, job())).toBe(false);
+    expect(placeOk(remote, remoteIn('Anywhere'))).toBe(true);
+    // No place asked (or willing to move): anywhere.
+    expect(placeOk(null, job({ location: 'Berlin' }))).toBe(true);
+  });
+
+  it('a country matches any place in it; a remote job placed elsewhere does not', () => {
+    const egypt = { location: 'Egypt', remote_only: false };
+    expect(placeOk(egypt, job({ location: 'Nasr City' }))).toBe(true);
+    expect(placeOk(egypt, job({ location: 'Giza, EG' }))).toBe(true);
+    const remoteIn = (location: string) =>
+      job({ location, remote_type: JobRemoteType.REMOTE });
+    expect(placeOk(egypt, remoteIn('Berlin, Germany'))).toBe(false);
+    expect(placeOk(egypt, remoteIn('Anywhere'))).toBe(true);
   });
 });
 
@@ -369,6 +341,17 @@ function fakeDb(state: {
     },
     creditAccount: { findMany: async () => [{ user_id: 'u1', plan: 'free' }] },
     alertMatch: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        if (
+          matches.some(
+            (m) =>
+              m.job_seeker_id === data.job_seeker_id &&
+              m.job_id === data.job_id,
+          )
+        )
+          throw new Error('unique');
+        matches.push({ ...data });
+      },
       upsert: async ({ create }: { create: Record<string, unknown> }) => {
         const dup = matches.find(
           (m) =>
@@ -429,87 +412,166 @@ function fakeDb(state: {
   return { db, matches, digests, settings };
 }
 
+// The matcher with a seeker whose work is known: an accountant (2411.1) in Egypt, match % by title.
+class TestMatcher extends AlertMatcherService {
+  work: SeekerWork | null = {
+    codes: ['2411.1'],
+    names: ['Accountant', 'accountant'],
+    place: { location: 'Egypt', remote_only: false },
+    fit: (j) => (j.title.includes('Senior') ? 64 : 82),
+  };
+  protected workOf() {
+    return Promise.resolve(this.work);
+  }
+}
+
 describe('AlertMatcherService', () => {
-  it("holds new jobs from anyone's search for every seeker whose alert fits, once each", async () => {
+  it("holds a followed company's new jobs of the seeker's own work, in their place, with the match %, once each", async () => {
     const jobs = [
+      job({ feed: 'ATS', title: 'Accountant', created_at: daysAgo(0.2) }),
+      // Another occupation at the same company: never sent.
       job({
         feed: 'ATS',
         title: 'Frontend Engineer',
-        created_at: new Date(NOW.getTime() - 3_600_000),
+        occupation: '2512.4',
+        created_at: daysAgo(0.2),
+      }),
+      // Their work, but in another country.
+      job({
+        feed: 'JB',
+        title: 'Senior Accountant',
+        location: 'Berlin, Germany',
+        created_at: daysAgo(0.3),
       }),
       job({
         feed: 'JB',
-        title: 'Accountant',
+        title: 'Senior Accountant',
         company: 'Stripe Inc',
-        created_at: new Date(NOW.getTime() - 1_800_000),
+        created_at: daysAgo(0.3),
       }),
-      job({
-        feed: 'ATS',
-        title: 'Nurse',
-        company: 'Clinic',
-        created_at: new Date(NOW.getTime() - 900_000),
-      }),
-    ];
-    const alerts = [
-      field({ id: 'a1' }),
-      // Two alerts both fit the first job: still one match.
-      field({
-        id: 'a2',
-        kind: 'COMPANY',
-        title: null,
-        company: 'Stripe',
-        company_key: 'stripe',
-      }),
+      // Not a followed company.
+      job({ feed: 'ATS', company: 'Clinic', created_at: daysAgo(0.1) }),
+      // Older than the scan looks back.
+      job({ feed: 'ATS', created_at: daysAgo(5) }),
     ];
     // Most jobs in the index never had expired_at written: they still count.
-    delete (jobs[1] as { expired_at?: unknown }).expired_at;
-    const { db, matches } = fakeDb({ jobs, alerts });
-    const svc = new AlertMatcherService(db as never);
+    delete (jobs[3] as { expired_at?: unknown }).expired_at;
+    const { db, matches } = fakeDb({ jobs, alerts: [field()] });
+    const svc = new TestMatcher(db as never);
     await svc.scan(NOW);
-    expect(matches.map((m) => [m.alert_id, m.job_id])).toEqual([
-      ['a1', jobs[0].id],
-      ['a2', jobs[1].id],
-    ]);
+    expect(matches.map((m) => [m.job_id, m.fit_score])).toEqual(
+      expect.arrayContaining([
+        [jobs[0].id, 82],
+        [jobs[3].id, 64],
+      ]),
+    );
+    expect(matches).toHaveLength(2);
     expect(matches[0]).toMatchObject({ sent_at: null, dropped: null });
-    // Next scan starts after the cursor: nothing matched twice.
     await svc.scan(NOW);
     expect(matches).toHaveLength(2);
   });
-  it('a page that ends inside a run of equal timestamps skips no row', async () => {
-    // The ingest writes thousands of rows with one created_at; the walk pages 500 at a time.
-    const at = new Date(NOW.getTime() - 3_600_000);
-    const jobs = Array.from({ length: 501 }, () =>
-      job({ feed: 'ATS', created_at: at }),
-    );
-    const { db, matches } = fakeDb({ jobs, alerts: [field({ id: 'a1' })] });
-    const svc = new AlertMatcherService(db as never);
+
+  it('a job whose occupation was linked after it arrived is taken on the next scan', async () => {
+    const late = job({
+      feed: 'ATS',
+      occupation: null,
+      created_at: daysAgo(0.1),
+    });
+    const { db, matches } = fakeDb({ jobs: [late], alerts: [field()] });
+    const svc = new TestMatcher(db as never);
     await svc.scan(NOW);
-    expect(matches).toHaveLength(501);
+    expect(matches).toHaveLength(0);
+    late.occupation = '2411.1';
+    await svc.scan(NOW);
+    expect(matches.map((m) => m.job_id)).toEqual([late.id]);
   });
+
+  it('a title read only as its general group: a job of that group whose title holds its words (the search rule)', async () => {
+    // "English Teacher" read as school teachers (2330): a maths teacher is that group, not this work.
+    const t = (title: string, occupation: string) =>
+      job({ feed: 'ATS', title, occupation, created_at: daysAgo(0.1) });
+    const jobs = [
+      t('English Language Teacher', '2330.1'),
+      t('Teacher of English (IGCSE)', '2330'),
+      t('Maths Teacher', '2330.1'),
+      t('English Teacher', '2353.1'),
+    ];
+    const { db, matches } = fakeDb({ jobs, alerts: [field()] });
+    const svc = new TestMatcher(db as never);
+    svc.work = {
+      ...svc.work!,
+      codes: ['2330'],
+      names: ['مدرس انجليزي', 'english teacher'],
+      place: null,
+    };
+    await svc.scan(NOW);
+    expect(matches.map((m) => m.job_id).sort()).toEqual(
+      [jobs[0].id, jobs[1].id].sort(),
+    );
+  });
+
+  it("inside a wished general group, the occupations of the seeker's own CV jobs count too", async () => {
+    // "Software Engineer" read as the group 2512; the CV's Full Stack Developer is 2512.4.
+    const t = (title: string, occupation: string) =>
+      job({ feed: 'ATS', title, occupation, created_at: daysAgo(0.1) });
+    const jobs = [
+      t('Full Stack Developer', '2512.4'),
+      t('Senior Software Engineer', '2512.1'),
+      t('Game Designer', '2512.7'),
+      t('IT Support', '2512'),
+    ];
+    const { db, matches } = fakeDb({ jobs, alerts: [field()] });
+    const svc = new TestMatcher(db as never);
+    svc.work = {
+      ...svc.work!,
+      codes: ['2512'],
+      names: ['Software Engineer', 'software engineer'],
+      past: ['2512.4'],
+      place: null,
+    };
+    await svc.scan(NOW);
+    expect(matches.map((m) => m.job_id).sort()).toEqual(
+      [jobs[0].id, jobs[1].id].sort(),
+    );
+  });
+
+  it('no title to go on, or a followed job title: nothing is held', async () => {
+    const jobs = [job({ feed: 'ATS', created_at: daysAgo(0.1) })];
+    const none = fakeDb({ jobs, alerts: [field()] });
+    const svc = new TestMatcher(none.db as never);
+    svc.work = null;
+    await svc.scan(NOW);
+    expect(none.matches).toHaveLength(0);
+    const titled = fakeDb({
+      jobs,
+      alerts: [
+        field({
+          kind: 'FIELD',
+          title: 'Accountant',
+          company: null,
+          company_key: null,
+        }),
+      ],
+    });
+    await new TestMatcher(titled.db as never).scan(NOW);
+    expect(titled.matches).toHaveLength(0);
+  });
+
   it('never sends a link one seeker pasted to anyone else', async () => {
     // stripe.attacker.tld -> company "stripe", title chosen by that page.
     const pasted = job({
       source: JobSource.MANUAL,
-      title: 'Frontend Engineer',
+      title: 'Accountant',
       company: 'stripe',
-      created_at: new Date(NOW.getTime() - 600_000),
+      created_at: daysAgo(0.01),
     });
-    const alerts = [
-      field({ id: 'a1' }),
-      field({
-        id: 'a2',
-        kind: 'COMPANY',
-        title: null,
-        company: 'Stripe',
-        company_key: 'stripe',
-      }),
-    ];
+    const alerts = [field()];
     const { db, matches } = fakeDb({ jobs: [pasted], alerts });
-    const svc = new AlertMatcherService(db as never);
+    const svc = new TestMatcher(db as never);
     await svc.scan(NOW);
-    await svc.seed(alerts[1], NOW);
+    await svc.seed(alerts[0], NOW);
     expect(matches).toHaveLength(0);
-    expect(matchesAlert(alerts[1], pasted)).toBe(false);
+    expect(matchesAlert(alerts[0], pasted)).toBe(false);
   });
 });
 
@@ -562,7 +624,7 @@ describe('DigestService', () => {
   ) {
     const alerts = [field({ id: 'a1' })];
     const f = fakeDb({ jobs, alerts, settings: [settings] });
-    await new AlertMatcherService(f.db as never).scan(NOW);
+    await new TestMatcher(f.db as never).scan(NOW);
     const m = mail(true);
     const b = bus();
     const svc = new DigestService(f.db as never, m as never, b as never);
@@ -660,6 +722,35 @@ describe('DigestService', () => {
     expect(b.publish).toHaveBeenCalledTimes(1);
   });
 
+  it('lists the best match first with its %, and a followed title held before is set aside, not sent', async () => {
+    const jobs = [
+      job({ title: 'Senior Accountant', created_at: daysAgo(0.5) }),
+      job({ title: 'Accountant', created_at: daysAgo(0.4) }),
+    ];
+    const { svc, matches, digests, m } = await setup(jobs);
+    // An older title alert's match, waiting from before.
+    matches.push({
+      job_seeker_id: 's1',
+      alert_id: 'old-title',
+      job_id: 'j-old',
+      digest_id: null,
+      sent_at: null,
+      dropped: null,
+    });
+    await svc.sendDue(NOW);
+    expect(digests[0].job_ids).toEqual([jobs[1].id, jobs[0].id]);
+    expect(matches.find((x) => x.job_id === 'j-old')?.dropped).toBe(
+      'title_alert',
+    );
+    const mail = (
+      m.send.mock.calls[0] as unknown as [{ html: string; text: string }]
+    )[0];
+    expect(mail.text).toContain('82% match');
+    expect(mail.html.indexOf('82% match')).toBeLessThan(
+      mail.html.indexOf('64% match'),
+    );
+  });
+
   it('email off, or in-app off, is respected', async () => {
     const jobs = [job({ created_at: daysAgo(0.5) })];
     const { svc, m, b } = await setup(
@@ -671,6 +762,16 @@ describe('DigestService', () => {
     expect(b.publish).not.toHaveBeenCalled();
   });
 });
+
+// An accountant (ESCO 2411.1): what the service reads for the seeker's own work.
+const accountant = {
+  snapshotFor: ok({ roles: ['Accountant'], experiences: [] }),
+} as never;
+const occupations = {
+  knownCodes: ok([]),
+  of: async (titles: string[]) =>
+    new Map(titles.map((t) => [t, { plain: 'accountant', code: '2411.1' }])),
+} as never;
 
 describe('InsightsService.create', () => {
   const make = (used: number, plan = 'free') => {
@@ -700,15 +801,16 @@ describe('InsightsService.create', () => {
     return { svc, create };
   };
 
-  it('alerts are free but capped by plan', async () => {
+  it('follows are free but capped by plan; a job title is not followed', async () => {
     await expect(
-      make(5).svc.create('u1', { kind: 'FIELD', title: 'Designer' }),
+      make(5).svc.create('u1', { kind: 'COMPANY', company: 'Vodafone' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
     const { svc, create } = make(5, 'pro');
-    await svc.create('u1', { kind: 'FIELD', title: '  Product   Designer ' });
-    expect(create.mock.calls[0][0].data).toMatchObject({
-      title: 'Product Designer',
-    });
+    await svc.create('u1', { kind: 'COMPANY', company: 'Vodafone' });
+    expect(create).toHaveBeenCalledTimes(1);
+    await expect(
+      svc.create('u1', { kind: 'FIELD', title: 'Designer' } as never),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('the placeholder "Company" (an unnamed employer in the index) cannot be followed', async () => {
@@ -740,6 +842,10 @@ describe('InsightsService.overview and alerts', () => {
       { account: ok({ plan: 'free' }) } as never,
       { seed: jest.fn() } as never,
       { enabled: false } as never,
+      undefined,
+      undefined,
+      accountant,
+      occupations,
     );
   const settings = {
     upsert: ok({ cadence: 'EVERY_3_DAYS', last_digest_at: null }),
@@ -798,7 +904,8 @@ describe('InsightsService.overview and alerts', () => {
     expect(r.items[0]).toMatchObject({ open: 212, new_count: 3 });
     expect(r.items[0]).toHaveProperty('new_since');
     expect(r.items[0]).not.toHaveProperty('for_you');
-    // Every spelling of the followed company counts, only open job-index rows (as the Following tab lists).
+    // Every spelling of the followed company counts, only open job-index rows of the seeker's own work (as the
+    // Following tab lists and the alerts send).
     expect(jobCount.mock.calls[0]).toMatchObject([
       {
         where: {
@@ -807,21 +914,9 @@ describe('InsightsService.overview and alerts', () => {
         },
       },
     ]);
-  });
-
-  it('a followed title counts from the index too, and says when more pages follow', async () => {
-    const r = await build({
-      jobAlert: {
-        findMany: ok([
-          { id: 'a2', kind: 'FIELD', title: 'SCM consultant', paused: false },
-        ]),
-        count: ok(3),
-      },
-      alertSettings: settings,
-      job: { findMany: ok([]) },
-    }).alerts('u1', 'FIELD', '', 0, 1);
-    expect(r.items[0]).toMatchObject({ open: 0, new_count: 0 });
-    expect(r).toMatchObject({ total: 3, hasMore: true });
+    expect(JSON.stringify(jobCount.mock.calls[0])).toContain(
+      '{"occupation":"2411.1"}',
+    );
   });
 });
 
@@ -888,7 +983,7 @@ describe('InsightsService.suggested', () => {
     });
   });
 
-  it("onboarding titles first: the companies with the most open roles that fit the seeker's titles and places", async () => {
+  it("onboarding titles first: the companies with the most open roles of the seeker's occupation in their places", async () => {
     const pipelines: unknown[] = [];
     const db = {
       jobSeekerPreference: {
@@ -922,6 +1017,10 @@ describe('InsightsService.suggested', () => {
       {} as never,
       {} as never,
       {} as never,
+      undefined,
+      undefined,
+      accountant,
+      occupations,
     );
     const { items: s } = await svc.suggested('u1', 0, 12);
     // Followed Nawy is left out; Paymob's two spellings count as one employer.
@@ -929,11 +1028,12 @@ describe('InsightsService.suggested', () => {
       ['Paymob', 5, 'fit'],
       ['Swvl', 2, 'fit'],
     ]);
-    // The search's own index filter: open index rows, the title words.
+    // The search's own index filter (open index rows, the place) and the occupation, never the title's words.
     expect(JSON.stringify(pipelines[0])).toContain(
       '"feed":{"$in":["ATS","JB"]}',
     );
-    expect(JSON.stringify(pipelines[0])).toContain('Product');
+    expect(JSON.stringify(pipelines[0])).toContain('{"occupation":"2411.1"}');
+    expect(JSON.stringify(pipelines[0])).not.toContain('Product');
     // Pages come from the server: page 2 of 1 is Swvl, and nothing after it.
     expect(await svc.suggested('u1', 1, 1)).toMatchObject({
       items: [{ name: 'Swvl' }],
@@ -946,7 +1046,7 @@ describe('InsightsService.suggested', () => {
   });
 });
 
-describe('Following: company search and job titles', () => {
+describe('Following: company search and companies hiring a work', () => {
   it('searches every company in the index by name, the typed text escaped, minus the ones followed, a page at a time', async () => {
     const aggregateRaw = jest.fn(
       ok([
@@ -979,67 +1079,40 @@ describe('Following: company search and job titles', () => {
     expect(JSON.stringify(aggregateRaw.mock.calls[0])).toContain('voda\\\\(');
   });
 
-  it('reads "title in place", "title · place" and "title, Remote"', () => {
-    expect(parseTitlePlace('Product Designer in Cairo')).toEqual({
-      title: 'Product Designer',
-      location: 'Cairo',
-      remote_only: false,
-    });
-    expect(parseTitlePlace('Product Designer · Cairo')).toMatchObject({
-      title: 'Product Designer',
-      location: 'Cairo',
-    });
-    expect(parseTitlePlace('Partnerships Lead, Remote')).toEqual({
-      title: 'Partnerships Lead',
-      location: null,
-      remote_only: true,
-    });
-    expect(parseTitlePlace('Data Scientist')).toEqual({
-      title: 'Data Scientist',
-      location: null,
-      remote_only: false,
-    });
-  });
-
-  it('a typed title counts the open index jobs its alert would send there, then similar titles', async () => {
-    const at = new Date();
-    const j = (title: string, location: string) => ({
-      ...job({ title, location, feed: 'ATS' }),
-      created_at: at,
-    });
-    const db = {
-      jobAlert: { findMany: ok([]) },
-      job: {
-        findMany: ok([
-          j('Product Designer', 'Cairo, Egypt'),
-          j('Senior Product Designer', 'Cairo, Egypt'),
-          j('Senior Product Designer', 'Giza, Egypt'),
-          j('Product Designer', 'Berlin, Germany'),
-        ]),
-      },
-    };
+  it('a search with few results: employers hiring that work (its occupation), minus the ones followed', async () => {
+    const pipelines: unknown[] = [];
     const svc = new InsightsService(
-      db as never,
+      {
+        job: {
+          aggregateRaw: ({ pipeline }: { pipeline: unknown[] }) => {
+            pipelines.push(pipeline);
+            return Promise.resolve([
+              { _id: 'PwC', n: 7 },
+              { _id: 'EY', n: 3 },
+            ]);
+          },
+        },
+        jobAlert: {
+          findMany: ok([{ company_key: normalizeCompany('EY').key }]),
+        },
+      } as never,
       { getByUserId: ok({ id: 's1' }) } as never,
       {} as never,
       {} as never,
       {} as never,
+      undefined,
+      undefined,
+      accountant,
+      occupations,
     );
-    const r = await svc.titles('u1', 'Product Designer in Cairo');
-    expect(r.hasMore).toBe(false);
-    expect(r.typed).toEqual({
-      title: 'Product Designer',
-      location: 'Cairo',
-      remote_only: false,
-      open: 2,
+    const r = await svc.hiring('u1', 'محاسب', ['Cairo']);
+    expect(r).toEqual({
+      items: [
+        expect.objectContaining({ name: 'PwC', jobs: 7, basis: 'hiring' }),
+      ],
+      hasMore: false,
     });
-    expect(r.items).toEqual([
-      {
-        title: 'Senior Product Designer',
-        location: 'Cairo',
-        remote_only: false,
-        open: 1,
-      },
-    ]);
+    expect(JSON.stringify(pipelines[0])).toContain('{"occupation":"2411.1"}');
+    expect(JSON.stringify(pipelines[0])).not.toContain('محاسب');
   });
 });

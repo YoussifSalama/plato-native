@@ -88,9 +88,27 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
       where: { job_seeker_id: jobSeekerId },
     });
     if (!settings) return null;
-    const matches = await this.prisma.alertMatch.findMany({
+    const waiting = await this.prisma.alertMatch.findMany({
       where: { job_seeker_id: jobSeekerId, sent_at: null, dropped: null },
     });
+    if (!waiting.length) return null;
+    // Followed job titles send nothing any more (owner, 22 Dec): what one held before is set aside, not sent.
+    const alerts = await this.prisma.jobAlert.findMany({
+      where: { job_seeker_id: jobSeekerId },
+    });
+    const companyAlerts = new Set(
+      alerts.filter((a) => a.kind === 'COMPANY').map((a) => a.id),
+    );
+    const titled = waiting.filter((m) => !companyAlerts.has(m.alert_id));
+    if (titled.length)
+      await this.prisma.alertMatch.updateMany({
+        where: {
+          job_seeker_id: jobSeekerId,
+          job_id: { in: titled.map((m) => m.job_id) },
+        },
+        data: { dropped: 'title_alert' },
+      });
+    const matches = waiting.filter((m) => companyAlerts.has(m.alert_id));
     if (!matches.length) return null;
     const jobs = await this.prisma.job.findMany({
       where: { id: { in: matches.map((m) => m.job_id) } },
@@ -134,16 +152,16 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
       });
     if (!ok.size) return null;
 
+    // The best match first (module 2's match %), then the newest.
+    const fitOf = new Map(matches.map((m) => [m.job_id, m.fit_score ?? null]));
     const send = jobs
       .filter((j) => ok.has(j.id))
       .sort(
         (a, b) =>
+          (fitOf.get(b.id) ?? -1) - (fitOf.get(a.id) ?? -1) ||
           (b.posted_at ?? b.created_at).getTime() -
-          (a.posted_at ?? a.created_at).getTime(),
+            (a.posted_at ?? a.created_at).getTime(),
       );
-    const alerts = await this.prisma.jobAlert.findMany({
-      where: { job_seeker_id: jobSeekerId },
-    });
     const alertOf = new Map(matches.map((m) => [m.job_id, m.alert_id]));
     const line = headline(
       send.map((j) => ({
@@ -197,6 +215,7 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
             location: j.location,
             remote: j.remote_type === JobRemoteType.REMOTE,
             posted_at: j.posted_at,
+            fit: fitOf.get(j.id) ?? null,
             url: j.apply_url || j.url,
           })),
           appUrl: appUrl(),

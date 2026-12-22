@@ -19,8 +19,8 @@ export type InsightsOverview = {
 export type Page<T> = { items: T[]; hasMore: boolean; total?: number }
 // basis "fit": `jobs` = open roles matching the seeker's titles, level and places; "hiring": all its open roles.
 export type CompanySuggestion = { name: string; key: string; jobs: number; example?: string | null; logo?: string | null; domain?: string | null; basis?: "fit" | "hiring" }
-export type TitleSuggestion = { title: string; location: string | null; remote_only: boolean; open: number }
-export type NewAlert = { kind: "FIELD"; title: string; location?: string | null; remote_only?: boolean } | { kind: "COMPANY"; company: string }
+// Companies only (owner, 22 Dec): job titles are no longer followed.
+export type NewAlert = { kind: "COMPANY"; company: string }
 
 export const CADENCES: { value: Cadence; label: string; hint: string }[] = [
   { value: "DAILY", label: "Daily", hint: "One digest a day" },
@@ -29,7 +29,7 @@ export const CADENCES: { value: Cadence; label: string; hint: string }[] = [
 ]
 
 export const getInsights = async () => (await apiClient.get<InsightsOverview>("/job-seeker/insights")).data
-// One page of followed companies or job titles, newest first; q narrows by name. total = all that match.
+// One page of followed companies, newest first; q narrows by name. total = all that match.
 export const listAlerts = async (kind: JobAlert["kind"], q = "", skip = 0, take = 8) => (await apiClient.get<Page<JobAlert> & { total: number }>("/job-seeker/insights/alerts", { params: { kind, q, skip, take } })).data
 // The new follow as the page shows it, its jobs counted.
 export const createAlert = async (a: NewAlert) => (await apiClient.post<JobAlert>("/job-seeker/insights/alerts", a)).data
@@ -39,7 +39,7 @@ export const saveAlertSettings = async (patch: Partial<Omit<AlertSettings, "emai
 export const getSuggestedCompanies = async (skip = 0, take = 12) => (await apiClient.get<Page<CompanySuggestion>>("/job-seeker/insights/companies/suggested", { params: { skip, take } })).data
 // Any company in the job index by name, not followed yet, most open roles first.
 export const searchCompanies = async (q: string, skip = 0, take = 12) => (await apiClient.get<Page<CompanySuggestion>>("/job-seeker/insights/companies", { params: { q, skip, take } })).data
-// Job titles to follow: typed ("Product Designer in Cairo") = that title and place first (first page), then similar open titles.
-export const getTitleSuggestions = async (q = "", skip = 0, take = 12) => (await apiClient.get<Page<TitleSuggestion> & { typed: TitleSuggestion | null }>("/job-seeker/insights/titles", { params: { q, skip, take } })).data
+// A search with few results: employers hiring that title's work (its occupation, any name or language) in the places searched.
+export const getHiringCompanies = async (title: string, locations: string[] = [], skip = 0, take = 6) => (await apiClient.get<Page<CompanySuggestion>>("/job-seeker/insights/companies/hiring", { params: { title, locations: locations.join("|"), skip, take } })).data
 // The email's unsubscribe link: no login, the token is the proof.
 export const unsubscribe = async (token: string) => (await apiClient.post<{ ok: boolean; in_app?: boolean }>("/insights/unsubscribe", { token })).data

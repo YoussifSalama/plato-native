@@ -16,18 +16,11 @@ import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { InsightsService } from './insights.service';
 
-const createSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('FIELD'),
-    title: z.string().trim().min(2).max(80),
-    location: z.string().trim().max(80).nullish(),
-    remote_only: z.boolean().optional(),
-  }),
-  z.object({
-    kind: z.literal('COMPANY'),
-    company: z.string().trim().min(2).max(80),
-  }),
-]);
+// Companies only (owner, 22 Dec): job titles are no longer followed.
+const createSchema = z.object({
+  kind: z.literal('COMPANY'),
+  company: z.string().trim().min(2).max(80),
+});
 
 const settingsSchema = z.object({
   cadence: z.enum(['DAILY', 'EVERY_3_DAYS', 'WEEKLY']).optional(),
@@ -47,7 +40,7 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return r.data;
 }
 
-// Job alerts: new jobs in a field, or at companies the seeker follows. Free;
+// Job alerts: new jobs of the seeker's own work at companies they follow. Free;
 // how many depends on the plan.
 @Controller('job-seeker/insights')
 @UseGuards(JwtAuthGuard)
@@ -118,15 +111,21 @@ export class InsightsController {
     return this.insights.companies(req.userId, String(q), ...page(skip, take));
   }
 
-  /** Job titles to follow: the typed title and place with similar open titles, or the seeker's own titles. */
-  @Get('titles')
-  titles(
+  /** A search with few results: employers hiring that title's work (its occupation) in the places searched. */
+  @Get('companies/hiring')
+  hiring(
     @Req() req: AuthenticatedRequest,
-    @Query('q') q = '',
+    @Query('title') title = '',
+    @Query('locations') locations = '',
     @Query('skip') skip = '0',
-    @Query('take') take = '12',
+    @Query('take') take = '6',
   ) {
-    return this.insights.titles(req.userId, String(q), ...page(skip, take));
+    return this.insights.hiring(
+      req.userId,
+      String(title),
+      String(locations).split('|'),
+      ...page(skip, take),
+    );
   }
 }
 

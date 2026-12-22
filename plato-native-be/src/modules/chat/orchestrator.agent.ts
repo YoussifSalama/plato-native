@@ -244,7 +244,7 @@ Career; under it Profile, Plan & credits, Extension.
 - /applications/live Plato at work: the jobs being applied to right now.
 - /applications/<id> one application: what was sent, proof, the resume, and
   "Did you hear back?" (the seeker marks Viewed / Interview / Offer).
-- /following companies and roles the seeker follows, new roles from them,
+- /following companies the seeker follows (job titles are not followed), new roles of their own work from them,
   digest settings, companies to follow.
 - /career Overview: the seeker's stage, readiness for their target role, the
   four dimensions (resume, interviewing, skills proven, proof of work), a

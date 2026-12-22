@@ -151,6 +151,11 @@ export type JobMatch = {
   reasons?: string[]
   // Why the absolute fit score is what it is, short lines ("why this match"; newer servers).
   match_reasons?: string[] | null
+  // The fit's parts, 0-100 each (skills, title, experience, place, salary, education, meaning); a part with no data is absent.
+  fit_parts?: Record<string, number> | null
+  // How the search found it: 0 the role asked for, 1 a near role, 2 a skill (found_skills = the seeker's skills that brought it).
+  found_rank?: number
+  found_skills?: string[]
   saved: boolean
   hidden: boolean
   application_status: ApplicationStatus | null
@@ -215,7 +220,7 @@ export type JobMatch = {
 
 // hidden: jobs marked "not interested" (newer servers).
 export type MatchTab = "discover" | "saved" | "applied" | "recommended" | "hidden"
-export type MatchSort = "best" | "newest" | "salary" | "company"
+export type MatchSort = "best" | "role" | "newest" | "salary" | "company"
 export type MatchLevel = "junior" | "mid" | "senior"
 
 export type MatchFilters = {

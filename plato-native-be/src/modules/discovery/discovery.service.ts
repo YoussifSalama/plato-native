@@ -98,7 +98,7 @@ import {
 // hidden: jobs the seeker marked "not interested" (the Jobs page's Hidden tab).
 export type MatchTab =
   'discover' | 'saved' | 'applied' | 'recommended' | 'hidden';
-export type MatchSort = 'best' | 'newest' | 'salary' | 'company';
+export type MatchSort = 'best' | 'role' | 'newest' | 'salary' | 'company';
 export type MatchLevel = LevelKey;
 
 export interface MatchFilters {
@@ -170,13 +170,15 @@ export function sortOrder(
         { fit_score: 'desc' },
         { match_score: 'desc' },
       ];
+    case 'role':
+      // The Jobs page's "Show first: Role I searched": how the search found it (the job asked for, then near
+      // ones, then jobs only a skill brought), then the default order. The default until 22 Dec.
+      return [{ found_rank: 'asc' }, ...sortOrder('best')];
     default:
-      // The default (owner, 17 Dec): the match % shown, highest first; jobs with the same % newest posted
-      // day first; then the model's re-rank and keyword + meaning score, then id so pages never overlap.
-      // Before all that, how the search found it (owner, 21 Dec): the job asked for, then near ones, then jobs only
-      // a skill brought.
+      // The default (owner, 17 Dec, again 22 Dec): the match % shown, highest first, however the search found
+      // the job (role first put a 50% named job on page 2 and an 88% near one on page 4); jobs with the same %
+      // newest posted day first; then the model's re-rank and keyword + meaning score, then id so pages never overlap.
       return [
-        { found_rank: 'asc' },
         { fit_score: 'desc' },
         { job: { posted_day: 'desc' } },
         { ai_fit: 'desc' },
@@ -1803,7 +1805,9 @@ export class DiscoveryService implements OnModuleInit {
         : {}),
       ...(filters.minFit ? { fit_score: { gte: filters.minFit } } : {}),
       // NOT gt: rows from before found_rank existed have no key and were all found by name.
-      ...(filters.roleOnly ? { NOT: [{ found_rank: { gt: FOUND.named } }] } : {}),
+      ...(filters.roleOnly
+        ? { NOT: [{ found_rank: { gt: FOUND.named } }] }
+        : {}),
       // Strong or excellent fits across all searches; a row not yet given a fit keeps the old relative rule.
       ...(tab === 'recommended'
         ? {

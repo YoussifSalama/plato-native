@@ -4,7 +4,6 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { OpenFeedsAdapter } from '../discovery/adapters/open-feeds.adapter';
 import { PublicBoardsAdapter } from '../discovery/adapters/public-boards.adapter';
 import { NormalizedJob } from '../discovery/adapters/types';
 import { normalizeCompany } from '../discovery/company';
@@ -14,12 +13,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AlertMatcherService } from './alert-matcher.service';
 
 const EVERY_MS = 6 * 3_600_000;
-const MAX_TITLES = 30;
 const MAX_COMPANY_BOARDS = 40;
 
 // Keeps the index fresh for alerts between seekers' own searches, using only
-// sources that cost nothing: the open feeds, Workable's public search, and
-// the Greenhouse/Lever/Ashby boards of followed companies. No paid scraping.
+// sources that cost nothing: the Greenhouse/Lever/Ashby boards of followed
+// companies. No paid scraping.
 // New jobs land in the shared index; the matcher picks them up like any other.
 @Injectable()
 export class InsightsBackfillService implements OnModuleInit, OnModuleDestroy {
@@ -30,7 +28,6 @@ export class InsightsBackfillService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly discovery: DiscoveryService,
-    private readonly feeds: OpenFeedsAdapter,
     private readonly boards: PublicBoardsAdapter,
     private readonly matcher: AlertMatcherService,
   ) {}
@@ -54,14 +51,12 @@ export class InsightsBackfillService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       const alerts = await this.prisma.jobAlert.findMany({
-        where: { paused: false },
-        select: { kind: true, title: true, location: true, company_key: true },
+        where: { paused: false, kind: 'COMPANY' },
+        select: { kind: true, company_key: true },
       });
       if (!alerts.length) return { stored: 0 };
-      const jobs = [
-        ...(await this.byField(alerts)),
-        ...(await this.byCompany(alerts)),
-      ];
+      // Followed companies only (owner, 22 Dec): followed job titles send nothing.
+      const jobs = await this.byCompany(alerts);
       const stored = await this.discovery.indexJobs(jobs);
       this.logger.log(
         `Alert backfill: ${jobs.length} found, ${stored} indexed`,
@@ -75,36 +70,6 @@ export class InsightsBackfillService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.running = false;
     }
-  }
-
-  private async byField(
-    alerts: { kind: string; title: string | null; location: string | null }[],
-  ): Promise<NormalizedJob[]> {
-    const field = alerts.filter((a) => a.kind === 'FIELD' && a.title);
-    if (!field.length) return [];
-    const titles = [...new Set(field.map((a) => a.title!.trim()))].slice(
-      0,
-      MAX_TITLES,
-    );
-    const locations = [
-      ...new Set(field.map((a) => a.location?.trim()).filter(Boolean)),
-    ].slice(0, 5) as string[];
-    const query = {
-      titles,
-      locations,
-      countries: [],
-      remoteTypes: ['any' as const],
-      jobTypes: [],
-      industries: [],
-      yearsExperience: null,
-      willingToRelocate: true,
-      visaSponsorshipRequired: false,
-    };
-    const [feeds, boards] = await Promise.all([
-      this.feeds.discoverDetailed(query).then((r) => r.jobs),
-      this.boards.discover(query),
-    ]);
-    return [...feeds, ...boards];
   }
 
   // Followed companies whose ATS board we already know from earlier searches.

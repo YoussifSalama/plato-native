@@ -819,17 +819,12 @@ export const PAGES: Record<string, PageEntry> = {
   following: {
     path: '/following',
     purpose:
-      'Companies and job titles the seeker follows (board 4b). Companies: a search box over every company in the job index, "Companies you follow" (N of the plan\'s limit) as cards with their new jobs since the last alert ("N new jobs →" opens /jobs?tab=following for that company; none new: "N open jobs →") and a Following pill that unfollows, then "Suggested for you" (companies whose open roles fit the seeker, or hiring most) with + Follow, and Show more companies. Job titles: the same pieces for a title and its place. Alerts every 3 days (following.settings) opens a menu to pick daily, every 3 days or weekly. With nothing followed yet each list says so and the suggestions sit right below. The jobs themselves are listed on Jobs → Following.',
+      'Companies the seeker follows (board 4b): their new jobs of the seeker\'s own work (the occupation they look for) come as alerts; job titles are not followed. A search box over every company in the job index, "Companies you follow" (N of the plan\'s limit) as cards with their new jobs since the last alert ("N new jobs →" opens /jobs?tab=following for that company; none new: "N open jobs →") and a Following pill that unfollows, then "Suggested for you" (companies whose open roles fit the seeker, or hiring most) with + Follow, and Show more companies. Alerts every 3 days (following.settings) opens a menu to pick daily, every 3 days or weekly. With nothing followed yet each list says so and the suggestions sit right below. The jobs themselves are listed on Jobs → Following.',
     controls: [
       {
         id: 'following.company-search',
         label: 'Search any company',
         does: 'Type a company name to find and follow it',
-      },
-      {
-        id: 'following.follow-role',
-        label: 'Search any job title',
-        does: 'Type a job title (with a place, e.g. "Product Designer in Cairo") to find and follow it',
       },
       {
         id: 'following.settings',

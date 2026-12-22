@@ -568,6 +568,8 @@ model AlertMatch {
   job_seeker_id String   @db.ObjectId
   alert_id      String   @db.ObjectId
   job_id        String   @db.ObjectId
+  // The seeker's match % for the job when it was held: the digest lists the best first and shows it.
+  fit_score     Int?
 
   // Set when it went out in a digest, or when it was dropped before sending
   // (closed, too old, or unverifiable and not recent). Written as explicit

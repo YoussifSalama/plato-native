@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   DiscoveryService,
   type MatchFilters,
@@ -9,7 +9,8 @@ import { INDEX_FEEDS } from '../discovery/adapters/local-index.adapter';
 import { JobFreshnessService } from '../discovery/job-freshness.service';
 import { textWhere } from '../discovery/match-text';
 import { CADENCE_DAYS } from '../insights/alert-rules';
-import { titleAlertJobs } from '../insights/insights.service';
+import { occupationWhere, wantedWork } from '../insights/seeker-work';
+import { OccupationService } from '../occupation/occupation.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { boardWhere, type ListFilters } from './job-list.filters';
 
@@ -35,6 +36,7 @@ export class JobListService {
     private readonly discovery: DiscoveryService,
     private readonly prisma: PrismaService,
     private readonly freshness: JobFreshnessService,
+    @Optional() private readonly occupations?: OccupationService,
   ) {}
 
   /** Which of the jobs on screen have closed (job-freshness.service.ts checkSeen). */
@@ -71,7 +73,7 @@ export class JobListService {
       ...base
     } = query;
     const board = boardWhere({ places, styles, levels, jobTypes, easyApply });
-    // Following: every open index job at the companies and job titles the seeker follows (what their alerts send),
+    // Following: the seeker's own work at the companies they follow (what their alerts send),
     // ranked by a search of theirs or not. It spans every search, like Saved.
     if (tab === 'following') {
       const where = await this.followingWhere(jobSeekerId, alertId, since);
@@ -137,13 +139,13 @@ export class JobListService {
   }
 
   /**
-   * Home's "Companies you follow are hiring" (board 2a): the newest open roles at the companies the seeker follows
-   * (followed job titles are left out: the card is about companies), with the same rules as the Following tab.
+   * Home's "Companies you follow are hiring" (board 2a): the newest open roles of the seeker's own work at the
+   * companies they follow, with the same rules as the Following tab.
    * `companies` = how many companies they follow, so Home can tell "follow some" from "none hiring right now".
    */
   async followedCompanyJobs(jobSeekerId: string, take = 3) {
     const [where, companies] = await Promise.all([
-      this.followingWhere(jobSeekerId, undefined, undefined, 'COMPANY'),
+      this.followingWhere(jobSeekerId),
       this.prisma.jobAlert.count({
         where: { job_seeker_id: jobSeekerId, kind: 'COMPANY' },
       }),
@@ -156,44 +158,37 @@ export class JobListService {
   }
 
   /**
-   * Open index jobs from what the seeker follows (or from one follow): every spelling of a followed company, and the
-   * jobs a followed title's alert rule takes (titleAlertJobs). The Following page counts with the same rules.
+   * Open index jobs from the companies the seeker follows (or from one follow), every spelling of each, and only
+   * their own work (seeker-work.ts): what their alerts send. The Following page counts with the same rules.
    */
   private async followingWhere(
     jobSeekerId: string,
     alertId?: string,
     since?: Date,
-    kind?: 'COMPANY' | 'FIELD',
   ): Promise<Prisma.JobWhereInput | null> {
     const alerts = await this.prisma.jobAlert.findMany({
       where: {
         job_seeker_id: jobSeekerId,
+        kind: 'COMPANY',
         ...(alertId && { id: alertId }),
-        ...(kind && { kind }),
       },
     });
-    const names = alerts
-      .filter((a) => a.kind === 'COMPANY' && a.company)
-      .map((a) => a.company!);
-    const [spellings, titled] = await Promise.all([
-      names.length ? companySpellings(this.prisma, names) : [],
-      Promise.all(
-        alerts
-          .filter((a) => a.kind === 'FIELD')
-          .map((a) => titleAlertJobs(this.prisma, a)),
-      ),
+    const names = alerts.filter((a) => a.company).map((a) => a.company!);
+    if (!names.length) return null;
+    const [spellings, work] = await Promise.all([
+      companySpellings(this.prisma, names),
+      wantedWork(
+        this.occupations,
+        await this.discovery.snapshotFor(jobSeekerId),
+      ).catch(() => ({ codes: [] as string[], names: [] as string[] })),
     ]);
-    const ids = [...new Set(titled.flat().map((j) => j.id))];
-    const or: Prisma.JobWhereInput[] = [
-      ...(spellings.length ? [{ company: { in: spellings } }] : []),
-      ...(ids.length ? [{ id: { in: ids } }] : []),
-    ];
-    if (!or.length) return null;
+    if (!spellings.length || !work.codes.length) return null;
     return {
       AND: [
         { feed: { in: INDEX_FEEDS } },
         { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },
-        { OR: or },
+        { company: { in: spellings } },
+        occupationWhere(work),
         ...(since ? [{ created_at: { gte: since } }] : []),
       ],
     };

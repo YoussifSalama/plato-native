@@ -4,14 +4,14 @@ import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode, typ
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
-import { ArrowRight, Briefcase, Building2, Check, Plus, RotateCw, Search, SlidersHorizontal, X } from "lucide-react"
+import { ArrowRight, Building2, Check, Plus, RotateCw, Search, SlidersHorizontal, X } from "lucide-react"
 import { companyMark } from "@/components/board-ui"
-import { CADENCES, createAlert, deleteAlert, getInsights, getSuggestedCompanies, getTitleSuggestions, listAlerts, saveAlertSettings, searchCompanies, type Cadence, type CompanySuggestion, type InsightsOverview, type JobAlert, type Page, type TitleSuggestion } from "@/lib/insights/api"
+import { CADENCES, createAlert, deleteAlert, getInsights, getSuggestedCompanies, listAlerts, saveAlertSettings, searchCompanies, type Cadence, type CompanySuggestion, type InsightsOverview, type JobAlert, type Page } from "@/lib/insights/api"
 import { useReveal } from "../_home/home-parts"
 
 // Board 4b "Following: companies and roles" (Plato: new job-seeker flow). Companies you follow with their new jobs,
-// a search over every company in the job index, and suggestions; the job titles section below is the same pieces
-// for a title and its place. Every follow is a job alert, sent together on the alert cadence. The jobs themselves
+// a search over every company in the job index, and suggestions. Companies only (owner, 22 Dec): a follow sends the
+// seeker's own work at that company (their occupation). Every follow is a job alert, sent together on the alert cadence. The jobs themselves
 // are listed on Jobs → Following (match pill, Why this match, Apply), where each card's link goes.
 const messageOf = (e: unknown) => {
   const data = (e as { response?: { data?: { message?: unknown } } })?.response?.data
@@ -21,8 +21,6 @@ const messageOf = (e: unknown) => {
 const COLORS = ["#0A57B8", "#0F7A45", "#7A3FC4", "#C2410C", "#0E7490", "#B42318", "#1D4ED8", "#047857", "#9D174D", "#4338CA"]
 const colorOf = (name: string) => COLORS[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length]!
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const placeOf = (t: { location: string | null; remote_only: boolean }) => (t.remote_only ? "Remote" : t.location || "Any place")
-const titleKey = (t: { title: string | null; location: string | null; remote_only: boolean }) => `${(t.title ?? "").trim().toLowerCase()}|${t.remote_only ? "remote" : (t.location ?? "").trim().toLowerCase()}`
 // A follow being added has a temporary id until the server answers; it can't be unfollowed meanwhile.
 const TMP = "tmp:"
 const isTmp = (a: JobAlert) => a.id.startsWith(TMP)
@@ -43,14 +41,6 @@ function Logo({ name, logo, domain, size = 46 }: { name: string; logo?: string |
   return (
     <span className="ic" style={{ width: size, height: size, background: colorOf(name) }} aria-hidden="true">
       {companyMark(name)}
-    </span>
-  )
-}
-
-function RoleIcon({ size = 46 }: { size?: number }) {
-  return (
-    <span className="ic role" style={{ width: size, height: size }} aria-hidden="true">
-      <Briefcase size={Math.round(size * 0.44)} strokeWidth={1.8} />
     </span>
   )
 }
@@ -116,7 +106,7 @@ function GridItem({ children }: { children: ReactNode }) {
   )
 }
 
-// A followed company or title: its tile, name, the jobs link, and "✓ Following" (hover: Unfollow).
+// A followed company: its tile, name, the jobs link, and "✓ Following" (hover: Unfollow).
 // The Jobs page's Following tab for this one follow: from where its "N new" starts, or all its open jobs.
 const followLink = (a: JobAlert, onlyNew: boolean) => `/jobs?tab=following&alert=${a.id}${onlyNew && a.new_since ? `&since=${encodeURIComponent(a.new_since)}` : ""}`
 
@@ -130,7 +120,7 @@ function FollowedCard({ a, icon, name, place, onUnfollow }: { a: JobAlert; icon:
     <Link href={followLink(a, true)} className="fl-line new">
       {pre}
       {plural(n, "new job")}
-      {a.kind === "FIELD" ? " this week" : ""} <ArrowRight size={13} aria-hidden="true" />
+      <ArrowRight size={13} aria-hidden="true" />
     </Link>
   ) : open ? (
     <Link href={followLink(a, false)} className="fl-line">
@@ -307,10 +297,8 @@ function useDebounced<T>(value: T, ms: number) {
   return v
 }
 
-const alertId = (a: JobAlert) => (a.kind === "COMPANY" ? `c:${(a.company ?? "").toLowerCase()}` : `t:${titleKey(a)}`)
+const alertId = (a: JobAlert) => `c:${(a.company ?? "").toLowerCase()}`
 const companyId = (c: CompanySuggestion) => `c:${c.name.toLowerCase()}`
-const titleId = (t: TitleSuggestion) => `t:${titleKey(t)}`
-const titleOnly = (text: string) => (text.split(/\s*(?:·|,|\s+in\s+|\s+-\s+)\s*/i)[0] ?? "").trim()
 const MoreButton = ({ list, label }: { list: { hasMore: boolean; failed: boolean; loadingMore: boolean; items: unknown[]; more: () => void; retry: () => void }; label: string }) =>
   list.items.length > 0 && (list.hasMore || list.failed) ? (
     <button type="button" className="btn btn-s fl-more" onClick={list.failed ? list.retry : list.more} disabled={list.loadingMore} aria-busy={list.loadingMore || undefined}>
@@ -331,20 +319,14 @@ function FollowingContent() {
   // Keys of follows and unfollows on their way to the server: a second press never sends a second request.
   const busy = useRef(new Set<string>())
 
-  // What is typed: ?q= (companies) and ?t= (job titles) keep it; the server searches once typing pauses.
+  // What is typed: ?q= keeps it; the server searches once typing pauses.
   const [q, setQ] = useState(() => params.get("q") ?? "")
-  const [tq, setTq] = useState(() => params.get("t") ?? "")
   const term = useDebounced(q.trim(), 250)
-  const tterm = useDebounced(tq.trim(), 300)
   const coRef = useRef<HTMLInputElement>(null)
-  const tRef = useRef<HTMLInputElement>(null)
 
-  // Every list is paged by the server (board 4b): followed companies 8 at a time, followed titles 6, suggestions 12.
+  // Every list is paged by the server (board 4b): followed companies 8 at a time, suggestions 12.
   const coFollowed = usePaged(`co|${term.toLowerCase()}`, 8, (skip, take) => listAlerts("COMPANY", term, skip, take), alertId)
   const coSuggest = usePaged(term ? `s|${term.toLowerCase()}` : "sug", 12, (skip, take) => (term ? searchCompanies(term, skip, take) : getSuggestedCompanies(skip, take)), companyId)
-  const tTitle = tterm.length >= 2 ? titleOnly(tterm) : ""
-  const tFollowed = usePaged(`ti|${tTitle.toLowerCase()}`, 6, (skip, take) => listAlerts("FIELD", tTitle, skip, take), alertId)
-  const tSuggest = usePaged(tterm.length >= 2 ? `t|${tterm.toLowerCase()}` : "tsug", 12, (skip, take) => getTitleSuggestions(tterm.length >= 2 ? tterm : "", skip, take).then((r) => ({ ...r, items: [...(r.typed ? [r.typed] : []), ...r.items] })), titleId)
 
   const refresh = useCallback(async () => {
     try {
@@ -362,18 +344,19 @@ function FollowingContent() {
     setRetrying(true)
     await refresh()
     coFollowed.retry()
-    tFollowed.retry()
     setRetrying(false)
   }
 
   // The searches in the URL (replace, so Back leaves the page).
   useEffect(() => {
     const p = new URLSearchParams(window.location.search)
-    for (const [k, v] of [["q", term], ["t", tterm]] as const) if (v) p.set(k, v)
-      else p.delete(k)
+    if (term) p.set("q", term)
+    else p.delete("q")
+    // Job titles are no longer followed (owner, 22 Dec): an old ?t= link drops it.
+    p.delete("t")
     const next = p.toString()
     if (next !== window.location.search.replace(/^\?/, "")) window.history.replaceState(window.history.state, "", `${window.location.pathname}${next ? `?${next}` : ""}`)
-  }, [term, tterm])
+  }, [term])
 
   useEffect(() => {
     if (!menu) return
@@ -387,9 +370,7 @@ function FollowingContent() {
   const plan = data ? data.plan[0]!.toUpperCase() + data.plan.slice(1).toLowerCase() : "Free"
   const used = data?.used ?? { company: 0, field: 0 }
   const coLimit = data?.limits.company ?? 5
-  const tLimit = data?.limits.field ?? 5
   const coFull = used.company >= coLimit
-  const tFull = used.field >= tLimit
   const cadence = data?.settings.cadence ?? "EVERY_3_DAYS"
   const bump = (kind: JobAlert["kind"], by: number) => setData((d) => d && { ...d, used: { ...d.used, [kind === "COMPANY" ? "company" : "field"]: Math.max(0, d.used[kind === "COMPANY" ? "company" : "field"] + by) } })
 
@@ -420,25 +401,19 @@ function FollowingContent() {
     if (coFull) return
     void follow("COMPANY", c, companyId(c), { ...blank, id: `${TMP}${companyId(c)}`, kind: "COMPANY", company: c.name, logo: c.logo, domain: c.domain }, coSuggest, coFollowed, () => createAlert({ kind: "COMPANY", company: c.name }))
   }
-  const followTitle = (t: TitleSuggestion) => {
-    if (tFull) return
-    void follow("FIELD", t, titleId(t), { ...blank, id: `${TMP}${titleId(t)}`, kind: "FIELD", title: t.title, location: t.location, remote_only: t.remote_only }, tSuggest, tFollowed, () => createAlert({ kind: "FIELD", title: t.title, location: t.location, remote_only: t.remote_only }))
-  }
   // Unfollow: gone at once and offered again first among the suggestions (one press undoes it); an error puts it back.
   async function unfollow(a: JobAlert) {
     const key = `u:${a.id}`
     if (isTmp(a) || busy.current.has(key)) return
     busy.current.add(key)
     setError(null)
-    const list = a.kind === "COMPANY" ? coFollowed : tFollowed
+    const list = coFollowed
     const at = list.indexOf(alertId(a))
     list.drop(alertId(a))
     bump(a.kind, -1)
     try {
       await deleteAlert(a.id)
-      if (a.kind === "COMPANY") {
-        if (!term || (a.company ?? "").toLowerCase().includes(term.toLowerCase())) coSuggest.put({ name: a.company ?? "", key: (a.company ?? "").toLowerCase(), jobs: a.open ?? 0, logo: a.logo, domain: a.domain, basis: "hiring" })
-      } else if (tterm.length < 2) tSuggest.put({ title: a.title ?? "", location: a.location, remote_only: a.remote_only, open: a.open ?? 0 })
+      if (!term || (a.company ?? "").toLowerCase().includes(term.toLowerCase())) coSuggest.put({ name: a.company ?? "", key: (a.company ?? "").toLowerCase(), jobs: a.open ?? 0, logo: a.logo, domain: a.domain, basis: "hiring" })
     } catch (e) {
       list.put(a, Math.max(0, at))
       bump(a.kind, 1)
@@ -450,7 +425,7 @@ function FollowingContent() {
   const onUnfollow = (a: JobAlert) => void unfollow(a)
 
   const suggested = coSuggest.items
-  const sugSub = term ? `Companies on Plato matching "${term}", most open roles first` : coSuggest.ready && suggested.length && suggested.every((c) => c.basis === "hiring") ? "Hiring the most on Plato right now. Add your titles in Profile for picks that fit you." : "Picked from your titles, level and locations"
+  const sugSub = term ? `Companies on Plato matching "${term}", most open roles first` : coSuggest.ready && suggested.length && suggested.every((c) => c.basis === "hiring") ? "Hiring the most on Plato right now. Add your titles in Profile for picks that fit you." : "Hiring in your line of work, at your level and places"
   const noCompany = !!term && coSuggest.ready && !coSuggest.failed && coFollowed.ready && !coFollowed.items.length && !suggested.length
 
   const pickCadence = (c: Cadence) => {
@@ -462,8 +437,7 @@ function FollowingContent() {
   }
 
   const coHint = `${plan} follows up to ${coLimit} companies. Unfollow one to follow another.`
-  const tHint = `${plan} follows up to ${tLimit} job titles. Unfollow one to follow another.`
-  const anyFollow = used.company + used.field > 0
+  const anyFollow = used.company > 0
 
   return (
     <div className="pb pb-fol flex-1" data-tour-state={data ? (anyFollow ? "following.list" : "following.empty") : undefined}>
@@ -571,55 +545,6 @@ function FollowingContent() {
               {noCompany && <Note>No company called &quot;{term}&quot; yet. Plato will add it as soon as it finds its jobs.</Note>}
             </motion.section>
 
-            {/* Job titles: the same pieces for a title and its place */}
-            <motion.section variants={item.variants} aria-labelledby="fl-ti" data-tour="following-roles" className="fl-sec" style={{ marginTop: 12 }}>
-              <SearchBox label="Search job titles" placeholder="Search any job title to follow, e.g. Product Designer in Cairo" value={tq} onChange={setTq} inputRef={tRef} dataAi="following.follow-role" />
-              <ListHead id="fl-ti" title="Job titles you follow" used={data ? used.field : null} limit={tLimit} plan={plan} add={data && !tFull && !tq.trim() ? "Follow a job title" : null} onAdd={() => tRef.current?.focus()} jobs={false} />
-              {tFollowed.items.length > 0 ? (
-                // Two to a row: a title and its place need the room a company name does not (inferred; the board has none).
-                <div className="fl-g2">
-                  <AnimatePresence mode="popLayout" initial={false}>
-                    {tFollowed.items.map((t) => (
-                      <GridItem key={alertId(t)}>
-                        <FollowedCard a={t} icon={<RoleIcon size={44} />} name={t.title ?? ""} place={placeOf(t)} onUnfollow={onUnfollow} />
-                      </GridItem>
-                    ))}
-                  </AnimatePresence>
-                </div>
-              ) : !tFollowed.ready || !data ? (
-                <SkFollowed n={2} />
-              ) : tFollowed.failed ? (
-                <Note action={<button type="button" className="fbtn" onClick={tFollowed.retry}>Try again</button>}>The job titles you follow didn&apos;t load.</Note>
-              ) : (
-                !tTitle &&
-                !used.field && (
-                  <Note icon={<Briefcase size={18} aria-hidden="true" />}>
-                    <strong>No job titles followed yet.</strong> Follow one and its new openings, at any company, join your alerts and the Following tab on Jobs.
-                  </Note>
-                )
-              )}
-              <MoreButton list={tFollowed} label="Show more job titles you follow" />
-              {data && tFull && !tterm && <p className="fl-cap">{tHint}</p>}
-              <SuggestHead sub={tterm.length >= 2 ? `Open titles matching "${tterm}"` : "Picked from your titles and locations"} />
-              {!tSuggest.ready ? (
-                <SkSuggest />
-              ) : tSuggest.failed && !tSuggest.items.length ? (
-                <Note action={<button type="button" className="fbtn" onClick={tSuggest.retry}>Try again</button>}>Job titles didn&apos;t load.</Note>
-              ) : tSuggest.items.length > 0 ? (
-                <div className="fl-g6">
-                  <AnimatePresence mode="popLayout" initial={false}>
-                    {tSuggest.items.map((t) => (
-                      <GridItem key={titleId(t)}>
-                        <SuggestCard icon={<RoleIcon />} name={t.title} sub={`${placeOf(t)} · ${t.open} open`} full={tFull} fullHint={tHint} onFollow={() => followTitle(t)} wrap />
-                      </GridItem>
-                    ))}
-                  </AnimatePresence>
-                </div>
-              ) : (
-                <Note>{tterm.length >= 2 ? `You already follow "${tterm}".` : "Type a job title above, with a place if you like, to follow it."}</Note>
-              )}
-              <MoreButton list={tSuggest} label="Show more job titles" />
-            </motion.section>
           </>
         )}
       </motion.main>

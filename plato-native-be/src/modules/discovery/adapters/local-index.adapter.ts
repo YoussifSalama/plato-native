@@ -48,7 +48,7 @@ export const titleWordPattern = (w: string) =>
 // every Product Manager (the stem alone drops it so "Frontend Engineer" still finds "Front-end Developer"). A role
 // also takes its close variants, the same job by other names (most common last words of open index titles, 14 Dec);
 // "associate" is in both service and specialist groups. Designer, manager, analyst stay alone.
-// The search (indexFilter) and job alerts (alert-rules roleWordOk) share this rule.
+// The search's title rule (indexFilter).
 const ROLE_FAMILIES = [
   ['developer', 'engineer', 'programmer'],
   ['representative', 'rep', 'agent', 'advisor', 'associate'],

@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { AxiosError } from "axios"
-import { BellPlus, Check, Plus, Search, X } from "lucide-react"
+import { Check, Plus, Search, X } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { nameOf } from "@/lib/countries"
-import { createAlert } from "@/lib/insights/api"
+import { createAlert, getHiringCompanies, type CompanySuggestion } from "@/lib/insights/api"
 import { getTokenEstimates } from "@/lib/credits/api"
 import { replayOf, type DiscoveryRun } from "@/lib/jobs/api"
 
@@ -32,7 +32,9 @@ export function SearchTitles({ run, found }: { run: DiscoveryRun; found: number 
   const [cost, setCost] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [alert, setAlert] = useState<"idle" | "busy" | "on">("idle")
+  // A search that found little: employers hiring this work, each to follow (owner, 22 Dec: alerts follow companies).
+  const [hiring, setHiring] = useState<CompanySuggestion[]>([])
+  const [follows, setFollows] = useState<Record<string, "busy" | "on">>({})
 
   const changed = titles.length !== q.titles.length || titles.some((t) => !q.titles.includes(t))
   const offered = (q.suggestedTitles ?? []).filter((s) => !titles.some((t) => same(t, s.title)))
@@ -40,6 +42,19 @@ export function SearchTitles({ run, found }: { run: DiscoveryRun; found: number 
   const place = (q.countries ?? []).map(nameOf).join(", ")
   const narrowed = !!q.level || !!q.postedWithinDays || (q.remoteTypes.length > 0 && !q.remoteTypes.includes("any"))
   const few = found !== null && found < FEW
+
+  const places = q.locations.length ? q.locations : (q.countries ?? []).map(nameOf)
+  const placesKey = places.join("|")
+  useEffect(() => {
+    if (!few || !asked) return
+    let live = true
+    getHiringCompanies(asked, placesKey ? placesKey.split("|") : [])
+      .then((r) => live && setHiring(r.items))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [few, asked, placesKey])
 
   useEffect(() => {
     if (!changed && !(few && narrowed)) return
@@ -64,15 +79,16 @@ export function SearchTitles({ run, found }: { run: DiscoveryRun; found: number 
       setBusy(false)
     }
   }
-  async function alertMe() {
-    setAlert("busy")
+  async function follow(c: CompanySuggestion) {
+    if (follows[c.key]) return
+    setFollows((f) => ({ ...f, [c.key]: "busy" }))
     setError(null)
     try {
-      await createAlert({ kind: "FIELD", title: asked, location: place.split(", ")[0] || null })
-      setAlert("on")
+      await createAlert({ kind: "COMPANY", company: c.name })
+      setFollows((f) => ({ ...f, [c.key]: "on" }))
     } catch (e) {
-      setError(said(e, "The alert could not be saved. Try again."))
-      setAlert("idle")
+      setError(said(e, "That company could not be followed. Try again."))
+      setFollows((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== c.key)))
     }
   }
   const tokens = cost ? ` · about ${cost} tokens` : ""
@@ -136,10 +152,20 @@ export function SearchTitles({ run, found }: { run: DiscoveryRun; found: number 
               Any level, work style and date{tokens}
             </button>
           )}
-          <button type="button" className="btn btn-s st-btn" disabled={alert !== "idle"} onClick={() => void alertMe()}>
-            {alert === "on" ? <Check size={15} aria-hidden /> : <BellPlus size={15} aria-hidden />}
-            {alert === "on" ? "We'll tell you about new ones" : "Tell me when new ones open"}
-          </button>
+        </div>
+      )}
+      {few && !changed && hiring.length > 0 && (
+        <div className="st-row">
+          <span className="st-label">Hiring this work · follow to hear of new jobs</span>
+          {hiring.map((c) => {
+            const state = follows[c.key]
+            return (
+              <button key={c.key} type="button" className={state === "on" ? "st-chip" : "st-add"} disabled={!!state} aria-pressed={state === "on"} title={`${c.jobs} open ${c.jobs === 1 ? "role" : "roles"}`} onClick={() => void follow(c)}>
+                {state === "on" ? <Check size={14} aria-hidden /> : <Plus size={14} aria-hidden />}
+                {state === "on" ? `Following ${c.name}` : `${c.name} · ${c.jobs}`}
+              </button>
+            )
+          })}
         </div>
       )}
       {changed && (

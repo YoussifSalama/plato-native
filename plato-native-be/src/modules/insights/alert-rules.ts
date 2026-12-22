@@ -1,12 +1,8 @@
 import { AlertCadence, JobRemoteType, JobSource } from '@prisma/client';
 import { cityOf, resolveCountry } from '../discovery/countries';
-import { titleHas } from '../discovery/match-text';
 import { normalizeCompany } from '../discovery/company';
 import { CHECKABLE } from '../discovery/job-freshness.service';
-import {
-  INDEX_FEEDS,
-  roleWordPattern,
-} from '../discovery/adapters/local-index.adapter';
+import { INDEX_FEEDS } from '../discovery/adapters/local-index.adapter';
 
 // The rules of job alerts in one place: what matches, when a digest is due,
 // and which jobs are still safe to send. No I/O here.
@@ -68,12 +64,8 @@ export interface JobLike {
   cities?: string[];
   remote_locations?: string[];
   location_requirements?: string[];
-}
-
-// A followed title's role word must be in the job's title: the search's own rule (roleWordPattern).
-export function roleWordOk(title: string, jobTitle: string): boolean {
-  const role = roleWordPattern(title);
-  return !role || new RegExp(role, 'iu').test(jobTitle);
+  // Its occupation (OccupationService), set once by the job index.
+  occupation?: string | null;
 }
 
 const words = (s: string) =>
@@ -83,33 +75,32 @@ const words = (s: string) =>
     .map((p) => p.trim())
     .filter(Boolean);
 
-// Same title rule the search uses ("Frontend Engineer" also finds
-// "Front-end Developer"), plus an optional place or remote-only.
-// `titleByMeaning`: the role and the job are the same work in other words (embeddings,
-// AlertMatcherService); the place and remote-only rules still apply.
-export function matchesAlert(
-  alert: AlertLike,
-  job: JobLike,
-  titleByMeaning = false,
-): boolean {
+// Followed companies only (owner, 22 Dec): a followed job title (FIELD, older rows) sends nothing. Which of the
+// company's jobs go is the seeker's own work and place (AlertMatcherService, seeker-work.ts).
+export function matchesAlert(alert: AlertLike, job: JobLike): boolean {
   // A link one seeker pasted never goes to another (see AlertMatcherService).
   if (alert.paused || job.source === JobSource.MANUAL) return false;
-  if (alert.kind === 'COMPANY')
-    return (
-      !!alert.company_key &&
-      normalizeCompany(job.company).key === alert.company_key
-    );
-  if (!alert.title?.trim()) return false;
-  if (
-    !titleByMeaning &&
-    !(titleHas(alert.title, job.title) && roleWordOk(alert.title, job.title))
-  )
-    return false;
+  return (
+    alert.kind === 'COMPANY' &&
+    !!alert.company_key &&
+    normalizeCompany(job.company).key === alert.company_key
+  );
+}
+
+/** Where the seeker wants to work: places by name, or remote only. Null = anywhere. */
+export interface Place {
+  location: string | null;
+  remote_only: boolean;
+}
+
+/** Is the job in the seeker's place? */
+export function placeOk(place: Place | null, job: JobLike): boolean {
+  if (!place) return true;
   const remote = job.remote_type === JobRemoteType.REMOTE;
-  if (alert.remote_only) return remote;
-  if (!alert.location?.trim()) return true;
+  if (place.remote_only) return remote;
+  if (!place.location?.trim()) return true;
   // A part that names a country ("Egypt", "UAE") matches any place in it ("Cairo, EG"); a city stays a city.
-  const parts = words(alert.location);
+  const parts = words(place.location);
   const countries = parts
     .filter((p) => !cityOf(p))
     .map(resolveCountry)
@@ -121,14 +112,14 @@ export function matchesAlert(
         (c): c is string => !!c,
       );
   if (remote) {
-    // A city-only alert ("Cairo") takes remote jobs that hire from that city's country, not from anywhere.
+    // A city-only place ("Cairo") takes remote jobs that hire from that city's country, not from anywhere.
     if (!countries.length)
       countries.push(
         ...parts
           .map(resolveCountry)
           .filter((c): c is NonNullable<typeof c> => !!c),
       );
-    // Where a remote index job hires from, when it says: one of the alert's countries must be there.
+    // Where a remote index job hires from, when it says: one of the seeker's countries must be there.
     const hires = [
       ...(job.remote_locations ?? []),
       ...(job.location_requirements ?? []),
@@ -139,7 +130,7 @@ export function matchesAlert(
         .filter((c): c is string => !!c);
       if (named.length) return named.some((c) => countries.includes(c));
     }
-    // A remote job placed in another country is not for this alert; unplaced remote still goes.
+    // A remote job placed in another country is not for them; unplaced remote still goes.
     return (
       !codes.length ||
       !countries.length ||
@@ -215,7 +206,7 @@ export function verdict(
   return { send: true };
 }
 
-// "4 new Frontend Engineer jobs and 2 at Stripe": what the digest is about, in one line.
+// "4 at Vodafone and 2 at Stripe": what the digest is about, in one line.
 export function headline(
   jobs: { alertId: string; company: string }[],
   alerts: {

@@ -623,3 +623,39 @@ describe('languages a posting asks for', () => {
     expect(base).toBeGreaterThan(55);
   });
 });
+
+// "Why this match": each part carries its proof, on a profession far from the fixtures' developer.
+describe('fitScore details', () => {
+  it('splits the skills, states the years and the degree', () => {
+    const fit = fitScore(
+      seeker({
+        skills: ['IFRS', 'Excel', 'Month-end closing'],
+        pastRoles: ['Accountant'],
+        searchedTitles: ['Senior Accountant'],
+        years: 3,
+        yearsLabel: '3',
+        degree: 3,
+      }),
+      job({
+        title: 'Senior Accountant',
+        keySkills: ['IFRS', 'SAP FI', 'Excel'],
+        experienceLevel: '5-10',
+        education: ["Master's degree"],
+      }),
+    );
+    expect(fit.details.skills?.have).toEqual(['IFRS', 'Excel']);
+    expect(fit.details.skills?.missing).toEqual(['SAP FI']);
+    expect(fit.details.skills?.lines[0]).toBe(
+      'The job lists 3 skills; your CV shows 2.',
+    );
+    expect(fit.details.experience?.lines).toEqual(
+      expect.arrayContaining([
+        'The job asks for 5–10 years (from its experience level).',
+        'Your CV shows 3 years.',
+      ]),
+    );
+    expect(fit.details.education?.lines[0]).toMatch(
+      /master's degree; yours is a bachelor's degree/,
+    );
+  });
+});

@@ -120,11 +120,28 @@ export interface FitResult {
   parts: Partial<Record<FitPartKey, number>>;
   reasons: string[];
   lowConfidence: boolean;
+  // The proof behind each part ("Why this match" on the Jobs page); not stored.
+  details: Partial<Record<FitPartKey, FitDetail>>;
+  // What held the score below its parts (near work, a language the job needs, too little to compare).
+  limits: string[];
+}
+
+/** One part's proof: plain lines, and for skills the job's skills split by what the seeker has. */
+export interface FitDetail {
+  lines: string[];
+  have?: string[];
+  likely?: string[];
+  missing?: string[];
 }
 
 type Reason = { text: string; good: boolean; weight: number };
 // `core` (skills only): the share of the posting's specific skills (not basics) the seeker has; null when it lists none.
-type Part = { value: number; reasons: Reason[]; core?: number | null } | null;
+type Part = {
+  value: number;
+  reasons: Reason[];
+  core?: number | null;
+  proof?: Omit<FitDetail, 'lines'> & { lines?: string[] };
+} | null;
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
@@ -434,6 +451,11 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
   let coreTotal = 0;
   let coreGot = 0;
   const missedMain: string[] = [];
+  const proof = {
+    have: [] as string[],
+    likely: [] as string[],
+    missing: [] as string[],
+  };
   list.forEach(([c, label], i) => {
     // Postings list their main skills first.
     // A language is a basic, like the skills most work asks for: it weighs little either way.
@@ -451,6 +473,9 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
       coreGot += w * credit;
     }
     if (own > 0) count++;
+    (own > 0 ? proof.have : credit > 0 ? proof.likely : proof.missing).push(
+      label,
+    );
     if (!basic && main < 3) {
       main++;
       if (credit === 0) missedMain.push(label);
@@ -474,7 +499,25 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
       good: false,
       weight: 14,
     });
-  return { value, reasons, core: coreTotal ? coreGot / coreTotal : null };
+  const lines = [
+    `The job lists ${list.length} skills; your CV shows ${count}.`,
+    ...(proof.likely.length
+      ? [
+          `${proof.likely.length} more are usual in your work, so they count half: add them to your CV if you have them.`,
+        ]
+      : []),
+    ...(missedMain.length
+      ? [
+          `Missing from its main skills (listed first): ${missedMain.join(', ')}.`,
+        ]
+      : []),
+  ];
+  return {
+    value,
+    reasons,
+    core: coreTotal ? coreGot / coreTotal : null,
+    proof: { ...proof, lines },
+  };
 }
 
 // ---------- title / role ----------
@@ -695,7 +738,19 @@ function titlePart(
       : kin.kin === 'near' || value >= 0.45
         ? [{ text: 'Close to your work', good: true, weight: 4 }]
         : [{ text: 'Different role', good: false, weight: 17 }];
-  return { value, reasons };
+  const line =
+    kin.kin === 'same'
+      ? kin.searched
+        ? `"${job.title}" is the same work as the role you searched for.`
+        : `"${job.title}" is the same work as a role you have done.`
+      : kin.kin === 'near'
+        ? `"${job.title}" is close to your work, not the same role: it counts up to 75% here.`
+        : `"${job.title}" is other work than yours${value >= 0.45 ? ', but its title or skills are close to yours' : ''}.`;
+  const thin =
+    kin.kin === 'same' && evidence < 1
+      ? ['Few of its skills are on your CV, so this counts a little less.']
+      : [];
+  return { value, reasons, proof: { lines: [line, ...thin] } };
 }
 
 // The title by its words, when an occupation is not known on a side.
@@ -819,10 +874,23 @@ function experiencePart(seeker: SeekerFacts, job: JobFacts): Part {
   if (!band || y === null) return null;
   const [lo, hi] = band;
   const have = seeker.yearsLabel ?? String(Math.round(y));
+  const from =
+    job.experienceLevel?.trim() && LEVEL_BANDS[job.experienceLevel.trim()]
+      ? 'its experience level'
+      : job.seniority?.trim()
+        ? `its level "${job.seniority.trim()}"`
+        : 'its title';
+  const proof = {
+    lines: [
+      `The job asks for ${hi >= 40 ? `${lo}+` : `${lo}–${hi}`} years (from ${from}).`,
+      `Your CV shows ${have} years.`,
+    ],
+  };
   if (y >= lo && y <= hi + 0.5)
     return {
       value: 1,
       reasons: [{ text: 'Your level', good: true, weight: 10 }],
+      proof,
     };
   if (y < lo) {
     const short = lo - y;
@@ -837,6 +905,12 @@ function experiencePart(seeker: SeekerFacts, job: JobFacts): Part {
           weight: value < 0.5 ? 15 : 9,
         },
       ],
+      proof: {
+        lines: [
+          ...proof.lines,
+          `${Math.round(short * 10) / 10} years short: each missing year costs more.`,
+        ],
+      },
     };
   }
   const over = y - hi;
@@ -845,6 +919,12 @@ function experiencePart(seeker: SeekerFacts, job: JobFacts): Part {
     value,
     reasons:
       value < 0.6 ? [{ text: 'Below your level', good: false, weight: 5 }] : [],
+    proof: {
+      lines: [
+        ...proof.lines,
+        'You have more years than it asks: it may be below your level.',
+      ],
+    },
   };
 }
 
@@ -1009,6 +1089,7 @@ const DEGREE_NAME: Record<number, string> = {
 function educationPart(seeker: SeekerFacts, job: JobFacts): Part {
   const subs: number[] = [];
   const reasons: Reason[] = [];
+  const lines: string[] = [];
   const asked = job.education
     .map((e) => degreeRank(e))
     .filter((r): r is number => r !== null);
@@ -1017,6 +1098,9 @@ function educationPart(seeker: SeekerFacts, job: JobFacts): Part {
     const v =
       seeker.degree >= need ? 1 : seeker.degree === need - 1 ? 0.5 : 0.2;
     subs.push(v);
+    lines.push(
+      `The job asks for a ${DEGREE_NAME[need]}; yours is a ${DEGREE_NAME[seeker.degree] ?? 'degree'}.`,
+    );
     if (v < 1)
       reasons.push({
         text: `Asks for a ${DEGREE_NAME[need]}`,
@@ -1030,11 +1114,20 @@ function educationPart(seeker: SeekerFacts, job: JobFacts): Part {
       l.toLowerCase().includes(lang.toLowerCase()),
     );
     subs.push(speaks ? 1 : 0.1);
+    lines.push(
+      speaks
+        ? `The posting is in ${lang}, which you speak.`
+        : `The posting is in ${lang}, which your CV doesn't list.`,
+    );
     if (!speaks)
       reasons.push({ text: `Needs ${lang}`, good: false, weight: 20 });
   }
   if (!subs.length) return null;
-  return { value: subs.reduce((a, b) => a + b, 0) / subs.length, reasons };
+  return {
+    value: subs.reduce((a, b) => a + b, 0) / subs.length,
+    reasons,
+    proof: { lines },
+  };
 }
 
 // ---------- languages the posting asks for ----------
@@ -1187,6 +1280,7 @@ export function fitScore(
   // No skills part: the posting lists none, or the seeker has none to compare.
   const noSkills = !all.skills;
   const lowConfidence = keys.length < 2 || noSkills;
+  const limits: string[] = [];
   let score: number;
   if (!keys.length) score = 0;
   else {
@@ -1196,17 +1290,50 @@ export function fitScore(
     score =
       (core.w * core.v + context.w * context.v * gate) / (core.w + context.w);
     score = Math.round(score * 100);
-    if (kin?.kin === 'near') score = Math.min(score, NEAR_WORK_CAP);
-    if (missing.some((m) => m.required))
-      score = Math.min(score, MISSING_LANGUAGE_CAP);
-    else if (missing.length)
-      score = Math.max(0, score - PREFERRED_LANGUAGE_COST);
-    if (keys.length < 2) score = Math.min(score, LOW_CONFIDENCE_CAP);
-    else if (noSkills)
-      score = Math.min(
-        score,
-        kin?.kin === 'same' ? SAME_WORK_NO_SKILLS_CAP : NO_SKILLS_CAP,
+    if (gate < 1 && context.w)
+      limits.push(
+        'Skills and role are under 75%, so place, level, pay and education count less.',
       );
+    const cap = (max: number, why: string) => {
+      if (score > max) limits.push(why);
+      score = Math.min(score, max);
+    };
+    if (kin?.kin === 'near')
+      cap(
+        NEAR_WORK_CAP,
+        `Close work, not the same role: at most ${NEAR_WORK_CAP}%.`,
+      );
+    const need = missing.filter((m) => m.required);
+    if (need.length)
+      cap(
+        MISSING_LANGUAGE_CAP,
+        `The job needs ${need.map((m) => title(m.lang)).join(', ')}, which your CV doesn't show: at most ${MISSING_LANGUAGE_CAP}%.`,
+      );
+    else if (missing.length) {
+      score = Math.max(0, score - PREFERRED_LANGUAGE_COST);
+      limits.push(
+        `${missing.map((m) => title(m.lang)).join(', ')} is a plus for this job and not on your CV: ${PREFERRED_LANGUAGE_COST} points off.`,
+      );
+    }
+    if (keys.length < 2)
+      cap(
+        LOW_CONFIDENCE_CAP,
+        `Too little to compare: at most ${LOW_CONFIDENCE_CAP}%.`,
+      );
+    else if (noSkills)
+      cap(
+        kin?.kin === 'same' ? SAME_WORK_NO_SKILLS_CAP : NO_SKILLS_CAP,
+        `${job.keySkills.length ? 'Your CV has no skills to compare' : 'The job lists no skills'}: at most ${kin?.kin === 'same' ? SAME_WORK_NO_SKILLS_CAP : NO_SKILLS_CAP}%.`,
+      );
+  }
+  const details: Partial<Record<FitPartKey, FitDetail>> = {};
+  for (const k of keys) {
+    const { proof, reasons } = all[k]!;
+    const lines = [
+      ...(proof?.lines ?? []),
+      ...(proof?.lines?.length ? [] : reasons.map((r) => r.text)),
+    ];
+    details[k] = { ...proof, lines };
   }
   const why = !noSkills
     ? null
@@ -1219,6 +1346,8 @@ export function fitScore(
     parts,
     reasons: pickReasons(all, why, languageReasons),
     lowConfidence,
+    details,
+    limits,
   };
 }
 

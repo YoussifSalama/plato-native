@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { AxiosError } from "axios"
 import { Check, Plus, Search, X } from "lucide-react"
+import { CompanyTile } from "@/components/board-ui"
 import { apiClient } from "@/lib/api-client"
 import { nameOf } from "@/lib/countries"
 import { createAlert, getHiringCompanies, type CompanySuggestion } from "@/lib/insights/api"
@@ -157,17 +158,28 @@ export function SearchTitles({ run, found, own }: { run: DiscoveryRun; found: nu
         </div>
       )}
       {fewOwn && !changed && hiring.length > 0 && (
-        <div className="st-row">
+        <div className="st-hire">
           <span className="st-label">Hiring this work · follow to hear of new jobs</span>
-          {hiring.map((c) => {
-            const state = follows[c.key]
-            return (
-              <button key={c.key} type="button" className={state === "on" ? "st-chip" : "st-add"} disabled={!!state} aria-pressed={state === "on"} title={`${c.jobs} open ${c.jobs === 1 ? "role" : "roles"}`} onClick={() => void follow(c)}>
-                {state === "on" ? <Check size={14} aria-hidden /> : <Plus size={14} aria-hidden />}
-                {state === "on" ? `Following ${c.name}` : `${c.name} · ${c.jobs}`}
-              </button>
-            )
-          })}
+          <ul className="st-cos">
+            {hiring.map((c) => {
+              const state = follows[c.key]
+              return (
+                <li key={c.key} className={`st-co${state === "on" ? " on" : ""}`}>
+                  <CompanyTile name={c.name} logo={c.logo} domain={c.domain} className="st-co-logo" />
+                  <span className="st-co-text">
+                    <strong title={c.name}>{c.name}</strong>
+                    <span>
+                      {c.jobs} open {c.jobs === 1 ? "role" : "roles"}
+                    </span>
+                  </span>
+                  <button type="button" className="st-co-btn" disabled={!!state} aria-pressed={state === "on"} aria-label={state === "on" ? `Following ${c.name}` : `Follow ${c.name}`} onClick={() => void follow(c)}>
+                    {state === "on" ? <Check size={14} aria-hidden /> : <Plus size={14} aria-hidden />}
+                    {state === "on" ? "Following" : state ? "…" : "Follow"}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
         </div>
       )}
       {changed && (

@@ -11,6 +11,7 @@ import { useAuth } from '../../lib/auth';
 import { canSee } from '../../lib/nav';
 import { Checkbox } from '../../components/ui/checkbox';
 import { SimpleSelect } from '../../components/ui/select';
+import { RereadCvs } from './RereadCvs';
 
 // a checkbox filter: a control-height box, lit in the brand colour while on
 const FILTER_CHECK = 'inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm whitespace-nowrap transition-colors hover:border-primary-line has-[[data-checked]]:border-primary-line has-[[data-checked]]:bg-primary-tint';
@@ -54,12 +55,15 @@ export default function UsersList() {
         title="Users"
         description="Every seeker account. Open one for their activity and account actions."
         actions={
-          // the limiter list is the super admin's (it holds the panel's own sign-in limits too)
-          me?.isSuper && (
-            <Link to="/users/rate-limits" data-guide="rate-limits-link" className="btn-outline">
-              <Gauge className="size-4" /> Rate limits
-            </Link>
-          )
+          <>
+            <RereadCvs />
+            {/* the limiter list is the super admin's (it holds the panel's own sign-in limits too) */}
+            {me?.isSuper && (
+              <Link to="/users/rate-limits" data-guide="rate-limits-link" className="btn-outline">
+                <Gauge className="size-4" /> Rate limits
+              </Link>
+            )}
+          </>
         }
       />
       <Section

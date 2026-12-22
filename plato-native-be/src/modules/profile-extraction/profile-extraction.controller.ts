@@ -12,7 +12,11 @@ import { JobSeekerService } from '../user/job-seeker.service';
 import { JobSeekerDocumentService } from '../user/job-seeker-document.service';
 import { JobSeekerDocumentVersionService } from '../user/job-seeker-document-version.service';
 import { JobSeekerProfileService } from '../user/job-seeker-profile.service';
-import { CvAnalysisService, profileInputOf } from './cv-analysis.service';
+import {
+  CvAnalysisService,
+  cvText,
+  profileInputOf,
+} from './cv-analysis.service';
 
 // The CV's facts: Plato reads them (analyze) and the screens show them (GET). There is no hand edit: a
 // new CV is how a seeker changes them (Profile → Your CV).
@@ -52,11 +56,7 @@ export class ProfileExtractionController {
 
     // Optional documents that failed extraction are excluded, not blocking.
     const readyDocs = documents.filter((d) => d.status === 'READY');
-    const combinedText = readyDocs
-      .map((d) => `# ${d.type}: ${d.name ?? 'document'}\n${d.extracted_text}`)
-      .join('\n\n');
-
-    const analysis = await this.cvAnalysis.analyze(combinedText);
+    const analysis = await this.cvAnalysis.analyze(cvText(readyDocs));
     await this.profileService.replaceProfile(
       jobSeekerId,
       profileInputOf(analysis),

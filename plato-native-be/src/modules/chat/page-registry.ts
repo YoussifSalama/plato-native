@@ -105,19 +105,13 @@ export const PAGES: Record<string, PageEntry> = {
       "Home: the seeker's week at a glance. Greeting with one line on where things stand; new matches, applications sent, interviews (the ones the seeker marked on their applications) and this week's goal; Your next steps (the setup path, until done or dismissed); the top 3 matches as cards with Apply and save; their applications (sent / viewed / interview) and latest moves; new roles from companies they follow. A new account with no matches sees Start a search instead of the cards. Questions about how the hunt is going are answered here.",
     controls: [
       {
-        id: 'home.job:<jobId>',
-        label: "A top match's title",
-        does: "Opens that job's posting",
-        tpl: 'home.job:',
-      },
-      {
         id: 'home.matches',
-        label: 'New matches (number)',
+        label: 'New this week (number)',
         does: 'Goes to /jobs',
       },
       {
         id: 'home.applied',
-        label: 'Applications sent (number)',
+        label: 'Sent this week (number)',
         does: 'Goes to /applications',
       },
       {
@@ -147,28 +141,17 @@ export const PAGES: Record<string, PageEntry> = {
   jobs: {
     path: '/jobs',
     purpose:
-      'Jobs (board 2b): New search and the seeker\'s searches on the left (All jobs, then each search with its open-job count); every match on the right, best first, 6 per page. Picking a search shows only its jobs (/jobs/<searchId>). Tabs For you / Saved / Following (?tab=saved|following; Following = new roles at companies the seeker follows). A search box and a Filters panel: Location (cities or countries), Only jobs I can apply to from <country>, Work style (Remote, Hybrid, On-site), Experience level (Entry, Mid, Senior, Lead / Manager, Director+), Posted, Job type (Full-time, Part-time, Contract, Freelance, Internship), Easy apply only. A checkbox on each job and Apply to N for the ticked jobs or the top 10. Every job comes from Plato\'s own job index (company career sites and LinkedIn, refreshed daily). With no searches yet the list is empty with a New search button. This is where "my last search" is found.',
+      'Jobs (board 2b): New search and the seeker\'s searches on the left (All jobs, then each search with its open-job count); every match on the right, best first, 6 per page. Picking a search shows only its jobs (/jobs/<searchId>). Tabs For you / Saved / Following (?tab=saved|following; Following = new roles at companies the seeker follows). A search box and a Filters panel: Match (Any, 60%+, 70%+, 80%+), Only the role I searched (hides jobs found through a near role or a shared skill), Posted (Any time, 24 hours, 3 days, Week, Month), Location (cities or countries), Only jobs I can apply to from <country>, Work style (Remote, Hybrid, On-site), Experience level (Entry, Mid, Senior, Lead / Manager, Director+). The bookmark saves a job for later (Saved tab, with Undo); Saved takes the same filters and Apply. A checkbox on each job and Apply to N for the ticked jobs or the top 10. Every job comes from Plato\'s own job index (company career sites and LinkedIn, refreshed daily). With no searches yet the list is empty with a New search button. This is where "my last search" is found.',
     controls: [
-      {
-        id: 'jobs.view.<view>',
-        label: 'List | Cards',
-        does: 'Shows jobs one per row (list) or as cards (cards)',
-        tpl: 'jobs.view.',
-      },
       {
         id: 'jobs.new-search',
         label: 'New search',
         does: 'Starts a new search conversation',
       },
       {
-        id: 'jobs.following',
-        label: 'Following',
-        does: 'Goes to /following',
-      },
-      {
         id: 'jobs.search:<searchId>',
         label: 'A search in the left column (its name)',
-        does: "Shows only that search's jobs in the list (/jobs?search=<searchId>); its conversation is at /jobs/<searchId>",
+        does: "Opens /jobs/<searchId>: the board with only that search's jobs (a search still running opens its progress at /jobs/search)",
         tpl: 'jobs.search:',
       },
       {
@@ -178,7 +161,7 @@ export const PAGES: Record<string, PageEntry> = {
       },
       {
         id: 'jobs.job:<jobId>',
-        label: 'A job title',
+        label: 'View on a job',
         does: 'Opens the original posting in a new tab',
         tpl: 'jobs.job:',
       },
@@ -190,19 +173,14 @@ export const PAGES: Record<string, PageEntry> = {
       },
       {
         id: 'jobs.tab.<tab>',
-        label: 'For you | Saved | Applied | Hidden',
-        does: 'Switches the list (tab = discover, saved, applied, hidden)',
+        label: 'For you | Saved | Following',
+        does: 'Switches the list (tab = discover, saved, following)',
         tpl: 'jobs.tab.',
       },
       {
         id: 'jobs.apply-selected',
-        label: 'Apply (bottom bar)',
+        label: 'Apply to N jobs (bottom bar)',
         does: 'Opens the apply dialog for every ticked job, with their own CV',
-      },
-      {
-        id: 'jobs.tailor-selected',
-        label: 'Tailor & apply (bottom bar)',
-        does: 'Opens /jobs/review for the ticked jobs: Plato writes one resume per job to review before applying',
       },
     ],
   },
@@ -226,14 +204,8 @@ export const PAGES: Record<string, PageEntry> = {
   results: {
     path: '/jobs/<searchId>',
     purpose:
-      "One search (/jobs/<searchId>), three screens. 1) Before it runs: a full-screen chat with Plato (what it knows from the profile, three one-click starts, a message box); Plato asks short questions, sometimes as a card with options, and only searches when the seeker agrees. 2) While it runs: live progress over Plato\'s own job index (seconds to find, up to a minute to rank). 3) When done: the Jobs board (see jobs) with this search picked on the left: tabs For you / Saved / Following, the search box, the Filters panel and Apply to N. A failed search shows the reason above the results.",
+      "One search (/jobs/<searchId>), three screens. 1) Before it runs: a full-screen chat with Plato (what it knows from the profile, three one-click starts, a message box); Plato asks short questions, sometimes as a card with options, and only searches when the seeker agrees. 2) While it runs: live progress over Plato\'s own job index (seconds to find, up to a minute to rank). 3) When done: the Jobs board (see jobs) with this search picked on the left: tabs For you / Saved / Following, the search box, the Filters panel and Apply to N. The board's controls are the jobs ones (jobs.tab.<tab>, jobs.job:<jobId>, jobs.apply:<jobId>, jobs.apply-selected, jobs.top-ten) plus the bookmark below. A failed search shows the reason above the results.",
     controls: [
-      {
-        id: 'results.tab.<tab>',
-        label: 'For you | Saved | Following',
-        does: 'Switches the list (tab = discover, saved, following)',
-        tpl: 'results.tab.',
-      },
       {
         id: 'results.filters',
         label: 'Filter bar',
@@ -245,27 +217,10 @@ export const PAGES: Record<string, PageEntry> = {
         does: 'Opens a confirmation to apply to the best matches',
       },
       {
-        id: 'results.apply-selected',
-        label: 'Let me select jobs | Apply to N selected',
-        does: 'Opens a confirmation for the ticked jobs',
-      },
-      {
-        id: 'results.job:<n>',
-        label: 'Job title of row n (1 = top)',
-        does: 'Opens the original posting in a new tab',
-        tpl: 'results.job:',
-      },
-      {
         id: 'results.save:<n>',
-        label: 'Bookmark on row n',
+        label: 'Bookmark on row n (1 = top)',
         does: 'Saves or unsaves that job',
         tpl: 'results.save:',
-      },
-      {
-        id: 'results.mock-interview:<n>',
-        label: 'Bot icon on row n',
-        does: 'Opens the interview flow for that job (/career/interviews/new with the job chosen); it asks the round, chat or voice and the style, then shows the cost and Start',
-        tpl: 'results.mock-interview:',
       },
     ],
   },
@@ -321,7 +276,7 @@ export const PAGES: Record<string, PageEntry> = {
   career: {
     path: '/career',
     purpose:
-      'Career overview. Two looks: a new seeker (no score yet) sees stage "Get started", empty Continue and "No results yet", and recommendations led by a first practice interview; once anything is scored it shows readiness, the four dimensions (resume, interviewing, skills proven, proof of work), up to three recommended next steps, continue where you left off and recent results. The Career tabs under the header open every part of Career (Assessments, Interviews, Proof of skills, Skills gap, Snapshot, Practice library). With ?prompt/?thread/?chat it opens that request or conversation in the coach side panel and the address goes back to /career.',
+      "Career overview. The header shows readiness for the seeker's first preferred role and the four dimensions (resume, interviewing, skills proven, proof of work), each opening the part to work on. The Career tabs under it open every part of Career (Quizzes, Interviews, Proof of skills, Skills gap, Snapshot). Left: All tests and practice, every aptitude test, skill practice, interview and resume exercise, filtered by category and search, 6 per page; items with their own screen open it, the rest start the career coach with the request. Right: Prep for an interview (the seeker's top jobs with Prep, or paste any job post), continue where you left off and up to three recommended next steps. With ?prompt/?thread/?chat it opens that request or conversation in the coach side panel and the address goes back to /career.",
     controls: [
       {
         id: 'career.retry',
@@ -334,11 +289,6 @@ export const PAGES: Record<string, PageEntry> = {
         does: 'Opens the interview the coach just set up',
       },
       {
-        id: 'career.snapshot',
-        label: 'Profile snapshot',
-        does: 'Opens /career/snapshot (skills, readiness, strengths, weaknesses, history)',
-      },
-      {
         id: 'career.rec:<n>',
         label: 'Recommended next',
         does: 'Starts recommendation n (0 = the top one): an assessment or proof challenge, or for an interview it opens the interview flow (/career/interviews/new) preset for it',
@@ -347,19 +297,32 @@ export const PAGES: Record<string, PageEntry> = {
       {
         id: 'career.nav.<path>',
         label:
-          'Career tabs: Overview | Assessments | Interviews | Proof of skills | Skills gap | Snapshot | Practice library',
-        does: 'Opens that part of Career (path = /career, /career/quizzes, /career/interviews, /career/proof, /career/skills, /career/snapshot, /career/library). On every Career page',
+          'Career tabs: Overview | Quizzes | Interviews | Proof of skills | Skills gap | Snapshot',
+        does: 'Opens that part of Career (path = /career, /career/quizzes, /career/interviews, /career/proof, /career/skills, /career/snapshot). On every Career page',
         tpl: 'career.nav.',
       },
       {
-        id: 'career.coach',
-        label: 'Ask your coach',
-        does: 'Opens the career coach in the side panel (a new conversation)',
+        id: 'career.cat.<category>',
+        label:
+          'All | Interviews | Aptitude | Personality | Skills | Language | Resume',
+        does: 'Filters All tests and practice by category (only categories that have items show)',
+        tpl: 'career.cat.',
       },
       {
-        id: 'career.results.all',
-        label: 'All results',
-        does: 'Opens the history on /career/snapshot',
+        id: 'career.search',
+        label: 'Search tests',
+        does: 'Filters All tests and practice by name',
+      },
+      {
+        id: 'career.start:<id>',
+        label: 'A practice card',
+        does: 'Starts it. ids: behavioral, technical, mixed, case, pitch, negotiation, english, numerical, logical, assessment, proof, skill-gap, resume-score, build-resume, tailor, and test-<slug> for a scored test',
+        tpl: 'career.start:',
+      },
+      {
+        id: 'career.clear',
+        label: 'Clear search',
+        does: 'Shown when nothing matches: clears the search and the category',
       },
       {
         id: 'career.result:<id>',
@@ -681,41 +644,7 @@ export const PAGES: Record<string, PageEntry> = {
       {
         id: 'snapshot.library',
         label: 'Browse practice',
-        does: 'Shown when there is no history yet: opens /career/library',
-      },
-    ],
-  },
-  library: {
-    path: '/career/library',
-    purpose:
-      'Practice library: every aptitude test, skill practice and resume exercise in Career, filtered by category and search. Items with their own screen open it; the rest start the career coach chat with the request. Interviews are not here: they start from /career/interviews/new.',
-    controls: [
-      {
-        id: 'library.cat.<category>',
-        label: 'All | Aptitude | Skills | Resume',
-        does: 'Filters the list by category',
-        tpl: 'library.cat.',
-      },
-      {
-        id: 'library.search',
-        label: 'Search practice',
-        does: 'Filters by name',
-      },
-      {
-        id: 'library.start:<id>',
-        label: 'A practice card',
-        does: 'Starts it. ids: numerical, logical, assessment, proof, skill-gap, resume-score, build-resume, tailor',
-        tpl: 'library.start:',
-      },
-      {
-        id: 'library.interviews',
-        label: 'Looking for interview practice?',
-        does: 'Opens the interview flow (/career/interviews/new)',
-      },
-      {
-        id: 'library.clear',
-        label: 'Clear search',
-        does: 'Shown when nothing matches: clears the search and the category',
+        does: 'Shown when there is no history yet: opens the tests and practice on /career',
       },
     ],
   },

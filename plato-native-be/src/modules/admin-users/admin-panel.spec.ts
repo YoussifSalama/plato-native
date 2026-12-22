@@ -103,11 +103,14 @@ describe('plans catalog', () => {
         active: false,
       },
     ]);
+    // A row without a badge or description shows none.
     expect(allPlans().pro).toEqual({
       label: 'Pro+',
       monthly: 1234,
       priceUsd: 25,
       active: false,
+      badge: null,
+      description: null,
     });
     expect(planOf('team').priceUsd).toBe(99);
     expect(allPlans().free.priceUsd).toBe(0);

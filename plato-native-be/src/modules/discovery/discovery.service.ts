@@ -130,6 +130,10 @@ export interface MatchFilters {
   withClosed?: boolean;
   // Only matches found since then (the Following tab's "N new").
   discoveredSince?: Date;
+  // The Jobs page filters on the engine's own results: match % at least this, and only jobs found by the
+  // searched role's name (not a near role or a shared skill).
+  minFit?: number;
+  roleOnly?: boolean;
 }
 
 /** Why a job is on the list: the skills that brought it when its name did not, then the fit's own reasons. */
@@ -1797,6 +1801,9 @@ export class DiscoveryService implements OnModuleInit {
       ...(filters.discoveredSince
         ? { discovered_at: { gte: filters.discoveredSince } }
         : {}),
+      ...(filters.minFit ? { fit_score: { gte: filters.minFit } } : {}),
+      // NOT gt: rows from before found_rank existed have no key and were all found by name.
+      ...(filters.roleOnly ? { NOT: [{ found_rank: { gt: FOUND.named } }] } : {}),
       // Strong or excellent fits across all searches; a row not yet given a fit keeps the old relative rule.
       ...(tab === 'recommended'
         ? {

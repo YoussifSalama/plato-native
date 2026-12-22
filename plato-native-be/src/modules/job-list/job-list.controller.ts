@@ -55,6 +55,11 @@ const listQuerySchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((v) => v === 'true'),
+  minFit: z.coerce.number().int().min(1).max(100).optional(),
+  roleOnly: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
   // Following tab: one follow, and its jobs new since this moment (the Following page's "N new jobs →").
   alertId: z
     .string()

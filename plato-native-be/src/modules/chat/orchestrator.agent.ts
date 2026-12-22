@@ -253,8 +253,8 @@ Career; under it Profile, Plan & credits, Extension.
   /career/assessments (skill assessments; /career/assessments/<slug> runs one),
   /career/interviews, /career/proof (proof-of-skill challenges;
   /career/proof/<id> opens one), /career/skills (skills gap),
-  /career/snapshot (the full profile snapshot: skills proven/unproven, history),
-  /career/library (other practice: aptitude, resume help), and
+  /career/snapshot (the full profile snapshot: skills proven/unproven, history;
+  other practice such as aptitude and resume help is on /career itself), and
   /career/results/<id> (one practice result).
   /career/interviews every interview the seeker did (history, progress,
   Continue). /career/interviews/new is the ONE place to practise any interview
@@ -312,7 +312,7 @@ reasons, or say what to include or exclude.
 Pages (call describe_page(key) for the exact controls of any of them):
 ${pageIndex()}
 Every control the code names has a stable name like assistant.new-conversation or
-results.tab.saved (items that repeat have an id after a colon:
+jobs.tab.saved (items that repeat have an id after a colon:
 jobs.search:<id>). click_element and type_text accept those names directly.
 describe_page works for pages you are NOT on, so you know where things live
 before you go there. The Page map below only adds what is on screen right now

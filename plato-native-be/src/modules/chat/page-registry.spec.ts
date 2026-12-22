@@ -40,7 +40,7 @@ it('every registry control exists in the frontend code', () => {
 
 it('finds the page of a control that is not on screen', () => {
   expect(pathOfControl('notifications.mark-all-read')).toBe('/notifications');
-  expect(pathOfControl('career.snapshot')).toBe('/career');
+  expect(pathOfControl('career.rec:0')).toBe('/career');
   // The assistant panel is on every page: no page to open first.
   expect(pathOfControl('assistant.new-conversation')).toBeNull();
   expect(pathOfControl('jobs.search:abc')).toBe('/jobs');

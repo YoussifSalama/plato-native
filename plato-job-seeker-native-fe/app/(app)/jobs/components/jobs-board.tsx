@@ -368,7 +368,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
 
         <div className="pb-split jb-split" style={{ display: "flex", gap: 18 }}>
           <nav className="spn" aria-label="Your searches">
-            <Link href="/jobs/new" className="btn btn-p" style={{ height: 44, width: "100%", flex: "none" }}>
+            <Link href="/jobs/new" data-ai="jobs.new-search" className="btn btn-p" style={{ height: 44, width: "100%", flex: "none" }}>
               <Plus size={17} aria-hidden />
               New search
             </Link>
@@ -407,7 +407,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
               return (
                 <span key={t.id} style={{ display: "contents" }}>
                   {day && <span className="jb-hide-m" style={{ padding: "4px 4px 0", fontSize: 12.5, color: "#4A5B73" }}>{day}</span>}
-                  <Link href={searchHref(t)} className={`sit${t.id === threadId ? " on" : ""}`} aria-current={t.id === threadId ? "page" : undefined}>
+                  <Link href={searchHref(t)} data-ai={`jobs.search:${t.id}`} className={`sit${t.id === threadId ? " on" : ""}`} aria-current={t.id === threadId ? "page" : undefined}>
                     <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                       <span style={{ fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{runTitle(run)}</span>
                       <span style={{ fontSize: 12.5, color: "#4A5B73" }}>{[place, timeAgo(t.updated_at)].filter(Boolean).join(" · ")}</span>
@@ -422,7 +422,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
           <div className="jb-col">
             <div role="tablist" aria-label="Job lists" style={{ display: "flex", alignItems: "center", gap: 4, borderBottom: "1px solid #E1E8F0" }}>
               {tabs.map((t) => (
-                <button key={t.id} type="button" className={`utab${tab === t.id ? " on" : ""}`} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
+                <button key={t.id} type="button" data-ai={`jobs.tab.${t.id}`} className={`utab${tab === t.id ? " on" : ""}`} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
                   {t.label}
                   {t.badge && <span style={{ fontSize: 11.5, fontWeight: 800, color: "#fff", background: "#0A57B8", padding: "2px 8px", borderRadius: 999 }}>{t.badge}</span>}
                 </button>
@@ -533,11 +533,11 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                       </span>
                     )}
                     <span className="jb-acts">
-                      <button type="button" className="iconbtn" aria-label={m.saved ? `Saved: ${m.job.title}` : `Save ${m.job.title}`} aria-pressed={m.saved} title={m.saved ? "Saved" : "Save job"} onClick={() => save(m)} style={{ width: 38, height: 38 }}>
+                      <button type="button" data-ai={`results.save:${skip + i + 1}`} className="iconbtn" aria-label={m.saved ? `Saved: ${m.job.title}` : `Save ${m.job.title}`} aria-pressed={m.saved} title={m.saved ? "Saved" : "Save job"} onClick={() => save(m)} style={{ width: 38, height: 38 }}>
                         {m.saved ? <BookmarkCheck size={17} aria-hidden /> : <Bookmark size={17} aria-hidden />}
                       </button>
                       {view && (
-                        <a href={view} target="_blank" rel="noopener noreferrer" className="btn btn-s" aria-label={`View ${m.job.title} at ${m.job.company} (opens the job post)`} style={{ height: 38, padding: "0 14px", fontSize: 13.5 }}>
+                        <a href={view} target="_blank" rel="noopener noreferrer" data-ai={`jobs.job:${m.job.id}`} className="btn btn-s" aria-label={`View ${m.job.title} at ${m.job.company} (opens the job post)`} style={{ height: 38, padding: "0 14px", fontSize: 13.5 }}>
                           View
                           <ExternalLink size={14} aria-hidden />
                         </a>
@@ -547,7 +547,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                           Closed
                         </span>
                       ) : (
-                        <button type="button" className="btn btn-p" onClick={() => setChoose([m.job.id])} aria-label={`Apply to ${m.job.title}`} style={{ height: 38, padding: "0 18px", fontSize: 13.5 }}>
+                        <button type="button" data-ai={`jobs.apply:${m.job.id}`} className="btn btn-p" onClick={() => setChoose([m.job.id])} aria-label={`Apply to ${m.job.title}`} style={{ height: 38, padding: "0 18px", fontSize: 13.5 }}>
                           Apply
                         </button>
                       )}
@@ -569,7 +569,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                   <button type="button" className="jb-link muted" onClick={() => setPicked([])}>
                     Clear
                   </button>
-                  <button type="button" className="btn btn-p" onClick={() => setChoose(picked)} style={{ height: 40 }}>
+                  <button type="button" data-ai="jobs.apply-selected" className="btn btn-p" onClick={() => setChoose(picked)} style={{ height: 40 }}>
                     Apply to {n} {jobWord}
                     <ArrowRight size={16} aria-hidden />
                   </button>
@@ -577,7 +577,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
               ) : (
                 <span style={{ fontSize: 14, color: "#4A5B73" }}>Tick jobs to apply to several at once.</span>
               )}
-              <button type="button" className="jb-link" onClick={selectTop} disabled={topBusy || !openTotal}>
+              <button type="button" data-ai="jobs.top-ten" className="jb-link" onClick={selectTop} disabled={topBusy || !openTotal}>
                 <Sparkles size={15} aria-hidden />
                 Select my top {Math.min(TOP, openTotal || TOP)}
               </button>

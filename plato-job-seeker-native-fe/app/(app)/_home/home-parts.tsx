@@ -92,7 +92,7 @@ export function Kpis({ d, onGoal }: { d: HomeData; onGoal: (target: number) => P
   return (
     <motion.div data-tour="home-kpis" className="hm-kpis" variants={list} initial="hidden" animate="show">
       <motion.div variants={item.variants}>
-        <Link href="/jobs" className="stat" title={`Matches Plato found in the last ${d.stats.new_matches.days} days`}>
+        <Link href="/jobs" data-ai="home.matches" className="stat" title={`Matches Plato found in the last ${d.stats.new_matches.days} days`}>
           <span className="sv">
             <CountUp value={d.stats.new_matches.value} />
           </span>
@@ -100,7 +100,7 @@ export function Kpis({ d, onGoal }: { d: HomeData; onGoal: (target: number) => P
         </Link>
       </motion.div>
       <motion.div variants={item.variants}>
-        <Link href="/applications" className="stat" title={`Applications sent in the last ${d.stats.sent.days} days`}>
+        <Link href="/applications" data-ai="home.applied" className="stat" title={`Applications sent in the last ${d.stats.sent.days} days`}>
           <span className="sv">
             <CountUp value={d.stats.sent.value} />
           </span>
@@ -108,7 +108,7 @@ export function Kpis({ d, onGoal }: { d: HomeData; onGoal: (target: number) => P
         </Link>
       </motion.div>
       <motion.div variants={item.variants}>
-        <Link href="/applications" className={`stat${n > 0 ? " hi" : ""}`} title={`Interviews you marked in the last ${d.stats.interviews.days} days`}>
+        <Link href="/applications" data-ai="home.interviews" className={`stat${n > 0 ? " hi" : ""}`} title={`Interviews you marked in the last ${d.stats.interviews.days} days`}>
           <span className="sv">
             <CountUp value={n} />
           </span>
@@ -314,7 +314,7 @@ export function MatchCard({ m, onApply, onSave }: { m: HomeMatch; onApply: () =>
         <span>{warn ?? takeLine(m)}</span>
       </p>
       <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
-        <button type="button" className="btn btn-p" onClick={onApply} style={{ flex: 1, height: 38 }} aria-label={`Apply to ${m.job.title} at ${m.job.company}`}>
+        <button type="button" data-ai={`home.apply:${m.job_id}`} className="btn btn-p" onClick={onApply} style={{ flex: 1, height: 38 }} aria-label={`Apply to ${m.job.title} at ${m.job.company}`}>
           Apply
         </button>
         <button type="button" className="iconbtn" style={{ width: 38, height: 38 }} aria-label={m.saved ? `Saved: ${m.job.title}` : `Save ${m.job.title}`} aria-pressed={m.saved} onClick={onSave}>

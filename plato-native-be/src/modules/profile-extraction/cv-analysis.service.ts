@@ -47,6 +47,7 @@ export function profileInputOf({
       issuer: c.issuer ?? undefined,
       issue_date: parseDate(c.issue_date),
       expiration_date: parseDate(c.expiration_date),
+      skills: c.skills,
     })),
     languages: extraction.languages.map((l) => ({
       language: l.language,

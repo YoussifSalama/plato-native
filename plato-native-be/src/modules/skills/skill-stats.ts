@@ -3,8 +3,10 @@ import { groupOf, mixedGroup } from '../occupation/occupations';
 import { skillName } from './skill-dictionary';
 
 // What the jobs themselves say about skills, counted from the job index (Job.occupation + key_skills):
-// - typical: the skills most postings of an occupation ask for ("Financial reporting" for an accountant). A seeker of
-//   that occupation is taken to have half of one their CV leaves out.
+// - typical: the skills an occupation's postings ask for most ("Financial reporting" for an accountant): any that 30% ask
+//   for, plus its 10 most asked-for that are not common, when at least 10% ask. A broad occupation words its skills many
+//   ways, so none may reach 30% (supply chain managers, 22 Dec: top skill 26%). A seeker of that occupation is taken to
+//   have half of one their CV leaves out.
 // - common: the skills postings of most kinds of work ask for ("Communication", "Problem-solving"): they say little
 //   about fit, so they weigh less.
 // Keys are skillName()s. Counted in memory, refreshed every few hours; nothing is stored.
@@ -17,6 +19,8 @@ export interface SkillStats {
 type Row = { occupation: string | null; key_skills: string[] };
 
 const TYPICAL_SHARE = 0.3; // asked for by at least this share of the occupation's postings
+const TOP_TYPICAL = 10; // plus its most asked-for skills that are not common
+const TOP_SHARE = 0.1; // each asked for by at least this share
 const MIN_JOBS = 8; // fewer postings than this: the occupation's group speaks for it
 const COMMON_SHARE = 0.05; // a skill "asked for" in a group: at least this share of its postings
 const COMMON_GROUPS = 0.35; // common: asked for in at least this share of the groups
@@ -38,30 +42,6 @@ export function countSkillStats(rows: Row[]): SkillStats {
     const g = groupOf(r.occupation);
     if (g !== r.occupation && !mixedGroup(g)) add(`group:${g}`, skills);
   }
-  const typicalOf = (e: { n: number; c: Map<string, number> }) =>
-    new Set(
-      [...e.c].filter(([, k]) => k / e.n >= TYPICAL_SHARE).map(([s]) => s),
-    );
-
-  const typical = new Map<string, Set<string>>();
-  for (const [key, e] of by)
-    if (!key.startsWith('group:') && e.n >= MIN_JOBS)
-      typical.set(key, typicalOf(e));
-  // An occupation with few postings, or a group code itself: its group's typical skills.
-  for (const [key, e] of by) {
-    if (!key.startsWith('group:') || e.n < MIN_JOBS) continue;
-    const g = key.slice(6);
-    const t = typicalOf(e);
-    if (!typical.has(g)) typical.set(g, t);
-    for (const code of by.keys())
-      if (
-        !code.startsWith('group:') &&
-        groupOf(code) === g &&
-        !typical.has(code)
-      )
-        typical.set(code, t);
-  }
-
   // Spread over groups: own group rows, plus a group code's own rows when it has no finer ones.
   const groups = new Map<string, { n: number; c: Map<string, number> }>();
   for (const [key, e] of by) {
@@ -82,6 +62,36 @@ export function countSkillStats(rows: Row[]): SkillStats {
           .map(([s]) => s)
       : [],
   );
+  const typicalOf = (e: { n: number; c: Map<string, number> }) => {
+    const asked = [...e.c].sort((a, b) => b[1] - a[1]);
+    return new Set([
+      ...asked.filter(([, k]) => k / e.n >= TYPICAL_SHARE).map(([s]) => s),
+      ...asked
+        .filter(([s, k]) => !common.has(s) && k / e.n >= TOP_SHARE)
+        .slice(0, TOP_TYPICAL)
+        .map(([s]) => s),
+    ]);
+  };
+
+  const typical = new Map<string, Set<string>>();
+  for (const [key, e] of by)
+    if (!key.startsWith('group:') && e.n >= MIN_JOBS)
+      typical.set(key, typicalOf(e));
+  // An occupation with few postings, or a group code itself: its group's typical skills.
+  for (const [key, e] of by) {
+    if (!key.startsWith('group:') || e.n < MIN_JOBS) continue;
+    const g = key.slice(6);
+    const t = typicalOf(e);
+    if (!typical.has(g)) typical.set(g, t);
+    for (const code of by.keys())
+      if (
+        !code.startsWith('group:') &&
+        groupOf(code) === g &&
+        !typical.has(code)
+      )
+        typical.set(code, t);
+  }
+
   return { common, typical };
 }
 

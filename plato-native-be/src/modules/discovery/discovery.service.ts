@@ -1347,6 +1347,19 @@ export class DiscoveryService implements OnModuleInit {
           },
         })
       : 0;
+    // One search: how many open jobs are the work it asked for (found rank 0), not near work or a skill. Few of them
+    // shows the employers hiring that work, to follow (search-titles.tsx).
+    const own = filters.runIds
+      ? await this.prisma.jobSeekerJobMatch.count({
+          where: {
+            ...where,
+            found_rank: FOUND.named,
+            job: {
+              AND: [where.job as Prisma.JobWhereInput, { expired_at: null }],
+            },
+          },
+        })
+      : undefined;
     const [items, total] =
       sort === 'newest'
         ? await this.newestPage(where, include, skip, take, closedLast)
@@ -1394,6 +1407,7 @@ export class DiscoveryService implements OnModuleInit {
       total,
       // How many of `total` have closed (only counted when they are listed: one search, or Saved).
       closed,
+      own,
       items: items.map((m) => {
         const match_percent = fitPercent(m, maxScore);
         const { applications, ...rawJob } = m.job;

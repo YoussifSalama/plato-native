@@ -380,7 +380,7 @@ export type JobListQuery = {
 }
 const csvParam = (xs?: string[]) => (xs?.length ? xs.join(",") : undefined)
 const getJobList = ({ places, styles, levels, jobTypes, easyApply, ...rest }: JobListQuery) =>
-  request<{ total: number; closed?: number; items: JobMatch[] }>(apiClient.get("/job-seeker/job-list", { params: { ...rest, places: csvParam(places), styles: csvParam(styles), levels: csvParam(levels), jobTypes: csvParam(jobTypes), easyApply: easyApply ? "true" : undefined } }))
+  request<{ total: number; closed?: number; own?: number; items: JobMatch[] }>(apiClient.get("/job-seeker/job-list", { params: { ...rest, places: csvParam(places), styles: csvParam(styles), levels: csvParam(levels), jobTypes: csvParam(jobTypes), easyApply: easyApply ? "true" : undefined } }))
 // Which of the jobs on screen have been taken down since they were found (the server looks at the job page, free).
 const checkJobsOpen = (ids: string[]) => request<{ closed: string[] }>(apiClient.post("/job-seeker/job-list/check", { ids }))
 const getFollowingCounts = () => request<{ total: number; new: number }>(apiClient.get("/job-seeker/job-list/following-counts"))

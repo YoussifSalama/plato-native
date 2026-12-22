@@ -23,7 +23,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
  * What this search looked for, above its results: every title can be taken off or another added (other work the
  * seeker has done is offered, never searched by itself). A search that found little says so, with ways to find more.
  */
-export function SearchTitles({ run, found }: { run: DiscoveryRun; found: number | null }) {
+export function SearchTitles({ run, found, own }: { run: DiscoveryRun; found: number | null; own: number | null }) {
   const router = useRouter()
   const q = run.query
   const why = new Map((q.titlePlan ?? []).map((t) => [t.title, t.reason]))
@@ -42,11 +42,13 @@ export function SearchTitles({ run, found }: { run: DiscoveryRun; found: number 
   const place = (q.countries ?? []).map(nameOf).join(", ")
   const narrowed = !!q.level || !!q.postedWithinDays || (q.remoteTypes.length > 0 && !q.remoteTypes.includes("any"))
   const few = found !== null && found < FEW
+  // Few jobs of the work asked for (near work and skill finds left out): the employers hiring it, to follow.
+  const fewOwn = own !== null && own < FEW
 
   const places = q.locations.length ? q.locations : (q.countries ?? []).map(nameOf)
   const placesKey = places.join("|")
   useEffect(() => {
-    if (!few || !asked) return
+    if (!fewOwn || !asked) return
     let live = true
     getHiringCompanies(asked, placesKey ? placesKey.split("|") : [])
       .then((r) => live && setHiring(r.items))
@@ -54,7 +56,7 @@ export function SearchTitles({ run, found }: { run: DiscoveryRun; found: number 
     return () => {
       live = false
     }
-  }, [few, asked, placesKey])
+  }, [fewOwn, asked, placesKey])
 
   useEffect(() => {
     if (!changed && !(few && narrowed)) return
@@ -154,7 +156,7 @@ export function SearchTitles({ run, found }: { run: DiscoveryRun; found: number 
           )}
         </div>
       )}
-      {few && !changed && hiring.length > 0 && (
+      {fewOwn && !changed && hiring.length > 0 && (
         <div className="st-row">
           <span className="st-label">Hiring this work · follow to hear of new jobs</span>
           {hiring.map((c) => {

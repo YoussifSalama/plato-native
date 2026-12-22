@@ -113,7 +113,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const [f, setF] = useState<F | null>(null)
   const [fOpen, setFOpen] = useState(false)
   const [skip, setSkip] = useState(() => Math.max(0, Math.round(Number(params.get("page")) || 1) - 1) * PAGE)
-  const [data, setData] = useState<{ total: number; closed?: number; items: JobMatch[] } | null>(null)
+  const [data, setData] = useState<{ total: number; closed?: number; own?: number; items: JobMatch[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [retry, setRetry] = useState(0)
@@ -428,7 +428,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
               <span style={{ marginLeft: "auto", fontSize: 13, color: "#4A5B73", paddingBottom: 8 }}>Best match first</span>
             </div>
 
-            {thisRun?.status === "DONE" && tab === "discover" && <SearchTitles key={thisRun.id} run={thisRun} found={data && !loading && !q && !fOther ? openTotal : null} />}
+            {thisRun?.status === "DONE" && tab === "discover" && <SearchTitles key={thisRun.id} run={thisRun} found={data && !loading && !q && !fOther ? openTotal : null} own={data && !loading && !q && !fOther ? (data.own ?? null) : null} />}
 
             <div className="jb-list" aria-busy={loading} style={{ opacity: loading && data ? 0.6 : 1, transition: "opacity .2s ease" }}>
               {error && !loading && (

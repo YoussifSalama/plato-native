@@ -65,13 +65,20 @@ export async function buildJobSeekerSnapshot(
   const [jobSeeker, preferences] = await Promise.all([
     prisma.jobSeeker.findUnique({
       where: { id: jobSeekerId },
-      include: { experiences: { orderBy: { start_date: 'desc' } } },
+      include: {
+        experiences: { orderBy: { start_date: 'desc' } },
+        certifications: { select: { skills: true } },
+      },
     }),
     preferenceService.get(jobSeekerId),
   ]);
 
   return {
-    skills: jobSeeker?.skills ?? [],
+    // The CV's skills list, plus what its certifications name.
+    skills: withCertSkills(
+      jobSeeker?.skills ?? [],
+      jobSeeker?.certifications ?? [],
+    ),
     roles: preferences.roles,
     preferredIndustries: preferences.preferred_industries.map(
       (i) => INDUSTRY_LABELS.get(i) ?? i,
@@ -110,13 +117,17 @@ export async function buildJobSeekerSnapshot(
   };
 }
 
+const withCertSkills = (skills: string[], certs: { skills?: string[] }[]) => [
+  ...new Set([...skills, ...certs.flatMap((c) => c.skills ?? [])]),
+];
+
 /** What a CV says about the person (skills, roles held, dates), in the snapshot's shape. */
 export function cvFacts(cv: CvAnalysis['extraction']) {
   const exps = [...cv.experience].sort((a, b) =>
     (b.start_date ?? '').localeCompare(a.start_date ?? ''),
   );
   return {
-    skills: cv.skills,
+    skills: withCertSkills(cv.skills, cv.certifications ?? []),
     experienceKeywords: [
       ...exps.map((e) => e.title),
       ...exps.flatMap((e) => e.technologies),

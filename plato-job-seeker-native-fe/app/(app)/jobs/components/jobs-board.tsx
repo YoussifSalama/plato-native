@@ -26,6 +26,7 @@ import {
 } from "@/lib/jobs/api"
 import { runTitle, searchHref, tabFromParam, timeAgo } from "@/lib/jobs/links"
 import { ApplyChoose } from "./apply-choose"
+import { FitDrawer } from "./fit-drawer"
 import { SearchTitles } from "./search-titles"
 import { whereLabel, whyLine, withinDays } from "./job-text"
 import "../jobs.css"
@@ -121,6 +122,7 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
   const [f, setF] = useState<F | null>(null)
   const [fOpen, setFOpen] = useState(false)
   const [note, setNote] = useState<Note | null>(null)
+  const [why, setWhy] = useState<JobMatch | null>(null) // the job whose % is explained in the side panel
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const fPanel = useRef<HTMLElement>(null)
   const fBtn = useRef<HTMLButtonElement>(null)
@@ -566,19 +568,9 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                       </span>
                     </div>
                     {m.match_score === null ? null : (
-                      <span className="mpill" tabIndex={reasons.length ? 0 : undefined} aria-label={`${m.match_percent}% match${reasons.length ? `: ${reasons.join(", ")}` : ""}`}>
+                      <button type="button" className="mpill" onClick={() => setWhy(m)} aria-haspopup="dialog" aria-label={`${m.match_percent}% match. Why this match`} title="Why this match">
                         {m.match_percent}%
-                        {reasons.length > 0 && (
-                          <span className="tip" role="tooltip">
-                            <strong style={{ fontWeight: 800 }}>Why this match</strong>
-                            <ul>
-                              {reasons.slice(0, 5).map((r) => (
-                                <li key={r}>{r}</li>
-                              ))}
-                            </ul>
-                          </span>
-                        )}
-                      </span>
+                      </button>
                     )}
                     <span className="jb-acts">
                       <button type="button" data-ai={`results.save:${skip + i + 1}`} className="iconbtn" aria-label={m.saved ? `Remove ${m.job.title} from saved` : `Save ${m.job.title} for later`} aria-pressed={m.saved} title={m.saved ? "Saved. Tap to remove" : "Save for later"} onClick={() => save(m)} style={{ width: 38, height: 38 }}>
@@ -771,6 +763,15 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
           </div>
         )}
       </div>
+
+      <FitDrawer
+        match={why}
+        onClose={() => setWhy(null)}
+        onApply={(id) => {
+          setWhy(null)
+          setChoose([id])
+        }}
+      />
 
       <ApplyChoose
         jobIds={choose}

@@ -25,6 +25,7 @@ export interface CertificationInput {
   issuer?: string;
   issue_date?: Date;
   expiration_date?: Date;
+  skills?: string[];
 }
 
 export interface LanguageInput {

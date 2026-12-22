@@ -39,7 +39,11 @@ export const extractionOutputSchema = z.object({
       start_date: z.string().nullable(),
       end_date: z.string().nullable(),
       description: z.string().nullable(),
-      technologies: z.array(z.string()),
+      technologies: z
+        .array(z.string())
+        .describe(
+          'Skills this role names, in English whatever the CV language',
+        ),
     }),
   ),
   education: z.array(
@@ -58,6 +62,9 @@ export const extractionOutputSchema = z.object({
       issuer: z.string().nullable(),
       issue_date: z.string().nullable(),
       expiration_date: z.string().nullable(),
+      skills: z
+        .array(z.string())
+        .describe('Subject areas the name states, in English'),
     }),
   ),
   languages: z.array(

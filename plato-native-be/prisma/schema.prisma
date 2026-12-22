@@ -1777,6 +1777,8 @@ model JobSeekerCertification {
   issuer           String?
   issue_date       DateTime?
   expiration_date  DateTime?
+  // Subject areas the certification names ("M3 warehousing & procurement" -> Warehousing, Procurement): matching skills.
+  skills           String[]  @default([])
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt

@@ -25,6 +25,17 @@ defined by the response schema.
   when the CV's skills list leaves it out. No soft traits ("hard-working",
   "fast learner"), no skill only another entry names, at most 15, each
   under 40 characters. 'skills' stays the CV's own skills list.
+- Every name in experience 'technologies' and certification 'skills' is in
+  English, whatever the CV's language: translate each one, never leave an
+  Arabic (or other) name there ("إعداد الإقفال الشهري" -> "Month-end
+  closing", "التفاوض" -> "Negotiation"). Job postings list their skills in
+  English. Everything else stays as the CV writes it.
+- Each certification's 'skills' lists the subject areas its name states, in
+  short standard names — e.g. "Infor certified M3 warehousing & Procurement
+  consultant" -> ["Infor M3", "Warehousing", "Procurement"], "PMP" ->
+  ["Project management"], "BLS" -> ["Basic life support"]. Only what the
+  name says or stands for, at most 6; none for a vague name ("Certificate of
+  completion").
 - For required text fields (company, title, institution, degree,
   certification name, language, location city/country), use an empty
   string "" when the information isn't present.

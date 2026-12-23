@@ -1,4 +1,4 @@
-import { buildReview, checkField, dateKeys, foundIn, hardPlaceholder, parseFieldList, parseStep, polarity, profileEntries, saidEntries, sensitivity, suspectFills, trackPlaceholders, type ClaimedField, type ReviewContext } from './review';
+import { buildReview, checkField, dateKeys, foundIn, hardPlaceholder, looseSame, parseFieldList, parseStep, polarity, profileEntries, saidEntries, sensitivity, suspectFills, trackPlaceholders, type ClaimedField, type ReviewContext } from './review';
 import { parseAsk, parseOutcome } from './v3-contract';
 
 const CV = `Youssif Salama
@@ -300,8 +300,10 @@ describe('placeholders: the lock clears only on a real replacement (owner 2026-1
   const f = (value: string, source: string) => ({ label: 'Notice period', value, source }) as ClaimedField;
   it('the same dummy relabelled (guess, cv, answer) stays locked; "guess" never clears even with a new value', () => {
     for (const src of ['guess', 'cv', 'answer']) expect(trackPlaceholders(ph, [f('Immediately', src)], 'Screening', [])).toEqual(ph);
-    expect(trackPlaceholders(ph, [f('1 month', 'guess')], 'Screening', [])).toEqual(ph);
-    expect(trackPlaceholders(ph, [f('1 month', 'answer')], 'Screening', [])).toEqual([]);
+    expect(trackPlaceholders(ph, [f('1 month', 'guess')], 'Screening', [], () => true)).toEqual(ph);
+    expect(trackPlaceholders(ph, [f('1 month', 'answer')], 'Screening', [])).toEqual(ph); // "answer" with nothing answered (E2)
+    expect(trackPlaceholders(ph, [f('1 month', 'cv')], 'Screening', [])).toEqual(ph); // not backed by the CV (E2)
+    expect(trackPlaceholders(ph, [f('1 month', 'cv')], 'Screening', [], () => true)).toEqual([]);
   });
   it('the same label on another page, or in a SUBMIT_READY list, does not clear it', () => {
     const loc = [{ step: 'Page 2', label: 'Location', value: 'Pending' }];
@@ -340,5 +342,33 @@ describe('never a dummy in these fields (owner 2026-12-23)', () => {
     expect(trackPlaceholders(ph, [{ label: 'Mobile phone', value: '+20 100 123 4567', source: 'profile' }], 'Contact', [])).toEqual(ph);
     const asked = [{ id: 'phone', label: 'Your phone?', type: 'text' as const, fields: ['Mobile phone'], answer: '+20 100 123 4567' }];
     expect(trackPlaceholders(ph, [{ label: 'Mobile phone', value: '+20 100 123 4567', source: 'answer' }], 'Contact', asked)).toEqual([]);
+  });
+});
+
+describe('review 2: an answered field is never asked again forever; nothing else opens the lock', () => {
+  const phone = (answer: string) => [{ id: 'phone', label: 'Your phone?', type: 'text' as const, fields: ['Phone number'], answer }];
+  const parked = [{ step: 'final page', label: 'Phone number', value: '' }]; // from the ASK, parked on its page
+  it('E1: a parked hard field clears from its real page\'s note, in the site\'s format, in the seeker\'s own words', () => {
+    expect(trackPlaceholders(parked, [{ label: 'Phone number', value: '+20 100 123 4567', source: 'answer' }], 'Contact', phone('+20 100 123 4567'))).toEqual([]);
+    expect(trackPlaceholders(parked, [{ label: 'Phone number', value: '1001234567', source: 'answer' }], 'Contact', phone('+20 100 123 4567'))).toEqual([]);
+    expect(trackPlaceholders(parked, [{ label: 'Phone number', value: '+20 100 123 4567', source: 'answer' }], 'Contact', phone(''))).toEqual([]);
+    const yes = [{ step: 'Screening', label: 'Willing to relocate?', value: 'No' }];
+    const asked = [{ id: 'r', label: 'Relocate?', type: 'boolean' as const, fields: ['Willing to relocate?'], answer: 'Yes' }];
+    expect(trackPlaceholders(yes, [{ label: 'Willing to relocate?', value: 'Yes, I do', source: 'answer' }], 'Screening', asked)).toEqual([]);
+    expect(trackPlaceholders(parked, [{ label: 'Phone number', value: '+20 100 999 0000', source: 'answer' }], 'Contact', phone('+20 100 123 4567'))).toEqual(parked);
+  });
+  it('E2: a value its source does not hold, or "answer" with no answer, keeps the lock', () => {
+    const ph = [{ step: 'Screening', label: 'Years of experience', value: '0' }];
+    expect(trackPlaceholders(ph, [{ label: 'Years of experience', value: '99', source: 'cv' }], 'Screening', [], () => false)).toEqual(ph);
+    expect(trackPlaceholders(ph, [{ label: 'Years of experience', value: '9', source: 'answer' }], 'Screening', [])).toEqual(ph);
+  });
+  it('E3: a phone typed in the site\'s format is the CV\'s phone, not a dummy', () => {
+    expect(suspectFills([{ ref: 'ref_1', label: 'Phone', value: '1001234567' }], [{ label: 'Phone number', value: '+20 100 123 4567', source: 'cv' }])).toEqual([]);
+    expect(suspectFills([{ ref: 'ref_1', label: 'Phone', value: '1001234567' }], [], (v) => looseSame(v, '+20 100 123 4567'))).toEqual([]);
+    expect(looseSame('10 years', '2010')).toBe(false);
+  });
+  it('E4: field names only', () => {
+    for (const l of ['Certifications', 'Mobile development experience', 'Signature project', 'Design of consent flows']) expect([l, hardPlaceholder(l)]).toEqual([l, false]);
+    for (const l of ['Phone number', 'E-mail', 'Applicant signature', 'I agree and consent to the declaration']) expect([l, hardPlaceholder(l)]).toEqual([l, true]);
   });
 });

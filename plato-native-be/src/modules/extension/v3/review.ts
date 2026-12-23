@@ -76,23 +76,40 @@ export interface Placeholder {
   label: string;
   value: string;
 }
-const REAL = new Set<string>(['cv', 'profile', 'answer', 'rule']); // "guess" never clears a placeholder
 // Field kinds that never get a dummy (owner 2026-12-23): a required one with no source parks the job there with an ASK.
 // One typed anyway is a hard stop: only the seeker's own answer clears it. Edit here; the prompt lists the names.
+// Field names only: "Certifications", "Mobile development experience" or "Design of consent flows" are not these.
 export const NEVER_PLACEHOLDER: [name: string, label: RegExp][] = [
-  ['email', /e-?mail|البريد/],
-  ['phone', /phone|mobile|telephone|whatsapp|هاتف|جوال|موبايل|رقم التواصل/],
-  ['legal declarations, signatures and consent attestations', /signature|sign(ed)? here|declar|attest|certif(y|ication)|consent|acknowledg|i (confirm|agree)|اقرار|توقيع|اقر|موافق/],
+  ['email', /\be-?mail\b|البريد/],
+  ['phone', /\b(tele)?phone\b|\bmobile (number|phone|no)\b|\bcell ?(phone|number)\b|\bwhats ?app\b|هاتف|جوال|رقم (التواصل|الموبايل|المحمول)/],
+  [
+    'legal declarations, signatures and consent attestations',
+    /^\W*(e-?)?signature\W*$|\b(e-?|electronic |digital |your |applicant'?s? )signature\b|\bsign here\b|\bdeclar(e|ation)\b|\battest(ation)?\b|\bi (hereby )?(certify|confirm|declare|acknowledge|agree)\b|\bconsent\b.*\b(agree|declare|attest|confirm)|\b(agree|declare|attest|confirm)\w*\b.*\bconsent\b|اقرار|توقيع|^اقر\b/,
+  ],
   ['work authorization', /authori[sz]\w*\b.*\bwork\b|work authori[sz]|eligib\w* to work|right to work|work permit|legally (able|permitted|allowed) to work|تصريح (عمل|العمل)|مصرح|يحق لك العمل|اذن عمل/],
-  ['visa / sponsorship', /\bvisas?\b|sponsor|تاشيره|كفاله|كفيل/],
+  ['visa / sponsorship', /\bvisas?\b|\bsponsor(ship|ed|ing)?\b|تاشيره|كفاله|كفيل/],
 ];
 export const hardPlaceholder = (label: string) => NEVER_PLACEHOLDER.some(([, re]) => re.test(labelText(label)));
 const same = (a: string, b: string) => norm(a) === norm(b);
+const digits = (v: string) => asciiDigits(v).replace(/\D/g, '');
+/** The same answer written another way: case and spacing, a phone in the site's format (1001234567 for +20 100 123
+ * 4567), "Yes, I do" for Yes. */
+export function looseSame(a: string, b: string): boolean {
+  if (same(a, b)) return true;
+  const pa = polarity(a);
+  if (pa !== undefined && pa === polarity(b)) return true;
+  const [da, db] = [digits(a), digits(b)];
+  const bare = (v: string) => !/\p{L}/u.test(v); // a phone, not "10 years at Acme"
+  return bare(a) && bare(b) && da.length >= 6 && db.length >= 6 && (da.endsWith(db) || db.endsWith(da));
+}
 
-/** The record after a STEP note of `step` (null: a SUBMIT_READY list or an ASK, which only add). A placeholder clears only
- * when its page's note lists the label again with a real source and a value other than the dummy, or with the value
- * the seeker answered for it. */
-export function trackPlaceholders(open: Placeholder[], fields: ClaimedField[], step: string | null, asked: AskedQuestion[]): Placeholder[] {
+/** The record after a STEP note of `step` (null: a SUBMIT_READY list or an ASK, which only add). A placeholder clears
+ * when its page's note (any page's, for one seen outside a note) lists the label again with
+ * - source "answer", once the seeker answered it: their answer written any way (looseSame), or anything but the dummy
+ *   when they answered in their own words;
+ * - cv / profile / rule, a value other than the dummy that the source really holds (`backed`, the review's own check);
+ *   never for a NEVER_PLACEHOLDER field, and "guess" never clears. */
+export function trackPlaceholders(open: Placeholder[], fields: ClaimedField[], step: string | null, asked: AskedQuestion[], backed: (f: ClaimedField) => boolean = () => false): Placeholder[] {
   let out = [...open];
   for (const f of fields) {
     if (f.source === 'placeholder') {
@@ -101,29 +118,27 @@ export function trackPlaceholders(open: Placeholder[], fields: ClaimedField[], s
       out = [...out.filter((x) => !(same(x.step, p.step) && same(x.label, p.label))), p];
       continue;
     }
-    if (step === null) continue;
-    const answer = asked.find((q) => q.answer && q.fields?.some((l) => same(l, f.label)))?.answer;
-    out = out.filter(
-      (p) =>
-        !(
-          same(p.step, step) &&
-          same(p.label, f.label) &&
-          ((!hardPlaceholder(p.label) && REAL.has(f.source) && !same(f.value, p.value)) || (f.source !== 'guess' && !!answer && same(f.value, answer)))
-        ),
-    );
+    if (step === null || f.source === 'guess') continue;
+    const answer = asked.find((q) => q.answer !== undefined && q.fields?.some((l) => same(l, f.label)))?.answer;
+    const clears = (p: Placeholder) =>
+      f.source === 'answer'
+        ? answer !== undefined && (answer ? looseSame(f.value, answer) : !same(f.value, p.value))
+        : !hardPlaceholder(p.label) && !same(f.value, p.value) && backed(f);
+    out = out.filter((p) => !((same(p.step, step) || same(p.step, FINAL_PAGE)) && same(p.label, f.label) && clears(p)));
   }
   return out;
 }
 
 /** What the server saw typed on a page that the model's own list does not account for: a field holding exactly the
- * placeholder text, or a labelled field it filled and never listed. Conservative: a false alarm only asks one more question. */
-export function suspectFills(fills: { ref: string; label?: string; value: string }[], fields: ClaimedField[]): ClaimedField[] {
+ * placeholder text, or a labelled field it filled and never listed. A value the list or the seeker's data holds (any
+ * way it is written) is accounted for. Conservative: a false alarm only asks one more question. */
+export function suspectFills(fills: { ref: string; label?: string; value: string }[], fields: ClaimedField[], known: (v: string) => boolean = () => false): ClaimedField[] {
   const last = new Map(fills.map((f) => [f.ref, f])); // the last value typed into each element
   return [...last.values()]
     .filter((f) => {
       if (same(f.value, PLACEHOLDER_TEXT)) return true;
-      if (!f.label || !norm(f.value)) return false;
-      return !fields.some((x) => same(x.label, f.label!) || norm(x.value).startsWith(norm(f.value)));
+      if (!f.label || !norm(f.value) || known(f.value)) return false;
+      return !fields.some((x) => same(x.label, f.label!) || norm(x.value).startsWith(norm(f.value)) || looseSame(x.value, f.value));
     })
     .map((f) => ({ label: f.label ?? `the field ${f.ref}`, value: f.value, source: 'placeholder' as const }));
 }

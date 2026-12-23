@@ -35,6 +35,9 @@ import { INTAKE } from '../../apply/intake';
 import type { AnswerValue } from '../../apply/apply.types';
 import {
   buildReview,
+  checkField,
+  foundIn,
+  looseSame,
   NEVER_PLACEHOLDER,
   norm,
   parseFieldList,
@@ -713,7 +716,10 @@ export class V3SessionService {
       }
       if (step && step !== 'unreadable') {
         s.stepRetry = 0;
-        const fields = [...step.fields, ...suspectFills(s.fills, step.fields)];
+        const fields = [
+          ...step.fields,
+          ...suspectFills(s.fills, step.fields, this.known(s)),
+        ];
         s.progress.push({
           at: new Date().toISOString(),
           url: s.url,
@@ -727,6 +733,7 @@ export class V3SessionService {
           fields,
           step.step,
           s.asked,
+          this.backed(s),
         );
       }
       if (s.timeAsked && /^\s*RENEW\b/m.test(texts)) {
@@ -774,7 +781,7 @@ export class V3SessionService {
           s.listAsked = false;
           // a list only adds placeholders (STEP notes clear them); what was typed since the last note is checked too
           const listed = list ?? [];
-          const typed = suspectFills(s.fills, listed).filter(
+          const typed = suspectFills(s.fills, listed, this.known(s)).filter(
             (f) => !listed.some((x) => norm(x.label) === norm(f.label)),
           );
           s.placeholders = trackPlaceholders(
@@ -891,6 +898,29 @@ export class V3SessionService {
         reason: 'Every action the model chose was refused.',
       },
     };
+  }
+
+  /** A cv / profile / rule value the review's own check finds in its source: only such a value clears a placeholder. */
+  private backed(s: Session) {
+    const { saved, ...rest } = s.sources;
+    const c = {
+      ...rest,
+      answers: [...saved, ...s.said],
+      resumeUploaded: s.resumeUploaded,
+    };
+    return (f: ClaimedField) => checkField(f, c).verified;
+  }
+
+  /** A typed value the seeker's data holds, in any writing (a phone in the site's format): not a dummy. */
+  private known(s: Session) {
+    const phones = s.sources.cv.match(/\+?\d[\d\s\-().]{5,}\d/g) ?? [];
+    return (v: string) =>
+      foundIn(v, s.sources.cv) ||
+      phones.some((x) => looseSame(x, v)) ||
+      s.sources.profile.some(
+        (e) => looseSame(e.value, v) || foundIn(v, e.value),
+      ) ||
+      [...s.sources.saved, ...s.said].some((e) => looseSame(e.value, v));
   }
 
   private answerOf(s: Session, label: string) {

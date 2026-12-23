@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserCall, CallResult, Outcome, Review, TurnRequest, TurnResponse } from '../src/v3/contract';
 import type { PageState } from '../src/dom/page-state';
-import { CAPTCHA_WHY, LOOP_WHY, NO_SOLVE, SITE_WHY, TOO_MANY_WHY, newCode, onPage, runV3, type V3RunDeps } from '../src/v3/run';
+import { CAPTCHA_WHY, LOOP_WHY, NO_SOLVE, SENT_LOCKED_WHY, SITE_WHY, TOO_MANY_WHY, newCode, onPage, runV3, type V3RunDeps } from '../src/v3/run';
 
 // A scripted brain: each entry is what the backend answers to the next turn request. The loop under test
 // executes the calls through a fake executor and must post the results in order.
@@ -124,6 +124,17 @@ describe('runV3: the loop over the backend brain', () => {
     const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_9' } }, 's')], submit_allowed: true, placeholders: ['Notice period'] }, { outcome: { kind: 'blocked', reason: 'stop' } }], { autoSubmit: true });
     await h.run({ event: 'submit', approved: true });
     expect(h.execd.map((e) => [e.call.call_id, e.allowed])).toEqual([['s', false]]);
+  });
+
+  it('placeholders open: every call goes out marked plato_locked; none open: unmarked', async () => {
+    const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'a')], placeholders: ['Notice period'] }, { calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'b')] }, { outcome: { kind: 'blocked', reason: 'stop' } }]);
+    await h.run();
+    expect(h.execd.map((e) => [e.call.call_id, e.call.input.plato_locked])).toEqual([['a', true], ['b', undefined]]);
+  });
+
+  it('the site shows a confirmation after a press while a placeholder is open: stop error, never a claimed success', async () => {
+    const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'a')], placeholders: ['Notice period'] }], { pages: [{}, { kind: 'SUBMITTED', confirmed: 'Thank you for applying' }] });
+    expect(await h.run()).toMatchObject({ kind: 'needs-user', why: SENT_LOCKED_WHY, stop: 'error', reason: 'sent-with-placeholder' });
   });
 
   it('a run that begins at Submit (armed item, "Submit for me"): no arm, no refill; a SUBMIT_READY after it is "unconfirmed", never a second press', async () => {

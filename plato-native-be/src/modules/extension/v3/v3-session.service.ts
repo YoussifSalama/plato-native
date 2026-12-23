@@ -167,6 +167,11 @@ const PASSWORD_ON = `- Passwords: you never see or choose one; Plato makes and k
 - Making the account is part of applying: do it yourself, never stop to ask. It may be one page or several; know which step you are on and take it: an email box alone ("Log in or create account", "Enter your email") → type Email, press Continue; a page to CHOOSE a password ("Create a password", "Create account", a confirm box, rules for the password) → ${NEW_PASSWORD} in each password box; name / phone / country boxes for the account → from the seeker's data (the CV first); the site's account terms → tick. A page to ENTER the password of an account that already exists ("Enter your password", "Welcome back", "Not <email>? Change user", "Forgot password") is a sign-in: type ${SAVED_PASSWORD}; if Plato refuses it (Plato did not make that account), answer LOGIN_REQUIRED <that an account for the seeker's email already exists on this site>. The site's own required terms box for making the account is part of applying: tick it; marketing boxes stay unticked.
 - If the site says an account with this email already exists and ${SAVED_PASSWORD} is refused or does not sign in, or it wants a Google / LinkedIn / Microsoft login, stop and answer: LOGIN_REQUIRED <the site, and what the seeker does there, one line>.`;
 
+// Send-type words on a control (the same list as the executor's, plato-extension src/v3/executor.ts)
+const SENDS =
+  /\b(submit|send|apply|finish|complete|confirm|done)\b|review (and|&) submit|إرسال|ارسال|تقديم|تأكيد|تاكيد|إنهاء|انهاء/i;
+const APPLY = /^apply( now| for this (job|position|role))?$/i;
+
 const STEP_AGAIN =
   'Your last STEP note could not be read. Write it again now, complete and short: a line STEP <the page title> and a ```json {"fields":[…]} block. Then continue.';
 
@@ -1201,6 +1206,17 @@ export class V3SessionService {
       )
     )
       return "Refused: creating or signing in to site accounts is off in the seeker's settings. Answer ACCOUNT_REQUIRED or LOGIN_REQUIRED.";
+    // While a placeholder is open, nothing named like a send is pressed (the executor also checks the page itself)
+    const ref = (input.target as { ref?: string } | undefined)?.ref;
+    const label = ref ? s.refs[ref] : undefined;
+    if (
+      (name === 'left_click' || name === 'double_click') &&
+      label &&
+      openPlaceholders(s).length &&
+      SENDS.test(label) &&
+      !(APPLY.test(label.trim()) && s.page === 'JOB_DESCRIPTION')
+    )
+      return `Refused: fields still hold a placeholder, and "${label}" could send the application. Replace them first (go Back if needed), or answer ASK with every question.`;
     if (
       name === 'javascript_exec' ||
       name === 'read_console' ||

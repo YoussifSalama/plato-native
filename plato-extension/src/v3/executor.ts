@@ -19,6 +19,7 @@
 // typing for suggestion lists. Nothing here is made to look human to bot detection: no random mouse paths,
 // no fingerprint changes, and a human check still stops the run for the seeker.
 import type { BrowserCall, CallResult } from './contract';
+import type { PageState } from '../dom/page-state';
 import { REFUSE_PASSWORD, type Changed, type ElementInfo, type FocusInfo, type PageInfo, type Point, type Readiness, type V3Op } from '../content/v3-reader';
 
 export interface ExecDeps {
@@ -47,6 +48,12 @@ export const REFUSE_PLACEHOLDER = 'Refused: a password placeholder goes only int
 export const REFUSE_SUBMIT = 'Not pressed: this control sends the application, and Plato sends it only after you answer SUBMIT_READY. If this is the last page and every required field holds a correct value, answer SUBMIT_READY; otherwise keep going.';
 export const REFUSE_AGAIN = 'Refused: Submit was already pressed once. Read the page and report what it says.';
 export const REFUSE_ARMED = 'Not pressed: you answered SUBMIT_READY, so this form waits for the seeker before anything sends or leaves it. To change a field, edit it on this page; then answer SUBMIT_READY again with the full list.';
+export const REFUSE_LOCKED = 'Not pressed: fields still hold a placeholder, and this press could send the application (a send-type control, or a step on what looks like the last page). Replace the placeholders first, or answer ASK with every question; nothing that may send the form is pressed until then.';
+// While a placeholder is open (the run marks the call `plato_locked`), a press that might send is refused, whatever it is
+// called: send-type words on the control, or a step on a page that looks like the last one (owner 2026-12-23).
+const SENDS = /\b(submit|send|apply|finish|complete|confirm|done)\b|review (and|&) submit|إرسال|ارسال|تقديم|تأكيد|تاكيد|إنهاء|انهاء/i;
+const APPLY = /^apply( now| for this (job|position|role))?$/i;
+const FINAL_PAGE_TEXT = /review (your |my |the )?application|application summary|summary of your application|confirm (your )?(details|information|application)|almost (done|there)|review (and|&) submit|مراجعة الطلب|ملخص الطلب/i;
 export const REFUSE_ENTER = 'Not pressed: Enter in this box would submit the form, and Plato sends it only after you answer SUBMIT_READY. Press the form’s own button (Next, Continue) instead, or answer SUBMIT_READY when the form is complete.';
 export const REFUSE_ONE_KEY = 'Refused: this key submits the form. Press it alone, once (no other keys, no repeat).';
 // Typing appends. A field the page filled after the model's last read (a resume parse, a script) would end up doubled.
@@ -150,6 +157,18 @@ export function createExecutor(d: ExecDeps) {
   const gated = (el: ElementInfo | null) => !!el && (el.isSubmit || (!!el.isStep && !!d.armed?.()));
   const gate = (el: ElementInfo | null, allowed: boolean) => (!gated(el) ? null : !allowed ? (el!.isSubmit ? REFUSE_SUBMIT : REFUSE_ARMED) : pressed ? REFUSE_AGAIN : null);
 
+  // A press that may send the application, judged while a placeholder is open: unknown = may send.
+  const mayFinish = async (el: ElementInfo | null) => {
+    if (!el) return false; // not a control: a click on the page itself
+    const st = () => d.send<PageState | undefined>({ op: 'state' }).catch(() => undefined);
+    if (APPLY.test(el.text.trim())) return (await st())?.kind !== 'JOB_DESCRIPTION'; // the job's own Apply starts the form
+    if (el.isSubmit || SENDS.test(el.text)) return true;
+    if (!el.isStep) return false;
+    const page = await st();
+    if (!page || page.fields === 0) return true; // nothing left to fill: a review page
+    return FINAL_PAGE_TEXT.test((await d.send<string>({ op: 'page_text' }).catch(() => '')).slice(0, 20_000));
+  };
+
   // Actions a person would look at the page before doing: a short reading pause first.
   const LOOK_FIRST = new Set(['left_click', 'double_click', 'type', 'key', 'form_input', 'file_upload', 'scroll', 'hover']);
 
@@ -174,6 +193,7 @@ export function createExecutor(d: ExecDeps) {
         const count = name === 'double_click' ? 2 : 1;
         const stop = gate(el, allowed);
         if (stop) return { ok: false, error: stop };
+        if (input.plato_locked === true && (await mayFinish(el))) return { ok: false, error: REFUSE_LOCKED };
         if (gated(el)) {
           pressed = true; // recorded BEFORE the press: a failure after this is still one press
           await click(await point(t), count);
@@ -231,6 +251,7 @@ export function createExecutor(d: ExecDeps) {
           if (f?.control) {
             const stop = gate(f.control, allowed);
             if (stop) return { ok: false, error: stop };
+            if (input.plato_locked === true && (await mayFinish(f.control))) return { ok: false, error: REFUSE_LOCKED };
             send = gated(f.control);
           } else if (enter && f?.line && !f.combo) {
             if (!allowed) return { ok: false, error: REFUSE_ENTER };

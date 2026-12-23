@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { REFUSE_PASSWORD, type Changed, type FocusInfo, type V3Op } from '../src/content/v3-reader';
-import { createExecutor, NEW_PASSWORD, REFUSE_PLACEHOLDER, SAVED_PASSWORD, REFUSE_AGAIN, REFUSE_ARMED, REFUSE_ENTER, REFUSE_FILLED, REFUSE_ONE_KEY, REFUSE_SUBMIT, MAX_SIDE, type ExecDeps } from '../src/v3/executor';
+import { createExecutor, REFUSE_LOCKED, NEW_PASSWORD, REFUSE_PLACEHOLDER, SAVED_PASSWORD, REFUSE_AGAIN, REFUSE_ARMED, REFUSE_ENTER, REFUSE_FILLED, REFUSE_ONE_KEY, REFUSE_SUBMIT, MAX_SIDE, type ExecDeps } from '../src/v3/executor';
 
 // A fake tab: the content script answers refs by a small table; chrome.debugger calls are recorded.
-function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string } = {}) {
+function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string; state?: Record<string, unknown> } = {}) {
   const cdp: { method: string; params: Record<string, unknown> }[] = [];
   const ops: V3Op[] = [];
   const nav: string[] = [];
@@ -15,7 +15,7 @@ function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean;
         case 'info': return { url: 'https://jobs.example/apply', title: 'Apply', width: 1280, height: 900 } as T;
         case 'resolve': return (msg.ref === 'ref_gone' ? null : { x: 100, y: 200 }) as T;
         case 'ready': return (msg.ref === 'ref_gone' ? { ok: false, reason: `Unknown or stale ref: ${msg.ref}. Call read_page again for current refs.` } : msg.ref === 'ref_covered' ? { ok: false, reason: 'Not pressed: something covers it: div "We use cookies" (close or answer that first).' } : { ok: true, point: { x: 100, y: 200 } }) as T;
-        case 'describe': return (msg.ref === o.submitRef ? { tag: 'BUTTON', type: 'submit', text: 'Submit application', role: '', isSubmit: true } : msg.ref === 'ref_gone' ? null : msg.ref === 'ref_step' ? { tag: 'BUTTON', type: 'submit', text: 'Save & continue', role: '', isSubmit: false, isStep: true } : { tag: 'BUTTON', type: 'button', text: 'Next', role: '', isSubmit: false }) as T;
+        case 'describe': return (msg.ref === o.submitRef ? { tag: 'BUTTON', type: 'submit', text: 'Submit application', role: '', isSubmit: true } : msg.ref === 'ref_gone' ? null : msg.ref === 'ref_step' ? { tag: 'BUTTON', type: 'submit', text: 'Save & continue', role: '', isSubmit: false, isStep: true } : msg.ref === 'ref_sendstep' ? { tag: 'BUTTON', type: 'button', text: 'Submit application', role: '', isSubmit: false, isStep: true } : { tag: 'BUTTON', type: 'button', text: 'Next', role: '', isSubmit: false }) as T;
         case 'read_page': return 'textbox "Name" required [ref_1]\nbutton "Next" [ref_2]' as T;
         case 'find': return `button "Next" [ref_2]` as T;
         case 'page_text': return (o.pageText ?? 'Apply here · CV.pdf uploaded') as T;
@@ -23,7 +23,7 @@ function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean;
         case 'set_file': return { ok: true, message: `Uploaded ${msg.name}` } as T;
         case 'changed': return (o.changed ?? { active: null, password: false, fields: [] }) as T;
         case 'typed': return { ok: true } as T;
-        case 'state': return { captcha: false } as T;
+        case 'state': return (o.state ?? { captcha: false }) as T;
         case 'focus': return (o.focus ?? null) as T;
       }
     },
@@ -343,5 +343,34 @@ describe('executor: the page lock lifts only for Plato\'s own presses', () => {
     expect(cdp.filter((c) => c.startsWith('OUT'))).toEqual([]); // no real input event ever lands while the page is locked
     expect(cdp).toEqual(expect.arrayContaining(['in:mouseMoved', 'in:mousePressed', 'in:mouseReleased', 'in:rawKeyDown', 'in:keyUp', 'in:mouseWheel', 'insertText']));
     expect(log.filter((l) => l === 'lift').length).toBe(3); // one per press / key / scroll, not one per event
+  });
+});
+
+describe('executor: nothing that may send is pressed while a placeholder is open (risk 9)', () => {
+  const locked = (r: string) => ({ ...ref(r), plato_locked: true });
+  const review = { pageText: 'Review your application · Name: Pending', state: { captcha: false, fields: 3 } };
+  it('refuses a step press (Next) on a review page while locked; nothing reaches the page', async () => {
+    const t = tab(review);
+    expect(await t.run('left_click', locked('ref_step'))).toEqual({ call_id: 'c-left_click', ok: false, error: REFUSE_LOCKED });
+    expect(t.clicks()).toHaveLength(0);
+  });
+  it('the same press with no placeholder open goes through', async () => {
+    const t = tab(review);
+    expect((await t.run('left_click', ref('ref_step'))).ok).toBe(true);
+    expect(t.clicks()).toHaveLength(1);
+  });
+  it('refuses a send-type label even when the page calls it a step', async () => {
+    const t = tab();
+    expect((await t.run('left_click', locked('ref_sendstep'))).error).toBe(REFUSE_LOCKED);
+    expect(t.clicks()).toHaveLength(0);
+  });
+  it('a step press on a page with fields left (not a review page) goes through while locked', async () => {
+    const t = tab({ state: { captcha: false, fields: 4 } });
+    expect((await t.run('left_click', locked('ref_step'))).ok).toBe(true);
+    expect(t.clicks()).toHaveLength(1);
+  });
+  it('a step press on a page with no fields left is refused while locked', async () => {
+    const t = tab({ state: { captcha: false, fields: 0 } });
+    expect((await t.run('left_click', locked('ref_step'))).error).toBe(REFUSE_LOCKED);
   });
 });

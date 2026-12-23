@@ -2,7 +2,12 @@ import { Injectable, Optional } from '@nestjs/common';
 import { Job, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DiscoveryAdapter, DiscoveryQuery, NormalizedJob } from './types';
-import { countriesOf, countryPattern, resolveCountry } from '../countries';
+import {
+  countriesOf,
+  countryPattern,
+  resolveCountry,
+  SERVED_COUNTRIES,
+} from '../countries';
 import { SemanticService } from '../../semantic/semantic.service';
 import { outsideSourcesOn } from '../platform-switches';
 import { groupOf, nearWork } from '../../occupation/occupations';
@@ -360,6 +365,8 @@ export function indexFilter(
   return {
     feed: { $in: INDEX_FEEDS },
     expired_at: null,
+    // Only the served countries, whatever the search asked (no place = all three, never the world).
+    country_codes: { $in: SERVED_COUNTRIES },
     ...(and.length && { $and: and }),
   };
 }

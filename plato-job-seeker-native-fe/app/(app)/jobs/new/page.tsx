@@ -14,7 +14,7 @@ import { apiClient } from "@/lib/api-client"
 import { fadeUpItem, staggerContainer } from "@/lib/motion-variants"
 import { createThread, getRun, previewSearch, type DiscoveryRun, type SearchRules, type StartSearch } from "@/lib/jobs/api"
 import { JOBS_HOME, threadHref } from "@/lib/jobs/links"
-import { COVERED_COUNTRIES, codeOf, nameOf } from "@/lib/countries"
+import { COVERED_COUNTRIES, COVERED_LABEL, codeOf, nameOf } from "@/lib/countries"
 import { getPreferences } from "@/lib/preferences/api"
 import type { Preferences } from "@/lib/preferences/schema"
 import { getProfile } from "@/lib/documents/api"
@@ -327,7 +327,7 @@ export default function NewSearchPage() {
         q
           ? {
               roles: (q.requestedTitles?.length ? q.requestedTitles : q.titles).slice(0, MAX_TITLES),
-              countries: q.countries ?? [],
+              countries: (q.countries ?? []).filter(covered),
               work: q.remoteTypes.filter((w) => WORK.some((x) => x.value === w)),
               level: q.level === "entry" || q.level === "mid" || q.level === "senior" ? q.level : null,
               posted: q.postedWithinDays ?? null,
@@ -382,15 +382,8 @@ export default function NewSearchPage() {
     const have = new Set(d.roles.map((r) => r.toLowerCase()))
     return [...new Set([...(prefs?.roles ?? []), ...profileTitles])].filter((r) => !have.has(r.toLowerCase())).slice(0, 4)
   }, [prefs, profileTitles, d.roles])
-  // The countries the job index covers; a country already on the search (from an earlier one) stays listed.
-  const countryOptions = useMemo(
-    () =>
-      [...new Set([...COVERED_COUNTRIES, ...d.countries])].map((c) => ({
-        value: c,
-        label: nameOf(c),
-      })),
-    [d.countries],
-  )
+  // Only the served countries (an earlier search's other country is dropped: the server never searches it).
+  const countryOptions = useMemo(() => COVERED_COUNTRIES.map((c) => ({ value: c, label: nameOf(c) })), [])
   const titleError = tried && !d.roles.length ? "Add at least one job title." : null
   const n = d.roles.length && count.state !== "error" ? count.n : null
   const balance = live?.balance ?? null
@@ -468,7 +461,7 @@ export default function NewSearchPage() {
               options={countryOptions}
               value={d.countries}
               onChange={(countries) => set({ countries })}
-              placeholder={d.countries.length ? "Add another country" : "Anywhere we cover"}
+              placeholder={d.countries.length ? "Add another country" : `All of ${COVERED_LABEL.replace(" or ", " and ")}`}
             />
           </Field>
 

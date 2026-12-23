@@ -1,5 +1,5 @@
 import { DiscoveryQuery } from './adapters/types';
-import { countriesOf } from './countries';
+import { countriesOf, SERVED_COUNTRIES } from './countries';
 
 export type DiscoveryQueryOverrides = Partial<
   Pick<
@@ -55,13 +55,17 @@ export function mergeDiscoveryQuery(
     : pick(overrides.locations, base.locations);
   // An explicit country list wins. New places re-derive it (the saved
   // countries described the old places); otherwise the saved ones stand.
-  const countries = overrides.countries?.length
-    ? [...new Set(overrides.countries)]
-    : overrides.locations?.length
-      ? countriesOf(locations)
-      : overrides.exact
-        ? []
-        : base.countries;
+  // Only the served countries (Egypt, Saudi Arabia, UAE); an old search or saved place elsewhere ends up as none
+  // = all three (local-index.adapter.ts indexFilter never searches past them).
+  const countries = (
+    overrides.countries?.length
+      ? [...new Set(overrides.countries)]
+      : overrides.locations?.length
+        ? countriesOf(locations)
+        : overrides.exact
+          ? []
+          : base.countries
+  ).filter((c) => SERVED_COUNTRIES.includes(c));
   return {
     ...base,
     titles: pick(overrides.titles, base.titles),

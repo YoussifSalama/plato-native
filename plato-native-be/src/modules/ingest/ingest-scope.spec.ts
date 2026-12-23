@@ -1,26 +1,12 @@
 import {
   anyOf,
-  ARAB_COUNTRIES,
-  FOREIGN_COUNTRIES,
+  COUNTRIES,
   monthlyJobCap,
   onlyIn,
   PULLS,
   requestParams,
 } from './ingest-scope';
 
-const ARAB =
-  "'Saudi Arabia' | 'United Arab Emirates' | Qatar | Kuwait | Oman | Bahrain";
-const KEYS = [
-  'egypt',
-  'remote-anywhere',
-  'arab-remote',
-  'foreign-remote:germany',
-  'foreign-remote:netherlands',
-  'foreign-remote:united-kingdom',
-  'foreign-remote:ireland',
-  'foreign-remote:canada',
-  'foreign-remote:united-states',
-];
 const pull = (key: string, feed: 'ATS' | 'JB') =>
   PULLS.find((p) => p.key === key && p.feed === feed)!;
 // 'A & !(B | C)' → what it takes and what it leaves out, as plain names.
@@ -34,6 +20,7 @@ const split = (advanced: string) => {
   return { include: names(include), exclude: names(exclude) };
 };
 
+// Owner, 23 Dec 2026: three countries, every kind of job: Egypt, Saudi Arabia, the UAE.
 describe('ingest scope', () => {
   it('anyOf builds the OR string', () => {
     expect(anyOf(['Egypt'])).toBe('"Egypt"');
@@ -41,74 +28,56 @@ describe('ingest scope', () => {
   });
 
   it('onlyIn builds the Boolean string, quoting names with a space', () => {
-    expect(onlyIn(ARAB_COUNTRIES, ['Egypt'])).toBe(`(${ARAB}) & !Egypt`);
-    expect(onlyIn(['United Kingdom'], ['Egypt', 'Saudi Arabia'])).toBe(
-      "'United Kingdom' & !(Egypt | 'Saudi Arabia')",
+    expect(onlyIn(['Saudi Arabia'], ['Egypt'])).toBe("'Saudi Arabia' & !Egypt");
+    expect(onlyIn(['United Arab Emirates'], ['Egypt', 'Saudi Arabia'])).toBe(
+      "'United Arab Emirates' & !(Egypt | 'Saudi Arabia')",
     );
   });
 
-  it('writes the tier 3-4 filters as the owner gave them', () => {
-    expect(pull('arab-remote', 'JB').params.location_advanced).toBe(
-      `(${ARAB}) & !Egypt`,
-    );
-    expect(pull('foreign-remote:germany', 'JB').params.location_advanced).toBe(
-      `Germany & !(Egypt | ${ARAB})`,
-    );
-    expect(
-      pull('foreign-remote:netherlands', 'ATS').params.location_advanced,
-    ).toBe(`Netherlands & !(Egypt | ${ARAB} | Germany)`);
-    expect(
-      pull('foreign-remote:united-states', 'ATS').params.location_advanced,
-    ).toBe(
-      `'United States' & !(Egypt | ${ARAB} | Germany | Netherlands | 'United Kingdom' | Ireland | Canada)`,
-    );
-  });
-
-  it('lists the pulls in priority order, JB before ATS in every key, all enabled', () => {
-    expect(FOREIGN_COUNTRIES).toEqual([
-      'Germany',
-      'Netherlands',
-      'United Kingdom',
-      'Ireland',
-      'Canada',
-      'United States',
+  it('pulls Egypt, then Saudi Arabia, then the UAE, on both feeds, all enabled', () => {
+    expect(COUNTRIES).toEqual([
+      'Egypt',
+      'Saudi Arabia',
+      'United Arab Emirates',
     ]);
-    expect(PULLS.map((p) => `${p.key} ${p.feed}`)).toEqual(
-      KEYS.flatMap((k) => [`${k} JB`, `${k} ATS`]),
-    );
+    expect(PULLS.map((p) => `${p.key} ${p.feed}`)).toEqual([
+      'egypt JB',
+      'egypt ATS',
+      'saudi-arabia ATS',
+      'saudi-arabia JB',
+      'united-arab-emirates ATS',
+      'united-arab-emirates JB',
+    ]);
     for (const p of PULLS) expect(p.enabled).toBe(true);
+  });
+
+  it('takes every kind of job: no work-arrangement filter, no remote-only pull', () => {
+    for (const p of PULLS) {
+      expect(p.params.ai_work_arrangement).toBeUndefined();
+      expect(p.params.has_no_location).toBeUndefined();
+    }
   });
 
   it('no job can match two pulls', () => {
     for (const feed of ['ATS', 'JB'] as const) {
-      const taken: string[] = ['Egypt']; // countries of the pulls so far
+      const taken: string[] = ['Egypt'];
       for (const p of PULLS.filter((p) => p.feed === feed)) {
         if (p.key === 'egypt') {
           expect(p.params).toEqual({ location: '"Egypt"' });
-        } else if (p.key === 'remote-anywhere') {
-          // No location of any kind, so it cannot meet a country pull.
-          expect(p.params).toEqual({
-            has_no_location: 'true',
-            ai_work_arrangement: 'Remote Solely,Remote OK',
-          });
-        } else {
-          expect(p.params.location).toBeUndefined(); // advanced would win anyway; send one
-          expect(p.params.has_no_location).toBeUndefined();
-          expect(p.params.ai_work_arrangement).toBe('Remote Solely,Remote OK');
-          const { include, exclude } = split(p.params.location_advanced);
-          expect(exclude).toEqual(taken); // Egypt and every earlier country
-          for (const c of include) expect(taken).not.toContain(c);
-          taken.push(...include);
+          continue;
         }
+        expect(p.params.location).toBeUndefined(); // advanced would win anyway; send one
+        const { include, exclude } = split(p.params.location_advanced);
+        expect(exclude).toEqual(taken); // every earlier country
+        for (const c of include) expect(taken).not.toContain(c);
+        taken.push(...include);
       }
-      expect(taken).toEqual(['Egypt', ...ARAB_COUNTRIES, ...FOREIGN_COUNTRIES]);
+      expect(taken).toEqual(COUNTRIES);
     }
   });
 
-  it('leftover is true exactly on the foreign pulls', () => {
-    for (const p of PULLS)
-      expect(p.leftover === true).toBe(p.key.startsWith('foreign-remote:'));
-    expect(PULLS.filter((p) => p.leftover)).toHaveLength(12);
+  it('Egypt is guaranteed; Saudi Arabia and the UAE share what is left', () => {
+    for (const p of PULLS) expect(p.leftover === true).toBe(p.key !== 'egypt');
   });
 
   it('carries the measured monthly counts and the caps', () => {
@@ -116,22 +85,13 @@ describe('ingest scope', () => {
       const p = pull(key, feed);
       return [p.monthly, p.nightlyCap];
     };
-    expect(row('egypt', 'JB')).toEqual([19_065, 1300]);
-    expect(row('egypt', 'ATS')).toEqual([4_134, 300]);
-    expect(row('remote-anywhere', 'JB')).toEqual([1_042, 100]);
-    expect(row('remote-anywhere', 'ATS')).toEqual([9_623, 650]);
-    expect(row('arab-remote', 'JB')).toEqual([10_499, 700]);
-    expect(row('arab-remote', 'ATS')).toEqual([987, 100]);
-    expect(row('foreign-remote:germany', 'JB')).toEqual([38_725, 1000]);
-    expect(row('foreign-remote:germany', 'ATS')).toEqual([8_397, 560]);
-    expect(row('foreign-remote:ireland', 'ATS')).toEqual([1_409, 94]);
-    expect(row('foreign-remote:united-states', 'ATS')).toEqual([122_536, 1000]);
+    expect(row('egypt', 'JB')).toEqual([18_953, 1300]);
+    expect(row('egypt', 'ATS')).toEqual([4_384, 300]);
+    expect(row('saudi-arabia', 'ATS')).toEqual([5_929, 396]);
+    expect(row('united-arab-emirates', 'JB')).toEqual([35_111, 2341]);
     for (const p of PULLS.filter((p) => p.leftover))
-      expect(p.nightlyCap).toBe(
-        Math.min(1000, Math.ceil((p.monthly / 30) * 2)),
-      );
-    const guaranteed = PULLS.filter((p) => !p.leftover);
-    expect(guaranteed.reduce((n, p) => n + p.monthly, 0)).toBe(45_350);
+      expect(p.nightlyCap).toBe(Math.ceil((p.monthly / 30) * 2));
+    expect(PULLS.reduce((n, p) => n + p.monthly, 0)).toBe(91_105);
   });
 
   it('requestParams for an ATS pull, without and with a cursor', () => {
@@ -149,11 +109,10 @@ describe('ingest scope', () => {
   });
 
   it('requestParams for a JB pull, without and with a cursor', () => {
-    const p = pull('arab-remote', 'JB');
+    const p = pull('saudi-arabia', 'JB');
     const first = requestParams(p, { timeFrame: '24h' });
     expect(first).toEqual({
-      location_advanced: `(${ARAB}) & !Egypt`,
-      ai_work_arrangement: 'Remote Solely,Remote OK',
+      location_advanced: "'Saudi Arabia' & !Egypt",
       time_frame: '24h',
       limit: '1000',
       description_format: 'html',
@@ -187,10 +146,7 @@ describe('ingest scope', () => {
     delete process.env.FANTASTIC_MONTHLY_JOB_CAP;
   });
 
-  it('backfills only the last 31 days of remote-anywhere ATS; every other pull reads all of 6m', () => {
-    for (const p of PULLS)
-      expect(p.backfillDays).toBe(
-        p.key === 'remote-anywhere' && p.feed === 'ATS' ? 31 : undefined,
-      );
+  it('every pull backfills all of 6m (none is limited to recent days)', () => {
+    for (const p of PULLS) expect(p.backfillDays).toBeUndefined();
   });
 });

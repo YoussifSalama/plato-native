@@ -1,7 +1,7 @@
 import type { Feed, Params } from './fantastic.client';
 
-// What the engine pulls from Fantastic Jobs. Owner's rule: Egypt = every job;
-// the other 12 named countries = remote jobs only. Each pull runs on both feeds:
+// What the engine pulls from Fantastic Jobs. Owner's rule (23 Dec 2026): Plato serves three countries,
+// every kind of job in each: Egypt, Saudi Arabia, United Arab Emirates. Each pull runs on both feeds:
 // JB (LinkedIn, the core source, minus what ATS already has) and ATS (company career sites).
 export interface Pull {
   key: string;
@@ -14,33 +14,13 @@ export interface Pull {
   backfillDays?: number; // backfill only the jobs created in the last n days (default: all of 6m)
 }
 
-// Full English names, as Fantastic matches them ("UAE" or "EG" return nothing).
-// Each returned a non-zero count on 14 Dec 2026.
-export const ARAB_COUNTRIES = [
-  'Saudi Arabia',
-  'United Arab Emirates',
-  'Qatar',
-  'Kuwait',
-  'Oman',
-  'Bahrain',
-];
-// The owner's order; it is the order they are pulled in.
-export const FOREIGN_COUNTRIES = [
-  'Germany',
-  'Netherlands',
-  'United Kingdom',
-  'Ireland',
-  'Canada',
-  'United States',
-];
-// Remote jobs a month per foreign country (14 Dec 2026): [ATS, JB]. About 594,000 in all.
-const FOREIGN_MONTHLY: Record<string, [number, number]> = {
-  Germany: [8_397, 38_725],
-  Netherlands: [1_650, 5_359],
-  'United Kingdom': [6_338, 28_747],
-  Ireland: [1_409, 5_027],
-  Canada: [7_557, 41_787],
-  'United States': [122_536, 326_765],
+// Full English names, as Fantastic matches them ("UAE" or "EG" return nothing), in pull order.
+export const COUNTRIES = ['Egypt', 'Saudi Arabia', 'United Arab Emirates'];
+// New jobs a month per country, every kind (count endpoint, 23 Dec 2026): [ATS, JB]. About 91,100 in all.
+const MONTHLY: Record<string, [number, number]> = {
+  Egypt: [4_384, 18_953],
+  'Saudi Arabia': [5_929, 12_290],
+  'United Arab Emirates': [14_438, 35_111],
 };
 
 /** ['Egypt', 'Qatar'] → '"Egypt" OR "Qatar"' (Fantastic's location search). */
@@ -56,105 +36,53 @@ const group = (names: string[]) => {
 export const onlyIn = (include: string[], exclude: string[]) =>
   `${group(include)} & !${group(exclude)}`;
 
-const REMOTE = 'Remote Solely,Remote OK';
 // monthly / 30, x2 for daily swings.
 const cap = (monthly: number) => Math.ceil((monthly / 30) * 2);
 
-// The array order is the priority: the engine runs the pulls top to bottom and
-// stops when the monthly cap is reached, so earlier pulls always get their jobs first.
-// No job is paid for twice, by construction: pull 2 takes only jobs with no location
-// (has_no_location never works with location), and every pull from 3 on excludes
-// Egypt and every country of the pulls before it. The spec asserts this.
-// The negated form with quoted names was checked on the count endpoint on 14 Dec 2026;
-// "X & !(…)" is the documented syntax but not yet checked live. The free count preview
-// (GET admin/ingest/preview) is run by hand before the first paid run to confirm it;
-// nothing in the engine waits for it.
-// Pulls 1-3 are guaranteed (about 45,350 a month): everything new is fetched each night.
-export const PULLS: Pull[] = [
-  // 1. Egypt, every job.
-  {
-    key: 'egypt',
-    feed: 'JB',
-    enabled: true,
-    params: { location: anyOf(['Egypt']) },
-    monthly: 19_065,
-    nightlyCap: 1300,
-  },
-  {
-    key: 'egypt',
-    feed: 'ATS',
-    enabled: true,
-    params: { location: anyOf(['Egypt']) },
-    monthly: 4_134,
-    nightlyCap: 300,
-  },
-
-  // 2. Remote jobs not tied to any country.
-  {
-    key: 'remote-anywhere',
-    feed: 'JB',
-    enabled: true,
-    params: { has_no_location: 'true', ai_work_arrangement: REMOTE },
-    monthly: 1_042,
-    nightlyCap: 100,
-  },
-  {
-    key: 'remote-anywhere',
-    feed: 'ATS',
-    enabled: true,
-    params: { has_no_location: 'true', ai_work_arrangement: REMOTE },
-    monthly: 9_623,
-    nightlyCap: 650,
-    backfillDays: 31, // its 6m backlog is large and mostly stale: the last month only
-  },
-
-  // 3. Remote jobs in the six Arab countries.
-  {
-    key: 'arab-remote',
-    feed: 'JB',
+// The array order is the priority: the engine runs the pulls top to bottom and stops when the
+// monthly cap is reached, so earlier pulls always get their jobs first.
+// No job is paid for twice, by construction: each country's pull excludes the countries before it
+// (a job posted in Cairo and Dubai comes once, with Egypt). The spec asserts this.
+// 1. Egypt is guaranteed: everything new is fetched each night (its backfill is done).
+// 2. Saudi Arabia, then the UAE, share what the plan has left after Egypt's reserve, newest first, each
+//    night (ingest-budget.ts leftoverAllowance). On 23 Dec 2026 that was about 1,200 a night for the rest of
+//    the cycle (40,073 left); from a fresh cycle (100,000) it covers all their new jobs (about 2,260 a night).
+//    Smallest first, so what one leaves passes down to the UAE's LinkedIn feed, the largest.
+// Their one-time backfill (backfillLeftovers) runs only when the owner starts a backfill by hand.
+// Dropped on 23 Dec 2026: remote jobs with no country, in five other Arab countries and in six
+// foreign ones. Jobs already stored from them stay; nothing is deleted.
+const egypt = (feed: Feed): Pull => ({
+  key: 'egypt',
+  feed,
+  enabled: true,
+  params: { location: anyOf(['Egypt']) },
+  monthly: MONTHLY.Egypt[feed === 'ATS' ? 0 : 1],
+  nightlyCap: feed === 'ATS' ? 300 : 1300,
+});
+const gulf = (country: string, feed: Feed): Pull => {
+  const monthly = MONTHLY[country][feed === 'ATS' ? 0 : 1];
+  return {
+    key: country.toLowerCase().replace(/ /g, '-'),
+    feed,
     enabled: true,
     params: {
-      location_advanced: onlyIn(ARAB_COUNTRIES, ['Egypt']),
-      ai_work_arrangement: REMOTE,
-    },
-    monthly: 10_499,
-    nightlyCap: 700,
-  },
-  {
-    key: 'arab-remote',
-    feed: 'ATS',
-    enabled: true,
-    params: {
-      location_advanced: onlyIn(ARAB_COUNTRIES, ['Egypt']),
-      ai_work_arrangement: REMOTE,
-    },
-    monthly: 987,
-    nightlyCap: 100,
-  },
-
-  // 4. Remote jobs in the six foreign countries, one pull per country. Six times the
-  // plan, so these take a capped subset: the engine shares out what the plan has
-  // left after pulls 1-3, and nightlyCap is only a ceiling.
-  ...FOREIGN_COUNTRIES.flatMap((country, i) => {
-    const [ats, jb] = FOREIGN_MONTHLY[country];
-    const params = {
       location_advanced: onlyIn(
         [country],
-        ['Egypt', ...ARAB_COUNTRIES, ...FOREIGN_COUNTRIES.slice(0, i)],
+        COUNTRIES.slice(0, COUNTRIES.indexOf(country)),
       ),
-      ai_work_arrangement: REMOTE,
-    };
-    const pull = (feed: Feed, monthly: number): Pull => ({
-      key: `foreign-remote:${country.toLowerCase().replace(/ /g, '-')}`,
-      feed,
-      enabled: true,
-      params,
-      monthly,
-      nightlyCap: Math.min(1000, cap(monthly)),
-      leftover: true,
-    });
-    return [pull('JB', jb), pull('ATS', ats)];
-  }),
+    },
+    monthly,
+    nightlyCap: cap(monthly),
+    leftover: true,
+  };
+};
+export const PULLS: Pull[] = [
+  egypt('JB'),
+  egypt('ATS'),
+  gulf('Saudi Arabia', 'ATS'),
+  gulf('Saudi Arabia', 'JB'),
+  gulf('United Arab Emirates', 'ATS'),
+  gulf('United Arab Emirates', 'JB'),
 ];
 
 // Above the plan's 100,000 Fantastic keeps serving and bills each extra job, so the stop is ours.

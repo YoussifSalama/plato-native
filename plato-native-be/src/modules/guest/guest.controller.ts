@@ -46,7 +46,7 @@ const MAX_SIZE = 10 * 1024 * 1024;
 const objectId = z.string().regex(/^[a-f0-9]{24}$/);
 const searchSchema = z.object({
   roles: z.array(z.string().trim().min(2).max(80)).min(1).max(2),
-  countries: z.array(z.enum(COUNTRY_CODES)).max(2).default([]),
+  countries: z.array(z.enum(COUNTRY_CODES)).max(3).default([]),
   remoteTypes: z
     .array(z.enum(['onsite', 'hybrid', 'remote']))
     .max(3)

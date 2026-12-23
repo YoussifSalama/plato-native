@@ -4,7 +4,7 @@
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 
-// What the guaranteed pulls (Egypt, remote-anywhere, arab-remote) still need this cycle is
+// What the guaranteed pulls (Egypt) still need this cycle is
 // held back from the leftover pulls, so the foreign pulls never spend what Egypt needs later.
 // No extra on top (owner, 14 Dec 2026): a month busier than measured can run short at the end,
 // but the guaranteed pulls are still served first every night. The allowance is worked out

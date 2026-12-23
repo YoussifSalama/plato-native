@@ -464,7 +464,7 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
   }
 
   const levelLabel = LEVELS.find((l) => l.value === level)?.label
-  const summary = [allRoles.join(" + ") || null, countries.length ? countries.map(countryName).join(", ") : "Anywhere", work.length === ALL_WORK.length ? "Any work setup" : WORK.filter((w) => work.includes(w.value)).map((w) => w.label).join(", "), level ? `${levelLabel} level` : "Any level"].filter(Boolean)
+  const summary = [allRoles.join(" + ") || null, countries.length ? countries.map(countryName).join(", ") : "Egypt, Saudi Arabia, UAE", work.length === ALL_WORK.length ? "Any work setup" : WORK.filter((w) => work.includes(w.value)).map((w) => w.label).join(", "), level ? `${levelLabel} level` : "Any level"].filter(Boolean)
 
   return (
     <div className="pb-40 lg:pb-14">
@@ -500,9 +500,9 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
             {!roles.length && !typed && <p className="mt-2 text-xs text-text-secondary">We couldn&apos;t spot a job title in your CV. Add the role you want.</p>}
           </Field>
 
-          <Field title="Where" hint="Up to 2 countries. Leave it empty to search anywhere." icon={MapPin}>
+          <Field title="Where" hint="Egypt, Saudi Arabia or UAE. Leave it empty to search all three." icon={MapPin}>
             {/* The same searchable picker as onboarding: type to filter, popular countries first, Enter to add. */}
-            <OptionCombobox id="countries" options={COUNTRY_OPTIONS} value={countries} onChange={setCountries} max={2} placeholder={countries.length ? "Add another country" : "Anywhere · type a country"} />
+            <OptionCombobox id="countries" options={COUNTRY_OPTIONS} value={countries} onChange={setCountries} max={3} placeholder={countries.length ? "Add another country" : "All three countries"} />
           </Field>
 
           <Field title="Work setup" hint="Pick all you'd take." icon={Building2}>
@@ -633,7 +633,7 @@ function SearchingScreen({ search }: { search: GuestSearch }) {
   const order = ["searching", "filtering", "ranking"]
   const at = (p: string): StepState => (order.indexOf(phase) > order.indexOf(p) ? "done" : phase === p ? "active" : "pending")
   const pct = phase === "searching" ? 30 : phase === "filtering" ? 70 : 90
-  const where = search.countries.length ? `in ${search.countries.map(countryName).join(" and ")}` : "anywhere"
+  const where = search.countries.length ? `in ${search.countries.map(countryName).join(" and ")}` : "in Egypt, Saudi Arabia and UAE"
 
   return (
     <div className="pb-12">
@@ -785,7 +785,7 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
   const [gateSeen, setGateSeen] = useState(false)
   const locked = search.locked
   const preview = (search.preview ?? []).slice(0, 8)
-  const where = search.countries.length ? `in ${search.countries.map(countryName).join(" and ")}` : "anywhere"
+  const where = search.countries.length ? `in ${search.countries.map(countryName).join(" and ")}` : "in Egypt, Saudi Arabia and UAE"
 
   // The sticky "See all" bar hides while the gate is on screen.
   useEffect(() => {
@@ -945,9 +945,9 @@ function StateCard({ icon: Icon, title, children }: { icon: LucideIcon; title: s
 const LEVEL_NEXT: Record<string, GuestSearchInput["level"]> = { entry: "mid", mid: "senior", senior: "mid" }
 
 function ZeroResults({ search, base, rerun, onEdit, error }: { search: GuestSearch; base: GuestSearchInput; rerun: (p: Partial<GuestSearchInput>) => void; onEdit: () => void; error: string | null }) {
-  const where = search.countries.length ? `in ${search.countries.map(countryName).join(" and ")}` : "anywhere"
+  const where = search.countries.length ? `in ${search.countries.map(countryName).join(" and ")}` : "in Egypt, Saudi Arabia and UAE"
   const widen: { label: string; patch: Partial<GuestSearchInput> }[] = [
-    ...(search.countries.length ? [{ label: "Search anywhere", patch: { countries: [] } }] : []),
+    ...(search.countries.length ? [{ label: "Search all three countries", patch: { countries: [] } }] : []),
     ...(base.remoteTypes.length ? [{ label: "Any work setup", patch: { remoteTypes: [] } }] : []),
     ...(base.level ? [{ label: `Try ${LEVEL_NEXT[base.level]} level`, patch: { level: LEVEL_NEXT[base.level] } }] : []),
   ]

@@ -1,5 +1,9 @@
 import { onboardingOptions } from '../../common/onboarding-options';
-import { countryName, resolveCountry } from '../discovery/countries';
+import {
+  countryName,
+  resolveCountry,
+  SERVED_COUNTRIES,
+} from '../discovery/countries';
 import { JobSeekerSnapshot } from '../discovery/job-seeker-snapshot';
 
 // A card of questions the chat UI renders as tappable chips, filled in one
@@ -42,8 +46,8 @@ export interface QuestionCard {
   questions: CardQuestion[];
 }
 
-// Countries offered as one-tap chips; "Other" takes any country by name.
-const SUGGESTED = ['US', 'CA', 'GB', 'DE', 'NL', 'AE', 'SA', 'EG', 'IN'];
+// Countries offered as one-tap chips for where they live; "Other" takes any country by name.
+const SUGGESTED = ['EG', 'SA', 'AE', 'US', 'CA', 'GB', 'DE', 'NL', 'IN'];
 
 const pick = (key: keyof typeof onboardingOptions): Choice[] =>
   (onboardingOptions[key] as Choice[]).map(({ value, label }) => ({
@@ -87,8 +91,12 @@ export function buildQuestionCard(
       id: 'target_countries',
       label: 'Which countries do you want to find work in?',
       kind: 'countries',
-      options: countries,
-      default: targetDefaults,
+      // Plato serves Egypt, Saudi Arabia and the UAE only (owner, 23 Dec 2026).
+      options: SERVED_COUNTRIES.map((value) => ({
+        value,
+        label: countryName(value),
+      })),
+      default: targetDefaults.filter((c) => SERVED_COUNTRIES.includes(c)),
     },
     work_setup: {
       id: 'work_setup',

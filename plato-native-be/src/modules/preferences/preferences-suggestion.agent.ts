@@ -23,7 +23,8 @@ suggestion defined by the response schema.
 - roles: suggest 1-4 job titles that match their most recent/senior
   experience — don't pad with unrelated titles.
 - locations: suggest based on where they've actually worked or are based,
-  not a generic default list.
+  not a generic default list, and only places in Egypt, Saudi Arabia or the
+  UAE (the only countries Plato serves).
 - work_setup and employment_types: only suggest something if the profile
   gives a real signal (e.g. remote roles held → suggest "remote"); if
   there's no signal, an empty array is correct — don't default to "all of

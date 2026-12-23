@@ -59,6 +59,15 @@ const NOT_COUNTRIES = new Set([
   'XA',
   'XB',
 ]);
+// The countries Plato serves (owner, 23 Dec 2026): every kind of job in Egypt, Saudi Arabia and the UAE.
+// Searches, match lists, follows and alerts only ever show jobs in these; the ingest pulls only these.
+export const SERVED_COUNTRIES = ['EG', 'SA', 'AE'];
+/** A search's countries within the served ones; none left (or none asked) = all of them. */
+export const servedOnly = (codes: readonly string[] | null | undefined) => {
+  const kept = (codes ?? []).filter((c) => SERVED_COUNTRIES.includes(c));
+  return kept.length ? kept : [...SERVED_COUNTRIES];
+};
+
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const COUNTRY_CODES: [CountryCode, ...CountryCode[]] = (() => {
   const all: CountryCode[] = [];

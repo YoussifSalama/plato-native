@@ -20,6 +20,7 @@ import {
   withinLimits,
 } from './alert-rules';
 import { Work, sameOccupation, wantedWork } from './seeker-work';
+import { SERVED_COUNTRIES } from '../discovery/countries';
 
 const EVERY_MS = 15 * 60_000;
 // Each scan looks at the jobs the index got in the last few days at the followed companies, so a job whose
@@ -187,6 +188,7 @@ export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
           { created_at: { gte: new Date(now.getTime() - RECENT_DAYS * DAY) } },
           { company: { in: await companySpellings(this.prisma, names) } },
           { occupation: { gt: '' } },
+          { country_codes: { hasSome: SERVED_COUNTRIES } },
           OPEN,
           shownJobsWhere(),
         ],

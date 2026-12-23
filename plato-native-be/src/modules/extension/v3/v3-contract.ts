@@ -196,6 +196,7 @@ export type TurnResponse =
       calls: BrowserCall[];
       submit_allowed: boolean;
       placeholders?: string[]; // form labels still holding a placeholder: the executor never presses Submit while any
+      careful?: true; // none open, but answers were put in: a step press on a page with no fields is refused (it may send)
     }
   | { version: 1; turn: number; outcome: Outcome };
 

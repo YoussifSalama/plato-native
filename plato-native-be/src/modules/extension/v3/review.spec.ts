@@ -364,11 +364,40 @@ describe('review 2: an answered field is never asked again forever; nothing else
   });
   it('E3: a phone typed in the site\'s format is the CV\'s phone, not a dummy', () => {
     expect(suspectFills([{ ref: 'ref_1', label: 'Phone', value: '1001234567' }], [{ label: 'Phone number', value: '+20 100 123 4567', source: 'cv' }])).toEqual([]);
-    expect(suspectFills([{ ref: 'ref_1', label: 'Phone', value: '1001234567' }], [], (v) => looseSame(v, '+20 100 123 4567'))).toEqual([]);
+    expect(suspectFills([{ ref: 'ref_1', label: 'Phone', value: '1001234567' }], [], (v) => looseSame(v, '+20 100 123 4567', true))).toEqual([]);
     expect(looseSame('10 years', '2010')).toBe(false);
   });
   it('E4: field names only', () => {
     for (const l of ['Certifications', 'Mobile development experience', 'Signature project', 'Design of consent flows']) expect([l, hardPlaceholder(l)]).toEqual([l, false]);
     for (const l of ['Phone number', 'E-mail', 'Applicant signature', 'I agree and consent to the declaration']) expect([l, hardPlaceholder(l)]).toEqual([l, true]);
+  });
+});
+
+describe('placeholders, review 3', () => {
+  it('R1: Yes/No only matches a bare Yes/No and its plain restatement; a choice needs its exact option', () => {
+    expect(looseSame('Yes, with sponsorship', 'Yes, without sponsorship')).toBe(false);
+    expect(looseSame('Yes, now', 'Yes, in the future')).toBe(false);
+    expect(looseSame('No', 'No, but I will need it later')).toBe(false);
+    expect(looseSame('Yes', 'Yes, I do')).toBe(true);
+    expect(looseSame('No, I am not', 'no')).toBe(true);
+    const visa = [{ step: 'Screening', label: 'Do you need visa sponsorship?', value: 'No' }];
+    const asked = [{ id: 'v', label: 'Visa?', type: 'text' as const, fields: ['Do you need visa sponsorship?'], answer: 'Yes, with sponsorship' }];
+    expect(trackPlaceholders(visa, [{ label: 'Do you need visa sponsorship?', value: 'Yes, without sponsorship', source: 'answer' }], 'Screening', asked)).toEqual(visa);
+    const pick = [{ step: 'Screening', label: 'Relocate?', value: 'No' }];
+    const choice = [{ id: 'r', label: 'Relocate?', type: 'choice' as const, options: ['Yes', 'No'], fields: ['Relocate?'], answer: 'Yes' }];
+    expect(trackPlaceholders(pick, [{ label: 'Relocate?', value: 'Yes, I do', source: 'answer' }], 'Screening', choice)).toEqual(pick);
+    expect(trackPlaceholders(pick, [{ label: 'Relocate?', value: 'Yes', source: 'answer' }], 'Screening', choice)).toEqual([]);
+  });
+  it('R2: digits compare loosely only for a phone, by its national number; a salary compares exactly', () => {
+    expect(looseSame('500000', '1500000')).toBe(false);
+    expect(looseSame('500000', '1500000', true)).toBe(false);
+    expect(looseSame('01001234567', '+20 100 123 4567', true)).toBe(true);
+    const pay = [{ step: 'Screening', label: 'Expected salary', value: '0' }];
+    const asked = [{ id: 'p', label: 'Salary?', type: 'text' as const, fields: ['Expected salary'], answer: '500000' }];
+    expect(trackPlaceholders(pay, [{ label: 'Expected salary', value: '1500000', source: 'answer' }], 'Screening', asked)).toEqual(pay);
+  });
+  it('R5: "Mobile" alone is a phone field', () => {
+    for (const l of ['Mobile', 'Mobile *', 'Cell', 'Mobile phone *', 'Cell number']) expect([l, hardPlaceholder(l)]).toEqual([l, true]);
+    expect(hardPlaceholder('Mobile app experience')).toBe(false);
   });
 });

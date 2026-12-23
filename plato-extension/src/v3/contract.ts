@@ -78,4 +78,4 @@ export type Outcome =
   | { kind: 'refused'; quote: string }
   | { kind: 'unconfirmed'; text: string }
   | { kind: 'error'; message: string; fatal?: boolean; code?: string }; // fatal: the request itself is wrong (a 4xx), retrying cannot help; code: the server log's error code
-export type TurnResponse = { version: 1; turn: number; calls: BrowserCall[]; submit_allowed: boolean; placeholders?: string[] /* form labels still holding a placeholder */ } | { version: 1; turn: number; outcome: Outcome };
+export type TurnResponse = { version: 1; turn: number; calls: BrowserCall[]; submit_allowed: boolean; placeholders?: string[] /* form labels still holding a placeholder */; careful?: true /* none open, but answers were put in: a step on a page with no fields may send */ } | { version: 1; turn: number; outcome: Outcome };

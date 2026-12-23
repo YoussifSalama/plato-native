@@ -127,9 +127,9 @@ describe('runV3: the loop over the backend brain', () => {
   });
 
   it('placeholders open: every call goes out marked plato_locked; none open: unmarked', async () => {
-    const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'a')], placeholders: ['Notice period'] }, { calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'b')] }, { outcome: { kind: 'blocked', reason: 'stop' } }]);
+    const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'a')], placeholders: ['Notice period'] }, { calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'b')] }, { calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'c')], careful: true }, { outcome: { kind: 'blocked', reason: 'stop' } }]);
     await h.run();
-    expect(h.execd.map((e) => [e.call.call_id, e.call.input.plato_locked])).toEqual([['a', true], ['b', undefined]]);
+    expect(h.execd.map((e) => [e.call.call_id, e.call.input.plato_locked, e.call.input.plato_careful])).toEqual([['a', true, undefined], ['b', undefined, undefined], ['c', undefined, true]]);
   });
 
   it('the site shows a confirmation after a press while a placeholder is open: stop error, never a claimed success', async () => {

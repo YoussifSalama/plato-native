@@ -342,10 +342,25 @@ describe('v3 turn: the no-AI refill', () => {
     r = await step(r, SCREEN('1 month', '\nbutton "Continue" [ref_7]'));
     expect(s.placeholders).toEqual([]);
     expect((r as Calls).calls).toMatchObject([{ name: 'left_click', input: { target: { ref: 'ref_7' } } }]);
+    expect(r).toMatchObject({ careful: true }); // R7: the lock is open now, a step on a page with no fields is still refused
+    expect(r).not.toHaveProperty('placeholders');
     r = await step(r);
     expect(create).not.toHaveBeenCalled();
+    // R8: the whole refill over 2 pages took 6 scripted turns (0 tokens) and no model call; the model is called once after
+    expect(s.turns).toBe(6);
     await step(r, 'heading "Review" [ref_1]\nbutton "Submit application" [ref_9]');
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('R6: a 1–2 digit value is never "known" or "backed" by appearing somewhere in the CV', () => {
+    const { svc, s } = refill(['Screening']);
+    s.sources.cv = 'Youssif Salama, Cairo. 5 years at Initech, 1 award';
+    const x = svc as unknown as { known(s: unknown): (v: string) => boolean; backed(s: unknown): (f: object) => boolean };
+    expect(x.known(s)('5')).toBe(false);
+    expect(x.known(s)('Initech')).toBe(true);
+    expect(x.backed(s)({ label: 'Years of experience', value: '5', source: 'cv' })).toBe(false);
+    s.said = [{ key: 'Years of experience', value: '5' }] as never;
+    expect(x.backed(s)({ label: 'Years of experience', value: '5', source: 'answer' })).toBe(true);
   });
 
   it('a page that does not match: the model takes over with what is left', async () => {

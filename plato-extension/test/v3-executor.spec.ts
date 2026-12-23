@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { REFUSE_PASSWORD, type Changed, type FocusInfo, type V3Op } from '../src/content/v3-reader';
-import { createExecutor, REFUSE_LOCKED, NEW_PASSWORD, REFUSE_PLACEHOLDER, SAVED_PASSWORD, REFUSE_AGAIN, REFUSE_ARMED, REFUSE_ENTER, REFUSE_FILLED, REFUSE_ONE_KEY, REFUSE_SUBMIT, MAX_SIDE, type ExecDeps } from '../src/v3/executor';
+import { createExecutor, REFUSE_LOCKED, REFUSE_REVIEW, NEW_PASSWORD, REFUSE_PLACEHOLDER, SAVED_PASSWORD, REFUSE_AGAIN, REFUSE_ARMED, REFUSE_ENTER, REFUSE_FILLED, REFUSE_ONE_KEY, REFUSE_SUBMIT, MAX_SIDE, type ExecDeps } from '../src/v3/executor';
 
 // A fake tab: the content script answers refs by a small table; chrome.debugger calls are recorded.
-function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string; state?: Record<string, unknown> } = {}) {
+function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string; state?: Record<string, unknown>; els?: Record<string, Record<string, unknown>> } = {}) {
   const cdp: { method: string; params: Record<string, unknown> }[] = [];
   const ops: V3Op[] = [];
   const nav: string[] = [];
@@ -15,7 +15,7 @@ function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean;
         case 'info': return { url: 'https://jobs.example/apply', title: 'Apply', width: 1280, height: 900 } as T;
         case 'resolve': return (msg.ref === 'ref_gone' ? null : { x: 100, y: 200 }) as T;
         case 'ready': return (msg.ref === 'ref_gone' ? { ok: false, reason: `Unknown or stale ref: ${msg.ref}. Call read_page again for current refs.` } : msg.ref === 'ref_covered' ? { ok: false, reason: 'Not pressed: something covers it: div "We use cookies" (close or answer that first).' } : { ok: true, point: { x: 100, y: 200 } }) as T;
-        case 'describe': return (msg.ref === o.submitRef ? { tag: 'BUTTON', type: 'submit', text: 'Submit application', role: '', isSubmit: true } : msg.ref === 'ref_gone' ? null : msg.ref === 'ref_step' ? { tag: 'BUTTON', type: 'submit', text: 'Save & continue', role: '', isSubmit: false, isStep: true } : msg.ref === 'ref_sendstep' ? { tag: 'BUTTON', type: 'button', text: 'Submit application', role: '', isSubmit: false, isStep: true } : { tag: 'BUTTON', type: 'button', text: 'Next', role: '', isSubmit: false }) as T;
+        case 'describe': return (msg.ref && o.els?.[msg.ref] ? o.els[msg.ref] : msg.ref === o.submitRef ? { tag: 'BUTTON', type: 'submit', text: 'Submit application', role: '', isSubmit: true } : msg.ref === 'ref_gone' ? null : msg.ref === 'ref_step' ? { tag: 'BUTTON', type: 'submit', text: 'Save & continue', role: '', isSubmit: false, isStep: true } : msg.ref === 'ref_sendstep' ? { tag: 'BUTTON', type: 'button', text: 'Submit application', role: '', isSubmit: false, isStep: true } : { tag: 'BUTTON', type: 'button', text: 'Next', role: '', isSubmit: false }) as T;
         case 'read_page': return 'textbox "Name" required [ref_1]\nbutton "Next" [ref_2]' as T;
         case 'find': return `button "Next" [ref_2]` as T;
         case 'page_text': return (o.pageText ?? 'Apply here · CV.pdf uploaded') as T;
@@ -360,7 +360,7 @@ describe('executor: nothing that may send is pressed while a placeholder is open
     expect(t.clicks()).toHaveLength(1);
   });
   it('refuses a send-type label even when the page calls it a step', async () => {
-    const t = tab();
+    const t = tab({ state: { captcha: false, kind: 'APPLICATION_FORM', fields: 3 } });
     expect((await t.run('left_click', locked('ref_sendstep'))).error).toBe(REFUSE_LOCKED);
     expect(t.clicks()).toHaveLength(0);
   });
@@ -372,5 +372,34 @@ describe('executor: nothing that may send is pressed while a placeholder is open
   it('a step press on a page with no fields left is refused while locked', async () => {
     const t = tab({ state: { captcha: false, fields: 0 } });
     expect((await t.run('left_click', locked('ref_step'))).error).toBe(REFUSE_LOCKED);
+  });
+});
+
+describe('executor: review 3, the lock leaves the way to the form and the form controls alone', () => {
+  const locked = (r: string) => ({ ...ref(r), plato_locked: true });
+  const btn = (text: string, isStep = false) => ({ tag: 'BUTTON', type: 'button', text, role: '', isSubmit: false, ...(isStep && { isStep: true }) });
+  it("R3: the job page's Apply ways open the form while locked (Try again after a carried placeholder)", async () => {
+    for (const text of ['Apply on company site', 'Apply manually', 'Apply with resume', 'Quick apply']) {
+      const t = tab({ state: { captcha: false, kind: 'JOB_DESCRIPTION', fields: 0 }, els: { ref_a: btn(text) } });
+      expect((await t.run('left_click', locked('ref_a'))).ok).toBe(true);
+    }
+    const t = tab({ state: { captcha: false, kind: 'UNKNOWN', fields: 0 }, els: { ref_a: btn('Apply', true) } });
+    expect((await t.run('left_click', locked('ref_a'))).ok).toBe(true); // a plain Apply on a page classified otherwise
+  });
+  it('R3: the same words on the form itself stay refused', async () => {
+    const t = tab({ state: { captcha: false, kind: 'APPLICATION_FORM', fields: 3 }, els: { ref_a: btn('Apply with resume') } });
+    expect((await t.run('left_click', locked('ref_a'))).error).toBe(REFUSE_LOCKED);
+  });
+  it('R4: a confirm checkbox and a date picker Done are pressed on the form while locked', async () => {
+    const form = { captcha: false, kind: 'APPLICATION_FORM', fields: 5 };
+    const t = tab({ state: form, els: { ref_c: { tag: 'INPUT', type: 'checkbox', text: 'I confirm the information is correct', role: '', isSubmit: false }, ref_d: btn('Done') } });
+    expect((await t.run('left_click', locked('ref_c'))).ok).toBe(true);
+    expect((await t.run('left_click', locked('ref_d'))).ok).toBe(true);
+  });
+  it('R7: answers put in (careful): a step on a page with no fields is refused, on a page with fields it goes', async () => {
+    const careful = { ...ref('ref_step'), plato_careful: true };
+    expect((await tab({ state: { captcha: false, kind: 'UNKNOWN', fields: 0 } }).run('left_click', careful)).error).toBe(REFUSE_REVIEW);
+    expect((await tab({ state: { captcha: false, kind: 'APPLICATION_FORM', fields: 4 } }).run('left_click', careful)).ok).toBe(true);
+    expect((await tab({ state: { captcha: false, kind: 'UNKNOWN', fields: 0 } }).run('left_click', ref('ref_step'))).ok).toBe(true); // not marked: as before
   });
 });

@@ -81,7 +81,7 @@ export interface Placeholder {
 // Field names only: "Certifications", "Mobile development experience" or "Design of consent flows" are not these.
 export const NEVER_PLACEHOLDER: [name: string, label: RegExp][] = [
   ['email', /\be-?mail\b|البريد/],
-  ['phone', /\b(tele)?phone\b|\bmobile (number|phone|no)\b|\bcell ?(phone|number)\b|\bwhats ?app\b|هاتف|جوال|رقم (التواصل|الموبايل|المحمول)/],
+  ['phone', /\b(tele)?phone\b|\bmobile (number|phone|no)\b|^\W*(mobile|cell)( ?(phone|number|no))?\W*$|\bcell ?(phone|number)\b|\bwhats ?app\b|هاتف|جوال|رقم (التواصل|الموبايل|المحمول)/],
   [
     'legal declarations, signatures and consent attestations',
     /^\W*(e-?)?signature\W*$|\b(e-?|electronic |digital |your |applicant'?s? )signature\b|\bsign here\b|\bdeclar(e|ation)\b|\battest(ation)?\b|\bi (hereby )?(certify|confirm|declare|acknowledge|agree)\b|\bconsent\b.*\b(agree|declare|attest|confirm)|\b(agree|declare|attest|confirm)\w*\b.*\bconsent\b|اقرار|توقيع|^اقر\b/,
@@ -92,15 +92,22 @@ export const NEVER_PLACEHOLDER: [name: string, label: RegExp][] = [
 export const hardPlaceholder = (label: string) => NEVER_PLACEHOLDER.some(([, re]) => re.test(labelText(label)));
 const same = (a: string, b: string) => norm(a) === norm(b);
 const digits = (v: string) => asciiDigits(v).replace(/\D/g, '');
-/** The same answer written another way: case and spacing, a phone in the site's format (1001234567 for +20 100 123
- * 4567), "Yes, I do" for Yes. */
-export function looseSame(a: string, b: string): boolean {
+export const phoneLabel = (label: string) => NEVER_PLACEHOLDER.find(([n]) => n === 'phone')![1].test(labelText(label));
+// Words that only restate a Yes / No ("Yes, I do", "No, I am not"); anything else makes it another answer.
+const RESTATE = new Set(['i', 'im', 'do', 'dont', 'don', 't', 'not', 'am', 'is', 'it', 'does', 'have', 'sure', 'of', 'course', 'yes', 'no', 'نعم', 'لا']);
+const plainYesNo = (v: string) => polarity(v) !== undefined && tokens(v).slice(1).every((t) => RESTATE.has(t));
+/** The same answer written another way: case and spacing, "Yes, I do" for a bare Yes (never "Yes, with sponsorship"
+ * for "Yes, without"), and for a phone field the same national number (1001234567 for +20 100 123 4567). Salaries
+ * and other numbers compare exactly. */
+export function looseSame(a: string, b: string, phone = false): boolean {
   if (same(a, b)) return true;
-  const pa = polarity(a);
-  if (pa !== undefined && pa === polarity(b)) return true;
-  const [da, db] = [digits(a), digits(b)];
-  const bare = (v: string) => !/\p{L}/u.test(v); // a phone, not "10 years at Acme"
-  return bare(a) && bare(b) && da.length >= 6 && db.length >= 6 && (da.endsWith(db) || db.endsWith(da));
+  const one = (v: string) => tokens(v).length === 1;
+  if (polarity(a) !== undefined && polarity(a) === polarity(b) && ((one(a) && plainYesNo(b)) || (one(b) && plainYesNo(a)))) return true;
+  if (!phone) return false;
+  const nat = (v: string) => digits(v).replace(/^0+/, ''); // 0100… and +20 100… end the same
+  const [da, db] = [nat(a), nat(b)];
+  const bare = (v: string) => !/\p{L}/u.test(v);
+  return bare(a) && bare(b) && Math.min(da.length, db.length) >= 8 && (da.endsWith(db) || db.endsWith(da));
 }
 
 /** The record after a STEP note of `step` (null: a SUBMIT_READY list or an ASK, which only add). A placeholder clears
@@ -119,10 +126,13 @@ export function trackPlaceholders(open: Placeholder[], fields: ClaimedField[], s
       continue;
     }
     if (step === null || f.source === 'guess') continue;
-    const answer = asked.find((q) => q.answer !== undefined && q.fields?.some((l) => same(l, f.label)))?.answer;
+    const q = asked.find((x) => x.answer !== undefined && x.fields?.some((l) => same(l, f.label)));
+    const answer = q?.answer;
+    // a choice: the exact option the seeker picked
+    const matches = (a: string) => (q?.options?.length ? same(f.value, a) : looseSame(f.value, a, phoneLabel(f.label)));
     const clears = (p: Placeholder) =>
       f.source === 'answer'
-        ? answer !== undefined && (answer ? looseSame(f.value, answer) : !same(f.value, p.value))
+        ? answer !== undefined && (answer ? matches(answer) : !same(f.value, p.value))
         : !hardPlaceholder(p.label) && !same(f.value, p.value) && backed(f);
     out = out.filter((p) => !((same(p.step, step) || same(p.step, FINAL_PAGE)) && same(p.label, f.label) && clears(p)));
   }
@@ -138,7 +148,7 @@ export function suspectFills(fills: { ref: string; label?: string; value: string
     .filter((f) => {
       if (same(f.value, PLACEHOLDER_TEXT)) return true;
       if (!f.label || !norm(f.value) || known(f.value)) return false;
-      return !fields.some((x) => same(x.label, f.label!) || norm(x.value).startsWith(norm(f.value)) || looseSame(x.value, f.value));
+      return !fields.some((x) => same(x.label, f.label!) || norm(x.value).startsWith(norm(f.value)) || looseSame(x.value, f.value, phoneLabel(f.label!)));
     })
     .map((f) => ({ label: f.label ?? `the field ${f.ref}`, value: f.value, source: 'placeholder' as const }));
 }

@@ -52,7 +52,11 @@ export const REFUSE_LOCKED = 'Not pressed: fields still hold a placeholder, and 
 // While a placeholder is open (the run marks the call `plato_locked`), a press that might send is refused, whatever it is
 // called: send-type words on the control, or a step on a page that looks like the last one (owner 2026-12-23).
 const SENDS = /\b(submit|send|apply|finish|complete|confirm|done)\b|review (and|&) submit|إرسال|ارسال|تقديم|تأكيد|تاكيد|إنهاء|انهاء/i;
-const APPLY = /^apply( now| for this (job|position|role))?$/i;
+// A one-word close of a picker or dialog ("Done" under a date picker) is no send by its word (isSubmit still is); a step
+// that opens the form (Apply, Start application) is no send on a page without fields.
+const PICKER = /^\W*(done|ok|okay|apply|confirm|select|close|cancel|save|set|تم)\W*$/i;
+const OPENS = /\b(apply|start application)\b/i;
+export const REFUSE_REVIEW = 'Not pressed: this page has no fields left, so this step may send the application. If this is the last page and every field holds the right value, write its STEP note and answer SUBMIT_READY; otherwise read the page again.';
 const FINAL_PAGE_TEXT = /review (your |my |the )?application|application summary|summary of your application|confirm (your )?(details|information|application)|almost (done|there)|review (and|&) submit|مراجعة الطلب|ملخص الطلب/i;
 export const REFUSE_ENTER = 'Not pressed: Enter in this box would submit the form, and Plato sends it only after you answer SUBMIT_READY. Press the form’s own button (Next, Continue) instead, or answer SUBMIT_READY when the form is complete.';
 export const REFUSE_ONE_KEY = 'Refused: this key submits the form. Press it alone, once (no other keys, no repeat).';
@@ -157,16 +161,25 @@ export function createExecutor(d: ExecDeps) {
   const gated = (el: ElementInfo | null) => !!el && (el.isSubmit || (!!el.isStep && !!d.armed?.()));
   const gate = (el: ElementInfo | null, allowed: boolean) => (!gated(el) ? null : !allowed ? (el!.isSubmit ? REFUSE_SUBMIT : REFUSE_ARMED) : pressed ? REFUSE_AGAIN : null);
 
-  // A press that may send the application, judged while a placeholder is open: unknown = may send.
-  const mayFinish = async (el: ElementInfo | null) => {
+  // A press that may send the application. `locked`: a placeholder is open (send words on the form, steps on a review
+  // page); else (answers were put in) only a step on a page with no fields. Unknown page state = may send.
+  const mayFinish = async (el: ElementInfo | null, locked: boolean) => {
     if (!el) return false; // not a control: a click on the page itself
-    const st = () => d.send<PageState | undefined>({ op: 'state' }).catch(() => undefined);
-    if (APPLY.test(el.text.trim())) return (await st())?.kind !== 'JOB_DESCRIPTION'; // the job's own Apply starts the form
-    if (el.isSubmit || SENDS.test(el.text)) return true;
-    if (!el.isStep) return false;
-    const page = await st();
+    if (el.isSubmit) return locked;
+    const button = el.tag === 'BUTTON' || el.tag === 'A' || /^(button|link)$/.test(el.role) || (el.tag === 'INPUT' && /^(submit|button|image)$/i.test(el.type));
+    if (!button) return false; // radios, checkboxes, options never send
+    const page = await d.send<PageState | undefined>({ op: 'state' }).catch(() => undefined);
+    if (page?.kind === 'JOB_DESCRIPTION') return false; // its Apply ways open the form
+    const onForm = !page || page.kind === 'APPLICATION_FORM' || (page.kind === 'UNKNOWN' && page.fields > 0);
+    if (locked && onForm && SENDS.test(el.text) && !PICKER.test(el.text)) return true;
+    if (!el.isStep || OPENS.test(el.text)) return false;
     if (!page || page.fields === 0) return true; // nothing left to fill: a review page
-    return FINAL_PAGE_TEXT.test((await d.send<string>({ op: 'page_text' }).catch(() => '')).slice(0, 20_000));
+    return locked && FINAL_PAGE_TEXT.test((await d.send<string>({ op: 'page_text' }).catch(() => '')).slice(0, 20_000));
+  };
+  const guard = async (el: ElementInfo | null, input: Record<string, unknown>, allowed: boolean) => {
+    const locked = input.plato_locked === true;
+    if (!locked && (allowed || input.plato_careful !== true)) return null;
+    return (await mayFinish(el, locked)) ? (locked ? REFUSE_LOCKED : REFUSE_REVIEW) : null;
   };
 
   // Actions a person would look at the page before doing: a short reading pause first.
@@ -193,7 +206,8 @@ export function createExecutor(d: ExecDeps) {
         const count = name === 'double_click' ? 2 : 1;
         const stop = gate(el, allowed);
         if (stop) return { ok: false, error: stop };
-        if (input.plato_locked === true && (await mayFinish(el))) return { ok: false, error: REFUSE_LOCKED };
+        const held = await guard(el, input, allowed);
+        if (held) return { ok: false, error: held };
         if (gated(el)) {
           pressed = true; // recorded BEFORE the press: a failure after this is still one press
           await click(await point(t), count);
@@ -251,7 +265,8 @@ export function createExecutor(d: ExecDeps) {
           if (f?.control) {
             const stop = gate(f.control, allowed);
             if (stop) return { ok: false, error: stop };
-            if (input.plato_locked === true && (await mayFinish(f.control))) return { ok: false, error: REFUSE_LOCKED };
+            const held = await guard(f.control, input, allowed);
+            if (held) return { ok: false, error: held };
             send = gated(f.control);
           } else if (enter && f?.line && !f.combo) {
             if (!allowed) return { ok: false, error: REFUSE_ENTER };

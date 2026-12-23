@@ -17,8 +17,9 @@ describe('v3: password placeholders follow the seeker setting', () => {
 // Risk 9: while a placeholder is open, the server hands out no press on a control named like a send, even one called a step.
 describe('v3: nothing named like a send is pressed while a placeholder is open', () => {
   const svc = new V3SessionService({} as never, {} as never, {} as never) as unknown as { refuse(s: object, name: string, input: object): string };
-  const refs = { ref_1: 'Submit application', ref_2: 'Next', ref_3: 'Apply now' };
-  const s = (open: boolean, page = 'APPLICATION_FORM') => ({ hosts: ['jobs.example'], createAccounts: true, refs, page, asked: [], placeholders: open ? [{ step: 'Questions', label: 'Notice period', value: 'Pending' }] : [] });
+  const refs = { ref_1: 'Submit application', ref_2: 'Next', ref_3: 'Apply now', ref_4: 'Apply on company site', ref_5: 'I confirm the information is correct', ref_6: 'Done' };
+  const roles = { ref_1: 'button', ref_2: 'button', ref_3: 'link', ref_4: 'button', ref_5: 'checkbox', ref_6: 'button' };
+  const s = (open: boolean, page = 'APPLICATION_FORM') => ({ hosts: ['jobs.example'], createAccounts: true, refs, roles, page, fields: page === 'APPLICATION_FORM' ? 4 : 0, asked: [], placeholders: open ? [{ step: 'Questions', label: 'Notice period', value: 'Pending' }] : [] });
   const click = (ref: string) => ({ target: { type: 'ref', ref } });
   it('refuses a send-named press while open; the same press with none open, and a plain Next, go out', () => {
     expect(svc.refuse(s(true), 'left_click', click('ref_1'))).toMatch(/placeholder.*could send/);
@@ -28,5 +29,22 @@ describe('v3: nothing named like a send is pressed while a placeholder is open',
   it("the job page's own Apply starts the form: allowed there, refused on the form", () => {
     expect(svc.refuse(s(true, 'JOB_DESCRIPTION'), 'left_click', click('ref_3'))).toBe('');
     expect(svc.refuse(s(true), 'left_click', click('ref_3'))).toMatch(/could send/);
+  });
+});
+
+describe('v3: review 3, the server lock spares the way to the form and the form controls', () => {
+  const svc = new V3SessionService({} as never, {} as never, {} as never) as unknown as { refuse(s: object, name: string, input: object): string };
+  const refs = { ref_4: 'Apply on company site', ref_5: 'I confirm the information is correct', ref_6: 'Done', ref_7: 'Apply' };
+  const roles = { ref_4: 'button', ref_5: 'checkbox', ref_6: 'button', ref_7: 'button' };
+  const s = (page: string, fields: number) => ({ hosts: ['jobs.example'], createAccounts: true, refs, roles, page, fields, asked: [], placeholders: [{ step: 'Questions', label: 'Notice period', value: 'Pending' }] });
+  const click = (ref: string) => ({ target: { type: 'ref', ref } });
+  it('R3: off the form (the job page, an unknown page with no fields) the Apply ways are pressed', () => {
+    expect(svc.refuse(s('JOB_DESCRIPTION', 0), 'left_click', click('ref_4'))).toBe('');
+    expect(svc.refuse(s('UNKNOWN', 0), 'left_click', click('ref_7'))).toBe('');
+    expect(svc.refuse(s('UNKNOWN', 3), 'left_click', click('ref_4'))).toMatch(/could send/);
+  });
+  it('R4: a confirm checkbox and a picker Done are pressed on the form', () => {
+    expect(svc.refuse(s('APPLICATION_FORM', 5), 'left_click', click('ref_5'))).toBe('');
+    expect(svc.refuse(s('APPLICATION_FORM', 5), 'left_click', click('ref_6'))).toBe('');
   });
 });

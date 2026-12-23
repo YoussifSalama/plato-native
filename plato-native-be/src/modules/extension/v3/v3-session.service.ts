@@ -40,6 +40,7 @@ import {
   looseSame,
   NEVER_PLACEHOLDER,
   norm,
+  phoneLabel,
   parseFieldList,
   parseStep,
   placeholderQuestions,
@@ -111,6 +112,8 @@ interface Session {
   listAsked: boolean; // a SUBMIT_READY came without a valid field list and the model was asked once more
   review?: StoredReview; // the latest SUBMIT_READY's checked list
   page?: string; // the last page kind the extension reported, for the log
+  fields?: number; // and how many form fields it counted there
+  roles?: Record<string, string>; // element ref -> its role in the page trees (button, link, checkbox…)
   url?: string; // the last page URL the extension reported, for the progress log
   // Placeholders (owner 2026-12-23): a required field no source answers gets a dummy value so the form moves on, and the
   // question is asked at the end. Submit is locked while `placeholders` or an unanswered question's fields are open.
@@ -170,7 +173,10 @@ const PASSWORD_ON = `- Passwords: you never see or choose one; Plato makes and k
 // Send-type words on a control (the same list as the executor's, plato-extension src/v3/executor.ts)
 const SENDS =
   /\b(submit|send|apply|finish|complete|confirm|done)\b|review (and|&) submit|إرسال|ارسال|تقديم|تأكيد|تاكيد|إنهاء|انهاء/i;
-const APPLY = /^apply( now| for this (job|position|role))?$/i;
+// A one-word close of a picker or a dialog ("Done" under a date picker): not a send by its word alone (isSubmit still is)
+const PICKER =
+  /^\W*(done|ok|okay|apply|confirm|select|close|cancel|save|set|تم)\W*$/i;
+const TINY = /^[0-9٠-٩]{1,2}$/;
 
 const STEP_AGAIN =
   'Your last STEP note could not be read. Write it again now, complete and short: a line STEP <the page title> and a ```json {"fields":[…]} block. Then continue.';
@@ -297,6 +303,9 @@ export const openPlaceholders = (
       .flatMap((q) => q.fields ?? []),
   ]),
 ];
+/** Placeholders were answered: a step press on a page with no fields may send even with none open (the executor checks). */
+const refilled = (s: Pick<Session, 'asked'>) =>
+  s.asked.some((q) => q.answer !== undefined);
 /** The open placeholders as the model must name them again in its STEP notes. */
 const placeholderLines = (s: Pick<Session, 'placeholders'>) =>
   s.placeholders
@@ -510,6 +519,7 @@ export class V3SessionService {
     const user: Anthropic.Beta.BetaContentBlockParam[] = [];
     if (req.page) {
       s.page = req.page.kind;
+      s.fields = req.page.fields;
       s.url = req.page.url.slice(0, 300);
     }
     if (req.event !== 'results') s.window = Date.now(); // the seeker acted: their time is not the model's
@@ -892,7 +902,9 @@ export class V3SessionService {
         turn: s.turns,
         calls,
         submit_allowed: s.submitAllowed && !s.submitPressed && !open.length,
-        ...(open.length && { placeholders: open }),
+        ...(open.length
+          ? { placeholders: open }
+          : refilled(s) && { careful: true as const }),
       };
     }
     return {
@@ -913,19 +925,29 @@ export class V3SessionService {
       answers: [...saved, ...s.said],
       resumeUploaded: s.resumeUploaded,
     };
-    return (f: ClaimedField) => checkField(f, c).verified;
+    // "1" or "5" is somewhere in any CV: a 1–2 digit value counts only from a source line for the same field
+    return (f: ClaimedField) =>
+      TINY.test(f.value.trim())
+        ? [...s.sources.profile, ...saved, ...s.said].some(
+            (e) =>
+              !!e.key &&
+              norm(e.key) === norm(f.label) &&
+              norm(e.value) === norm(f.value),
+          )
+        : checkField(f, c).verified;
   }
 
   /** A typed value the seeker's data holds, in any writing (a phone in the site's format): not a dummy. */
   private known(s: Session) {
     const phones = s.sources.cv.match(/\+?\d[\d\s\-().]{5,}\d/g) ?? [];
+    const same = (e: { key?: string; value: string }, v: string) =>
+      looseSame(e.value, v, !!e.key && phoneLabel(e.key));
     return (v: string) =>
-      foundIn(v, s.sources.cv) ||
-      phones.some((x) => looseSame(x, v)) ||
-      s.sources.profile.some(
-        (e) => looseSame(e.value, v) || foundIn(v, e.value),
-      ) ||
-      [...s.sources.saved, ...s.said].some((e) => looseSame(e.value, v));
+      !TINY.test(v.trim()) && // a 1–2 digit dummy is never "known" by appearing somewhere
+      (foundIn(v, s.sources.cv) ||
+        phones.some((x) => looseSame(x, v, true)) ||
+        s.sources.profile.some((e) => same(e, v) || foundIn(v, e.value)) ||
+        [...s.sources.saved, ...s.said].some((e) => same(e, v)));
   }
 
   private answerOf(s: Session, label: string) {
@@ -962,7 +984,9 @@ export class V3SessionService {
       turn: s.turns,
       calls: out,
       submit_allowed: false,
-      ...(open.length && { placeholders: open }),
+      ...(open.length
+        ? { placeholders: open }
+        : refilled(s) && { careful: true as const }),
     };
   }
 
@@ -1207,14 +1231,20 @@ export class V3SessionService {
     )
       return "Refused: creating or signing in to site accounts is off in the seeker's settings. Answer ACCOUNT_REQUIRED or LOGIN_REQUIRED.";
     // While a placeholder is open, nothing named like a send is pressed (the executor also checks the page itself)
+    // Only a button or link on the form itself: the job page's Apply ways open the form; radios, checkboxes, options never send
     const ref = (input.target as { ref?: string } | undefined)?.ref;
     const label = ref ? s.refs[ref] : undefined;
+    const onForm =
+      s.page === 'APPLICATION_FORM' ||
+      ((!s.page || s.page === 'UNKNOWN') && !!s.fields);
     if (
       (name === 'left_click' || name === 'double_click') &&
       label &&
       openPlaceholders(s).length &&
+      onForm &&
+      /^(button|link)$/.test(s.roles?.[ref!] ?? '') &&
       SENDS.test(label) &&
-      !(APPLY.test(label.trim()) && s.page === 'JOB_DESCRIPTION')
+      !PICKER.test(label)
     )
       return `Refused: fields still hold a placeholder, and "${label}" could send the application. Replace them first (go Back if needed), or answer ASK with every question.`;
     if (
@@ -1283,9 +1313,11 @@ export class V3SessionService {
     if (!r?.ok) return;
     if (call.name === 'read_page' && r.text)
       for (const m of r.text.matchAll(
-        /^\s*\S+ "([^"\n]*)"[^\n]*\[(ref_\d+)\]/gm,
-      ))
-        s.refs[m[2]] = m[1];
+        /^\s*(\S+) "([^"\n]*)"[^\n]*\[(ref_\d+)\]/gm,
+      )) {
+        s.refs[m[3]] = m[2];
+        (s.roles ??= {})[m[3]] = m[1];
+      }
     const ref = (call.input.target as { ref?: string } | undefined)?.ref;
     if (call.name === 'left_click' && ref) s.focus = ref;
     if (call.name !== 'type' && call.name !== 'form_input') return;

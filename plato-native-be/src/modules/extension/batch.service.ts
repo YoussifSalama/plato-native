@@ -105,6 +105,10 @@ export class ExtensionBatchService {
   policy: (provider: string) => ProviderPolicy = policyFor;
   // Set by the v3 engine (v3-session.service.ts): the open placeholders of an item's live session; undefined = not in memory.
   v3Lock?: (itemId: string) => string[] | undefined;
+  /** The item's saved v3 conversation (apply_sessions), once the item is over. */
+  async dropSession(itemId: string) {
+    await this.prisma.applySession.deleteMany({ where: { item_id: itemId } });
+  }
 
   constructor(
     private readonly prisma: PrismaService,
@@ -852,11 +856,7 @@ export class ExtensionBatchService {
       },
     });
     if (r.count !== 1) throw new ConflictException('Item changed; reload it');
-    if (SESSION_OVER.includes(t.to))
-      // the v3 conversation is not needed any more
-      await this.prisma.applySession.deleteMany({
-        where: { item_id: item.id },
-      });
+    if (SESSION_OVER.includes(t.to)) await this.dropSession(item.id); // the v3 conversation is not needed any more
     const updated = await this.item(p, itemId);
     await this.mirror(updated, t.to, state);
     // One seeker's browser found the posting closed: closed for everyone, but only on the page's own words, never on a

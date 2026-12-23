@@ -179,7 +179,8 @@ async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V
       }
       // never Submit over a placeholder, whatever the flag says; and no press that may send (executor REFUSE_LOCKED)
       const locked = !!res.placeholders?.length;
-      const r = await d.exec(locked ? { ...call, input: { ...call.input, plato_locked: true } } : call, res.submit_allowed && !locked);
+      const mark = locked ? { plato_locked: true } : res.careful ? { plato_careful: true } : null; // executor guard()
+      const r = await d.exec(mark ? { ...call, input: { ...call.input, ...mark } } : call, res.submit_allowed && !locked);
       d.jot(`${brief(call)} → ${r.ok ? (r.image ? 'image' : (r.text ?? 'done').split('\n')[0]!.slice(0, 60)) : `ERR ${r.error ?? ''}`}`);
       if (!r.ok) failed = true;
       results.push(r);

@@ -564,6 +564,19 @@ export class ExtensionApiController {
     return this.batches.markLooped(req.extension, p.data.itemIds);
   }
 
+  // The answers given on the web went to the run: used once (a start or a new claim keeps unused ones).
+  @Post('items/:id/web-answer/used')
+  @ExtensionScopes('apply:write')
+  usedWebAnswer(
+    @Req() req: ExtensionRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const p = z.object({ at: z.string().min(1).max(40) }).safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.usedWebAnswer(req.extension, id, p.data.at);
+  }
+
   // One answer, given in the panel, for every form of the round that asked it: kept on each form (so the platform
   // does not ask it again) and saved for later forms. The panel carries the forms on itself.
   @Post('questions/answer')

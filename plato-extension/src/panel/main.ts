@@ -29,7 +29,7 @@ import { registry } from '../providers';
 import { tabsOf, render, type Actions, type PanelState, type PickKey } from './view';
 import { canStart, supported, JOBS_PAGE_SIZE, latestBatch, queuedItems, visibleJobs } from './jobs-view';
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
-import { groupsOf, questionKey, stepLabel, WAITING } from './batch-view';
+import { groupsOf, stepLabel, WAITING } from './batch-view';
 import { clearAskDraft } from './ask-form';
 import { memoryLow, readMachine, tabCap } from '../core/capacity';
 import { createErrorReporter, describeError, pageOf } from '../core/error-report';
@@ -72,9 +72,16 @@ const orch = createOrchestrator({
   onLost: (id) => {
     delete state.sessions[id];
     const t = state.items.find((i) => i.id === id)?.job?.title ?? 'a job';
-    toast(`Plato lost its hold on “${t}” (the server took it back). It returns to the queue.`, 'err');
-    log('warn', `Lost hold on “${t}”: the server no longer has this browser as its owner.`);
-    void refresh();
+    void refresh().then(async () => {
+      if (!state.items.some((i) => i.id === id)) {
+        // let go on Plato ("Skip these jobs"): the server cancelled it, so its tab closes here; nothing was sent
+        const tab = await recallTab(id);
+        if (tab !== undefined) await chrome.tabs.remove(tab).catch(() => undefined);
+        return log('info', `“${t}” was let go on Plato; nothing was sent.`);
+      }
+      toast(`Plato lost its hold on “${t}” (the server took it back). It returns to the queue.`, 'err');
+      log('warn', `Lost hold on “${t}”: the server no longer has this browser as its owner.`);
+    });
   },
   // Proof of apply: shoot the confirmation page now, upload in the background (core/proof.ts). Never blocks or fails a run.
   onSubmitted: async (s) => {
@@ -294,8 +301,8 @@ async function refresh() {
     const waiting = state.run?.status === 'finished' ? state.rows.filter((r) => WAITING.includes(r.status)) : [];
     const sig = waiting.map((r) => `${r.itemId}:${state.sessions[r.itemId]?.code ?? r.item?.state}`).join(',');
     if (waiting.length && sig !== loopedSig) {
-      loopedSig = sig;
-      void api.looped(waiting.map((r) => r.itemId).slice(0, 50)).catch((e) => log('warn', `looped: ${e instanceof Error ? e.message : String(e)}`));
+      // remembered only once the server has it: a failed call is tried again on the next refresh
+      void api.looped(waiting.map((r) => r.itemId).slice(0, 50)).then(() => void (loopedSig = sig), (e) => log('warn', `looped: ${e instanceof Error ? e.message : String(e)}`));
     }
     // the first look at the queue: the newest pick made on Plato is ticked for the next batch
     if (!preselected) {
@@ -782,7 +789,10 @@ async function runAi(item: ApiItem) {
         const refused = alerts.find((a) => /couldn.?t submit|could not (be )?submit|not (be )?submitted|flagged|spam|rejected|try again later|something went wrong/i.test(a));
         return { errors: errs, captcha: !!st?.captcha, ...(refused && { refused }) };
       },
-      arm: async () => void (s.item.state !== 'AWAITING_SUBMIT' && (await orch.armForSubmit(s))),
+      arm: async () => {
+        await whilePaused(item.id);
+        if (s.item.state !== 'AWAITING_SUBMIT') await orch.armForSubmit(s);
+      },
       autoSubmit: auto,
       sleep,
     });
@@ -808,6 +818,11 @@ function reportRunFailure(item: ApiItem, engine: 'v2' | 'v3', e: unknown) {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+// Pause holds every open job right before Submit (no press while paused); Resume lets them go on.
+async function whilePaused(itemId: string) {
+  if (runner.current()?.paused) jot(itemId, 'Paused before Submit: waiting for Resume.');
+  while (runner.current()?.paused) await sleep(1000);
+}
 
 // ---- Engine v3: the backend holds the Claude conversation; this panel runs each browser action in the job's tab ----
 // A stopped run remembers how its conversation continues (the seeker's answer, a solved captcha); a fresh run starts over.
@@ -1073,7 +1088,10 @@ async function runV3Item(item: ApiItem) {
         pageText: () => send<string>({ op: 'page_text' }),
         page: () => send<PageState | undefined>({ op: 'state' }),
         createAccounts: !!state.settings?.createAccounts,
-        arm: async () => void (s.item.state !== 'AWAITING_SUBMIT' && (await orch.armForSubmit(s))),
+        arm: async () => {
+        await whilePaused(item.id);
+        if (s.item.state !== 'AWAITING_SUBMIT') await orch.armForSubmit(s);
+      },
         pressed: () => executor.submitPressed(),
         autoSubmit: auto,
         jot: (line) => jot(item.id, line),
@@ -1144,6 +1162,15 @@ async function resumeOrphans(): Promise<number> {
         if (item.state !== 'REVIEW') {
           const r = await orch.prepare(s, url); // CLAIMED / NEEDS_USER: carry on from the start of the page
           if (r !== 'review') return void afterPrepare(item, s, r);
+        }
+        const w = item.web_answer;
+        if (w?.answers?.length && usedWeb.get(item.id) !== w.at) {
+          // answered on Plato while this panel was closed: the run goes on with them, not from a fresh start
+          usedWeb.set(item.id, w.at);
+          await api.usedWebAnswer(item.id, w.at).catch(() => undefined);
+          note(item.id, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n').slice(0, 4000));
+          v3Answers.set(item.id, w.answers);
+          v3Next.set(item.id, 'seeker_answer');
         }
         await runAi(item);
       } catch {
@@ -1256,6 +1283,10 @@ async function runQueue() {
   await refresh();
 }
 
+// Jobs of the current batch that still wait for the seeker or are being sent (answered after the batch finished).
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const unsettled = () => state.rows.filter((r) => WAITING.includes(r.status) || r.status === 'running').length;
+
 // ---- the batch begins here, and only here ----
 async function startBatch() {
   const j = state.jobs;
@@ -1264,6 +1295,9 @@ async function startBatch() {
   const cap = jobIds.length ? MAX_BATCH_JOBS : Math.max(MAX_BATCH_JOBS, itemIds.length); // the cap is on jobs picked here; the ones queued on Plato all go in one round
   if (j.picked.length > cap) throw new BatchError('cap', `One round holds up to ${cap} jobs.`);
   if (runner.isActive()) throw new BatchError('active', 'Plato is already applying. Wait for this round to finish.');
+  // jobs of the last batch still wait (or are being sent): a new batch would drop them from this panel
+  const open = unsettled();
+  if (open) throw new BatchError('active', `Answer or skip the ${plural(open, 'job')} from your last batch first.`);
   const settings = state.settings ?? (await api.settings().catch(() => null));
   state.settings = settings;
   if (settings && j.resumeMode !== settings.resumeMode) state.settings = await api.saveSettings({ resumeMode: j.resumeMode }).catch(() => settings); // the choice on the sheet is the seeker's preference from now on
@@ -1521,7 +1555,11 @@ function carryOnFromWeb() {
     usedWeb.set(item.id, w.at);
     clearAskDraft(item.id);
     log('info', `Answered on Plato: “${item.job?.title ?? item.id}” carries on.`);
-    void carryOn(item, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n'), w.answers).catch(fail);
+    void api
+      .usedWebAnswer(item.id, w.at)
+      .catch(() => undefined) // the server keeps unused answers through a start; told here they went to the run
+      .then(() => carryOn(item, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n'), w.answers))
+      .catch(fail);
   }
 }
 
@@ -1763,12 +1801,15 @@ const actions: Actions = {
     answerGroup: (g, value) =>
       void guard(async () => {
         const q = g.question;
-        await api.answerQuestion(questionKey(q), value).catch(() => api.remember([{ question: q.label.slice(0, 300), value: value.slice(0, 1000) }]).catch(() => undefined));
+        await api.answerQuestion(g.key, value).catch(() => api.remember([{ question: q.label.slice(0, 300), value: value.slice(0, 1000) }]).catch(() => undefined));
         if (state.asking) state.asking.done++;
         const given = (state.given ??= {});
         for (const { item, id } of g.asked) {
           const own = state.sessions[item.id]?.ask ?? [];
-          const mine = [...(given[item.id] ?? []).filter((x) => x.id !== id), { id, label: own.find((x) => x.id === id)?.label ?? q.label, value }];
+          const labelOf = (qid: string) => own.find((x) => x.id === qid)?.label ?? q.label;
+          const fromWeb = (item.given ?? []).map((x) => ({ id: x.id, label: labelOf(x.id), value: x.value })); // answered on Plato meanwhile
+          const local = [...fromWeb, ...(given[item.id] ?? [])].filter((x) => x.id !== id);
+          const mine = [...local.filter((x, i) => local.findIndex((y) => y.id === x.id) === i), { id, label: labelOf(id), value }];
           if (own.length && !own.every((x) => x.required === false || mine.some((m) => m.id === x.id))) {
             given[item.id] = mine; // more of its questions to go
             continue;
@@ -1794,6 +1835,8 @@ const actions: Actions = {
     retryFailed: () => {
       const run = runner.current();
       if (!run) return;
+      const open = unsettled();
+      if (open) return toast(`Wait for the ${plural(open, 'job')} still going in this batch first.`, 'err');
       const failed = state.rows.filter((r) => r.status === 'failed' || r.status === 'cancelled');
       for (const r of failed) state.jobs.known[r.meta.jobId] ??= { id: r.meta.jobId, title: r.meta.title, company: r.meta.company, location: null, source: r.meta.provider ?? '', match: null, applyable: true } satisfies SearchJob;
       runner.clear();

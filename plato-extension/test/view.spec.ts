@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ApiItem, ItemState, SearchJob } from '../src/core/types';
 import { createBatchRunner, MAX_BATCH_JOBS, type BatchRun, type Row } from '../src/core/batch-runner';
 import { render, type Actions, type PanelState } from '../src/panel/view';
+import { groupsOf } from '../src/panel/batch-view';
 import { createRegistry } from '../src/providers/registry';
 import { DEFINITIONS } from '../src/providers/definitions';
 import type { ProviderDefinition } from '../src/providers/types';
@@ -336,11 +337,32 @@ describe('applying view: the owner’s board (run feed, finished, one question a
     expect(a.batch.pause).toHaveBeenCalledWith(false);
   });
 
-  it('CVs waiting for the seeker’s OK: one card that opens the check on Plato', () => {
-    const items = [item('PENDING', { id: 'x', held: 'review' }), item('PENDING', { id: 'y', held: 'review' })];
-    const { root } = draw({ ...batch(items), items });
+  it('CVs waiting for the seeker’s OK: nothing mid-batch, they do not hold the batch open, one card at the end', () => {
+    const items = [item('PENDING', { id: 'x', held: 'review' }), item('PENDING', { id: 'y', held: 'review' }), item('FILLING', { id: 'r' })];
+    expect(draw({ ...batch(items), items }).root.querySelector('#check-cvs')).toBeNull();
+    const done = batch(items, {}, { outcomes: [['r', 'submitted', 'Sent']], finish: true });
+    expect(done.run.status).toBe('finished');
+    const { root } = draw({ ...done, items });
     expect(root.querySelector('#check-cvs')!.textContent).toContain('2 CVs are ready');
     expect(root.querySelector('#check-cvs a')!.getAttribute('href')).toMatch(/\/jobs\/review$/);
+  });
+
+  it('grouping: a work-permit answer holds per country; what was answered on Plato is not asked again', () => {
+    const where = (country: string) => ({ title: 'Job', company: 'Co', url: 'https://fx.test/', where: { country, currency: null } });
+    const items = [item('NEEDS_USER', { id: 'x', job: where('EG') }), item('NEEDS_USER', { id: 'y', job: where('AE') }), item('NEEDS_USER', { id: 'z', job: where('EG'), given: [{ id: 'n3', value: '1 month' }] })];
+    const permit = (id: string) => ({ id, label: 'Are you authorized to work here?', type: 'boolean' as const });
+    const notice = (id: string) => ({ id, label: 'Notice period?', type: 'text' as const });
+    const b = batch(items, {
+      x: { step: 'needs-user', message: 'questions', stop: 'ask', ask: [permit('p1'), notice('n1')] },
+      y: { step: 'needs-user', message: 'questions', stop: 'ask', ask: [permit('p2')] },
+      z: { step: 'needs-user', message: 'questions', stop: 'ask', ask: [permit('p3'), notice('n3')] },
+    }, { finish: true });
+    const g = groupsOf({ ...b, items } as unknown as PanelState);
+    expect(g.map((x) => [x.question.label, x.asked.map((a) => a.id)])).toEqual([
+      ['Are you authorized to work here?', ['p1', 'p3']], // Egypt
+      ['Notice period?', ['n1']], // z answered it on Plato
+      ['Are you authorized to work here?', ['p2']], // the UAE: its own answer
+    ]);
   });
 
   // the finished batch: three forms asked two questions, three jobs wait on the site, one was sent
@@ -360,7 +382,7 @@ describe('applying view: the owner’s board (run feed, finished, one question a
     const { root, a } = draw({ ...b, items });
     expect(root.querySelector('#batch-head span')!.textContent).toBe('1 sent · 6 waiting');
     expect(root.querySelector('.apply h1')!.textContent).toBe('1 of 7 sent');
-    expect(root.querySelector('.ftext')!.textContent).toBe('3 forms asked something Plato did not know. Answer 2 quick questions and they go too. 3 jobs need you on the job site: open the tab, do that step there, then continue.');
+    expect(root.querySelector('.ftext')!.textContent).toBe('3 forms asked something Plato did not know. Answer 2 quick questions and they go too. 3 jobs need you: each card below says what to do.');
     expect([...root.querySelectorAll('#parked .pk')].map((x) => x.getAttribute('data-item'))).toEqual(['x', 'y', 'z']);
     expect([...root.querySelectorAll('#on-site > .jrow')].map((x) => x.getAttribute('data-item'))).toEqual(['v', 'c', 'i']);
     expect(root.querySelector('#on-site [data-item="c"]')!.textContent).toContain('Do the human check in that tab');

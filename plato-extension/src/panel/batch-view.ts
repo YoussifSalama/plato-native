@@ -36,7 +36,12 @@ const names = (xs: string[]) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(
 // ---- the questions of the batch, grouped: the same question on three forms is asked once ----
 const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** The same question on two forms: the same words, the same kind, the same options (as the server's round-questions.ts). */
-export const questionKey = (q: Pick<AskQuestion, 'label' | 'type' | 'options'>) => [norm(q.label), q.type, (q.options ?? []).map(norm).sort().join('|')].join('#');
+// ponytail: label regex; a work permit or a salary answer holds for the job's country (and, for pay, its currency) only
+const LOCAL = /authori[sz]|visa|sponsor|permit|right to work|citizen|nationalit|residen|relocat|locat|based in|commut|salary|compensation|\bpay\b|currency/i;
+const PAY = /salary|compensation|\bpay\b|currency/i;
+type Where = { country?: string | null; currency?: string | null } | null | undefined;
+export const questionKey = (q: Pick<AskQuestion, 'label' | 'type' | 'options'>, where?: Where) =>
+  [norm(q.label), q.type, (q.options ?? []).map(norm).sort().join('|'), ...(LOCAL.test(q.label) ? [`${where?.country ?? ''}${PAY.test(q.label) ? `:${where?.currency ?? ''}` : ''}`] : [])].join('#');
 export interface QuestionGroup {
   key: string;
   question: AskQuestion;
@@ -55,10 +60,10 @@ export function groupsOf(s: PanelState): QuestionGroup[] {
   for (const r of s.rows) {
     const qs = askOf(r, s);
     if (!qs) continue;
-    const given = new Set((s.given?.[r.itemId] ?? []).map((a) => a.id));
+    const given = new Set([...(s.given?.[r.itemId] ?? []), ...(r.item?.given ?? [])].map((a) => a.id)); // answered here, or on Plato
     for (const q of qs) {
       if (given.has(q.id)) continue;
-      const key = questionKey(q);
+      const key = questionKey(q, r.item?.job?.where);
       const g = groups.get(key) ?? { key, question: q, asked: [] };
       g.asked.push({ item: r.item!, id: q.id });
       groups.set(key, g);
@@ -104,7 +109,7 @@ const tagEl = (doc: Document, text: string, cls = '') => h(doc, 'span', { class:
 const sentMark = (doc: Document) => h(doc, 'span', { class: 'fsent', attrs: { 'aria-label': 'Sent', role: 'img' } }, icon(doc, 'check'));
 /** How a job ended, in the board's words. */
 const endTag = (doc: Document, r: Row) =>
-  r.status === 'submitted' ? tagEl(doc, 'Sent', 'ok') : r.status === 'failed' ? tagEl(doc, 'Didn’t go through', 'err') : r.status === 'running' ? tagEl(doc, 'Sending…', 'now') : WAITING.includes(r.status) ? tagEl(doc, 'Waiting', 'warn') : tagEl(doc, 'Skipped');
+  r.status === 'submitted' ? tagEl(doc, 'Sent', 'ok') : r.status === 'failed' ? tagEl(doc, 'Didn’t go through', 'err') : r.status === 'running' ? tagEl(doc, 'Sending…', 'now') : r.status === 'queued' ? tagEl(doc, r.item?.held === 'review' ? 'CV to check' : 'Waiting', 'warn') : WAITING.includes(r.status) ? tagEl(doc, 'Waiting', 'warn') : tagEl(doc, 'Skipped');
 
 // ---- run: the feed ----
 export const STEPS = ['Opening the job page', 'Filling the form from your profile', 'Sending the application'];
@@ -120,6 +125,15 @@ export const stepLabel = (r: Row, s: PanelState, i: number) => {
   return i === 1 && n ? `${STEPS[1]} · ${plural(n, 'field')}` : STEPS[i]!;
 };
 
+// The CVs the seeker asked to see first: shown at the end like everything else; approved, they go in the next batch.
+function cvCard(doc: Document, rows: Row[]) {
+  const toCheck = rows.filter((r) => r.status === 'queued' && r.item?.held === 'review').length;
+  return toCheck
+    ? h(doc, 'section', { class: 'platocard', id: 'check-cvs' }, h(doc, 'strong', { text: `${plural(toCheck, 'CV is', 'CVs are')} ready for you to check` }), h(doc, 'p', { text: `Approve ${toCheck === 1 ? 'it' : 'them'} on Plato and ${toCheck === 1 ? 'the job goes' : 'the jobs go'} in your next batch.` }),
+      h(doc, 'a', { class: 'btn primary', href: `${__WEB_ORIGIN__}/jobs/review`, attrs: { target: '_blank', rel: 'noreferrer' } }, toCheck === 1 ? 'Check the CV' : 'Check the CVs'))
+    : null;
+}
+
 let queueOpen = false; // "N more in line": kept open across redraws
 function runView(doc: Document, s: PanelState, a: Actions): Node[] {
   const run = s.run!;
@@ -129,10 +143,6 @@ function runView(doc: Document, s: PanelState, a: Actions): Node[] {
   const out: Node[] = [h(doc, 'p', { class: 'intro', text: `Applying to ${plural(total, 'job')}${atOnce > 1 ? `, ${atOnce} at a time` : ''}. Nothing is needed from you until the end.` })];
   const past = rows.filter((r) => r.outcome && r.status !== 'running').sort((x, y) => x.outcome!.at - y.outcome!.at);
   out.push(...past.map((r) => line(doc, r, r.status === 'submitted' ? sentMark(doc) : endTag(doc, r))));
-  const toCheck = rows.filter((r) => r.item?.held === 'review').length;
-  if (toCheck)
-    out.push(h(doc, 'section', { class: 'platocard', id: 'check-cvs' }, h(doc, 'strong', { text: `${plural(toCheck, 'CV is', 'CVs are')} ready for you to check` }), h(doc, 'p', { text: `Plato applies to ${toCheck === 1 ? 'this job' : 'these jobs'} once you approve ${toCheck === 1 ? 'it' : 'them'}.` }),
-      h(doc, 'a', { class: 'btn primary', href: `${__WEB_ORIGIN__}/jobs/review`, attrs: { target: '_blank', rel: 'noreferrer' } }, toCheck === 1 ? 'Check the CV' : 'Check the CVs')));
   const now = rows.filter((r) => r.status === 'running');
   out.push(...now.map((r) => nowCard(doc, r, s, a, now.length > 1)));
   // what is still in line, and what already waits for the end (the board counts both)
@@ -172,9 +182,11 @@ function finishedView(doc: Document, s: PanelState, a: Actions, registry: Regist
   const askRows = rows.filter((r) => asking.has(r.itemId));
   const other = rows.filter((r) => WAITING.includes(r.status) && !asking.has(r.itemId));
   const sent = rows.filter((r) => r.status === 'submitted').length;
+  const failed = rows.filter((r) => r.status === 'failed');
   const text = [
     askRows.length ? `${plural(askRows.length, 'form')} asked something Plato did not know. Answer ${plural(groups.length, 'quick question')} and ${askRows.length === 1 ? 'it goes' : 'they go'} too.` : null,
-    other.length ? `${plural(other.length, 'job needs', 'jobs need')} you on the job site: open the tab, do that step there, then continue.` : null,
+    other.length ? `${plural(other.length, 'job needs', 'jobs need')} you: each card below says what to do.` : null,
+    failed.length ? `${plural(failed.length, 'job')} didn’t go through.` : null,
   ].filter(Boolean).join(' ');
   const out: Node[] = [
     h(doc, 'span', { class: 'bigok', attrs: { 'aria-hidden': 'true' } }, icon(doc, 'check')),
@@ -183,6 +195,9 @@ function finishedView(doc: Document, s: PanelState, a: Actions, registry: Regist
   ];
   if (askRows.length) out.push(h(doc, 'div', { class: 'parked', id: 'parked' }, ...askRows.map((r) => h(doc, 'div', { class: 'pk', attrs: { 'data-item': r.itemId } }, tile(doc, r), h(doc, 'span', { class: 't' }, h(doc, 'strong', { text: titleOf(r) }), h(doc, 'span', { text: short(companyOf(r)) }))))));
   if (other.length) out.push(h(doc, 'div', { class: 'onsite', id: 'on-site' }, ...other.map((r) => row(doc, r, s, a, registry))));
+  if (failed.length) out.push(h(doc, 'div', { class: 'fall', id: 'failed-list' }, ...failed.map((r) => line(doc, r, endTag(doc, r)))));
+  const cv = cvCard(doc, rows);
+  if (cv) out.push(cv);
   if (groups.length)
     out.push(h(doc, 'div', { class: 'abar col' },
       btn(doc, `Answer ${plural(groups.length, 'question')}`, () => a.batch.ask(true), 'btn primary big', { id: 'answer-questions', disabled: s.busy }),
@@ -221,11 +236,13 @@ function endView(doc: Document, s: PanelState, a: Actions): Node[] {
   const notSent = rows.filter((r) => r.outcome && r.status !== 'submitted').length;
   const failed = rows.some((r) => r.status === 'failed');
   const again = rows.filter((r) => RETRY.includes(r.status)).length;
+  const cv = cvCard(doc, rows);
   return [
     h(doc, 'span', { class: 'bigok', attrs: { 'aria-hidden': 'true' } }, icon(doc, 'check')),
     h(doc, 'h1', { class: 'num', text: `${sent} of ${s.run!.itemIds.length} sent` }),
     h(doc, 'p', { class: 'ftext', text: notSent ? `${notSent} ${failed ? 'not sent' : 'skipped'}. The rest are in Applications on Plato.` : 'They are all in Applications on Plato.' }),
     h(doc, 'div', { class: 'fall', id: 'end-list' }, ...rows.map((r) => line(doc, r, endTag(doc, r)))),
+    ...(cv ? [cv] : []),
     h(doc, 'div', { class: 'abar col' },
       h(doc, 'a', { class: 'btn primary big', id: 'see-applications', href: `${__WEB_ORIGIN__}/applications`, attrs: { target: '_blank', rel: 'noreferrer' } }, 'See my applications'),
       again ? btn(doc, again === 1 ? 'Try the one that didn’t go again' : `Try the ${again} that didn’t go again`, a.batch.retryFailed, 'btn', { id: 'retry-failed', disabled: s.busy }) : null),

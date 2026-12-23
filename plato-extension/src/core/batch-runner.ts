@@ -174,7 +174,7 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
       if (!run) return [];
       for (const id of run.itemIds) if (!run.outcomes[id] && !live.busy?.has(id) && !items.some((i) => i.id === id)) api.record(id, 'gone', 'Settled outside this panel (another browser, or the Plato web app).');
       const rows = api.rows(items, live);
-      if (run.status === 'running' && !rows.some((r) => OPEN.includes(r.status) || (r.status === 'interrupted' && live.tabsAlive.has(r.itemId)))) {
+      if (run.status === 'running' && !rows.some((r) => (OPEN.includes(r.status) && !(r.status === 'queued' && r.item?.held === 'review')) || (r.status === 'interrupted' && live.tabsAlive.has(r.itemId)))) { // a CV the seeker wants to check first waits for the end too
         run.status = 'finished';
         run.finishedAt = now();
         void save();

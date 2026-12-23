@@ -9,11 +9,31 @@ const norm = (t: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-/** The same question on two forms: the same words, the same kind, the same options. */
-export const questionKey = (q: Pick<Question, 'label' | 'type' | 'options'>) =>
-  [norm(q.label), q.type, (q.options ?? []).map(norm).sort().join('|')].join(
-    '#',
-  );
+/** Where the job is (ISO-2 codes) and what it pays in: a work permit or a salary answer holds for one place only. */
+export interface Where {
+  country?: string | null;
+  currency?: string | null;
+}
+// ponytail: label regex; the answers that depend on the job's country (and, for pay, its currency)
+const LOCAL =
+  /authori[sz]|visa|sponsor|permit|right to work|citizen|nationalit|residen|relocat|locat|based in|commut|salary|compensation|\bpay\b|currency/i;
+const PAY = /salary|compensation|\bpay\b|currency/i;
+
+/** The same question on two forms: the same words, the same kind, the same options (and the same country, where that matters). */
+export const questionKey = (
+  q: Pick<Question, 'label' | 'type' | 'options'>,
+  where?: Where | null,
+) =>
+  [
+    norm(q.label),
+    q.type,
+    (q.options ?? []).map(norm).sort().join('|'),
+    ...(LOCAL.test(q.label)
+      ? [
+          `${where?.country ?? ''}${PAY.test(q.label) ? `:${where?.currency ?? ''}` : ''}`,
+        ]
+      : []),
+  ].join('#');
 
 export interface Group<T> {
   key: string;
@@ -24,6 +44,7 @@ export interface Group<T> {
 /** The open questions of the items given, once each, in the order first asked. */
 export function groupQuestions<T extends { waiting?: unknown }>(
   items: T[],
+  whereOf: (item: T) => Where | null = () => null,
 ): Group<T>[] {
   const groups = new Map<string, Group<T>>();
   for (const item of items) {
@@ -32,7 +53,7 @@ export function groupQuestions<T extends { waiting?: unknown }>(
     const given = new Set((w.given ?? []).map((g) => g.id));
     for (const q of w.questions ?? []) {
       if (given.has(q.id)) continue;
-      const key = questionKey(q);
+      const key = questionKey(q, whereOf(item));
       const g = groups.get(key) ?? { key, question: q, asked: [] };
       g.asked.push({ item, id: q.id });
       groups.set(key, g);
@@ -45,8 +66,13 @@ export function groupQuestions<T extends { waiting?: unknown }>(
  * One answer for the question `key` on one form: what it has been given so far, and all its answers (with their
  * labels) once nothing required is left; null while something is.
  */
-export function give(w: Waiting, key: string, value: string) {
-  const q = (w.questions ?? []).find((x) => questionKey(x) === key);
+export function give(
+  w: Waiting,
+  key: string,
+  value: string,
+  where?: Where | null,
+) {
+  const q = (w.questions ?? []).find((x) => questionKey(x, where) === key);
   if (!q) return null;
   const given = [
     ...(w.given ?? []).filter((g) => g.id !== q.id),

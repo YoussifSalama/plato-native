@@ -11,6 +11,14 @@ import { Field } from "./parts"
 // The extension's batch is over: what it sent, each question once for every form that asked it, and the jobs that wait
 // on the job site. Shows nothing while a batch still runs (the server holds its questions back until then).
 const TAKE = 5
+// What each kind of stop asks of the seeker, in their words (only captcha and site are on the job site itself).
+const KIND: Record<string, string> = {
+  captcha: "A human check on the job site",
+  site: "A step on the job site (sign-in or account)",
+  review: "Check the answers before Submit",
+  verify: "Was it sent? Check the site",
+  stop: "Plato stopped on this one",
+}
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const names = (jobs: RoundJob[]) => {
   const n = [...new Set(jobs.map((j) => j.company || j.title))]
@@ -34,13 +42,21 @@ export function RoundBox() {
             Your batch finished: {r.counts.sent} sent, {r.counts.waiting} waiting
             {left > 0 && ` — answer ${plural(left, "question")}`}
           </b>
-          <span>{left ? "One answer goes to every form that asked it, and Plato sends them." : "These wait for you on the job site."}</span>
+          <span>{left ? "One answer goes to every form that asked it. Keep the Plato extension open in Chrome and it sends them." : "These wait for you in the Plato extension."}</span>
         </div>
       </section>
+      {done > 0 && (
+        <p role="status" className="ap-sub" style={{ display: "flex", alignItems: "center", gap: 8, color: "#0F5E3A", fontWeight: 600 }}>
+          <Check size={16} strokeWidth={2.6} aria-hidden />
+          Saved. Open the Plato extension in Chrome and it sends {done === 1 ? "this job" : "these jobs"}; nothing is sent while it is closed.
+        </p>
+      )}
       {q && <Ask key={q.key} q={q} k={done + 1} n={done + left} onDone={() => setDone((d) => d + 1)} />}
       {r.site.total > 0 && (
-        <section aria-label="Waiting for you on the job site" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <h2 style={{ fontSize: 15, fontWeight: 800 }}>{plural(r.site.total, "job")} need you on the job site</h2>
+        <section aria-label="Waiting for you in the extension" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <h2 style={{ fontSize: 15, fontWeight: 800 }}>
+            {r.site.total === 1 ? "1 job needs" : `${r.site.total} jobs need`} you in the extension
+          </h2>
           <ul className="list">
             {r.site.items.map((j) => (
               <SiteRow key={j.item_id} job={j} />
@@ -110,7 +126,10 @@ function SiteRow({ job }: { job: Round["site"]["items"][number] }) {
       <CompanyTile name={job.company} logo={job.logo} domain={job.domain} />
       <span style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
         <span className="ttl ell">{job.title}</span>
-        <span className="cmp">{job.text}</span>
+        <span className="cmp">
+          <b>{KIND[job.kind] ?? "One step needs you"}</b>
+          {job.text && job.text !== KIND[job.kind] ? ` · ${job.text}` : ""}
+        </span>
       </span>
       <button type="button" className="btn btn-s sm" onClick={() => void open()}>
         Open in the extension

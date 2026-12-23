@@ -139,10 +139,9 @@ it('nothing is asked mid-batch: with the browser working, a question shows only 
   expect(b.needs.items.map((i) => i.title)).toEqual(['Role 2']); // "was it sent?" is not a question of the batch
   asking.waiting = { ...asking.waiting, looped: true };
   b = await svc.board(S, 10);
-  expect(b.needs.items.map((i) => i.need?.text).sort()).toEqual([
-    'Notice period?',
-    expect.any(String),
-  ]);
+  // asked once on top of the page (round/questions), not again as its own card; the progress column lets it go
+  expect(b.needs.items.map((i) => i.title)).toEqual(['Role 2']);
+  expect(b.progress.total).toBe(0);
   expect((await svc.live(S, 0, 10)).counts).toMatchObject({
     needs: 2,
     working: 0,

@@ -148,6 +148,11 @@ const RANK: Record<Stage, number> = {
   cancelled: 7,
 };
 
+const grouped = (item?: ApplyBatchItem | null) => {
+  const w = item ? waitingOf(item) : null;
+  return w?.kind === 'ask' && !!w.looped && !item!.web_answer;
+};
+
 @Injectable()
 export class ApplicationsBoardService {
   constructor(private readonly prisma: PrismaService) {}
@@ -170,8 +175,11 @@ export class ApplicationsBoardService {
   ) {
     const open = known ?? (await this.open(jobSeekerId));
     if (group === 'progress' || group === 'needs') {
+      // A finished batch's questions are asked once on top of the page (round/questions), not again per job.
       const all = open.entries.filter(
-        (e) => (e.stage === 'needs') === (group === 'needs'),
+        (e) =>
+          (e.stage === 'needs') === (group === 'needs') &&
+          !(e.stage === 'needs' && grouped(e.item)),
       );
       return {
         items: await this.hydrate(jobSeekerId, all.slice(skip, skip + take)),

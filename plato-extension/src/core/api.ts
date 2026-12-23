@@ -88,6 +88,7 @@ export function createApi(cfg: ApiConfig) {
     // the finished batch: what waits may be asked on Plato now; one answer for every form of the round that asked it
     looped: (itemIds: string[]) => call<{ looped: number }>('POST', '/extension/v1/round/looped', { itemIds }),
     answerQuestion: (key: string, value: string) => call<{ done: string[] }>('POST', '/extension/v1/questions/answer', { key, value }),
+    usedWebAnswer: (itemId: string, at: string) => call<{ used: boolean }>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/web-answer/used`, { at }),
     stop: (itemId: string, body: { reason: string; message: string; code?: string; detail?: string; states?: string[] }) => call<{ ok: true }>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/stops`, body),
     answers: (itemId: string, body: { questions: AnswerQuestion[] }) => call<{ answers: { id: string; value: string | null }[]; aiFailed?: boolean }>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/answers`, body),
     verifyMapping: (provider: string, formKey: string, version: number) => call<{ verified: boolean }>('POST', `/extension/v1/mappings/${encodeURIComponent(provider)}/${encodeURIComponent(formKey)}/verify`, { version }),

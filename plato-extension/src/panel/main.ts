@@ -3,7 +3,7 @@ import { skippedText } from './skipped';
 import { createOrchestrator, OrchestratorError, type Session } from '../core/orchestrator';
 import { createOutbox } from '../core/outbox';
 import { captureProof, type ProofShot } from '../core/proof';
-import { BatchError, createBatchRunner, MAX_BATCH_JOBS, pickToggle, startable, webAnswersOf, type BatchRun, type JobMeta, type Live } from '../core/batch-runner';
+import { backInLine, BatchError, createBatchRunner, MAX_BATCH_JOBS, openRows, pickToggle, startable, webAnswersOf, type BatchRun, type JobMeta, type Live } from '../core/batch-runner';
 import { blockingError, type FormReview } from '../core/form-review';
 import { NEEDS_YOU, PAGE_LOCK, PING, V3, type PageLockMessage } from '../core/messages';
 import type { PageInfo, V3Op } from '../content/v3-reader';
@@ -1316,8 +1316,7 @@ async function runQueue() {
 
 // Jobs of the current batch that still wait for the seeker or are being sent (answered after the batch finished).
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-// a started job back in the queue (its lease ran out) still belongs to this batch: its questions or answers are open
-const unsettled = () => state.rows.filter((r) => WAITING.includes(r.status) || r.status === 'running' || (r.status === 'queued' && (!!state.run?.started[r.itemId] || !!r.item?.web_answer?.answers?.length))).length;
+const unsettled = () => openRows(state.rows);
 
 // ---- the batch begins here, and only here ----
 async function startBatch() {
@@ -1866,13 +1865,14 @@ const actions: Actions = {
       if (!run) return;
       const open = unsettled();
       if (open) return toast(`Wait for the ${plural(open, 'job')} still going in this batch first.`, 'err');
+      const again = state.rows.filter((r) => backInLine(r, run)).map((r) => `item:${r.itemId}` as PickKey); // started, back in the queue: picked again as they are
       const failed = state.rows.filter((r) => r.status === 'failed' || r.status === 'cancelled');
       for (const r of failed) state.jobs.known[r.meta.jobId] ??= { id: r.meta.jobId, title: r.meta.title, company: r.meta.company, location: null, source: r.meta.provider ?? '', match: null, applyable: true } satisfies SearchJob;
       runner.clear();
       state.run = null;
       state.rows = [];
       state.asking = undefined;
-      state.jobs.picked = failed.map((r) => `job:${r.meta.jobId}` as PickKey).slice(0, MAX_BATCH_JOBS);
+      state.jobs.picked = [...again, ...failed.map((r) => `job:${r.meta.jobId}` as PickKey)].slice(0, MAX_BATCH_JOBS);
       state.view = 'jobs';
       state.sheet = state.jobs.picked.length > 0;
       draw();

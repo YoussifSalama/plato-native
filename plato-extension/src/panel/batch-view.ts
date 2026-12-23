@@ -1,4 +1,4 @@
-import type { Row, RowStatus } from '../core/batch-runner';
+import { backInLine, WAITING_ROWS, type Row, type RowStatus } from '../core/batch-runner';
 import type { ApiItem } from '../core/types';
 import type { Registry } from '../providers/registry';
 import type { AskQuestion } from '../v3/contract';
@@ -23,7 +23,7 @@ const NEEDS_TEXT: Record<string, string> = {
   questions: 'The form asks something Plato cannot answer.',
 };
 /** Jobs waiting for the seeker: looped, asked at the end of the batch. */
-export const WAITING: RowStatus[] = ['needs', 'verify', 'interrupted'];
+export const WAITING: RowStatus[] = WAITING_ROWS;
 export const fmtDur = (ms: number) => {
   const s = Math.round(ms / 1000);
   return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`;
@@ -235,13 +235,13 @@ function endView(doc: Document, s: PanelState, a: Actions): Node[] {
   const sent = rows.filter((r) => r.status === 'submitted').length;
   const notSent = rows.filter((r) => r.outcome && r.status !== 'submitted').length;
   const failed = rows.some((r) => r.status === 'failed');
-  const again = rows.filter((r) => RETRY.includes(r.status)).length;
+  const again = rows.filter((r) => RETRY.includes(r.status) || backInLine(r, s.run)).length;
   const cv = cvCard(doc, rows);
   return [
     h(doc, 'span', { class: 'bigok', attrs: { 'aria-hidden': 'true' } }, icon(doc, 'check')),
     h(doc, 'h1', { class: 'num', text: `${sent} of ${s.run!.itemIds.length} sent` }),
     h(doc, 'p', { class: 'ftext', text: notSent ? `${notSent} ${failed ? 'not sent' : 'skipped'}. The rest are in Applications on Plato.` : 'They are all in Applications on Plato.' }),
-    h(doc, 'div', { class: 'fall', id: 'end-list' }, ...rows.map((r) => line(doc, r, endTag(doc, r)))),
+    h(doc, 'div', { class: 'fall', id: 'end-list' }, ...rows.map((r) => line(doc, r, backInLine(r, s.run) ? tagEl(doc, 'Not finished', 'warn') : endTag(doc, r)))),
     ...(cv ? [cv] : []),
     h(doc, 'div', { class: 'abar col' },
       h(doc, 'a', { class: 'btn primary big', id: 'see-applications', href: `${__WEB_ORIGIN__}/applications`, attrs: { target: '_blank', rel: 'noreferrer' } }, 'See my applications'),

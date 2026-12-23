@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BatchError, createBatchRunner, MAX_BATCH_JOBS, pickToggle, startable, webAnswersOf, type BatchRun, type Live } from '../src/core/batch-runner';
+import { backInLine, BatchError, createBatchRunner, MAX_BATCH_JOBS, openRows, pickToggle, startable, webAnswersOf, type BatchRun, type Live } from '../src/core/batch-runner';
 import type { ApiItem, ItemState } from '../src/core/types';
 
 const item = (id: string, state: ItemState, over: Partial<ApiItem> = {}): ApiItem => ({ id, batch_id: 'b', job_id: 'j' + id, provider: 'fx', state, attempt_id: state === 'PENDING' ? null : 'a', seq: 0, lease_expires_at: null, detail: null, verify_reason: null, job: { title: 'Engineer ' + id, company: 'Acme', url: 'https://fx.test/' + id }, ...over });
@@ -168,6 +168,22 @@ describe('rows and settle: the batch seen through the server list and what this 
     expect(r.add([other], true)).toBe(1);
     expect(r.current()!.itemIds).toContain('9');
     expect(r.rows([item('9', 'CLAIMED')], quiet).map((x) => x.itemId)).toEqual(['1', '9']);
+  });
+  it('a job back in the queue without answers (lease ran out, panel closed) does not hold the batch: a new one may start, with it picked again', () => {
+    const r = createBatchRunner(mem().store, clock);
+    r.start(pick(['1', '2']), 'x', true);
+    r.markStarted('2');
+    r.record('1', 'submitted', 'ok');
+    r.settle([item('2', 'NEEDS_USER')], { sessions: { 2: { step: 'needs-user' } }, tabsAlive: new Set() });
+    expect(r.current()?.status).toBe('finished');
+    const rows = r.rows([item('2', 'PENDING')], quiet); // recover() put it back
+    expect(rows[1]!.status).toBe('queued');
+    expect(openRows(rows)).toBe(0);
+    expect(backInLine(rows[1]!, r.current())).toBe(true); // the end screen offers it again
+    const answered = r.rows([{ ...item('2', 'PENDING'), web_answer: { answers: [{ id: 'n', label: 'Notice?', value: '1 month' }], at: 't' } }], quiet);
+    expect(openRows(answered)).toBe(1); // holding answers from Plato: still this batch's
+    r.clear();
+    expect(r.start(pick(['2']), 'again', true).itemIds).toEqual(['2']);
   });
   it('the batch record is gone (Chrome restarted): a job answered on Plato still starts; a plain queued one waits for a batch', () => {
     const o = { tried: new Set<string>(), webTried: new Set<string>(), used: new Map<string, string>(), ok: () => true, busy: () => false };

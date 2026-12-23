@@ -78,6 +78,17 @@ export function pickToggle<K extends string>(picked: K[], key: K, max = MAX_BATC
   return { picked: [...picked, key], refused: false };
 }
 
+/** Jobs waiting for the seeker: looped, asked at the end of the batch (the panel's WAITING). */
+export const WAITING_ROWS: RowStatus[] = ['needs', 'verify', 'interrupted'];
+/**
+ * Jobs that still belong to this batch, so a new one may not replace it: waiting for the seeker, being sent, or back
+ * in the queue holding answers from Plato. A started job back in the queue without answers (its lease ran out while
+ * the panel was closed) does not count: it may be picked again in a new batch.
+ */
+export const openRows = (rows: Row[]) => rows.filter((r) => WAITING_ROWS.includes(r.status) || r.status === 'running' || (r.status === 'queued' && !!r.item?.web_answer?.answers?.length && !r.item.web_answer.skip)).length;
+/** A job of this batch that started, then went back to the queue (lease ran out): picked again, it starts over. */
+export const backInLine = (r: Row, run: BatchRun | null) => r.status === 'queued' && !!run?.started[r.itemId] && !r.item?.web_answer?.answers?.length;
+
 /** Answers given on Plato that no run here used yet (not a skip): the job goes on with them as seeker_answer. */
 export const webAnswersOf = (i: ApiItem, used: Map<string, string>) => (i.web_answer?.answers?.length && !i.web_answer.skip && used.get(i.id) !== i.web_answer.at ? i.web_answer : null);
 

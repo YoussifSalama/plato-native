@@ -183,6 +183,7 @@ describe('v3 turn: placeholders', () => {
     await svc.turn(P, 'i1', { event: 'continue' });
     expect(s.placeholders).toEqual([{ step: 'Screening', label: 'Notice period', value: 'Immediately' }]);
     await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(ConflictException);
+    s.progress = []; // no recorded pages: the model does the replacing (the scripted refill is tested below)
     const r = await svc.turn(P, 'i1', { event: 'seeker_answer', text: 'Notice: 1 month', answers: [{ id: 'notice', label: 'What is your notice period?', value: '1 month' }] });
     const asked = (create.mock.calls[1] as unknown as [{ messages: { role: string; content: { text?: string }[] }[] }])[0].messages.at(-1)!.content[0].text!;
     expect(asked).toContain('- Notice period: 1 month');
@@ -294,5 +295,75 @@ describe('v3 turn: placeholders, round 2', () => {
     });
     expect(s.placeholders).toEqual([{ step: 'Personal', label: 'Middle name', value: 'Pending' }]);
     expect(s.progress).toMatchObject([{ step: 'Personal', fills: [{ ref: 'ref_5', label: 'Middle name', value: 'Pending', url: 'https://x.test/apply/1' }] }]);
+  });
+});
+
+// The no-AI refill (owner 2026-12-23): the seeker's answers go in place of the dummies by script; the model only takes over
+// when the page does not match what was recorded.
+describe('v3 turn: the no-AI refill', () => {
+  type Calls = { calls: { call_id: string; name: string; input: Record<string, unknown> }[] };
+  function refill(pages: string[]) {
+    const t = setup('auto', ['BLOCKED handed back']);
+    t.s.progress = pages.map((step, i) => ({ at: '', url: `https://x.test/apply/${i + 1}`, step, fields: [] }));
+    t.s.placeholders = [{ step: 'Screening', label: 'Notice period', value: 'Pending' }];
+    t.s.asked = [{ id: 'notice', label: 'What is your notice period?', type: 'text', fields: ['Notice period'] } as never];
+    const answer = () => t.svc.turn(P, 'i1', { event: 'seeker_answer', text: 'Notice: 1 month', answers: [{ id: 'notice', label: 'What is your notice period?', value: '1 month' }] });
+    // the executor's answer to every call: ok, and `tree` for a read_page
+    const step = (r: unknown, tree?: string, ok = true) =>
+      t.svc.turn(P, 'i1', { event: 'results', results: (r as Calls).calls.map((c) => ({ call_id: c.call_id, ok, ...(c.name === 'read_page' ? { text: tree } : { text: 'done' }) })) });
+    return { ...t, answer, step };
+  }
+  const SCREEN = (v: string, extra = '') => `heading "Screening" [ref_1]\ntextbox "Notice period" required value="${v}" [ref_3]${extra}`;
+
+  it('fills the dummy on the current page and clears it with no model call; one model turn for SUBMIT_READY', async () => {
+    const { answer, step, create, s } = refill(['Screening']);
+    let r = await answer();
+    expect((r as Calls).calls.map((c) => c.name)).toEqual(['read_page']);
+    r = await step(r, SCREEN('Pending'));
+    expect((r as Calls).calls[0]).toMatchObject({ name: 'form_input', input: { target: { ref: 'ref_3' }, value: '1 month' } });
+    expect(r).toMatchObject({ submit_allowed: false, placeholders: ['Notice period'] });
+    expect(create).not.toHaveBeenCalled();
+    await step(r, SCREEN('1 month'));
+    expect(s.placeholders).toEqual([]);
+    expect(s.progress.at(-1)).toMatchObject({ step: 'Screening', scripted: true, fields: [{ label: 'Notice period', value: '1 month', source: 'answer' }] });
+    expect(create).toHaveBeenCalledTimes(1); // the hand-back for the final list
+    expect(lastUserText(create)).toContain('Every placeholder now holds');
+    expect(lastUserText(create)).toContain('put "1 month" into "Notice period" on "Screening"');
+  });
+
+  it('goes Back to the earlier page, fills it, comes forward, all by script', async () => {
+    const { answer, step, create, s } = refill(['Screening', 'Review']);
+    let r = await answer();
+    r = await step(r, 'heading "Review" [ref_1]\nbutton "Back" [ref_8]\nbutton "Submit application" [ref_9]');
+    expect((r as Calls).calls).toMatchObject([{ name: 'left_click', input: { target: { ref: 'ref_8' } } }]);
+    r = await step(r);
+    expect((r as Calls).calls.map((c) => c.name)).toEqual(['read_page']);
+    r = await step(r, SCREEN('Pending', '\nbutton "Continue" [ref_7]'));
+    r = await step(r, SCREEN('1 month', '\nbutton "Continue" [ref_7]'));
+    expect(s.placeholders).toEqual([]);
+    expect((r as Calls).calls).toMatchObject([{ name: 'left_click', input: { target: { ref: 'ref_7' } } }]);
+    r = await step(r);
+    expect(create).not.toHaveBeenCalled();
+    await step(r, 'heading "Review" [ref_1]\nbutton "Submit application" [ref_9]');
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('a page that does not match: the model takes over with what is left', async () => {
+    const { answer, step, create, s } = refill(['Screening']);
+    const r = await answer();
+    await step(r, 'heading "Screening" [ref_1]\ntextbox "Something else" [ref_4]');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(lastUserText(create)).toContain('"Notice period" was not found on the page');
+    expect(lastUserText(create)).toContain('page "Screening", field "Notice period" (holds "Pending")');
+    expect(s.placeholders).toHaveLength(1);
+  });
+
+  it('a fill that did not stick: the lock holds and Submit stays refused', async () => {
+    const { answer, step, svc, s } = refill(['Screening']);
+    let r = await answer();
+    r = await step(r, SCREEN('Pending'));
+    await step(r, SCREEN('Pending'));
+    expect(s.placeholders).toEqual([{ step: 'Screening', label: 'Notice period', value: 'Pending' }]);
+    await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(ConflictException);
   });
 });

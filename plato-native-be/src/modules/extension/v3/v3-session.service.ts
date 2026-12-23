@@ -13,6 +13,7 @@ import {
   type CvJson,
 } from './cv-facts';
 import { errorCode, resultContent } from './v3-results';
+import { holds, planRefill } from './refill';
 import {
   ConflictException,
   Inject,
@@ -125,7 +126,20 @@ interface Session {
     step: string;
     fields: ClaimedField[];
     fills?: Session['fills'];
+    scripted?: true;
   }[];
+  // The no-AI refill (refill.ts) while it runs: the seeker's answer message (sent to the model only if it takes over),
+  // what the script did, the fills it waits to see on the page, and its last press.
+  script?: {
+    base: string;
+    did: string[];
+    turns: number;
+    filling?: {
+      step: string;
+      items: { ref: string; label: string; value: string }[];
+    };
+    lastMove?: string;
+  };
   startedAt: number;
   lastAt: number;
 }
@@ -491,6 +505,22 @@ export class V3SessionService {
       s.url = req.page.url.slice(0, 300);
     }
     if (req.event !== 'results') s.window = Date.now(); // the seeker acted: their time is not the model's
+    if (s.script && req.event === 'results') {
+      const out = await this.scriptStep(s, req.results ?? []);
+      const asked = 'outcome' in out ? waitingFor(out.outcome) : null;
+      if (asked) await this.batches.setWaiting(itemId, asked);
+      await this.save(s);
+      return out;
+    }
+    if (s.script) {
+      // the seeker stepped in (Try again, Continue): the model takes over with their answers
+      s.messages.push({
+        role: 'user',
+        content: [{ type: 'text', text: s.script.base }],
+      });
+      s.script = undefined;
+      s.pending = new Map();
+    }
     if (req.event === 'results')
       user.push(...this.resultsToBlocks(s, req.results ?? []));
     else if (req.event === 'seeker_answer') {
@@ -507,9 +537,23 @@ export class V3SessionService {
       const fix = s.asked
         .filter((q) => q.answer && q.fields?.length)
         .map((q) => `- ${q.fields!.join(' / ')}: ${q.answer}`);
+      const base = `The seeker answered your questions:\n${req.text ?? ''}\n${each}Use these answers exactly where the form asks them; do not ask them again. Continue the application.`;
+      // every dummy has its answer: the server puts them in itself (refill.ts), the model only if that stops
+      if (
+        s.placeholders.length &&
+        s.progress.length &&
+        s.placeholders.every((p) => this.answerOf(s, p.label)) &&
+        !openPlaceholders({ placeholders: [], asked: s.asked }).length
+      ) {
+        s.script = { base, did: [], turns: 0 };
+        await this.batches.setWaiting(itemId, null);
+        const out = this.scriptCalls(s, [{ name: 'read_page', input: {} }]);
+        await this.save(s);
+        return out;
+      }
       user.push({
         type: 'text',
-        text: `The seeker answered your questions:\n${req.text ?? ''}\n${each}Use these answers exactly where the form asks them; do not ask them again. Continue the application.${
+        text: `${base}${
           s.placeholders.length
             ? `\nThese fields hold a placeholder; replace each with the seeker's answer${fix.length ? `:\n${fix.join('\n')}\nThe fields:` : ' (map their words above to them):'}\n${placeholderLines(s)}\nThey may be on earlier pages: go Back to them (allowed, you have not answered SUBMIT_READY), then come forward to the page with the final Submit, write its STEP note and answer SUBMIT_READY with the whole list (their source "answer"). ${REUSE}`
             : ''
@@ -847,6 +891,157 @@ export class V3SessionService {
         reason: 'Every action the model chose was refused.',
       },
     };
+  }
+
+  private answerOf(s: Session, label: string) {
+    return s.asked.find(
+      (q) => q.answer && q.fields?.some((f) => norm(f) === norm(label)),
+    )?.answer;
+  }
+
+  /** Calls the server composed itself (the refill): handed out like the model's, never written into its history. */
+  private scriptCalls(
+    s: Session,
+    calls: Omit<BrowserCall, 'call_id'>[],
+  ): TurnResponse {
+    s.turns++;
+    const out = calls.map((c, i) => ({
+      ...c,
+      call_id: `plato_${s.turns}_${i}`,
+    }));
+    s.pending = new Map(out.map((c) => [c.call_id, c]));
+    this.log.log(
+      `item ${s.itemId} turn ${s.turns} [${s.page ?? '-'}] (scripted): ${out.map((c) => c.name).join(', ')}`,
+    );
+    recordUsage({
+      feature: 'extension.v3.turn',
+      model: s.model,
+      input_tokens: 0,
+      output_tokens: 0,
+      cost_usd: 0,
+      meta: { item: s.itemId, turn: s.turns, scripted: true },
+    });
+    const open = openPlaceholders(s);
+    return {
+      version: 1,
+      turn: s.turns,
+      calls: out,
+      submit_allowed: false,
+      ...(open.length && { placeholders: open }),
+    };
+  }
+
+  /** One step of the refill: check what the last calls did, then the next calls, or the model takes over. */
+  private async scriptStep(
+    s: Session,
+    results: CallResult[],
+  ): Promise<TurnResponse> {
+    const sc = s.script!;
+    const calls = [...s.pending.values()];
+    s.pending = new Map();
+    const res = (c: BrowserCall) =>
+      results.find((r) => r.call_id === c.call_id);
+    for (const c of calls)
+      if (c.name === 'read_page') this.noteFill(s, c, res(c)); // the element names
+    const failed = calls.find((c) => !res(c)?.ok);
+    if (failed)
+      return this.handBack(
+        s,
+        `${failed.name} failed (${res(failed)?.error ?? 'no result'})`,
+      );
+    if (++sc.turns > 25) return this.handBack(s, 'it took too many steps');
+    const tree = calls.findLast((c) => c.name === 'read_page');
+    if (!tree) return this.scriptCalls(s, [{ name: 'read_page', input: {} }]); // after a press: read the page it led to
+    const text = res(tree)?.text ?? '';
+    if (sc.filling) {
+      const { step, items } = sc.filling;
+      const bad = items.find((i) => !holds(text, i.ref, i.value));
+      if (bad)
+        return this.handBack(s, `"${bad.label}" did not keep the answer`);
+      // recorded like the model's own STEP note: the lock clears through the same rule (the seeker's answer, on its page)
+      const fields = items.map((i) => ({
+        label: i.label,
+        value: i.value,
+        source: 'answer' as const,
+      }));
+      s.placeholders = trackPlaceholders(s.placeholders, fields, step, s.asked);
+      s.progress.push({
+        at: new Date().toISOString(),
+        url: s.url,
+        step,
+        fields,
+        fills: items.map((i) => ({ ...i, url: s.url })),
+        scripted: true,
+      });
+      sc.did.push(
+        ...items.map((i) => `put "${i.value}" into "${i.label}" on "${step}"`),
+      );
+      sc.filling = undefined;
+    }
+    const steps = s.progress.filter(
+      (p, i, all) =>
+        !p.scripted &&
+        all.findIndex((x) => norm(x.step) === norm(p.step)) === i,
+    );
+    const plan = planRefill(
+      text,
+      s.url,
+      s.placeholders,
+      (l) => this.answerOf(s, l),
+      steps,
+    );
+    switch (plan.kind) {
+      case 'fallback':
+        return this.handBack(s, plan.why);
+      case 'done':
+        return this.handBack(s, null);
+      case 'fill':
+        sc.filling = { step: plan.step, items: plan.items };
+        return this.scriptCalls(s, [
+          ...plan.items.map((i) => ({
+            name: 'form_input',
+            input: { target: { type: 'ref', ref: i.ref }, value: i.value },
+          })),
+          { name: 'read_page', input: {} },
+        ]);
+      case 'move': {
+        const key = `${plan.step}>${plan.dir}`;
+        if (sc.lastMove === key)
+          return this.handBack(
+            s,
+            `the page did not change after pressing "${plan.label}"`,
+          );
+        sc.lastMove = key;
+        sc.did.push(`pressed "${plan.label}" on "${plan.step}"`);
+        return this.scriptCalls(s, [
+          {
+            name: 'left_click',
+            input: { target: { type: 'ref', ref: plan.ref } },
+          },
+        ]);
+      }
+    }
+  }
+
+  /** The model takes over from the refill: the seeker's answers, what the script did, and what is left. */
+  private async handBack(s: Session, why: string | null) {
+    const sc = s.script!;
+    s.script = undefined;
+    s.pending = new Map();
+    this.log.log(
+      `item ${s.itemId}: refill ${why ? `stopped (${why})` : 'done'} after ${sc.turns} scripted turns`,
+    );
+    const did = sc.did.length
+      ? `\nPlato already did this itself, on the form: ${sc.did.join('; ')}.`
+      : '';
+    const left = s.placeholders.length
+      ? `\nIt stopped because ${why ?? 'it could go no further'}. These fields still hold a placeholder; replace each with the seeker's answer:\n${placeholderLines(s)}\nThey may be on earlier pages: go Back to them (allowed, you have not answered SUBMIT_READY). Read the page first. ${REUSE}`
+      : "\nEvery placeholder now holds the seeker's answer. Read the page; if it is not the page with the final Submit, go forward to it; then write its STEP note and answer SUBMIT_READY with the whole list.";
+    s.messages.push({
+      role: 'user',
+      content: [{ type: 'text', text: `${sc.base}${did}${left}` }],
+    });
+    return this.advance(s);
   }
 
   /** An ASK's questions that name placeholdered fields: kept for the seeker's answer, and their fields locked. */

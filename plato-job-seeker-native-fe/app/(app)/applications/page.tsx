@@ -14,6 +14,7 @@ import { detailsHref } from "@/lib/readiness-link"
 import { usePoll } from "@/lib/use-poll"
 import { applicationsChanged, errorText, getBoard, listGroup, type AppRow, type Board, type Group, type Page } from "@/lib/applications/api"
 import { day, DetailsDrawer, Empty, JobHead, NeedStep, Pager, Problem, TONE } from "./parts"
+import { RoundBox } from "./round"
 
 // Applications (design board 4a): what Plato is working on, what needs the seeker, what was sent. "See all" opens one
 // group as a list with pages (?tab=), which is also where the assistant, notifications and the dock link to.
@@ -99,6 +100,7 @@ function BoardView({ onOpen, onRetry }: { onOpen: (r: AppRow) => void; onRetry: 
     <div data-tour-state={!b ? undefined : empty ? "applications.empty" : needs ? "applications.needs" : "applications.list"} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <Head title="Applications" sub="Every job Plato applied to for you, and how it's going." />
       <Notices />
+      <RoundBox />
       {!b && error ? (
         <Problem text={error} onRetry={() => void reload()} />
       ) : empty ? (

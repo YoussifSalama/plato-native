@@ -2,13 +2,13 @@ import type { AskQuestion, Review, SeekerAnswer, SubmitMode } from '../v3/contra
 import type { StopKind } from '../v3/run';
 import type { ReconcileAction } from '../core/reconcile';
 import type { ReviewState } from '../core/form-review';
-import type { BatchRun, OutcomeKind, Row } from '../core/batch-runner';
+import type { BatchRun, Row } from '../core/batch-runner';
 import type { ApiItem, PolicyMap, RunSettings, SearchCard, SearchJob } from '../core/types';
 import type { Registry } from '../providers/registry';
 import { renderChat, type Assistant } from './assistant';
 import { icon, type IconName } from './icons';
 import { renderDock, renderJobs, renderSheet } from './jobs-view';
-import { renderBatch } from './batch-view';
+import { renderBatch, WAITING, type QuestionGroup } from './batch-view';
 import { tabsFor, type Capacity } from '../core/capacity';
 
 /** Jobs at once for this seeker on this computer: their Speed, within what the computer can take. */
@@ -18,7 +18,6 @@ export const tabsOf = (s: Pick<PanelState, 'settings' | 'capacity'>) => tabsFor(
 // from third-party listings and must never be parsed as HTML.
 // The panel: header, Jobs | Batch nav, one scrolling body, the batch dock pinned at the bottom.
 export type SessionStep = 'preparing' | 'review' | 'armed' | 'needs-user';
-export type BatchTab = 'summary' | 'jobs'; // the two sub-tabs of a finished round
 export type PickKey = `item:${string}` | `job:${string}`; // a queued server item, or a job from a search
 export interface JobsState {
   searches: SearchCard[];
@@ -42,14 +41,6 @@ export interface Toast {
   text: string;
   kind?: 'ok' | 'err';
 }
-export interface DoneToday {
-  itemId: string;
-  title: string;
-  company: string;
-  kind: OutcomeKind;
-  note: string;
-  at: number;
-}
 export interface PanelState {
   status: 'loading' | 'unpaired' | 'ready';
   error?: string;
@@ -62,7 +53,6 @@ export interface PanelState {
   progress: Record<string, string>; // item id -> the last journal line (what Plato is doing on that page)
   did?: Record<string, { uploaded?: boolean; filled: number }>; // item id -> what this run really put on its form (the steps on its card)
   here?: string; // the item whose tab is the one on screen
-  today?: DoneToday[]; // jobs that ended in this browser today, newest first
   cards: Record<string, ReconcileAction>;
   formReviews?: Record<string, ReviewState>; // engine v2 bookkeeping; not drawn
   pendingOutbox: number;
@@ -75,8 +65,8 @@ export interface PanelState {
   jobs: JobsState;
   sheet?: boolean; // the batch review sheet
   menuOpen?: boolean;
-  stopArmed?: boolean; // "Stop batch" asked; waiting for Yes / Keep going
-  batchTab?: { run: string; tab: BatchTab }; // the tab the seeker picked, for this batch only (a new batch starts on its own choice)
+  asking?: { run: string; done: number; total: number }; // the finished batch's questions, one at a time: how many answered of how many
+  given?: Record<string, SeekerAnswer[]>; // item id -> the answers given so far, while it still waits for the rest of its questions
   capacity?: Capacity | null; // what this computer can take (core/capacity.ts); null = not read yet
   run: BatchRun | null; // the batch this panel is applying to (or the last finished one)
   rows: Row[]; // the batch's rows, from the server list and this panel's sessions
@@ -101,7 +91,6 @@ export interface JobsActions {
   start(): void; // the one way a batch begins
 }
 export interface BatchActions {
-  stop(what: 'ask' | 'no' | 'yes'): void;
   pause(on: boolean): void; // jobs already open finish; no new one starts until the seeker carries on
   cancelJob(item: ApiItem): void; // one running or queued job
   release(item: ApiItem): void; // an interrupted job this panel no longer holds
@@ -117,10 +106,9 @@ export interface BatchActions {
   resumeChoice(item: ApiItem, choice: 'profile' | 'tailored'): void;
   watch(item: ApiItem): void; // bring the job's tab to the front
   ticket(item: ApiItem): void; // open the chat on this job's problem
-  newBatch(): void; // after a finished batch: back to Jobs with an empty selection
-  retryFailed(): void; // a new selection from the failed jobs of the finished batch
-  tab(tab: BatchTab): void; // a finished round: Summary | Job by job
-  answerMany(items: ApiItem[], text: string, answers?: SeekerAnswer[]): void; // forms asking the same questions: one answer, each job continues
+  retryFailed(): void; // a new selection from the jobs of the finished batch that did not go (failed or skipped by the seeker)
+  ask(on: boolean): void; // the finished batch: answer its questions one at a time
+  answerGroup(g: QuestionGroup, value: string): void; // one answer for every form that asked this question; each form with all its answers continues
   skipMany(items: ApiItem[]): void; // jobs waiting on the seeker that they let go: cancelled before Submit, nothing sent
 }
 export interface Actions {
@@ -222,7 +210,8 @@ function nav(doc: Document, s: PanelState, a: Actions) {
   const tab = (v: 'jobs' | 'batch', text: string, badge?: Node | null) => h(doc, 'button', { type: 'button', class: '', onclick: () => a.view(v), attrs: { role: 'tab', 'aria-selected': String(s.view === v), id: `tab-${v}` } }, text, badge);
   let badge: Node | null = null;
   if (s.run) {
-    const needs = s.rows.filter((r) => r.status === 'needs' || r.status === 'verify' || r.status === 'interrupted').length;
+    // nothing is asked mid-batch: what waits for the seeker counts only once the batch is finished
+    const needs = s.run.status === 'finished' ? s.rows.filter((r) => WAITING.includes(r.status)).length : 0;
     const done = s.rows.filter((r) => !!r.outcome).length;
     if (needs) badge = h(doc, 'span', { class: 'b warn', text: String(needs) });
     else if (s.run.status === 'finished') badge = h(doc, 'span', { class: 'b ok' }, icon(doc, 'check'));

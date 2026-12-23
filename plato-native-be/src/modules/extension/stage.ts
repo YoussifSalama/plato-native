@@ -32,6 +32,8 @@ export interface Waiting {
     suggested?: string;
   }[];
   at?: string;
+  given?: { id: string; value: string }[]; // answers given so far, one question at a time (round-questions.ts)
+  looped?: boolean; // the extension's batch looped every job: the platform may ask now (owner, 23 Dec)
 }
 
 /** Why a queued job may not start yet: its CV is still being made, or the seeker wants to see it first. */
@@ -109,4 +111,19 @@ export function waitingOf(item: {
     kind: 'stop',
     text: last?.message ?? 'One step on the site needs you.',
   };
+}
+
+/**
+ * Nothing is asked mid-batch (owner, 23 Dec): a job waiting for the seeker reads as still in progress until the
+ * extension says its batch looped every job (waiting.looped), or no linked browser is working (offline). VERIFY is
+ * not a question of the batch: it always shows.
+ */
+export function quiet(
+  s: ReturnType<typeof stageOf>,
+  item: StageItem,
+  online: boolean,
+): ReturnType<typeof stageOf> {
+  if (s.stage !== 'needs' || item.state === 'VERIFY' || !online) return s;
+  if ((item.waiting as Waiting | null | undefined)?.looped) return s;
+  return { stage: 'working', percent: s.percent, step: 'Filling the form' };
 }

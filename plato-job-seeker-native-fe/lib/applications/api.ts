@@ -62,3 +62,16 @@ export const errorText = (e: unknown, fallback: string) => {
 }
 // The sidebar badge and any open page count again.
 export const applicationsChanged = () => window.dispatchEvent(new Event("plato:applications-changed"))
+
+// The batch the extension finished: each question once for every form that asked it, and the jobs that wait on the site.
+export type RoundJob = { item_id: string; title: string; company: string; logo: string | null; domain: string | null }
+export type RoundQuestion = Omit<AskQuestion, "id"> & { key: string; asked_by: RoundJob[] }
+export type Round = {
+  finished: boolean
+  counts: { total: number; sent: number; waiting: number }
+  questions: { items: RoundQuestion[]; total: number }
+  site: { items: (RoundJob & { kind: Need["kind"]; text: string })[]; total: number }
+}
+export const getRound = async (skip: number, take: number) => (await apiClient.get<Round>("/extension/round/questions", { params: { skip, take } })).data
+export const answerRound = async (key: string, value: string) => (await apiClient.post<{ sent: number }>("/extension/round/questions/answer", { key, value })).data
+export const skipRound = async (key: string) => (await apiClient.post<{ skipped: number }>("/extension/round/questions/skip", { key })).data

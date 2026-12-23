@@ -122,3 +122,28 @@ it('row: one application as the list shows it, with its open run; another seeker
   });
   expect(await svc.row('someone-else', sent.id)).toBeNull();
 });
+
+it('nothing is asked mid-batch: with the browser working, a question shows only once its batch looped every job', async () => {
+  const { add, svc, prisma } = await setup();
+  await prisma.extensionDevice.create({
+    data: { job_seeker_id: S, revoked_at: null, last_used_at: new Date() },
+  });
+  const asking = await add(1, 'REVIEW', {
+    waiting: { kind: 'ask', text: 'Notice period?', questions: [] },
+  });
+  await add(2, 'VERIFY');
+  let b = await svc.board(S, 10);
+  expect(b.progress.items.map((i) => [i.title, i.step])).toEqual([
+    ['Role 1', 'Filling the form'],
+  ]);
+  expect(b.needs.items.map((i) => i.title)).toEqual(['Role 2']); // "was it sent?" is not a question of the batch
+  asking.waiting = { ...asking.waiting, looped: true };
+  b = await svc.board(S, 10);
+  // asked once on top of the page (round/questions), not again as its own card; the progress column lets it go
+  expect(b.needs.items.map((i) => i.title)).toEqual(['Role 2']);
+  expect(b.progress.total).toBe(0);
+  expect((await svc.live(S, 0, 10)).counts).toMatchObject({
+    needs: 2,
+    working: 0,
+  });
+});

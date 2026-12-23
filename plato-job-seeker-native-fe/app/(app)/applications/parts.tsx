@@ -46,7 +46,7 @@ export async function openCv(row: Pick<AppRow, "resume" | "application_id">) {
   }
 }
 
-function Field({ q, value, onChange }: { q: AskQuestion; value: string | string[]; onChange: (v: string | string[]) => void }) {
+export function Field({ q, value, onChange }: { q: AskQuestion; value: string | string[]; onChange: (v: string | string[]) => void }) {
   const picked = Array.isArray(value) ? value : value ? [value] : []
   const [other, setOther] = useState(false)
   const id = `q-${q.id}`

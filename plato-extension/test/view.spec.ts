@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ApiItem, ItemState, SearchJob } from '../src/core/types';
 import { createBatchRunner, MAX_BATCH_JOBS, type BatchRun, type Row } from '../src/core/batch-runner';
 import { render, type Actions, type PanelState } from '../src/panel/view';
+import { groupsOf, questionKey } from '../src/panel/batch-view';
 import { createRegistry } from '../src/providers/registry';
 import { DEFINITIONS } from '../src/providers/definitions';
 import type { ProviderDefinition } from '../src/providers/types';
@@ -17,7 +18,7 @@ const job = (i: number, over: Partial<SearchJob> = {}): SearchJob => ({ id: `j${
 type Mocked = Actions & { jobs: Record<string, ReturnType<typeof vi.fn>>; batch: Record<string, ReturnType<typeof vi.fn>> } & Record<string, unknown>;
 const actions = (): Mocked => {
   const fns = (keys: string[]) => Object.fromEntries(keys.map((k) => [k, vi.fn()]));
-  return { ...fns(['pair', 'unlink', 'refresh', 'view', 'menu', 'toggleLog', 'chat', 'answer']), jobs: fns(['pickSearch', 'picker', 'filter', 'more', 'toggle', 'selectVisible', 'site', 'dropItem', 'sheet', 'resumeMode', 'submitMode', 'start']), batch: fns(['pause', 'stop', 'cancelJob', 'release', 'resume', 'answerJob', 'retry', 'submitNow', 'fixReview', 'checkPage', 'attest', 'notSure', 'notSubmitted', 'resumeChoice', 'watch', 'ticket', 'newBatch', 'retryFailed', 'tab', 'answerMany', 'skipMany']) } as unknown as Mocked;
+  return { ...fns(['pair', 'unlink', 'refresh', 'view', 'menu', 'toggleLog', 'chat', 'answer']), jobs: fns(['pickSearch', 'picker', 'filter', 'more', 'toggle', 'selectVisible', 'site', 'dropItem', 'sheet', 'resumeMode', 'submitMode', 'start']), batch: fns(['pause', 'cancelJob', 'release', 'resume', 'answerJob', 'retry', 'submitNow', 'fixReview', 'checkPage', 'attest', 'notSure', 'notSubmitted', 'resumeChoice', 'watch', 'ticket', 'retryFailed', 'ask', 'answerGroup', 'skipMany']) } as unknown as Mocked;
 };
 const base = (): PanelState => ({ status: 'ready', toasts: [], items: [], sessions: {}, progress: {}, cards: {}, pendingOutbox: 0, policy: { fx: 'FILL_ONLY' }, view: 'jobs', jobs: { searches: [], pickerOpen: false, jobs: [], jobsTotal: 0, known: {}, loading: false, q: '', sort: 'best', remote: false, fromPlato: false, picked: [], resumeMode: 'profile', submitMode: 'review' }, run: null, rows: [] });
 const draw = (s: Partial<PanelState>, a = actions()) => {
@@ -141,28 +142,9 @@ describe('panel view', () => {
     expect(root.querySelector('#tab-batch')!.textContent).toBe('Applying0/2');
   });
 
-  it('batch view: every row status has its own text; no button anywhere acts as an automatic Submit', () => {
-    const items = [item('PENDING', { id: 'q' }), item('FILLING', { id: 'r' }), item('NEEDS_USER', { id: 'n' }), item('VERIFY', { id: 'v', verify_reason: 'page_closed' }), item('REVIEW', { id: 'i' }), item('CLAIMED', { id: 'e', mine: false }), item('FILLING', { id: 's' }), item('FILLING', { id: 'f' })];
-    const b = batch(items, { r: { step: 'review' }, n: { step: 'needs-user', message: 'questions', detail: 'What is your notice period?' } }, { outcomes: [['s', 'submitted', 'The page confirmed it.'], ['f', 'failed', 'The site refused it.']] });
-    const { root } = draw({ ...b, items, progress: { r: 'Filled: First name = Youssif.' } });
-    expect([...root.querySelectorAll('.jrow .who b')].map((p) => p.textContent)).toEqual(['Needs you · Acme', 'Check if it went · Acme', 'Paused · Acme']);
-    expect(root.querySelector('.now')!.getAttribute('data-item')).toBe('r');
-    expect([...root.querySelectorAll('.upnext [data-item]')].map((x) => x.getAttribute('data-item'))).toEqual(['q', 'e']);
-    const t = root.textContent!;
-    expect(t).toContain('What is your notice period?');
-    expect(t).toContain('will not send it again by itself');
-    expect(t).toContain('page closed');
-    expect(t).toContain('In your other browser');
-    expect(t).toContain('lost track');
-    expect(t).toContain('Applying 3 of 8'); // two ended, one running
-    // tabs only switch views ("Applying"); every button that acts is held to the rule
-    const acting = [...root.querySelectorAll('button:not([role="tab"])')].filter((x) => !x.closest('header')).map((x) => x.textContent!.trim());
-    for (const b of acting) expect(b).not.toMatch(/^(submit|send|apply|resubmit)/i);
-  });
-
   it('batch view: the inline answer goes to that job; VERIFY offers only the person’s answers; Release for an interrupted job', () => {
     const items = [item('NEEDS_USER', { id: 'n' }), item('VERIFY', { id: 'v' }), item('REVIEW', { id: 'i' })];
-    const b = batch(items, { n: { step: 'needs-user', message: 'questions', detail: 'Expected salary?' } });
+    const b = batch(items, { n: { step: 'needs-user', message: 'questions', detail: 'Expected salary?' } }, { finish: true });
     const { root, a } = draw({ ...b, items });
     // an older engine gives only words: they become one free-answer question in the same form
     const box = root.querySelector('#ask-n-answer') as HTMLTextAreaElement;
@@ -182,7 +164,7 @@ describe('panel view', () => {
 
   it('batch view: a human check asks the person to do it on the page and continue; an armed job with auto-submit off asks THEM to press Submit', () => {
     const items = [item('NEEDS_USER', { id: 'c' }), item('AWAITING_SUBMIT', { id: 'a' })];
-    const b = batch(items, { c: { step: 'needs-user', message: 'questions', detail: 'The site asks for a human check (captcha). Solve it on the page, then press Try again.' }, a: { step: 'armed' } }, { autoSubmit: false });
+    const b = batch(items, { c: { step: 'needs-user', message: 'questions', detail: 'The site asks for a human check (captcha). Solve it on the page, then press Try again.' }, a: { step: 'armed' } }, { autoSubmit: false, finish: true });
     const { root, a } = draw({ ...b, items });
     (root.querySelector('#continue-c') as HTMLButtonElement).click();
     expect(a.batch.retry).toHaveBeenCalledWith(expect.objectContaining({ id: 'c' }));
@@ -193,7 +175,7 @@ describe('panel view', () => {
 
   it('batch view: while Plato itself is submitting a job, its card offers no Submit buttons that would do nothing', () => {
     const items = [item('AWAITING_SUBMIT', { id: 'a' })];
-    const b = batch(items, { a: { step: 'armed' } }, { autoSubmit: false });
+    const b = batch(items, { a: { step: 'armed' } }, { autoSubmit: false, finish: true });
     const { root } = draw({ ...b, items, inMotion: ['a'] });
     const card = root.querySelector('[data-item="a"]')!;
     expect(card.textContent).toContain('Plato is submitting this application now.');
@@ -228,7 +210,7 @@ describe('panel view', () => {
       { label: 'Authorized to work in Egypt?', value: 'Yes', source: 'profile', verified: false, status: 'unverified', sensitive: true, category: 'work_auth' },
     ] as const;
     const reviews = { a: { fields: [...fields], complete: true, hold: true, holdReason: 'review_mode' as const } };
-    const { root, a } = draw({ ...batch(items, { a: { step: 'armed' } }), items, reviews });
+    const { root, a } = draw({ ...batch(items, { a: { step: 'armed' } }, { finish: true }), items, reviews });
     const card = root.querySelector('#review-a')!;
     const rows = [...card.querySelectorAll('.rv')];
     expect(rows.map((r) => r.querySelector('label')!.textContent)).toEqual(['Expected salary (USD)', 'Authorized to work in Egypt?', 'First name']);
@@ -245,7 +227,7 @@ describe('panel view', () => {
     ok.click();
     expect(a.batch.submitNow).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
     // an edit: Fix is the action now, approval waits until the change is on the form
-    const again = draw({ ...batch(items, { a: { step: 'armed' } }), items, reviews });
+    const again = draw({ ...batch(items, { a: { step: 'armed' } }, { finish: true }), items, reviews });
     const box = again.root.querySelector('#review-a .rv input') as HTMLInputElement;
     box.value = '3500';
     box.dispatchEvent(new Event('input'));
@@ -257,39 +239,9 @@ describe('panel view', () => {
 
   it('batch view: a review without a list says so and sends the seeker to the tab first', () => {
     const items = [item('AWAITING_SUBMIT', { id: 'a' })];
-    const { root } = draw({ ...batch(items, { a: { step: 'armed' } }), items, reviews: { a: { fields: [], complete: false, hold: true, holdReason: 'no_list' } } });
+    const { root } = draw({ ...batch(items, { a: { step: 'armed' } }, { finish: true }), items, reviews: { a: { fields: [], complete: false, hold: true, holdReason: 'no_list' } } });
     expect(root.querySelector('#review-a .qt')!.textContent).toBe('Plato could not list what it filled');
     expect(root.querySelector('#review-ok-a')!.textContent).toBe('I checked the tab, submit');
-  });
-
-  it('batch view: the estimate appears only after the first finished job', () => {
-    const items = [item('FILLING', { id: 'r' }), item('PENDING', { id: 'q' })];
-    const first = draw({ ...batch(items, { r: { step: 'review' } }), items, eta: 'first' });
-    expect(first.root.textContent).toContain('after the first job');
-    const later = draw({ ...batch(items, { r: { step: 'review' } }), items, eta: { ms: 150_000, basis: 2 } });
-    expect(later.root.textContent).toContain('About 3 min left');
-    expect(first.root.textContent).toContain('Stop applying');
-    (first.root.querySelector('#stop-batch') as HTMLButtonElement).click();
-    expect(first.a.batch.stop).toHaveBeenCalledWith('ask');
-    const armed = draw({ ...batch(items, { r: { step: 'review' } }), items, stopArmed: true });
-    expect(armed.root.textContent).toContain('Stop applying?');
-    (armed.root.querySelector('#stop-yes') as HTMLButtonElement).click();
-    expect(armed.a.batch.stop).toHaveBeenCalledWith('yes');
-  });
-
-  it('a finished batch shows the outcomes and offers a new batch (and a retry of the failed ones)', () => {
-    const items = [item('FILLING', { id: 's' }), item('FILLING', { id: 'f' }), item('FILLING', { id: 'k' })];
-    const b = batch(items, {}, { outcomes: [['s', 'submitted', 'The page confirmed it.'], ['f', 'failed', 'Refused.'], ['k', 'skipped', 'Closed.']], finish: true });
-    expect(b.run.status).toBe('finished');
-    const { root, a } = draw({ ...b, items: [] });
-    const t = root.textContent!;
-    expect(t).toContain('All done');
-    expect(t).toContain('1 of 3 applications sent');
-    expect(root.querySelectorAll('.strip i').length).toBe(3);
-    (root.querySelector('#new-batch') as HTMLButtonElement).click();
-    expect(a.batch.newBatch).toHaveBeenCalled();
-    (root.querySelector('#retry-failed') as HTMLButtonElement).click();
-    expect(a.batch.retryFailed).toHaveBeenCalled();
   });
 
   it('empty states: nothing to pick from; no batch yet; no jobs match the filters', () => {
@@ -333,77 +285,158 @@ describe('jobs view: the site chips filter the loaded jobs on the client', () =>
   });
 });
 
-describe('applying view: board 3c (status bar, the job and its steps, needs you, up next, done today)', () => {
-  const ask = (label: string, id = 'q1') => [{ id, label, type: 'choice' as const, options: ['2 weeks', '1 month'] }];
-  it('while it runs: "Applying 2 of 3", the job with the steps really done, what is next, what is done, Pause', () => {
-    const items = [item('REVIEW', { id: 'r', resume_choice: 'tailored', job: { title: 'Analyst', company: 'Synpulse', url: 'https://fx.test/r' } }), item('PENDING', { id: 'p1', held: 'tailoring' }), item('PENDING', { id: 's' })];
-    const b = batch(items, { r: { step: 'review' } }, { outcomes: [['s', 'submitted', 'The page confirmed it.']] });
-    const { root, a } = draw({ ...b, items, here: 'r', did: { r: { uploaded: true, filled: 6 } }, today: [{ itemId: 'm', title: 'Engineer', company: 'Moniepoint', kind: 'submitted', note: '', at: Date.now() }, { itemId: 't', title: 'QA', company: 'Truelogic', kind: 'failed', note: 'The site refused it.', at: Date.now() - 1 }] });
-    expect(root.querySelector('#batch-head b')!.textContent).toBe('Applying 2 of 3');
-    const now = root.querySelector('.now[data-item="r"]')!;
-    expect(now.textContent).toContain('Synpulse · this tab');
-    expect([...now.querySelectorAll('.moments li')].map((x) => x.textContent)).toEqual(['Opened the application page', 'Uploaded your tailored CV', 'Filling the form · 6 fields so far']);
-    expect(root.querySelector('.upnext [data-item="p1"]')!.textContent).toContain('Its CV is being tailored');
-    expect([...root.querySelectorAll('#done-today .dl span')].map((x) => x.textContent)).toEqual(['Moniepoint · sent', 'Truelogic · didn’t go throughThe site refused it.']);
+describe('applying view: the owner’s board (run feed, finished, one question at a time, the end list)', () => {
+  const ask = (label: string, id = 'q1', type: 'choice' | 'text' = 'choice') => [{ id, label, type, ...(type === 'choice' && { options: ['2 weeks', '1 month'] }) }];
+  it('while it runs: what went, one compact card per job Plato is on, what is in line; nothing is asked mid-batch', () => {
+    const items = [item('FILLING', { id: 'r1' }), item('REVIEW', { id: 'r2' }), item('PENDING', { id: 'q' }), item('NEEDS_USER', { id: 'n' }), item('CLAIMED', { id: 'e', mine: false }), item('FILLING', { id: 's' }), item('FILLING', { id: 'k' })];
+    const b = batch(items, { r1: { step: 'review' }, r2: { step: 'preparing' }, n: { step: 'needs-user', message: 'questions', stop: 'ask', ask: ask('What is your notice period?') } }, { outcomes: [['s', 'submitted', 'The page confirmed it.'], ['k', 'skipped', 'Closed.']] });
+    const { root, a } = draw({ ...b, items });
+    expect(b.run.status).toBe('running');
+    expect(root.querySelector('#batch-head')!.textContent).toBe('Frontend1 sent · 5 left');
+    const t = root.textContent!;
+    expect(t).toContain('Applying to 7 jobs');
+    expect(t).toContain('Nothing is needed from you until the end.');
+    expect(t).not.toMatch(/one at a time/i);
+    expect(t).not.toContain('What is your notice period?'); // asked at the end, not now
+    expect(root.querySelector('.qcard, .jrow')).toBeNull();
+    expect(root.querySelector('.fl[data-item="s"] .fsent')).not.toBeNull();
+    expect(root.querySelector('.fl[data-item="k"]')!.textContent).toContain('Skipped');
+    const cards = [...root.querySelectorAll('.nowc.compact')];
+    expect(cards.map((c) => c.getAttribute('data-item'))).toEqual(['r1', 'r2']);
+    expect(cards.map((c) => c.querySelector('.steps3 .on')!.textContent)).toEqual(['Filling the form from your profile', 'Opening the job page']);
+    expect(root.querySelector('#queue summary')!.textContent).toBe('3 more in lineShowHide');
+    expect([...root.querySelectorAll('#queue .fl')].map((x) => [x.getAttribute('data-item'), x.querySelector('.ftag')?.textContent ?? null])).toEqual([['q', null], ['n', 'At the end'], ['e', 'Other browser']]);
+    expect(root.querySelector('#skip-now')).toBeNull(); // two at once: each card has its own Skip
+    (cards[1]!.querySelector('button') as HTMLButtonElement).click();
+    expect(a.batch.cancelJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
     (root.querySelector('#pause-batch') as HTMLButtonElement).click();
     expect(a.batch.pause).toHaveBeenCalledWith(true);
-    const sending = draw({ ...batch([{ ...items[0]!, state: 'AWAITING_SUBMIT' }], { r: { step: 'review' } }), items: [{ ...items[0]!, state: 'AWAITING_SUBMIT' }], did: { r: { filled: 14 } } });
-    expect([...sending.root.querySelectorAll('.moments li')].map((x) => x.textContent)).toEqual(['Opened the application page', 'Filled 14 fields from your profile', 'Submitting']);
+    expect(root.querySelector('#tab-batch')!.textContent).toBe('Applying2/7'); // no "needs you" badge mid-batch
+    for (const x of [...root.querySelectorAll('button:not([role="tab"])')].filter((x) => !x.closest('header'))) expect(x.textContent!.trim()).not.toMatch(/^(submit|send|apply|resubmit)/i);
   });
 
-  it('paused: says what still finishes, and offers to carry on', () => {
+  it('one job at a time: the board’s card with its three steps, and Skip this job', () => {
+    const one = item('REVIEW', { id: 'r', job: { title: 'Analyst', company: 'Synpulse · Dubai', url: 'https://fx.test/r' } });
+    const { root, a } = draw({ ...batch([one], { r: { step: 'review' } }), items: [one], here: 'r', did: { r: { filled: 6 } } });
+    const card = root.querySelector('.nowc[data-item="r"]')!;
+    expect(card.classList.contains('compact')).toBe(false);
+    expect(card.textContent).toContain('Synpulse · Dubai · this tab');
+    expect([...card.querySelectorAll('.steps3 li')].map((x) => [x.className, x.textContent])).toEqual([['done', 'Opening the job page'], ['on', 'Filling the form from your profile · 6 fields'], ['todo', 'Sending the application']]);
+    (root.querySelector('#skip-now') as HTMLButtonElement).click();
+    expect(a.batch.cancelJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'r' }));
+    const sending = { ...one, state: 'AWAITING_SUBMIT' as const };
+    expect(draw({ ...batch([sending], { r: { step: 'review' } }), items: [sending] }).root.querySelector('.steps3 .on')!.textContent).toBe('Sending the application');
+  });
+
+  it('paused: the line says so, and Resume carries on', () => {
     const items = [item('REVIEW', { id: 'r' }), item('PENDING', { id: 'p' })];
     const b = batch(items, { r: { step: 'review' } });
     const { root, a } = draw({ ...b, run: { ...b.run, paused: true }, items });
-    expect(root.querySelector('#batch-head b')!.textContent).toBe('Pausing after this job');
+    expect(root.querySelector('#batch-head span')!.textContent).toBe('Paused · 0 sent · 2 left');
     (root.querySelector('#pause-batch') as HTMLButtonElement).click();
     expect(a.batch.pause).toHaveBeenCalledWith(false);
   });
 
-  it('CVs waiting for the seeker’s OK: one card that opens the check on Plato', () => {
-    const items = [item('PENDING', { id: 'x', held: 'review' }), item('PENDING', { id: 'y', held: 'review' })];
-    const { root } = draw({ ...batch(items), items });
-    expect(root.querySelector('#batch-head b')!.textContent).toBe('Waiting for you · 0 of 2 done');
+  it('CVs waiting for the seeker’s OK: nothing mid-batch, they do not hold the batch open, one card at the end', () => {
+    const items = [item('PENDING', { id: 'x', held: 'review' }), item('PENDING', { id: 'y', held: 'review' }), item('FILLING', { id: 'r' })];
+    expect(draw({ ...batch(items), items }).root.querySelector('#check-cvs')).toBeNull();
+    const done = batch(items, {}, { outcomes: [['r', 'submitted', 'Sent']], finish: true });
+    expect(done.run.status).toBe('finished');
+    const { root } = draw({ ...done, items });
     expect(root.querySelector('#check-cvs')!.textContent).toContain('2 CVs are ready');
     expect(root.querySelector('#check-cvs a')!.getAttribute('href')).toMatch(/\/jobs\/review$/);
   });
 
-  it('two forms ask the same question: one card, one answer for both, or skip both; a different question keeps its own card', () => {
-    const items = [item('NEEDS_USER', { id: 'x' }), item('NEEDS_USER', { id: 'y' }), item('NEEDS_USER', { id: 'z' })];
-    const b = batch(items, {
-      x: { step: 'needs-user', message: 'questions', stop: 'ask', ask: ask('What is your notice period?', 'a1') },
-      y: { step: 'needs-user', message: 'questions', stop: 'ask', ask: ask('What is your notice period ', 'b7') },
-      z: { step: 'needs-user', message: 'questions', stop: 'ask', ask: ask('Expected salary?') },
-    });
-    const { root, a } = draw({ ...b, items });
-    const group = root.querySelector('.shared')!;
-    expect(group.textContent).toContain('2 forms ask the same question');
-    expect(group.querySelectorAll('.mini').length).toBe(2);
-    (group.querySelector('.opt') as HTMLButtonElement).click(); // "2 weeks"
-    const send = [...group.querySelectorAll('button')].find((x) => x.textContent === 'Save and send both') as HTMLButtonElement;
-    send.click();
-    expect(a.batch.answerMany).toHaveBeenCalledWith([expect.objectContaining({ id: 'x' }), expect.objectContaining({ id: 'y' })], expect.any(String), [expect.objectContaining({ value: '2 weeks' })]);
-    (group.querySelector('#skip-group-x') as HTMLButtonElement).click();
-    expect(a.batch.skipMany).toHaveBeenCalledWith([expect.objectContaining({ id: 'x' }), expect.objectContaining({ id: 'y' })]);
-    expect(root.querySelector('.jrow[data-item="z"]')!.textContent).toContain('Expected salary?');
+  it('grouping: the wordings that depend on the country (the same list as the server test)', () => {
+    for (const label of ['Are you legally allowed to work in this country?', 'Are you eligible to work here?', 'Expected CTC', 'Expected remuneration', 'Monthly package expectation', 'هل تحتاج إلى تأشيرة؟', 'الراتب المتوقع'])
+      expect(questionKey({ label, type: 'text' }, { country: 'EG', currency: 'EGP' })).not.toBe(questionKey({ label, type: 'text' }, { country: 'SA', currency: 'SAR' }));
+    expect(questionKey({ label: 'Notice period?', type: 'text' }, { country: 'EG' })).toBe(questionKey({ label: 'Notice period?', type: 'text' }, { country: 'SA' }));
   });
 
-  it('finished: "N of M sent", the time saved, and a link to the applications on Plato', () => {
-    const items = [item('PENDING', { id: 'd' }), item('PENDING', { id: 'f' })];
-    const b = batch(items, {}, { outcomes: [['d', 'submitted', 'Sent.'], ['f', 'failed', 'Refused.']], finish: true });
-    const { root } = draw({ ...b, items: [] });
-    const t = root.querySelector('#batch-summary')!.textContent!;
-    expect(t).toContain('1 of 2 sent');
-    expect(t).toContain('about 8 min saved');
+  it('grouping: a work-permit answer holds per country; what was answered on Plato is not asked again', () => {
+    const where = (country: string) => ({ title: 'Job', company: 'Co', url: 'https://fx.test/', where: { country, currency: null } });
+    const items = [item('NEEDS_USER', { id: 'x', job: where('EG') }), item('NEEDS_USER', { id: 'y', job: where('AE') }), item('NEEDS_USER', { id: 'z', job: where('EG'), given: [{ id: 'n3', value: '1 month' }] })];
+    const permit = (id: string) => ({ id, label: 'Are you authorized to work here?', type: 'boolean' as const });
+    const notice = (id: string) => ({ id, label: 'Notice period?', type: 'text' as const });
+    const b = batch(items, {
+      x: { step: 'needs-user', message: 'questions', stop: 'ask', ask: [permit('p1'), notice('n1')] },
+      y: { step: 'needs-user', message: 'questions', stop: 'ask', ask: [permit('p2')] },
+      z: { step: 'needs-user', message: 'questions', stop: 'ask', ask: [permit('p3'), notice('n3')] },
+    }, { finish: true });
+    const g = groupsOf({ ...b, items } as unknown as PanelState);
+    expect(g.map((x) => [x.question.label, x.asked.map((a) => a.id)])).toEqual([
+      ['Are you authorized to work here?', ['p1', 'p3']], // Egypt
+      ['Notice period?', ['n1']], // z answered it on Plato
+      ['Are you authorized to work here?', ['p2']], // the UAE: its own answer
+    ]);
+  });
+
+  // the finished batch: three forms asked two questions, three jobs wait on the site, one was sent
+  const finished = () => {
+    const items = [item('NEEDS_USER', { id: 'x' }), item('NEEDS_USER', { id: 'y', job: { title: 'Cloud Architect', company: 'Altura · Dubai', url: 'https://fx.test/y' } }), item('NEEDS_USER', { id: 'z' }), item('VERIFY', { id: 'v' }), item('NEEDS_USER', { id: 'c' }), item('REVIEW', { id: 'i' }), item('FILLING', { id: 's' })];
+    const b = batch(items, {
+      x: { step: 'needs-user', message: 'questions', stop: 'ask', ask: [...ask('What is your notice period?', 'a1'), ...ask('Expected salary?', 'a2', 'text')] },
+      y: { step: 'needs-user', message: 'questions', stop: 'ask', ask: ask('What is your notice period ', 'b7') },
+      z: { step: 'needs-user', message: 'questions', stop: 'ask', ask: ask('Expected salary', 'c3', 'text') },
+      c: { step: 'needs-user', message: 'questions', stop: 'captcha', detail: 'The site asks for a human check.' },
+    }, { outcomes: [['s', 'submitted', 'The page confirmed it.']], finish: true });
+    return { items: items.filter((i) => i.id !== 's'), b };
+  };
+  it('finished: "N of M sent", the forms with questions, the jobs waiting on the job site with their own action', () => {
+    const { items, b } = finished();
+    expect(b.run.status).toBe('finished'); // every job looped: waiting jobs do not hold the batch open
+    const { root, a } = draw({ ...b, items });
+    expect(root.querySelector('#batch-head span')!.textContent).toBe('1 sent · 6 waiting');
+    expect(root.querySelector('.apply h1')!.textContent).toBe('1 of 7 sent');
+    expect(root.querySelector('.ftext')!.textContent).toBe('3 forms asked something Plato did not know. Answer 2 quick questions and they go too. 3 jobs need you: each card below says what to do.');
+    expect([...root.querySelectorAll('#parked .pk')].map((x) => x.getAttribute('data-item'))).toEqual(['x', 'y', 'z']);
+    expect([...root.querySelectorAll('#on-site > .jrow')].map((x) => x.getAttribute('data-item'))).toEqual(['v', 'c', 'i']);
+    expect(root.querySelector('#on-site [data-item="c"]')!.textContent).toContain('Do the human check in that tab');
+    expect(root.querySelector('#tab-batch .b.warn')!.textContent).toBe('6');
+    (root.querySelector('#answer-questions') as HTMLButtonElement).click();
+    expect(a.batch.ask).toHaveBeenCalledWith(true);
+    expect(root.querySelector('#skip-parked')!.textContent).toBe('Skip these 3 jobs');
+    (root.querySelector('#skip-parked') as HTMLButtonElement).click();
+    expect(a.batch.skipMany).toHaveBeenCalledWith(['x', 'y', 'z'].map((id) => expect.objectContaining({ id })));
+  });
+
+  it('ask: one question at a time; the same question on two forms is asked once and answered for both', () => {
+    const { items, b } = finished();
+    const { root, a } = draw({ ...b, items, asking: { run: b.run.id, done: 0, total: 2 } });
+    expect(root.querySelector('.qcount')!.textContent).toBe('Question 1 of 2');
+    expect(root.querySelector('.qtext')!.textContent).toBe('What is your notice period?');
+    expect(root.querySelector('.qfor')!.textContent).toBe('Asked by Acme and Altura');
+    expect(root.textContent).toContain('Plato saves your answer, so no form asks you this again.');
+    (root.querySelector('.qopt') as HTMLButtonElement).click(); // "2 weeks"
+    expect(a.batch.answerGroup).toHaveBeenCalledWith(expect.objectContaining({ asked: [expect.objectContaining({ id: 'a1' }), expect.objectContaining({ id: 'b7' })] }), '2 weeks');
+    expect(root.querySelector('#skip-question')!.textContent).toBe('Skip these 2 jobs');
+    // answered on x already (it waits for its salary): the next question, a free answer, for x and z
+    const next = draw({ ...b, items, asking: { run: b.run.id, done: 1, total: 2 }, given: { x: [{ id: 'a1', label: 'What is your notice period?', value: '2 weeks' }] }, rows: b.rows.map((r) => (r.itemId === 'y' ? { ...r, status: 'running' as const } : r)) });
+    expect(next.root.querySelector('.qcount')!.textContent).toBe('Question 2 of 2');
+    expect(next.root.querySelector('.qtext')!.textContent).toBe('Expected salary?');
+    const box = next.root.querySelector('.apply input') as HTMLInputElement;
+    box.value = '60k';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    (next.root.querySelector('[id^="ask-send-q-"]') as HTMLButtonElement).click();
+    expect(next.a.batch.answerGroup).toHaveBeenCalledWith(expect.objectContaining({ asked: [expect.objectContaining({ id: 'a2' }), expect.objectContaining({ id: 'c3' })] }), '60k');
+    expect(next.root.querySelector('#skip-question')!.textContent).toBe('Skip these 2 jobs');
+  });
+
+  it('end: every job and how it ended, the applications on Plato, and a retry of the ones that did not go', () => {
+    const items = [item('FILLING', { id: 's' }), item('FILLING', { id: 'f' }), item('FILLING', { id: 'k' }), item('FILLING', { id: 'c' })];
+    const b = batch(items, {}, { outcomes: [['s', 'submitted', 'Sent.'], ['f', 'failed', 'Refused.'], ['k', 'skipped', 'Closed.'], ['c', 'cancelled', 'Skipped by you.']], finish: true });
+    const { root, a } = draw({ ...b, items: [] });
+    expect(root.querySelector('#batch-head span')!.textContent).toBe('Finished');
+    expect(root.querySelector('.apply h1')!.textContent).toBe('1 of 4 sent');
+    expect(root.querySelector('.ftext')!.textContent).toBe('3 not sent. The rest are in Applications on Plato.');
+    expect([...root.querySelectorAll('#end-list .ftag')].map((x) => x.textContent)).toEqual(['Sent', 'Didn’t go through', 'Skipped', 'Skipped']);
     expect(root.querySelector('#see-applications')!.getAttribute('href')).toMatch(/\/applications$/);
-    // two sub-tabs: Summary on screen, every job under Job by job (drawn, hidden)
-    expect(root.querySelector('#bsub-summary')!.getAttribute('aria-selected')).toBe('true');
-    expect((root.querySelector('#bsection-jobs') as HTMLElement).hidden).toBe(true);
-    const jobs = draw({ ...b, items: [], batchTab: { run: b.run.id, tab: 'jobs' } });
-    expect((jobs.root.querySelector('#bsection-summary') as HTMLElement).hidden).toBe(true);
-    expect((jobs.root.querySelector('#bsection-jobs') as HTMLElement).hidden).toBe(false);
-    (jobs.root.querySelector('#bsub-summary') as HTMLButtonElement).click();
-    expect(jobs.a.batch.tab).toHaveBeenCalledWith('summary');
+    expect(root.querySelector('#retry-failed')!.textContent).toBe('Try the 2 that didn’t go again');
+    (root.querySelector('#retry-failed') as HTMLButtonElement).click();
+    expect(a.batch.retryFailed).toHaveBeenCalled();
+    const all = draw({ ...batch(items.slice(0, 2), {}, { outcomes: [['s', 'submitted', 'Sent.'], ['f', 'skipped', 'Closed.']], finish: true }), items: [] });
+    expect(all.root.querySelector('.ftext')!.textContent).toBe('1 skipped. The rest are in Applications on Plato.');
+    expect(all.root.querySelector('#retry-failed')).toBeNull();
   });
 });
 

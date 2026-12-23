@@ -705,6 +705,10 @@ export class ExtensionBatchService {
     return { used: true };
   }
 
+  async itemState(p: ExtensionPrincipal, itemId: string) {
+    return { state: (await this.item(p, itemId)).state };
+  }
+
   /** Where each job is and what it pays in, for the questions whose answer depends on it. */
   private async wheres(items: { job_id: string }[]) {
     const jobs = items.length

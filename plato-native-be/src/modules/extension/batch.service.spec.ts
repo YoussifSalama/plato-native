@@ -713,6 +713,8 @@ describe('the finished batch: each question once, one answer for every form that
     expect(questionKey(visa, { country: 'EG' })).not.toBe(questionKey(visa, { country: 'AE' }));
     const pay = { label: 'Expected salary', type: 'text' };
     expect(questionKey(pay, { country: 'EG', currency: 'EGP' })).not.toBe(questionKey(pay, { country: 'EG', currency: 'USD' }));
+    for (const label of ['Are you legally allowed to work in this country?', 'Are you eligible to work here?', 'Expected CTC', 'Expected remuneration', 'Monthly package expectation', 'هل تحتاج إلى تأشيرة؟', 'الراتب المتوقع'])
+      expect(questionKey({ label, type: 'text' }, { country: 'EG', currency: 'EGP' })).not.toBe(questionKey({ label, type: 'text' }, { country: 'SA', currency: 'SAR' }));
     const notice = { label: 'Notice period?', type: 'text' };
     expect(questionKey(notice, { country: 'EG' })).toBe(questionKey(notice, { country: 'AE' }));
   });

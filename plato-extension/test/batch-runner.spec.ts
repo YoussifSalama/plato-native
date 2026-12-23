@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BatchError, createBatchRunner, MAX_BATCH_JOBS, pickToggle, type BatchRun, type Live } from '../src/core/batch-runner';
+import { BatchError, createBatchRunner, MAX_BATCH_JOBS, pickToggle, startable, webAnswersOf, type BatchRun, type Live } from '../src/core/batch-runner';
 import type { ApiItem, ItemState } from '../src/core/types';
 
 const item = (id: string, state: ItemState, over: Partial<ApiItem> = {}): ApiItem => ({ id, batch_id: 'b', job_id: 'j' + id, provider: 'fx', state, attempt_id: state === 'PENDING' ? null : 'a', seq: 0, lease_expires_at: null, detail: null, verify_reason: null, job: { title: 'Engineer ' + id, company: 'Acme', url: 'https://fx.test/' + id }, ...over });
@@ -141,6 +141,21 @@ describe('rows and settle: the batch seen through the server list and what this 
     const rows = r.settle(items, { sessions: { 2: { step: 'needs-user' } }, tabsAlive: new Set() }); // 3's tab is gone: it waits like 2
     expect(rows.map((x) => x.status)).toEqual(['submitted', 'needs', 'interrupted']);
     expect(r.current()?.status).toBe('finished');
+  });
+  it('a finished batch still starts a job answered on Plato while the panel was closed (back to PENDING), once, with those answers', () => {
+    const r = createBatchRunner(mem().store, clock);
+    r.start(pick(['1', '2']), 'x', true);
+    r.record('1', 'submitted', 'ok');
+    r.settle([item('2', 'NEEDS_USER')], { sessions: { 2: { step: 'needs-user' } }, tabsAlive: new Set() });
+    expect(r.current()?.status).toBe('finished');
+    const answered = { ...item('2', 'PENDING'), web_answer: { answers: [{ id: 'n1', label: 'Notice period?', value: '1 month' }], at: 't1' } };
+    const o = { tried: new Set(['2']), webTried: new Set<string>(), used: new Map<string, string>(), ok: () => true, busy: () => false };
+    expect(startable(r.current(), [item('2', 'PENDING')], o)).toEqual([]); // no answers: a finished batch starts nothing
+    expect(startable(r.current(), [answered], o).map((i) => i.id)).toEqual(['2']);
+    expect(webAnswersOf(answered, o.used)?.answers).toEqual([{ id: 'n1', label: 'Notice period?', value: '1 month' }]); // the first turn is seeker_answer with these
+    expect(startable(r.current(), [answered], { ...o, webTried: new Set(['2:t1']) })).toEqual([]); // one try per set of answers
+    expect(webAnswersOf(answered, new Map([['2', 't1']]))).toBeNull(); // used already
+    expect(webAnswersOf({ ...answered, web_answer: { answers: [], skip: true, at: 't2' } }, o.used)).toBeNull(); // a skip is no answer
   });
   it('an item the server put back to PENDING (lease lost) is queued again, never counted as finished', () => {
     const r = createBatchRunner(mem().store, clock);

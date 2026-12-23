@@ -3,7 +3,7 @@ import { skippedText } from './skipped';
 import { createOrchestrator, OrchestratorError, type Session } from '../core/orchestrator';
 import { createOutbox } from '../core/outbox';
 import { captureProof, type ProofShot } from '../core/proof';
-import { BatchError, createBatchRunner, MAX_BATCH_JOBS, pickToggle, type BatchRun, type JobMeta, type Live } from '../core/batch-runner';
+import { BatchError, createBatchRunner, MAX_BATCH_JOBS, pickToggle, startable, webAnswersOf, type BatchRun, type JobMeta, type Live } from '../core/batch-runner';
 import { blockingError, type FormReview } from '../core/form-review';
 import { NEEDS_YOU, PAGE_LOCK, PING, V3, type PageLockMessage } from '../core/messages';
 import type { PageInfo, V3Op } from '../content/v3-reader';
@@ -74,10 +74,14 @@ const orch = createOrchestrator({
     const t = state.items.find((i) => i.id === id)?.job?.title ?? 'a job';
     void refresh().then(async () => {
       if (!state.items.some((i) => i.id === id)) {
-        // let go on Plato ("Skip these jobs"): the server cancelled it, so its tab closes here; nothing was sent
-        const tab = await recallTab(id);
-        if (tab !== undefined) await chrome.tabs.remove(tab).catch(() => undefined);
-        return log('info', `“${t}” was let go on Plato; nothing was sent.`);
+        const st = (await api.itemState(id).catch(() => null))?.state;
+        if (st === 'CANCELLED' || st === 'SKIPPED') {
+          // let go on Plato ("Skip these jobs"): the server cancelled it, so its tab closes here; nothing was sent
+          const tab = await recallTab(id);
+          if (tab !== undefined) await chrome.tabs.remove(tab).catch(() => undefined);
+          return log('info', `“${t}” was let go on Plato; nothing was sent.`);
+        }
+        return log('info', st?.startsWith('SUBMITTED') ? `“${t}” was sent from another browser.` : `“${t}” was settled elsewhere${st ? ` (${st})` : ''}.`);
       }
       toast(`Plato lost its hold on “${t}” (the server took it back). It returns to the queue.`, 'err');
       log('warn', `Lost hold on “${t}”: the server no longer has this browser as its owner.`);
@@ -314,7 +318,7 @@ async function refresh() {
     if (Date.now() - errorAt > 12_000) state.error = undefined; // a fresh failure stays on screen long enough to read
     for (const i of state.items) if (i.held) tried.delete(i.id); // refused while its CV was being made: it may start once that is done
     carryOnFromWeb();
-    if (runner.isActive()) setTimeout(() => void runQueue(), 0);
+    if (runner.isActive() || state.items.some((i) => i.state === 'PENDING' && webReady(i))) setTimeout(() => void runQueue(), 0);
     void resumeOrphans(); // a reloaded panel picks its open jobs back up by itself
     // the icon says "!" only once the batch is finished and something waits for the seeker
     void chrome.action.setBadgeText({ text: waiting.length ? '!' : '' });
@@ -1069,7 +1073,14 @@ async function runV3Item(item: ApiItem) {
       {
         turn: async (req) => {
           try {
-            return await timed(item.id, `v3:turn:${req.event}`, api.v3Turn(item.id, req));
+            const res = await timed(item.id, `v3:turn:${req.event}`, api.v3Turn(item.id, req));
+            const at = webPending.get(item.id);
+            if (req.event === 'seeker_answer' && at) {
+              // the run has the answers given on Plato now: the server may let them go
+              webPending.delete(item.id);
+              void api.usedWebAnswer(item.id, at).catch(() => undefined);
+            }
+            return res;
           } catch (e) {
             // the backend lost the conversation (restart): start over from the page as it is
             if (e instanceof ApiError && e.status === 409 && /session_lost/.test(e.message) && req.event !== 'start' && req.event !== 'submit' && !executor.submitPressed()) return api.v3Turn(item.id, { event: 'start' }); // after a press, starting over would navigate off the confirmation (runV3 checks the page instead); a lost approval stops with NOT_LISTED
@@ -1163,15 +1174,7 @@ async function resumeOrphans(): Promise<number> {
           const r = await orch.prepare(s, url); // CLAIMED / NEEDS_USER: carry on from the start of the page
           if (r !== 'review') return void afterPrepare(item, s, r);
         }
-        const w = item.web_answer;
-        if (w?.answers?.length && usedWeb.get(item.id) !== w.at) {
-          // answered on Plato while this panel was closed: the run goes on with them, not from a fresh start
-          usedWeb.set(item.id, w.at);
-          await api.usedWebAnswer(item.id, w.at).catch(() => undefined);
-          note(item.id, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n').slice(0, 4000));
-          v3Answers.set(item.id, w.answers);
-          v3Next.set(item.id, 'seeker_answer');
-        }
+        withWebAnswers(item);
         await runAi(item);
       } catch {
         delete state.sessions[item.id]; // lost the attempt: the next refresh shows the truth
@@ -1182,6 +1185,28 @@ async function resumeOrphans(): Promise<number> {
     })();
   }
   return n;
+}
+
+// Answered on Plato while this panel was closed (or the job went back to the queue): the run goes on with those
+// answers (seeker_answer), not from a fresh start. They are marked used once that turn went through (runAi).
+const webReady = (i: ApiItem) => !!webAnswersOf(i, usedWeb);
+const webTried = new Set<string>(); // item:at, started once from a finished batch
+const webPending = new Map<string, string>(); // item -> web_answer.at, told to the server after the first seeker_answer turn
+function withWebAnswers(item: ApiItem) {
+  const w = item.web_answer;
+  if (!w || !webReady(item)) return false;
+  usedWeb.set(item.id, w.at);
+  webPending.set(item.id, w.at);
+  note(item.id, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n').slice(0, 4000));
+  v3Answers.set(item.id, w.answers);
+  v3Next.set(item.id, 'seeker_answer');
+  return true;
+}
+// ponytail: the one spot where the engine branch's closed-tab replay plugs in (a fresh tab for a job answered on
+// Plato). Today it does nothing: prepare + the seeker_answer turn run as for any job.
+async function replayIfSaved(item: ApiItem, tabId: number | undefined): Promise<void> {
+  void item;
+  void tabId;
 }
 
 // What prepare() decided when the page was not simply ready: the row says so, and the batch records what is final.
@@ -1227,6 +1252,7 @@ async function startItem(item: ApiItem) {
     await rememberTab(item.id, tabId);
     await groupTab(tabId);
   }
+  if (withWebAnswers(item) && !alive) await replayIfSaved(item, tabId);
   setStep(item, 'preparing');
   const r = await orch.prepare(s, job);
   if (r === 'review') {
@@ -1258,9 +1284,9 @@ async function groupTabNow(tabId: number) {
 let launching = false;
 const tried = new Set<string>(); // a job that failed to start is not retried in a loop
 async function runQueue() {
-  const run = runner.current();
-  if (launching || !run || run.status !== 'running' || run.paused) return;
-  const waiting = state.items.filter((i) => run.itemIds.includes(i.id) && i.state === 'PENDING' && !tried.has(i.id) && !state.sessions[i.id] && canStart(i, state, registry));
+  if (launching) return;
+  // a finished batch starts only the jobs answered on Plato after it (back in the queue once their lease ran out)
+  const waiting = startable(runner.current(), state.items, { tried, webTried, used: usedWeb, ok: (i) => canStart(i, state, registry), busy: (id) => !!state.sessions[id] });
   if (!waiting.length) return;
   let slots = tabLimit() - busyTabs();
   if (slots <= 0) return;
@@ -1272,7 +1298,7 @@ async function runQueue() {
       slots = 1;
     }
     const batch = waiting.slice(0, slots);
-    batch.forEach((i) => tried.add(i.id));
+    batch.forEach((i) => (tried.add(i.id), i.web_answer && webTried.add(`${i.id}:${i.web_answer.at}`))); // one try per set of answers
     const res = await Promise.allSettled(batch.map(startItem));
     for (const r of res) if (r.status === 'rejected') log('error', `A job could not start: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
     const bad = res.find((r): r is PromiseRejectedResult => r.status === 'rejected');
@@ -1555,11 +1581,8 @@ function carryOnFromWeb() {
     usedWeb.set(item.id, w.at);
     clearAskDraft(item.id);
     log('info', `Answered on Plato: “${item.job?.title ?? item.id}” carries on.`);
-    void api
-      .usedWebAnswer(item.id, w.at)
-      .catch(() => undefined) // the server keeps unused answers through a start; told here they went to the run
-      .then(() => carryOn(item, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n'), w.answers))
-      .catch(fail);
+    webPending.set(item.id, w.at); // told to the server once the seeker_answer turn went through (runAi)
+    void carryOn(item, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n'), w.answers).catch(fail);
   }
 }
 

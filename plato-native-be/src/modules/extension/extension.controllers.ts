@@ -526,6 +526,13 @@ export class ExtensionApiController {
     return this.resumeFiles.choose(req.extension, id, p.data.choice);
   }
 
+  // A job gone from this browser's list: how it ended (let go, sent from another browser, ...).
+  @Get('items/:id/state')
+  @ExtensionScopes('apply:read')
+  itemState(@Req() req: ExtensionRequest, @Param('id') id: string) {
+    return this.batches.itemState(req.extension, id);
+  }
+
   // The site says "you already applied": whether Plato sent this application (or the same role there) before.
   @Get('items/:id/prior-application')
   @ExtensionScopes('apply:read')

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ApiItem, ItemState, SearchJob } from '../src/core/types';
 import { createBatchRunner, MAX_BATCH_JOBS, type BatchRun, type Row } from '../src/core/batch-runner';
 import { render, type Actions, type PanelState } from '../src/panel/view';
-import { groupsOf } from '../src/panel/batch-view';
+import { groupsOf, questionKey } from '../src/panel/batch-view';
 import { createRegistry } from '../src/providers/registry';
 import { DEFINITIONS } from '../src/providers/definitions';
 import type { ProviderDefinition } from '../src/providers/types';
@@ -345,6 +345,12 @@ describe('applying view: the owner’s board (run feed, finished, one question a
     const { root } = draw({ ...done, items });
     expect(root.querySelector('#check-cvs')!.textContent).toContain('2 CVs are ready');
     expect(root.querySelector('#check-cvs a')!.getAttribute('href')).toMatch(/\/jobs\/review$/);
+  });
+
+  it('grouping: the wordings that depend on the country (the same list as the server test)', () => {
+    for (const label of ['Are you legally allowed to work in this country?', 'Are you eligible to work here?', 'Expected CTC', 'Expected remuneration', 'Monthly package expectation', 'هل تحتاج إلى تأشيرة؟', 'الراتب المتوقع'])
+      expect(questionKey({ label, type: 'text' }, { country: 'EG', currency: 'EGP' })).not.toBe(questionKey({ label, type: 'text' }, { country: 'SA', currency: 'SAR' }));
+    expect(questionKey({ label: 'Notice period?', type: 'text' }, { country: 'EG' })).toBe(questionKey({ label: 'Notice period?', type: 'text' }, { country: 'SA' }));
   });
 
   it('grouping: a work-permit answer holds per country; what was answered on Plato is not asked again', () => {

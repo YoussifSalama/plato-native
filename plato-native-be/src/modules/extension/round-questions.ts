@@ -16,8 +16,9 @@ export interface Where {
 }
 // ponytail: label regex; the answers that depend on the job's country (and, for pay, its currency)
 const LOCAL =
-  /authori[sz]|visa|sponsor|permit|right to work|citizen|nationalit|residen|relocat|locat|based in|commut|salary|compensation|\bpay\b|currency/i;
-const PAY = /salary|compensation|\bpay\b|currency/i;
+  /authori[sz]|eligib|legally|allowed to work|right to work|permit|visa|sponsor|citizen|nationalit|residen|relocat|locat|based in|commut|salary|compensation|remunerat|\bctc\b|package|\bpay\b|currency|راتب|مرتب|تأشير|تاشير|إقامة|اقامة|جنسي|تصريح عمل/i;
+const PAY =
+  /salary|compensation|remunerat|\bctc\b|package|\bpay\b|currency|راتب|مرتب/i;
 
 /** The same question on two forms: the same words, the same kind, the same options (and the same country, where that matters). */
 export const questionKey = (

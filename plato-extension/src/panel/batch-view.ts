@@ -37,8 +37,8 @@ const names = (xs: string[]) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(
 const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** The same question on two forms: the same words, the same kind, the same options (as the server's round-questions.ts). */
 // ponytail: label regex; a work permit or a salary answer holds for the job's country (and, for pay, its currency) only
-const LOCAL = /authori[sz]|visa|sponsor|permit|right to work|citizen|nationalit|residen|relocat|locat|based in|commut|salary|compensation|\bpay\b|currency/i;
-const PAY = /salary|compensation|\bpay\b|currency/i;
+const LOCAL = /authori[sz]|eligib|legally|allowed to work|right to work|permit|visa|sponsor|citizen|nationalit|residen|relocat|locat|based in|commut|salary|compensation|remunerat|\bctc\b|package|\bpay\b|currency|راتب|مرتب|تأشير|تاشير|إقامة|اقامة|جنسي|تصريح عمل/i; // the same as the server's round-questions.ts
+const PAY = /salary|compensation|remunerat|\bctc\b|package|\bpay\b|currency|راتب|مرتب/i;
 type Where = { country?: string | null; currency?: string | null } | null | undefined;
 export const questionKey = (q: Pick<AskQuestion, 'label' | 'type' | 'options'>, where?: Where) =>
   [norm(q.label), q.type, (q.options ?? []).map(norm).sort().join('|'), ...(LOCAL.test(q.label) ? [`${where?.country ?? ''}${PAY.test(q.label) ? `:${where?.currency ?? ''}` : ''}`] : [])].join('#');

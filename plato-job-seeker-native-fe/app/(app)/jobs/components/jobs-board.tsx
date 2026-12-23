@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { ArrowRight, Bookmark, ChevronLeft, ChevronRight, ExternalLink, Plus, RotateCw, Search, SearchX, SlidersHorizontal, Sparkles, X } from "lucide-react"
 import { BoardMark, CompanyTile, JobsIco } from "@/components/board-ui"
 import { getProfile } from "@/lib/documents/api"
-import { nameOf } from "@/lib/countries"
+import { COVERED_COUNTRIES, codeOf, nameOf } from "@/lib/countries"
 import {
   checkJobsOpen,
   getDiscoveryStats,
@@ -80,7 +80,10 @@ const snap = (v: number, opts: [string, number][]) => (v > 0 ? (opts.find(([, d]
 // A search opens on its own matches, as many as its number on the left: its level, places, work style, job types
 // and age were already applied by the search's own (looser) rules, so copying them in as board filters hid jobs
 // the search found (119 on the left, 34 in the list, 15 Dec). Only "jobs I can apply to from <country>" starts on.
-const seedOf = (country: string, alertId: string | undefined): F => ({ ...EMPTY, egy: !!country && !alertId })
+// Off for a seeker living outside the served countries (owner, 23 Dec): every job here is in Egypt, Saudi Arabia
+// or the UAE, and they mostly look to move there; on, it would hide every "residents only" posting from them.
+const livesInServed = (country: string) => COVERED_COUNTRIES.includes(codeOf(country) ?? country.toUpperCase())
+const seedOf = (country: string, alertId: string | undefined): F => ({ ...EMPTY, egy: !!country && !alertId && livesInServed(country) })
 const csvOf = (v: string | null) => (v ? v.split(",").map((x) => x.trim()).filter(Boolean) : [])
 const pick = <T extends string>(opts: [T, string][], v: string | null) => csvOf(v).filter((x): x is T => opts.some(([k]) => k === x))
 function filtersFromUrl(p: URLSearchParams, country: string): F | null {

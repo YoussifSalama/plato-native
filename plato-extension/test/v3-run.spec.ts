@@ -120,6 +120,12 @@ describe('runV3: the loop over the backend brain', () => {
     expect(h.reqs[0]).toMatchObject({ event: 'seeker_answer', answers });
   });
 
+  it('a field still holding a placeholder: the executor never gets the Submit gate, whatever submit_allowed says', async () => {
+    const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_9' } }, 's')], submit_allowed: true, placeholders: ['Notice period'] }, { outcome: { kind: 'blocked', reason: 'stop' } }], { autoSubmit: true });
+    await h.run({ event: 'submit', approved: true });
+    expect(h.execd.map((e) => [e.call.call_id, e.allowed])).toEqual([['s', false]]);
+  });
+
   it('a run that begins at Submit (armed item, "Submit for me"): no arm, no refill; a SUBMIT_READY after it is "unconfirmed", never a second press', async () => {
     const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_9' } }, 's')], submit_allowed: true }, { outcome: { kind: 'submit_ready', summary: 'still here' } }], { autoSubmit: true });
     const r = await h.run({ event: 'submit', approved: true });

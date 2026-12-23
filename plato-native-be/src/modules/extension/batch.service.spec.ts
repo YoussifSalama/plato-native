@@ -224,6 +224,18 @@ describe('transitions', () => {
     expect(capped[HISTORY_CAP - 1].at).toBe('new');
   });
 
+  it('never armed while the v3 session records a field holding a placeholder', async () => {
+    const { prisma, svc } = setup();
+    const job = await addJob(prisma);
+    const b = await svc.createBatch('seeker1', [job.id]);
+    const c = await svc.claim(A, b.items[0].id);
+    await drive(svc, A, c, upToReview);
+    await prisma.applySession.create({ data: { item_id: c.id, job_seeker_id: 'seeker1', data: {}, placeholders: ['Notice period'] } });
+    await expect(svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).rejects.toThrow('placeholder_on_form: Notice period');
+    prisma.applySession.rows[0].placeholders = [];
+    expect(await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).toMatchObject({ state: 'AWAITING_SUBMIT' });
+  });
+
   it('the review before Submit survives the transitions and goes onto the application', async () => {
     const { prisma, svc } = setup();
     const job = await addJob(prisma);

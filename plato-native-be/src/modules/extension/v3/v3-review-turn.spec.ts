@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { V3SessionService } from './v3-session.service';
+import { storedHistory, V3SessionService, withCache } from './v3-session.service';
 import { REASK } from './review';
 
 // turn() around SUBMIT_READY: the field list, the re-ask, the hold, the approval, and the executor's submit_pressed.
@@ -17,7 +17,13 @@ function setup(mode: 'auto' | 'review' | null, replies: string[], setting: 'auto
     submitModeOf: jest.fn(() => Promise.resolve(mode)),
     saveReview: jest.fn((_id: string, r: unknown) => Promise.resolve(void saved.push(structuredClone(r)))),
   };
-  const prisma = { jobSeeker: { findUnique: jest.fn(() => Promise.resolve({ extension_settings: { submitMode: setting } })) } };
+  const rows = new Map<string, { item_id: string; job_seeker_id: string; data: unknown; placeholders: string[] }>();
+  const applySession = {
+    upsert: jest.fn((a: { where: { item_id: string }; create: { item_id: string; job_seeker_id: string; data: unknown; placeholders: string[] }; update: object }) => Promise.resolve(void rows.set(a.where.item_id, { ...(rows.get(a.where.item_id) ?? a.create), ...a.update }))),
+    findUnique: jest.fn((a: { where: { item_id: string } }) => Promise.resolve(rows.get(a.where.item_id) ?? null)),
+    deleteMany: jest.fn((a: { where: { item_id: string } }) => Promise.resolve({ count: Number(rows.delete(a.where.item_id)) })),
+  };
+  const prisma = { jobSeeker: { findUnique: jest.fn(() => Promise.resolve({ extension_settings: { submitMode: setting } })) }, applySession };
   const svc = new V3SessionService(prisma as never, batches as never, {} as never);
   const create = jest.fn(() => Promise.resolve({ content: [{ type: 'text', text: replies.shift() ?? 'BLOCKED out of replies' }], usage: { input_tokens: 1, output_tokens: 1 } }));
   (svc as unknown as { client: unknown }).client = { beta: { messages: { create } } };
@@ -26,9 +32,10 @@ function setup(mode: 'auto' | 'review' | null, replies: string[], setting: 'auto
     hosts: ['x.test'], pending: new Map(), createAccounts: false, submitAllowed: false, submitPressed: false, batchId: 'b1',
     sources: { cv: 'Youssif Salama, Cairo', profile: [], job: 'Engineer at Initech', today: '2026-11-26', coverLetter: true, saved: [] },
     said: [], resumeUploaded: false, listAsked: false, startedAt: Date.now(), lastAt: Date.now(),
+    placeholders: [] as string[], asked: [] as { id: string; answer?: string }[], fixAsked: false, progress: [] as unknown[], review: undefined as unknown,
   };
   (svc as unknown as { sessions: Map<string, unknown> }).sessions.set('i1', s);
-  return { svc, create, saved, s, batches };
+  return { svc, create, saved, s, batches, rows, prisma };
 }
 const lastUserText = (create: jest.Mock) => {
   const msgs = (create.mock.calls.at(-1) as [{ messages: { role: string; content: { type: string; text?: string }[] }[] }])[0].messages;
@@ -111,5 +118,116 @@ describe('v3 turn: review before Submit', () => {
     s.pending = new Map([['c2', { call_id: 'c2', name: 'key', input: {} }]]);
     await svc.turn(P, 'i1', { event: 'results', results: [{ call_id: 'c2', ok: true, text: 'Pressed Enter', submit_pressed: true }] });
     expect(s.submitPressed).toBe(true);
+  });
+});
+
+// Fill everything, placeholder the unknown, ask at the end (owner 2026-12-23): never Submit over a placeholder.
+const STEP2 = 'STEP Screening\n```json\n{"fields":[{"label":"Notice period","value":"Immediately","source":"placeholder","ask":{"id":"notice","label":"What is your notice period?","type":"choice","options":["Immediately","1 month"]}},{"label":"Full name","value":"Youssif Salama","source":"cv"}]}\n```';
+const tool = (id: string) => ({ type: 'tool_use', id, name: 'left_click', input: { target: { ref: 'next' } } });
+
+describe('v3 turn: placeholders', () => {
+  function withTools(replies: (string | { content: unknown[] })[]) {
+    const t = setup('auto', []);
+    t.create.mockImplementation(() => {
+      const r = replies.shift() ?? 'BLOCKED out of replies';
+      return Promise.resolve({ content: (typeof r === 'string' ? [{ type: 'text', text: r }] : r.content) as { type: string; text: string }[], usage: { input_tokens: 1, output_tokens: 1 } });
+    });
+    return t;
+  }
+
+  it('a STEP note records the page and its placeholder; Submit stays locked on every route', async () => {
+    const { svc, s, rows } = withTools([{ content: [{ type: 'text', text: STEP2 }, tool('c1')] }]);
+    const r = await svc.turn(P, 'i1', { event: 'continue', page: { kind: 'APPLICATION_FORM', url: 'https://x.test/apply/2', fields: 4 } });
+    expect(r).toMatchObject({ calls: [{ call_id: 'c1' }], submit_allowed: false, placeholders: ['Notice period'] });
+    expect(s.progress).toMatchObject([{ step: 'Screening', url: 'https://x.test/apply/2', fields: [{ label: 'Notice period', source: 'placeholder' }, { label: 'Full name' }] }]);
+    expect(rows.get('i1')?.placeholders).toEqual(['Notice period']); // what arming (batch.service) reads
+  });
+
+  it('SUBMIT_READY with a placeholder on the form becomes the ASK, never a Submit', async () => {
+    const { svc, s, create } = withTools([
+      { content: [{ type: 'text', text: STEP2 }, tool('c1')] },
+      'SUBMIT_READY done\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"}]}\n```', // left the placeholder out of the list
+    ]);
+    await svc.turn(P, 'i1', { event: 'continue' });
+    const r = await svc.turn(P, 'i1', { event: 'results', results: [{ call_id: 'c1', ok: true, text: 'Clicked' }] });
+    expect(create).toHaveBeenCalledTimes(2); // no extra model turn: the server asks itself
+    expect('outcome' in r && r.outcome).toMatchObject({ kind: 'ask', questions: [{ id: 'notice', type: 'choice', fields: ['Notice period'] }] });
+    expect(s.review).toBeUndefined();
+    await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(new ConflictException('submit_not_ready'));
+  });
+
+  it('a placeholder listed in SUBMIT_READY is refused even after an earlier clean review', async () => {
+    const { svc, s } = withTools([
+      'SUBMIT_READY x\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"}]}\n```',
+      'SUBMIT_READY y\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Middle name","value":"Pending","source":"placeholder"}]}\n```',
+    ]);
+    await svc.turn(P, 'i1', { event: 'continue' });
+    expect(s.review).toBeDefined();
+    const r = await svc.turn(P, 'i1', { event: 'continue' });
+    expect('outcome' in r && r.outcome).toMatchObject({ kind: 'ask', questions: [{ label: 'What should Plato enter for "Middle name"?', fields: ['Middle name'] }] });
+    await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(new ConflictException('submit_not_ready'));
+  });
+
+  it('the answer names the placeholdered fields; Submit opens only once the list shows them filled', async () => {
+    const { svc, s, create } = withTools([
+      'ASK: one fact\n```json\n{"questions":[{"id":"notice","label":"What is your notice period?","type":"text","fields":["Notice period"]}]}\n```',
+      'SUBMIT_READY early\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Notice period","value":"Immediately","source":"placeholder"}]}\n```',
+      'SUBMIT_READY fixed\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Notice period","value":"1 month","source":"answer"}]}\n```',
+      'CONFIRMED Thanks for applying',
+    ]);
+    await svc.turn(P, 'i1', { event: 'continue' });
+    expect(s.placeholders).toEqual(['Notice period']);
+    await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(ConflictException);
+    const r = await svc.turn(P, 'i1', { event: 'seeker_answer', text: 'Notice: 1 month', answers: [{ id: 'notice', label: 'What is your notice period?', value: '1 month' }] });
+    const asked = (create.mock.calls[1] as unknown as [{ messages: { role: string; content: { text?: string }[] }[] }])[0].messages.at(-1)!.content[0].text!;
+    expect(asked).toContain('- Notice period: 1 month');
+    expect(asked).toContain('go Back');
+    expect(lastUserText(create)).toContain('still hold a placeholder'); // the early SUBMIT_READY went back to the model once
+    expect('outcome' in r && r.outcome).toMatchObject({ kind: 'submit_ready' });
+    expect(s.placeholders).toEqual([]);
+    const done = await svc.turn(P, 'i1', { event: 'submit' });
+    expect('outcome' in done && done.outcome.kind).toBe('confirmed');
+  });
+
+  it('a backend restart: the next event loads the session from the database instead of session_lost', async () => {
+    const { svc, s, rows, prisma, batches } = withTools([{ content: [{ type: 'text', text: STEP2 }, tool('c1')] }]);
+    s.messages.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'old', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] }] } as never);
+    await svc.turn(P, 'i1', { event: 'continue' });
+    expect(JSON.stringify(rows.get('i1')?.data)).not.toContain('AAAA'); // no screenshots in the database
+    // a fresh process: empty memory, same database
+    const svc2 = new V3SessionService(prisma as never, batches as never, {} as never);
+    const create2 = jest.fn(() => Promise.resolve({ content: [{ type: 'text', text: 'BLOCKED stop' }], usage: { input_tokens: 1, output_tokens: 1 } }));
+    (svc2 as unknown as { client: unknown }).client = { beta: { messages: { create: create2 } } };
+    const r = await svc2.turn(P, 'i1', { event: 'results', results: [{ call_id: 'c1', ok: true, text: 'Clicked Next' }] });
+    expect('outcome' in r && r.outcome.kind).toBe('blocked');
+    const msgs = (create2.mock.calls[0] as unknown as [{ messages: { role: string; content: { type: string; tool_use_id?: string }[] }[] }])[0].messages;
+    expect(msgs.at(-1)!.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'c1' }); // the pending call survived
+    expect(msgs.length).toBeGreaterThan(2);
+    expect(await svc2.turn(P, 'i1', { event: 'submit' }).catch((e: Error) => e.message)).toBe('submit_not_ready');
+    // another seeker's item is never loaded
+    rows.get('i1')!.job_seeker_id = 'other';
+    const svc3 = new V3SessionService(prisma as never, batches as never, {} as never);
+    await expect(svc3.turn(P, 'i1', { event: 'results', results: [] })).rejects.toThrow(new ConflictException('session_lost'));
+  });
+
+  it('a confirmed application deletes its saved session', async () => {
+    const { svc, rows } = withTools(['CONFIRMED Thanks for applying']);
+    rows.set('i1', { item_id: 'i1', job_seeker_id: 's1', data: {}, placeholders: [] });
+    await svc.turn(P, 'i1', { event: 'check' });
+    expect(rows.has('i1')).toBe(false);
+  });
+
+  it('cache breakpoints on the last two user messages, on a copy; stored history has no images', () => {
+    const msgs = [
+      { role: 'user', content: [{ type: 'text', text: 'a' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'b' }] },
+      { role: 'user', content: [{ type: 'text', text: 'c' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'X' } }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'd' }] },
+      { role: 'user', content: [{ type: 'text', text: 'e' }] },
+    ] as never[];
+    const c = withCache(msgs) as unknown as { content: { cache_control?: object }[] }[];
+    expect(c.map((m) => m.content.some((b) => b.cache_control))).toEqual([false, false, true, false, true]);
+    expect(JSON.stringify(msgs)).not.toContain('cache_control');
+    expect(JSON.stringify(storedHistory(msgs))).not.toContain('"image"');
   });
 });

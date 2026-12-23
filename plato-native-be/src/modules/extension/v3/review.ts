@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { REVIEW_SOURCES, type Review, type ReviewField, type ReviewSource, type SensitiveCategory } from './v3-contract';
+import { askQuestionSchema, REVIEW_SOURCES, type AskQuestion, type Review, type ReviewField, type ReviewSource, type SensitiveCategory } from './v3-contract';
 
 // Review before Submit: the field list the model sends with SUBMIT_READY, checked against the sources the backend
 // itself gave the model. The model's claimed source is a claim; `verified` is what the backend found. Pure: no I/O.
@@ -25,14 +25,15 @@ export const REASK = 'List every field you filled as the JSON block, then SUBMIT
 const claimedSchema = z.object({
   label: z.string().trim().min(1).max(300),
   value: z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]).transform((v) => (Array.isArray(v) ? v.join(', ') : String(v)).slice(0, 4000)),
-  // a source outside the six is no source at all
+  // a source outside the six is no source at all; "placeholder" = a dummy value that only passes the form's check
   source: z.preprocess((v) => {
     const s = (typeof v === 'string' ? v : '').trim().toLowerCase();
-    return (REVIEW_SOURCES as readonly string[]).includes(s) ? s : 'guess';
-  }, z.enum(REVIEW_SOURCES)),
+    return s === 'placeholder' || (REVIEW_SOURCES as readonly string[]).includes(s) ? s : 'guess';
+  }, z.enum([...REVIEW_SOURCES, 'placeholder'])),
   evidence: z.string().max(2000).optional().nullable().transform((v) => v?.trim().slice(0, 300) || undefined),
+  ask: askQuestionSchema.optional().catch(undefined), // a STEP note's placeholder field: the question it will need
 });
-export type ClaimedField = { label: string; value: string; source: ReviewSource; evidence?: string };
+export type ClaimedField = { label: string; value: string; source: ReviewSource | 'placeholder'; evidence?: string; ask?: AskQuestion };
 const listSchema = z.object({ fields: z.array(claimedSchema).max(150) });
 
 /** The ```json {"fields":[…]} block after the last SUBMIT_READY (or a bare object). null = missing or invalid. */
@@ -49,6 +50,46 @@ export function parseFieldList(text: string): ClaimedField[] | null {
   } catch {
     return null;
   }
+}
+
+/** A STEP note (the fields of one form page, written as the model leaves it): `STEP <title>` and the same JSON block. */
+export function parseStep(text: string): { step: string; fields: ClaimedField[] } | null {
+  const m = /^STEP\b[:\s]*(.*)$/m.exec(text);
+  if (!m) return null;
+  const body = text.slice(m.index).split(/^(?=SUBMIT_READY\b|ASK\s*:)/m)[0];
+  const fields = parseFieldList(body);
+  return fields && { step: m[1].trim().slice(0, 200), fields };
+}
+
+// ---- placeholders (owner 2026-12-23) ------------------------------------------
+// A required field no source answers gets a dummy value so the form moves on; the question is collected and asked at
+// the end. A placeholder is never sent: the backend keeps its own record of the labels that hold one, from every STEP
+// note, field list and ASK, and only the same label listed later with a real source clears it.
+
+export type AskedQuestion = AskQuestion & { answer?: string };
+/** The record after a STEP note or a SUBMIT_READY list: placeholdered labels added, labels now holding a real value removed. */
+export function trackPlaceholders(open: string[], fields: ClaimedField[]): string[] {
+  const out = new Map(open.map((l) => [norm(l), l]));
+  for (const f of fields) {
+    if (f.source === 'placeholder') out.set(norm(f.label), f.label);
+    else out.delete(norm(f.label));
+  }
+  return [...out.values()];
+}
+/** The questions for the labels still holding a placeholder: the model's own (from its ASK or STEP notes), else one made
+ * from the label. Never empty when `open` is not. */
+export function placeholderQuestions(open: string[], asked: AskedQuestion[], noted: ClaimedField[]): AskQuestion[] {
+  const out: AskQuestion[] = [];
+  open.forEach((label, i) => {
+    if (out.some((q) => q.fields?.some((f) => norm(f) === norm(label)))) return;
+    const own = asked.find((q) => q.fields?.some((f) => norm(f) === norm(label))) ?? noted.find((n) => n.ask && norm(n.label) === norm(label))?.ask;
+    const q: AskedQuestion = own
+      ? { ...own, fields: own.fields?.length ? own.fields : [label] }
+      : { id: `field${i + 1}`, label: `What should Plato enter for "${label}"?`, type: 'text', why: `The form requires "${label}" and nothing Plato has states it.`, fields: [label] };
+    delete q.answer;
+    out.push({ ...q, id: out.some((x) => x.id === q.id) ? `${q.id}-${i}`.slice(0, 40) : q.id, required: true });
+  });
+  return out.slice(0, 8);
 }
 
 // ---- normalising ------------------------------------------------------------
@@ -211,13 +252,14 @@ function valueOk(f: ClaimedField, c: ReviewContext): boolean {
       return RULE_FILLS.some((r) => r.label.test(l) && r.ok(f.value, c, l));
     }
     case 'guess':
+    case 'placeholder':
       return false;
   }
 }
 
 const lines = (es: Entry[]) => es.map((e) => (e.key ? `${e.key}: ${e.value}` : e.value)).join('\n');
 /** The text an evidence quote is looked up in. Saved answers also as PROFILE shows them ("Answered before: …"). */
-function sourceText(source: ReviewSource, c: ReviewContext): string | null {
+function sourceText(source: ClaimedField['source'], c: ReviewContext): string | null {
   if (source === 'cv') return c.cv;
   if (source === 'job') return c.job;
   if (source === 'profile') return lines(c.profile);
@@ -253,10 +295,10 @@ export function checkField(f: ClaimedField, c: ReviewContext): ReviewField {
   return {
     label: f.label,
     value: f.value.slice(0, 2000),
-    source: f.source,
+    source: f.source === 'placeholder' ? 'guess' : f.source, // never reached: a list with a placeholder is not reviewed
     ...(f.evidence && { evidence: f.evidence }),
     verified,
-    status: f.source === 'guess' ? 'guess' : verified ? 'ok' : 'unverified',
+    status: f.source === 'guess' || f.source === 'placeholder' ? 'guess' : verified ? 'ok' : 'unverified',
     sensitive: !!category,
     ...(category && { category }),
   };

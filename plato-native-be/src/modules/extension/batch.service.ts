@@ -763,6 +763,19 @@ export class ExtensionBatchService {
       );
     if (t.to === 'VERIFY' && !d.reason)
       throw new BadRequestException('VERIFY needs a reason');
+    // Never armed over a placeholder (owner 2026-12-23): the v3 session's own record of form fields that still hold one
+    if (t.to === 'AWAITING_SUBMIT') {
+      const open = (
+        await this.prisma.applySession.findUnique({
+          where: { item_id: item.id },
+          select: { placeholders: true },
+        })
+      )?.placeholders;
+      if (open?.length)
+        throw new ConflictException(
+          `placeholder_on_form: ${open.slice(0, 5).join(', ')}`,
+        );
+    }
 
     const prev = (item.detail ?? {}) as Detail;
     // Back from VERIFY to Submit: only "Check the page" finding the form still filled and unsent, and only once,

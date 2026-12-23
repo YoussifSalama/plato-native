@@ -10,6 +10,7 @@
 //   - before the brain acts on a page, the page's own structure is classified (dom/page-state.ts): an account to make or
 //     a sign-in (with the seeker's "create accounts" setting off) or an email code stops the run before anything is typed;
 //   - 3 action turns in a row that change nothing on the page (same kind, URL, fields and values) stop it too.
+//   - while the server lists form fields that still hold a placeholder value, the executor never gets the Submit gate.
 import type { PageState } from '../dom/page-state';
 import type { AskQuestion, BrowserCall, CallResult, Review, TurnRequest, TurnResponse } from './contract';
 
@@ -175,7 +176,7 @@ async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V
         results.push({ call_id: call.call_id, ok: false, error: 'Not executed: an earlier action in this turn failed.' });
         continue;
       }
-      const r = await d.exec(call, res.submit_allowed);
+      const r = await d.exec(call, res.submit_allowed && !res.placeholders?.length); // never Submit over a placeholder, whatever the flag says
       d.jot(`${brief(call)} → ${r.ok ? (r.image ? 'image' : (r.text ?? 'done').split('\n')[0]!.slice(0, 60)) : `ERR ${r.error ?? ''}`}`);
       if (!r.ok) failed = true;
       results.push(r);

@@ -30,6 +30,7 @@ export interface AskQuestion {
   required?: boolean; // default true
   suggested?: string; // the seeker's closest earlier answer (server's semantic search): pre-filled, the seeker confirms
   suggestedFrom?: string; // the earlier question it answered
+  fields?: string[]; // the form labels that hold a placeholder until this is answered (server's record)
 }
 export interface SeekerAnswer {
   id: string;
@@ -77,4 +78,4 @@ export type Outcome =
   | { kind: 'refused'; quote: string }
   | { kind: 'unconfirmed'; text: string }
   | { kind: 'error'; message: string; fatal?: boolean; code?: string }; // fatal: the request itself is wrong (a 4xx), retrying cannot help; code: the server log's error code
-export type TurnResponse = { version: 1; turn: number; calls: BrowserCall[]; submit_allowed: boolean } | { version: 1; turn: number; outcome: Outcome };
+export type TurnResponse = { version: 1; turn: number; calls: BrowserCall[]; submit_allowed: boolean; placeholders?: string[] /* form labels still holding a placeholder */ } | { version: 1; turn: number; outcome: Outcome };

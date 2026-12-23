@@ -93,5 +93,6 @@ export function fakePrisma() {
     }),
     extensionPairing: model(),
     extensionDevice: model(),
+    applySession: model(),
   };
 }

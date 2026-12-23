@@ -56,8 +56,10 @@ const SENDS = /\b(submit|send|apply|finish|complete|confirm|done)\b|review (and|
 // that opens the form (Apply, Start application) is no send on a page without fields.
 const PICKER = /^\W*(done|ok|okay|confirm|select|close|cancel|set|تم)\W*$/i; // only a plain button (no submit type, no step)
 const OPENS = /\b(apply|start application)\b/i; // off the form only
-// The step names that move a form on; any other submit-type press on the form ("Save", "Apply") may be its last one.
-const STEP_WORDS = /^(next|continue|proceed|review\b.*|(save (&|and) )?(continue|next)( step| to next step)?)$/i;
+// A step that starts with a next / continue word (the backend's refill.ts NEXT, same languages as the page reader's
+// SUBMIT_TEXT) moves the form on; any other step on the form ("Save", "Apply") may be its last press. "Continue and
+// submit" has a send word and stays refused.
+const NEXT_WORD = /^\W*(next|continue|proceed|review|save (and|&) (continue|next)|weiter|suivant|continuer|siguiente|continuar|avanti|continua|volgende|verder|ileri|devam|التالي|التالى|متابعة|استمرار|متابعه)(?![\p{L}])/iu;
 export const REFUSE_REVIEW = 'Not pressed: this page has no fields left, so this step may send the application. If this is the last page and every field holds the right value, write its STEP note and answer SUBMIT_READY; otherwise read the page again.';
 const FINAL_PAGE_TEXT = /review (your |my |the )?application|application summary|summary of your application|confirm (your )?(details|information|application)|almost (done|there)|review (and|&) submit|مراجعة الطلب|ملخص الطلب/i;
 export const REFUSE_ENTER = 'Not pressed: Enter in this box would submit the form, and Plato sends it only after you answer SUBMIT_READY. Press the form’s own button (Next, Continue) instead, or answer SUBMIT_READY when the form is complete.';
@@ -174,7 +176,7 @@ export function createExecutor(d: ExecDeps) {
     if (page?.kind === 'JOB_DESCRIPTION') return false; // its Apply ways open the form
     const onForm = !page || page.kind === 'APPLICATION_FORM' || (page.kind === 'UNKNOWN' && page.fields > 0);
     if (locked && onForm && SENDS.test(el.text) && (el.isStep || !PICKER.test(el.text))) return true;
-    if (locked && onForm && el.isStep && !STEP_WORDS.test(el.text.trim())) return true;
+    if (locked && onForm && el.isStep && !(NEXT_WORD.test(el.text) && !SENDS.test(el.text))) return true;
     if (!el.isStep || (!onForm && OPENS.test(el.text))) return false;
     if (!page || page.fields === 0) return true; // nothing left to fill: a review page
     return locked && FINAL_PAGE_TEXT.test((await d.send<string>({ op: 'page_text' }).catch(() => '')).slice(0, 20_000));

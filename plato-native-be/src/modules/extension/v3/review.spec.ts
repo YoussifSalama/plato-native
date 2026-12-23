@@ -421,3 +421,12 @@ describe('placeholders, review 4: the answer as the site rewrote it', () => {
     expect(q.label).toContain('The form shows "30" for "Notice period" (you answered "1 month")');
   });
 });
+
+describe('review 5: a date whose day and month could swap', () => {
+  it('Y2: 01/02/2027 for the answer 2027-02-01 is not taken as the same date: the review holds with "check this date"', () => {
+    const c = ctx({ answers: [{ key: 'Start date', value: '2027-02-01' }] });
+    const r = buildReview([{ label: 'Start date', value: '01/02/2027', source: 'answer' }], c, 'auto');
+    expect(r).toMatchObject({ hold: true, fields: [{ status: 'unverified', evidence: expect.stringContaining('Check this date') }] });
+    expect(buildReview([{ label: 'Start date', value: '15/01/2027', source: 'answer' }], ctx({ answers: [{ key: 'Start date', value: '2027-01-15' }] }), 'auto')).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
+  });
+});

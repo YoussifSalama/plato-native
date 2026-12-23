@@ -41,7 +41,7 @@ export interface TurnRequest {
   // start: open (or restart) the conversation. results: the previous turn's calls ran. seeker_answer: the seeker answered an ASK.
   // solved: the seeker cleared a human check. submit: the item is armed, the model may press Submit once. check: read the page, press nothing.
   // continue: the seeker did what the site needed (made the account, signed in, confirmed the email) or looked at the page; carry on from it.
-  event: 'start' | 'results' | 'seeker_answer' | 'solved' | 'submit' | 'check' | 'continue';
+  event: 'start' | 'replay' | 'results' | 'seeker_answer' | 'solved' | 'submit' | 'check' | 'continue';
   results?: CallResult[];
   text?: string;
   answers?: SeekerAnswer[]; // seeker_answer: the structured answers behind `text`

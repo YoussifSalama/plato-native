@@ -67,8 +67,10 @@ export const turnRequestSchema = z.object({
   // start: open the conversation. results: the previous turn's calls were run. seeker_answer: the seeker answered an ASK.
   // solved: the seeker cleared a human check. submit: the item is armed, the model may press Submit once.
   // continue: the seeker did what the site needed (made the account, signed in, confirmed the email) or looked at the page; carry on from it.
+  // replay: the job's tab was closed before the end and opened again: a fresh conversation that first refills the recorded pages by script.
   event: z.enum([
     'start',
+    'replay',
     'results',
     'seeker_answer',
     'solved',

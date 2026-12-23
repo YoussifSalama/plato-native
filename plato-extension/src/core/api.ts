@@ -1,6 +1,7 @@
 import type { Decision } from './types';
 import type { ClientError } from './error-report';
 import type { SubmitMode, TurnRequest, TurnResponse } from '../v3/contract';
+import { firstTurn } from '../v3/replay';
 import type { AnswerQuestion, ApiItem, Candidate, ConsentBody, JobFilters, JobsPage, OrchestratorEvent, OrchestratorRequest, PolicyMap, RunSettings, SearchCard, TransitionBody } from './types';
 
 export class ApiError extends Error {
@@ -80,7 +81,7 @@ export function createApi(cfg: ApiConfig) {
     orchestrate: (body: OrchestratorRequest) => call<{ reply: string; events: OrchestratorEvent[] }>('POST', '/extension/v1/orchestrator', body),
     decide: (itemId: string, body: unknown) => call<Decision>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/decide`, body),
     // engine v3: one model turn (the backend holds the conversation and the key)
-    v3Turn: (itemId: string, body: TurnRequest) => call<TurnResponse>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/v3/turn`, body),
+    v3Turn: (itemId: string, body: TurnRequest) => call<TurnResponse>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/v3/turn`, firstTurn(itemId, body)), // a reopened tab's first turn is a replay (v3/replay.ts)
     resumeChoice: (itemId: string, choice: 'profile' | 'tailored') => call<{ resume_choice: 'profile' | 'tailored' }>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/resume`, { choice }),
     file: (itemId: string) => call<{ name: string; mime: string; data: string }>('GET', `/extension/v1/items/${encodeURIComponent(itemId)}/file`),
     priorApplication: (itemId: string) => call<{ applied: boolean; at?: string; same_posting?: boolean }>('GET', `/extension/v1/items/${encodeURIComponent(itemId)}/prior-application`),

@@ -13,7 +13,14 @@ import {
   type CvJson,
 } from './cv-facts';
 import { errorCode, resultContent } from './v3-results';
-import { holds, planRefill } from './refill';
+import {
+  holds,
+  planRefill,
+  planReplay,
+  replayAt,
+  treeLines,
+  type ReplayPage,
+} from './refill';
 import {
   ConflictException,
   Inject,
@@ -115,6 +122,7 @@ interface Session {
   fields?: number; // and how many form fields it counted there
   roles?: Record<string, string>; // element ref -> its role in the page trees (button, link, checkbox…)
   url?: string; // the last page URL the extension reported, for the progress log
+  formUrl?: string; // where the application form was first reached: the replay's second link to it
   // Placeholders (owner 2026-12-23): a required field no source answers gets a dummy value so the form moves on, and the
   // question is asked at the end. Submit is locked while `placeholders` or an unanswered question's fields are open.
   placeholders: Placeholder[]; // the fields that hold a placeholder now (page, label, dummy), from STEP notes, lists, ASKs and typed dummies
@@ -143,8 +151,11 @@ interface Session {
     filling?: {
       step: string;
       items: { ref: string; label: string; value: string }[];
+      uploads?: { ref: string; label: string }[];
     };
     lastMove?: string;
+    // the closed-tab replay: the recorded pages, the one the form is on (null: just opened a saved link), the link tried
+    replay?: { at: number | null; pages: ReplayPage[]; tried: 'last' | 'form' };
   };
   startedAt: number;
   lastAt: number;
@@ -303,6 +314,31 @@ export const openPlaceholders = (
       .flatMap((q) => q.fields ?? []),
   ]),
 ];
+/** The form's recorded pages for the closed-tab replay, in order: per page (by its STEP title) the last value typed or
+ * picked into each named field, the scripted refills' answers included, and the model's own list of it. */
+const replayPages = (s: Pick<Session, 'progress'>): ReplayPage[] => {
+  const out: ReplayPage[] = [];
+  for (const p of s.progress) {
+    let r = out.find((x) => norm(x.step) === norm(p.step));
+    if (!r) {
+      if (p.scripted) continue;
+      out.push((r = { step: p.step, url: p.url, fills: [], fields: [] }));
+    }
+    for (const f of p.fills ?? [])
+      r.fills = [
+        ...r.fills.filter(
+          (x) => !f.label || !x.label || norm(x.label) !== norm(f.label),
+        ),
+        { label: f.label, value: f.value },
+      ];
+    for (const f of p.fields)
+      r.fields = [
+        ...r.fields.filter((x) => norm(x.label) !== norm(f.label)),
+        { label: f.label, value: f.value },
+      ];
+  }
+  return out;
+};
 /** Placeholders were answered: a step press on a page with no fields may send even with none open (the executor checks). */
 const refilled = (s: Pick<Session, 'asked'>) =>
   s.asked.some((q) => q.answer !== undefined);
@@ -497,13 +533,12 @@ export class V3SessionService {
   ): Promise<TurnResponse> {
     const item = await this.batches.assertWorking(p, itemId); // only the device that holds the item
     this.evictIdle();
+    const fresh = req.event === 'start' || req.event === 'replay';
     let s =
       this.sessions.get(itemId) ??
-      (req.event === 'start'
-        ? undefined
-        : await this.load(itemId, p.jobSeekerId));
-    if (req.event === 'start' || !s) {
-      if (req.event !== 'start') throw new ConflictException('session_lost'); // in neither memory nor the database: the extension starts over
+      (fresh ? undefined : await this.load(itemId, p.jobSeekerId));
+    if (fresh || !s) {
+      if (!fresh) throw new ConflictException('session_lost'); // in neither memory nor the database: the extension starts over
       await requireApplyTokens(p.jobSeekerId); // the batch was checked when made; the balance may have run out since
       // A fresh conversation, but the form (or the site's saved draft) may still hold the dummies typed before: kept
       const before = s ?? (await this.load(itemId, p.jobSeekerId));
@@ -514,6 +549,7 @@ export class V3SessionService {
           asked: before.asked,
           progress: before.progress,
           said: before.said,
+          formUrl: before.formUrl,
         });
     }
     const user: Anthropic.Beta.BetaContentBlockParam[] = [];
@@ -521,6 +557,36 @@ export class V3SessionService {
       s.page = req.page.kind;
       s.fields = req.page.fields;
       s.url = req.page.url.slice(0, 300);
+      if (req.page.kind === 'APPLICATION_FORM') s.formUrl ??= s.url;
+    }
+    if (req.event === 'replay' && (req.answers?.length || req.text)) {
+      // the seeker answered on Plato and the job's tab was gone: their answers go in during the replay
+      s.said.push(...saidEntries(req.text, req.answers));
+      for (const q of s.asked) {
+        const a = req.answers?.find((x) => x.id === q.id);
+        if (a) q.answer = a.value;
+      }
+      await this.batches.setWaiting(itemId, null);
+    }
+    const pages = req.event === 'replay' ? replayPages(s) : [];
+    if (pages.length) {
+      // The job's tab was closed (owner 2026-12-23): open the form's own saved links and refill it by script, the
+      // model only from the first mismatch. The last page first (a site's saved draft may bring it back), then the
+      // form's first page; the job's own page and its Apply path are the model's.
+      const last = s.progress.findLast((x) => x.url)?.url ?? s.formUrl;
+      const jobUrl = (await this.jobUrl(item.job_id)) ?? '';
+      s.script = {
+        base: `Apply to this job: ${jobUrl}\nThe job's tab was closed before the application finished, and Plato opened the application again.`,
+        did: [],
+        turns: 0,
+        replay: { at: null, pages, tried: 'last' },
+      };
+      const out = this.scriptCalls(s, [
+        ...(last ? [{ name: 'navigate', input: { url: last } }] : []),
+        { name: 'read_page', input: {} },
+      ]);
+      await this.save(s);
+      return out;
     }
     if (req.event !== 'results') s.window = Date.now(); // the seeker acted: their time is not the model's
     if (s.script && req.event === 'results') {
@@ -612,7 +678,7 @@ export class V3SessionService {
         type: 'text',
         text: 'Read the page again now and answer exactly one of: CONFIRMED <quote> / REFUSED <quote> / CAPTCHA / UNCONFIRMED <what you see>. Do not press anything.',
       });
-    else if (req.event === 'start')
+    else if (fresh)
       user.push({
         type: 'text',
         text: s.messages.length
@@ -1007,20 +1073,32 @@ export class V3SessionService {
         s,
         `${failed.name} failed (${res(failed)?.error ?? 'no result'})`,
       );
-    if (++sc.turns > 25) return this.handBack(s, 'it took too many steps');
+    if (++sc.turns > (sc.replay ? 60 : 25))
+      return this.handBack(s, 'it took too many steps');
     const tree = calls.findLast((c) => c.name === 'read_page');
     if (!tree) return this.scriptCalls(s, [{ name: 'read_page', input: {} }]); // after a press: read the page it led to
     const text = res(tree)?.text ?? '';
     if (sc.filling) {
-      const { step, items } = sc.filling;
+      const { step, items, uploads = [] } = sc.filling;
       const bad = items.find((i) => !holds(text, i.ref, i.value));
       if (bad)
         return this.handBack(s, `"${bad.label}" did not keep the answer`);
+      const lost = uploads.find(
+        (u) => !treeLines(text).find((l) => l.ref === u.ref)?.file,
+      );
+      if (lost) return this.handBack(s, `the resume is not on "${lost.label}"`);
+      sc.did.push(
+        ...uploads.map(
+          (u) => `uploaded the resume to "${u.label}" on "${step}"`,
+        ),
+      );
       // recorded like the model's own STEP note: the lock clears through the same rule (the seeker's answer, on its page)
       const fields = items.map((i) => ({
         label: i.label,
         value: i.value,
-        source: 'answer' as const,
+        source: this.answerOf(s, i.label)
+          ? ('answer' as const)
+          : ('guess' as const), // a replay retypes what was recorded
       }));
       s.placeholders = trackPlaceholders(s.placeholders, fields, step, s.asked);
       s.progress.push({
@@ -1036,6 +1114,7 @@ export class V3SessionService {
       );
       sc.filling = undefined;
     }
+    if (sc.replay) return this.replayStep(s, text);
     const steps = s.progress.filter(
       (p, i, all) =>
         !p.scripted &&
@@ -1081,6 +1160,74 @@ export class V3SessionService {
     }
   }
 
+  /** One step of the closed-tab replay on the page `text` shows (refill.ts planReplay). */
+  private replayStep(
+    s: Session,
+    text: string,
+  ): TurnResponse | Promise<TurnResponse> {
+    const sc = s.script!;
+    const r = sc.replay!;
+    if (r.at === null) {
+      const at = replayAt(text, s.url, r.pages);
+      if (at < 0) {
+        if (r.tried === 'last' && s.formUrl) {
+          r.tried = 'form'; // the last page's link expired or moved: the form's first page
+          sc.did.push("the last page's link did not open the form");
+          return this.scriptCalls(s, [
+            { name: 'navigate', input: { url: s.formUrl } },
+            { name: 'read_page', input: {} },
+          ]);
+        }
+        return this.handBack(s, "the form's saved links did not open it");
+      }
+      r.at = at;
+    }
+    const at = r.at;
+    const page = r.pages[at];
+    const plan = planReplay(
+      text,
+      s.url,
+      r.pages,
+      at,
+      (l, v) => this.answerOf(s, l) ?? v,
+    );
+    switch (plan.kind) {
+      case 'fallback':
+        return this.handBack(s, plan.why);
+      case 'done':
+        return this.handBack(s, null);
+      case 'fill':
+        sc.filling = {
+          step: page.step,
+          items: plan.items,
+          uploads: plan.uploads,
+        };
+        return this.scriptCalls(s, [
+          ...plan.items.map((i) => ({
+            name: 'form_input',
+            input: { target: { type: 'ref', ref: i.ref }, value: i.value },
+          })),
+          ...plan.uploads.map((u) => ({
+            name: 'file_upload',
+            input: {
+              target: { type: 'ref', ref: u.ref },
+              document_ids: ['resume'],
+            },
+          })),
+          { name: 'read_page', input: {} },
+        ]);
+      case 'move':
+        r.at = at + 1;
+        sc.did.push(`pressed "${plan.label}" on "${page.step}"`);
+        return this.scriptCalls(s, [
+          {
+            name: 'left_click',
+            input: { target: { type: 'ref', ref: plan.ref } },
+          },
+        ]);
+    }
+  }
+
   /** The model takes over from the refill: the seeker's answers, what the script did, and what is left. */
   private async handBack(s: Session, why: string | null) {
     const sc = s.script!;
@@ -1092,9 +1239,11 @@ export class V3SessionService {
     const did = sc.did.length
       ? `\nPlato already did this itself, on the form: ${sc.did.join('; ')}.`
       : '';
-    const left = s.placeholders.length
-      ? `\nIt stopped because ${why ?? 'it could go no further'}. These fields still hold a placeholder; replace each with the seeker's answer:\n${placeholderLines(s)}\nThey may be on earlier pages: go Back to them (allowed, you have not answered SUBMIT_READY). Read the page first. ${REUSE}`
-      : "\nEvery placeholder now holds the seeker's answer. Read the page; if it is not the page with the final Submit, go forward to it; then write its STEP note and answer SUBMIT_READY with the whole list.";
+    const left = sc.replay
+      ? `\n${why ? `It stopped because ${why}.` : 'It reached the last page it had recorded.'} Read the page and carry on from where it is${s.placeholders.length ? `.\n${this.carried(s)}` : '.'}`
+      : s.placeholders.length
+        ? `\nIt stopped because ${why ?? 'it could go no further'}. These fields still hold a placeholder; replace each with the seeker's answer:\n${placeholderLines(s)}\nThey may be on earlier pages: go Back to them (allowed, you have not answered SUBMIT_READY). Read the page first. ${REUSE}`
+        : "\nEvery placeholder now holds the seeker's answer. Read the page; if it is not the page with the final Submit, go forward to it; then write its STEP note and answer SUBMIT_READY with the whole list.";
     s.messages.push({
       role: 'user',
       content: [{ type: 'text', text: `${sc.base}${did}${left}` }],

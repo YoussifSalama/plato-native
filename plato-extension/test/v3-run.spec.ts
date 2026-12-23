@@ -303,3 +303,19 @@ describe('runV3: what the page is decides before the brain acts', () => {
     expect(await harness([{ outcome: { kind: 'blocked', reason: 'Turn limit (40) reached.' } }]).run()).toMatchObject({ why: TOO_MANY_WHY, reason: 'too-many-steps' });
   });
 });
+
+describe('the closed-tab replay (src/v3/replay.ts)', () => {
+  it('a job reopened in a new tab: its first turn becomes the replay once, the seeker answers riding along', async () => {
+    const { replayIfSaved, firstTurn } = await import('../src/v3/replay');
+    await replayIfSaved({ id: 'r1' } as never, 7);
+    const answers = [{ id: 'q', label: 'Notice', value: '1 month' }];
+    expect(firstTurn('r1', { event: 'seeker_answer', text: 'x', answers })).toEqual({ event: 'replay', text: 'x', answers });
+    expect(firstTurn('r1', { event: 'start' })).toEqual({ event: 'start' }); // once
+    expect(firstTurn('r2', { event: 'start' })).toEqual({ event: 'start' });
+  });
+  it('the reopened page is a sign-in: the run stops the usual way before any turn', async () => {
+    const h = harness([], { pages: [{ kind: 'LOGIN' }] });
+    expect(await h.run({ event: 'replay' })).toMatchObject({ kind: 'needs-user', stop: 'site', reason: 'login' });
+    expect(h.reqs).toHaveLength(0);
+  });
+});

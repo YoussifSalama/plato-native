@@ -399,14 +399,18 @@ function verify(f: ClaimedField, c: ReviewContext, sensitive: boolean): boolean 
 }
 const YES_NO = /^(yes|no|y|n|true|false|نعم|لا|اه|ايوه)$/;
 
+export const CHECK_DATE = 'Check this date: the site may read day and month the other way round.';
 export function checkField(f: ClaimedField, c: ReviewContext): ReviewField {
   const category = sensitivity(f.label);
-  const verified = verify(f, c, !!category);
+  // "01/02/2027" is 1 Feb or 2 Jan: never taken as the seeker's date by itself; the review holds for them to look
+  const odd = onlyDate(f.value) && [...dateKeys(f.value)].filter((k) => k.length === 10).length > 1 && !c.answers.some((e) => same(e.value, f.value));
+  const verified = !odd && verify(f, c, !!category);
+  const evidence = odd ? CHECK_DATE : f.evidence;
   return {
     label: f.label,
     value: f.value.slice(0, 2000),
     source: f.source === 'placeholder' ? 'guess' : f.source, // never reached: a list with a placeholder is not reviewed
-    ...(f.evidence && { evidence: f.evidence }),
+    ...(evidence && { evidence }),
     verified,
     status: f.source === 'guess' || f.source === 'placeholder' ? 'guess' : verified ? 'ok' : 'unverified',
     sensitive: !!category,
@@ -419,7 +423,7 @@ export function buildReview(fields: ClaimedField[] | null, c: ReviewContext, mod
   const checked = (fields ?? []).map((f) => checkField(f, c));
   const complete = fields !== null;
   const holdReason: Review['holdReason'] =
-    mode === 'review' ? 'review_mode' : !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f)) && f.status !== 'ok') ? 'sensitive' : undefined;
+    mode === 'review' ? 'review_mode' : !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f) || f.evidence === CHECK_DATE) && f.status !== 'ok') ? 'sensitive' : undefined;
   return { fields: checked, complete, hold: !!holdReason, ...(holdReason && { holdReason }) };
 }
 

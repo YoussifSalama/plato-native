@@ -418,4 +418,14 @@ describe('v3 turn: the no-AI refill', () => {
     const out = await step(r, SCREEN('1 month'));
     expect('outcome' in out && out.outcome).toMatchObject({ kind: 'submit_ready', review: { fields: [{ label: 'Notice period', value: '1 month', source: 'answer' }] } });
   });
+  it('P4: a long value shows cut with "…" in the summary; a SUBMIT_READY that lists it cut gets the full value in the review', async () => {
+    const { answer, step, create, s } = refill(['Screening']);
+    const letter = `Dear team, ${'I build reliable systems. '.repeat(12)}`;
+    (s.progress[0] as { fields: unknown[] }).fields = [{ label: 'Cover letter', value: letter, source: 'rule' }];
+    create.mockImplementation(() => Promise.resolve({ content: [{ type: 'text', text: `SUBMIT_READY done\n\`\`\`json\n${JSON.stringify({ fields: [{ label: 'Notice period', value: '1 month', source: 'answer' }, { label: 'Cover letter', value: `${letter.slice(0, 80)}…`, source: 'rule' }] })}\n\`\`\`` }], usage: { input_tokens: 1, output_tokens: 1 } }));
+    const r = await step(await answer(), SCREEN('Pending'));
+    const out = await step(r, SCREEN('1 month'));
+    expect(sent(create).find((m) => m.role === 'user')!.content[0].text).toContain(`${letter.slice(0, 80)}…`);
+    expect('outcome' in out && out.outcome).toMatchObject({ kind: 'submit_ready', review: { fields: [{ label: 'Notice period' }, { label: 'Cover letter', value: letter }] } });
+  });
 });

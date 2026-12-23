@@ -79,6 +79,9 @@ describe('v3: the closed-tab replay', () => {
     expect(create).toHaveBeenCalledTimes(1); // the hand-over at the last recorded page; the Submit was never pressed
     expect(lastUser()).toContain('It reached the last page it had recorded');
     expect(lastUser()).toContain('put "1 month" into "Notice period" on "Screening"');
+    expect(lastUser()).toContain('Full name = "Youssif Salama" (cv)'); // P3: the recorded source survives the replay
+    expect(s().progress.at(-2)).toMatchObject({ step: 'Contact', scripted: true, fields: [{ label: 'Full name', source: 'cv' }] });
+    expect(lastUser()).toContain('What the seeker told Plato in this application:\n- What is your notice period?: 1 month'); // P5
     expect((recordUsage as jest.Mock).mock.calls.filter(([u]) => (u as { meta: { scripted?: boolean } }).meta.scripted)).toHaveLength(5); // open+read, fill, Next, read, fill: 5 turns at 0 tokens
   });
 
@@ -137,7 +140,7 @@ describe('v3: the replay\'s saved links (review 6)', () => {
     expect((t.s() as { formUrl?: string }).formUrl).toBe(long);
   });
   it("Z2b: neither saved link opens the form: the job's apply page is opened, then the model takes over", async () => {
-    const { replay, step, create } = setup();
+    const { replay, step, create, lastUser } = setup();
     let r = await replay();
     r = await step(r, 'heading "Page not found" [ref_1]');
     expect((r as Calls).calls[0]).toMatchObject({ name: 'navigate', input: { url: 'https://x.test/apply/1' } });
@@ -146,6 +149,8 @@ describe('v3: the replay\'s saved links (review 6)', () => {
     expect(create).not.toHaveBeenCalled();
     await step(r);
     expect(create).toHaveBeenCalledTimes(1);
+    expect(lastUser()).not.toContain('read just now'); // P2: the dead page is not shown as the page now
+    expect(lastUser()).not.toContain('Page not found');
   });
   it('Z2c: the first link does not even load: the form link is tried next', async () => {
     const { svc, replay } = setup();

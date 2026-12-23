@@ -354,3 +354,13 @@ describe('the job tab, shared by a new job and Try again (review 6, v3/replay.ts
     expect(firstTurn('j3', { event: 'start' })).toEqual({ event: 'start' });
   });
 });
+
+describe('Try again with the tab closed, by item state (review 7, rerunPlan)', () => {
+  it('P1: REVIEW with a new tab only waits for it to load (no PREPARING); NEEDS_USER/CLAIMED prepare; an open tab resumes', async () => {
+    const { rerunPlan } = await import('../src/v3/replay');
+    expect(rerunPlan('REVIEW', true)).toBe('load');
+    expect(rerunPlan('REVIEW', false)).toBe('run');
+    expect(rerunPlan('NEEDS_USER', true)).toBe('prepare');
+    expect(rerunPlan('CLAIMED', false)).toBe('prepare');
+  });
+});

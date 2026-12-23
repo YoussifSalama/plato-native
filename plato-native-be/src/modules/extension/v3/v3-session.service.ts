@@ -915,7 +915,14 @@ export class V3SessionService {
                 ...listed,
               ]),
             });
-          } else outcome = { ...parsed, review: await this.review(s, list) };
+          } else
+            outcome = {
+              ...parsed,
+              review: await this.review(
+                s,
+                list && list.map((f) => this.whole(s, f)),
+              ),
+            };
           s.fixAsked = false;
         } else
           outcome =
@@ -1042,6 +1049,11 @@ export class V3SessionService {
       call_id: `plato_${s.turns}_${i}`,
     }));
     s.pending = new Map(out.map((c) => [c.call_id, c]));
+    if (
+      s.script &&
+      out.some((c) => c.name === 'navigate' || c.name === 'left_click')
+    )
+      s.script.tree = undefined; // the page read before is not the page any more
     this.log.log(
       `item ${s.itemId} turn ${s.turns} [${s.page ?? '-'}] (scripted): ${out.map((c) => c.name).join(', ')}`,
     );
@@ -1108,13 +1120,25 @@ export class V3SessionService {
         ),
       );
       // recorded like the model's own STEP note: the lock clears through the same rule (the seeker's answer, on its page)
-      const fields = items.map((i) => ({
-        label: i.label,
-        value: i.value,
-        source: this.answerOf(s, i.label)
-          ? ('answer' as const)
-          : ('guess' as const), // a replay retypes what was recorded
-      }));
+      // the seeker's answer is "answer"; a replay's retyped value keeps the source recorded for it (a dummy stays a
+      // placeholder); a value with no recorded source is left out of the list (the fill is still recorded)
+      const recorded = sc.replay?.pages
+        .find((p) => norm(p.step) === norm(step))
+        ?.fields.filter((f) => f.source);
+      const fields = items.flatMap((i) => {
+        const source = this.answerOf(s, i.label)
+          ? 'answer'
+          : recorded?.find((f) => norm(f.label) === norm(i.label))?.source;
+        return source
+          ? [
+              {
+                label: i.label,
+                value: i.value,
+                source: source as ClaimedField['source'],
+              },
+            ]
+          : [];
+      });
       s.placeholders = trackPlaceholders(s.placeholders, fields, step, s.asked);
       s.progress.push({
         at: new Date().toISOString(),
@@ -1259,6 +1283,18 @@ export class V3SessionService {
     }
   }
 
+  /** A value the summary showed cut ("…") and the model listed so: the full value recorded for that field. */
+  private whole(s: Session, f: ClaimedField): ClaimedField {
+    if (!f.value.endsWith('…')) return f;
+    const head = f.value.slice(0, -1);
+    const full = s.progress
+      .flatMap((p) => p.fields)
+      .findLast(
+        (x) => norm(x.label) === norm(f.label) && x.value.startsWith(head),
+      );
+    return full ? { ...f, value: full.value } : f;
+  }
+
   /** The model takes over from the refill: the seeker's answers, what the script did, and what is left. */
   private async handBack(s: Session, why: string | null) {
     const sc = s.script!;
@@ -1284,7 +1320,7 @@ export class V3SessionService {
             p.fields
               .map(
                 (f) =>
-                  `${f.label} = "${f.value.slice(0, 80)}" (${f.source ?? 'typed'})`,
+                  `${f.label} = "${f.value.length > 80 ? `${f.value.slice(0, 80)}…` : f.value}" (${f.source ?? 'typed'})`,
               )
               .join('; ') || 'no fields listed'
           }`,
@@ -1294,6 +1330,11 @@ export class V3SessionService {
       'Your earlier conversation on this application is not repeated; this is where it stands.',
       `The job: ${s.sources.job.split('\n').slice(0, 3).join(', ')}`,
       sc.base,
+      s.said.length &&
+        `What the seeker told Plato in this application:\n${s.said
+          .slice(-40)
+          .map((e) => `- ${e.key ? `${e.key}: ` : ''}${e.value.slice(0, 200)}`)
+          .join('\n')}`,
       pages &&
         `The form's pages as recorded (field = value (source)):\n${pages}`,
       `${did}${left}`.trim(),

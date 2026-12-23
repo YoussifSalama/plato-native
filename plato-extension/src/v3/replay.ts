@@ -31,3 +31,9 @@ export async function jobTab(d: TabDeps, item: ApiItem, prior: number | undefine
   await replayIfSaved(item, tabId);
   return { tabId, reopened: true };
 }
+
+/** Try again / Continue: how the run picks up. NEEDS_USER / CLAIMED go back through prepare (its transitions); a job
+ * past it (REVIEW, the usual stop) whose tab was reopened only waits for the new tab to load (no transitions: REVIEW
+ * may not go back to PREPARING); otherwise the run resumes in place. */
+export const rerunPlan = (state: string, reopened: boolean): 'prepare' | 'load' | 'run' =>
+  state === 'NEEDS_USER' || state === 'CLAIMED' ? 'prepare' : reopened ? 'load' : 'run';

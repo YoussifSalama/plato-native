@@ -31,7 +31,7 @@ import { canStart, supported, JOBS_PAGE_SIZE, latestBatch, queuedItems, visibleJ
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
 import { groupsOf, stepLabel, WAITING } from './batch-view';
 import { clearAskDraft } from './ask-form';
-import { jobTab, type TabDeps } from '../v3/replay';
+import { jobTab, rerunPlan, type TabDeps } from '../v3/replay';
 import { memoryLow, readMachine, tabCap } from '../core/capacity';
 import { createErrorReporter, describeError, pageOf } from '../core/error-report';
 
@@ -1598,11 +1598,11 @@ async function rerun(item: ApiItem) {
   s.tabId = tabId;
   setStep(item, 'preparing');
   draw();
-  // NEEDS_USER may go back through prepare (a new tab too); a job already past it resumes in place
-  if (reopened || item.state === 'NEEDS_USER' || item.state === 'CLAIMED') {
+  const plan = rerunPlan(item.state, reopened);
+  if (plan === 'prepare') {
     const r = await orch.prepare(s, url);
     if (r !== 'review') return void afterPrepare(item, s, r);
-  }
+  } else if (plan === 'load' && tabId !== undefined) await s.adapter.prepare({ tabId, jobUrl: url }).catch(() => undefined); // the new tab loads; the run reads it
   void runAi(item).then(() => refresh()); // the loop runs for minutes: never inside the busy guard, or every button stays disabled
 }
 

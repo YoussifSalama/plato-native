@@ -82,13 +82,13 @@ export function pickToggle<K extends string>(picked: K[], key: K, max = MAX_BATC
 export const webAnswersOf = (i: ApiItem, used: Map<string, string>) => (i.web_answer?.answers?.length && !i.web_answer.skip && used.get(i.id) !== i.web_answer.at ? i.web_answer : null);
 
 /**
- * The queued jobs of the batch that may start now. A running batch: the ones not tried yet. A finished batch: only
- * those answered on Plato since (their lease ran out while the panel was closed, so they are back in the queue),
- * once per set of answers.
+ * The queued jobs that may start now: the running batch's jobs not tried yet, and any job answered on Plato that no
+ * run here used (its lease ran out while the panel or Chrome was closed, so it is back in the queue), once per set
+ * of answers, whatever this panel remembers of its batch: the server is the source of truth. Nothing while paused.
  */
 export function startable(run: BatchRun | null, items: ApiItem[], o: { tried: Set<string>; webTried: Set<string>; used: Map<string, string>; ok: (i: ApiItem) => boolean; busy: (id: string) => boolean }): ApiItem[] {
-  if (!run || run.paused || (run.status !== 'running' && run.status !== 'finished')) return [];
-  return items.filter((i) => run.itemIds.includes(i.id) && i.state === 'PENDING' && !o.busy(i.id) && o.ok(i) && (run.status === 'running' ? !o.tried.has(i.id) : !!webAnswersOf(i, o.used) && !o.webTried.has(`${i.id}:${i.web_answer!.at}`)));
+  if (run?.paused) return [];
+  return items.filter((i) => i.state === 'PENDING' && !o.busy(i.id) && o.ok(i) && ((run?.status === 'running' && run.itemIds.includes(i.id) && !o.tried.has(i.id)) || (!!webAnswersOf(i, o.used) && !o.webTried.has(`${i.id}:${i.web_answer!.at}`))));
 }
 
 export function createBatchRunner(store: RunStore, now: () => number = () => Date.now()) {

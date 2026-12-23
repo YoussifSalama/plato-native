@@ -1083,7 +1083,11 @@ async function runV3Item(item: ApiItem) {
             return res;
           } catch (e) {
             // the backend lost the conversation (restart): start over from the page as it is
-            if (e instanceof ApiError && e.status === 409 && /session_lost/.test(e.message) && req.event !== 'start' && req.event !== 'submit' && !executor.submitPressed()) return api.v3Turn(item.id, { event: 'start' }); // after a press, starting over would navigate off the confirmation (runV3 checks the page instead); a lost approval stops with NOT_LISTED
+            if (e instanceof ApiError && e.status === 409 && /session_lost/.test(e.message) && req.event !== 'start' && req.event !== 'submit' && !executor.submitPressed()) {
+              // the answers given on Plato did not reach the run: kept for the form's next question (carryOnFromWeb)
+              if (req.event === 'seeker_answer' && webPending.delete(item.id)) usedWeb.delete(item.id);
+              return api.v3Turn(item.id, { event: 'start' });
+            } // after a press, starting over would navigate off the confirmation (runV3 checks the page instead); a lost approval stops with NOT_LISTED
             throw e;
           }
         },
@@ -1288,6 +1292,7 @@ async function runQueue() {
   // a finished batch starts only the jobs answered on Plato after it (back in the queue once their lease ran out)
   const waiting = startable(runner.current(), state.items, { tried, webTried, used: usedWeb, ok: (i) => canStart(i, state, registry), busy: (id) => !!state.sessions[id] });
   if (!waiting.length) return;
+  runner.add(waiting.filter((i) => !runner.current()?.itemIds.includes(i.id)).map((i) => ({ itemId: i.id, meta: metaOf(i) }))); // answered on Plato, outside this batch: one line, one batch
   let slots = tabLimit() - busyTabs();
   if (slots <= 0) return;
   launching = true; // before any await: two refreshes arriving together must not both start jobs

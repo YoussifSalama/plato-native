@@ -126,3 +126,42 @@ describe('v3: the scripted Next in other languages (review 5)', () => {
     expect(planReplay('heading "Contact" [ref_1]\nbutton "متابعة وإرسال" [ref_5]', undefined, [page, { ...page, step: 'Two' }], 0, (_l, v) => v)).toMatchObject({ kind: 'fallback' });
   });
 });
+
+describe('v3: the replay\'s saved links (review 6)', () => {
+  it('Z2a: a form link longer than 300 characters is kept whole', async () => {
+    const t = setup();
+    const long = `https://x.test/apply/1?token=${'a'.repeat(400)}`;
+    const sessions = (t.svc as unknown as { sessions: Map<string, { formUrl?: string }> }).sessions;
+    delete sessions.get('i1')!.formUrl;
+    await t.svc.turn(P, 'i1', { event: 'replay', page: { kind: 'APPLICATION_FORM', url: long, fields: 3 } });
+    expect((t.s() as { formUrl?: string }).formUrl).toBe(long);
+  });
+  it("Z2b: neither saved link opens the form: the job's apply page is opened, then the model takes over", async () => {
+    const { replay, step, create } = setup();
+    let r = await replay();
+    r = await step(r, 'heading "Page not found" [ref_1]');
+    expect((r as Calls).calls[0]).toMatchObject({ name: 'navigate', input: { url: 'https://x.test/apply/1' } });
+    r = await step(r, 'heading "Page not found" [ref_1]');
+    expect((r as Calls).calls).toMatchObject([{ name: 'navigate', input: { url: 'https://x.test/job' } }]);
+    expect(create).not.toHaveBeenCalled();
+    await step(r);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  it('Z2c: the first link does not even load: the form link is tried next', async () => {
+    const { svc, replay } = setup();
+    const r = (await replay()) as Calls;
+    const next = await svc.turn(P, 'i1', { event: 'results', results: r.calls.map((c) => ({ call_id: c.call_id, ok: false, error: 'net::ERR_NAME_NOT_RESOLVED' })) });
+    expect((next as Calls).calls[0]).toMatchObject({ name: 'navigate', input: { url: 'https://x.test/apply/1', plato_next_link: true } });
+  });
+});
+
+describe('v3: a replay with nothing saved (review 6)', () => {
+  it('a brand new job in a new tab starts normally: the model gets "Apply to this job"', async () => {
+    const t = setup();
+    const sessions = (t.svc as unknown as { sessions: Map<string, { progress: unknown[]; placeholders: unknown[] }> }).sessions;
+    Object.assign(sessions.get('i1')!, { progress: [], placeholders: [] });
+    await t.svc.turn(P, 'i1', { event: 'replay' });
+    expect(t.create).toHaveBeenCalledTimes(1);
+    expect(t.lastUser()).toContain('Apply to this job: https://x.test/job');
+  });
+});

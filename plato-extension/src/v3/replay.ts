@@ -16,3 +16,18 @@ export async function replayIfSaved(item: ApiItem, tabId: number | undefined): P
 export function firstTurn(itemId: string, req: TurnRequest): TurnRequest {
   return (req.event === 'start' || req.event === 'seeker_answer') && pending.delete(itemId) ? { ...req, event: 'replay' } : req;
 }
+
+export interface TabDeps {
+  alive: (tabId: number) => Promise<boolean>;
+  open: (url: string) => Promise<number | undefined>; // a new background tab at the job's page
+  adopt: (tabId: number) => Promise<void>; // Plato's own tab: remembered for the job, put in the Plato group
+}
+/** The job's tab: the one it had if it is still open, else a new one at `url`, whose next run is a replay (a server
+ * with no saved pages for the job treats it as a plain start). Shared by a new job and Try again / Continue. */
+export async function jobTab(d: TabDeps, item: ApiItem, prior: number | undefined, url: string): Promise<{ tabId: number | undefined; reopened: boolean }> {
+  if (prior !== undefined && (await d.alive(prior))) return { tabId: prior, reopened: false };
+  const tabId = await d.open(url);
+  if (tabId !== undefined) await d.adopt(tabId);
+  await replayIfSaved(item, tabId);
+  return { tabId, reopened: true };
+}

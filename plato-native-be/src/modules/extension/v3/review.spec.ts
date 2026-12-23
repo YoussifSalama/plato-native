@@ -430,3 +430,13 @@ describe('review 5: a date whose day and month could swap', () => {
     expect(buildReview([{ label: 'Start date', value: '15/01/2027', source: 'answer' }], ctx({ answers: [{ key: 'Start date', value: '2027-01-15' }] }), 'auto')).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
   });
 });
+
+describe('review 6: CV dates are not held', () => {
+  it('Z1: a CV date written as in the CV passes with no note; one rewritten gets the note but no hold; an answer still holds', () => {
+    const c = ctx({ cv: 'Initech, 01/02/2020 - 05/06/2023', answers: [] });
+    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], c, 'auto')).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
+    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], c, 'auto').fields[0].evidence).toBeUndefined();
+    const iso = ctx({ cv: 'Initech, 2020-02-01 to 2023-06-05', answers: [] });
+    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], iso, 'auto')).toMatchObject({ hold: false, fields: [{ evidence: expect.stringContaining('Check this date') }] });
+  });
+});

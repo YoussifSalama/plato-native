@@ -403,8 +403,11 @@ export const CHECK_DATE = 'Check this date: the site may read day and month the 
 export function checkField(f: ClaimedField, c: ReviewContext): ReviewField {
   const category = sensitivity(f.label);
   // "01/02/2027" is 1 Feb or 2 Jan: never taken as the seeker's date by itself; the review holds for them to look
-  const odd = onlyDate(f.value) && [...dateKeys(f.value)].filter((k) => k.length === 10).length > 1 && !c.answers.some((e) => same(e.value, f.value));
-  const verified = !odd && verify(f, c, !!category);
+  // written exactly as in its source: no doubt. A CV or profile date only gets the note; a seeker's answer (a former
+  // placeholder) holds the review, since the site may have rewritten it the other way round
+  const exact = c.answers.some((e) => same(e.value, f.value)) || (f.source === 'cv' && c.cv.includes(f.value.trim())) || (f.source === 'profile' && c.profile.some((e) => same(e.value, f.value)));
+  const odd = onlyDate(f.value) && [...dateKeys(f.value)].filter((k) => k.length === 10).length > 1 && !exact;
+  const verified = !(odd && f.source === 'answer') && verify(f, c, !!category);
   const evidence = odd ? CHECK_DATE : f.evidence;
   return {
     label: f.label,

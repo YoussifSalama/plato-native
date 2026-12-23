@@ -319,3 +319,38 @@ describe('the closed-tab replay (src/v3/replay.ts)', () => {
     expect(h.reqs).toHaveLength(0);
   });
 });
+
+describe('the replay opening its saved links (review 6)', () => {
+  it('Z3: a sign-in behind a saved link is no stop while another link follows; behind the last one it is', async () => {
+    const nav = (next: boolean) => call('navigate', { url: 'https://x/apply/9', ...(next && { plato_next_link: true }) }, 'n');
+    const h = harness([{ calls: [nav(true)] }, { outcome: { kind: 'blocked', reason: 'stop' } }], { pages: [{}, { kind: 'LOGIN' }] });
+    expect(await h.run({ event: 'replay' })).toMatchObject({ stop: 'blocked' });
+    expect(h.reqs).toHaveLength(2);
+    const h2 = harness([{ calls: [nav(false)] }], { pages: [{}, { kind: 'LOGIN' }] });
+    expect(await h2.run({ event: 'replay' })).toMatchObject({ stop: 'site', reason: 'login' });
+  });
+});
+
+describe('the job tab, shared by a new job and Try again (review 6, v3/replay.ts jobTab)', () => {
+  const deps = (alive: boolean) => {
+    const opened: string[] = [];
+    const adopted: number[] = [];
+    return { opened, adopted, d: { alive: async () => alive, open: async (u: string) => (opened.push(u), 42), adopt: async (id: number) => void adopted.push(id) } };
+  };
+  it('N1: Try again with the tab closed opens a new tab, adopts it, and the next turn is a replay', async () => {
+    const { jobTab, firstTurn } = await import('../src/v3/replay');
+    const t = deps(false);
+    expect(await jobTab(t.d, { id: 'j1' } as never, 7, 'https://x/job')).toEqual({ tabId: 42, reopened: true });
+    expect([t.opened, t.adopted]).toEqual([['https://x/job'], [42]]);
+    expect(firstTurn('j1', { event: 'start' })).toEqual({ event: 'replay' });
+  });
+  it('N2: a re-picked job without answers (no tab) also replays; a live tab is kept and starts as before', async () => {
+    const { jobTab, firstTurn } = await import('../src/v3/replay');
+    await jobTab(deps(false).d, { id: 'j2' } as never, undefined, 'https://x/job');
+    expect(firstTurn('j2', { event: 'start' })).toEqual({ event: 'replay' });
+    const t = deps(true);
+    expect(await jobTab(t.d, { id: 'j3' } as never, 9, 'https://x/job')).toEqual({ tabId: 9, reopened: false });
+    expect(t.opened).toEqual([]);
+    expect(firstTurn('j3', { event: 'start' })).toEqual({ event: 'start' });
+  });
+});

@@ -189,7 +189,9 @@ async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V
     // the site says it received the application while a field still held a placeholder: never counted as sent
     if (res.placeholders?.length && (p?.confirmed || p?.kind === 'SUBMITTED'))
       return { kind: 'needs-user', why: SENT_LOCKED_WHY, stop: 'error', reason: 'sent-with-placeholder', raw: `confirmed: ${p.confirmed ?? p.kind}; open: ${res.placeholders.join(', ').slice(0, 300)}` };
-    const stop = siteStop(p);
+    // a replay opening its saved links: a sign-in behind one of them is not a stop while another link follows
+    const nextLink = res.calls.some((c) => c.name === 'navigate' && c.input.plato_next_link === true);
+    const stop = nextLink && (p?.kind === 'LOGIN' || p?.kind === 'ACCOUNT_SIGNUP') ? null : siteStop(p);
     if (stop) return stop;
     // a loop: action turns that leave the page exactly as it was (read-only turns neither count nor reset it)
     if (p) {

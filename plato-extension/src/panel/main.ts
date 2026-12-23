@@ -31,7 +31,7 @@ import { canStart, supported, JOBS_PAGE_SIZE, latestBatch, queuedItems, visibleJ
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
 import { groupsOf, stepLabel, WAITING } from './batch-view';
 import { clearAskDraft } from './ask-form';
-import { replayIfSaved } from '../v3/replay';
+import { jobTab, type TabDeps } from '../v3/replay';
 import { memoryLow, readMachine, tabCap } from '../core/capacity';
 import { createErrorReporter, describeError, pageOf } from '../core/error-report';
 
@@ -1233,25 +1233,10 @@ async function startItem(item: ApiItem) {
   const s = await orch.claim(item);
   runner.markStarted(item.id);
   jobUrlOf.set(item.id, job);
-  // A tab already open for this job (the panel was closed and reopened): reuse it, never open a second one.
-  const prior = await recallTab(item.id);
-  const alive = prior !== undefined && (await chrome.tabs.get(prior).then(() => true, () => false));
-  let tabId = prior;
-  if (!alive) {
-    opening++;
-    try {
-      tabId = (await chrome.tabs.create({ url: job, active: false })).id;
-    } finally {
-      opening--;
-    }
-  }
-  s.tabId = tabId;
-  if (tabId !== undefined) {
-    ownTabs.add(tabId);
-    await rememberTab(item.id, tabId);
-    await groupTab(tabId);
-  }
-  if (withWebAnswers(item) && !alive) await replayIfSaved(item, tabId);
+  // A tab already open for this job (the panel was closed and reopened): reuse it, never open a second one. A new tab
+  // for a job that ran before (a Chrome crash, "Try again", answers given on Plato) refills it by script (v3/replay.ts).
+  withWebAnswers(item);
+  s.tabId = (await jobTab(tabDeps(item.id), item, await recallTab(item.id), job)).tabId;
   setStep(item, 'preparing');
   const r = await orch.prepare(s, job);
   if (r === 'review') {
@@ -1259,6 +1244,24 @@ async function startItem(item: ApiItem) {
     await runAi(item); // every site: the AI fills and drives the page
   } else afterPrepare(item, s, r);
 }
+
+// How the panel opens and keeps a job's tab, for v3/replay.ts jobTab.
+const tabDeps = (itemId: string): TabDeps => ({
+  alive: (id) => chrome.tabs.get(id).then(() => true, () => false),
+  open: async (url) => {
+    opening++;
+    try {
+      return (await chrome.tabs.create({ url, active: false })).id;
+    } finally {
+      opening--;
+    }
+  },
+  adopt: async (id) => {
+    ownTabs.add(id);
+    await rememberTab(itemId, id);
+    await groupTab(id);
+  },
+});
 
 // ---- runner: the batch's jobs, up to the speed setting's tabs open at once, all in one "Plato" tab group ----
 const GROUP_KEY = 'plato-group';
@@ -1590,10 +1593,13 @@ async function rerun(item: ApiItem) {
   const s = orch.session(item.id);
   if (!s) return toast('This job is not open in this panel. Release it and start it again.', 'err');
   const url = jobUrlOf.get(item.id) ?? item.job?.url ?? '';
+  // the job's tab was closed meanwhile (waiting jobs keep theirs open to the batch's end): a new one, refilled by script
+  const { tabId, reopened } = await jobTab(tabDeps(item.id), item, s.tabId ?? (await recallTab(item.id)), url);
+  s.tabId = tabId;
   setStep(item, 'preparing');
   draw();
-  // NEEDS_USER may go back through prepare; a job already past it resumes in place
-  if (item.state === 'NEEDS_USER' || item.state === 'CLAIMED') {
+  // NEEDS_USER may go back through prepare (a new tab too); a job already past it resumes in place
+  if (reopened || item.state === 'NEEDS_USER' || item.state === 'CLAIMED') {
     const r = await orch.prepare(s, url);
     if (r !== 'review') return void afterPrepare(item, s, r);
   }

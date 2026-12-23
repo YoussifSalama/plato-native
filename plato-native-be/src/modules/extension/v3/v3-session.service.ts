@@ -155,7 +155,12 @@ interface Session {
     };
     lastMove?: string;
     // the closed-tab replay: the recorded pages, the one the form is on (null: just opened a saved link), the link tried
-    replay?: { at: number | null; pages: ReplayPage[]; tried: 'last' | 'form' };
+    replay?: {
+      at: number | null;
+      pages: ReplayPage[];
+      tried: 'last' | 'form' | 'job';
+      job: string; // the job's apply page: where the model starts when no saved link opens the form
+    };
   };
   startedAt: number;
   lastAt: number;
@@ -556,7 +561,7 @@ export class V3SessionService {
     if (req.page) {
       s.page = req.page.kind;
       s.fields = req.page.fields;
-      s.url = req.page.url.slice(0, 300);
+      s.url = req.page.url.slice(0, 4096); // whole: the replay opens it again (a form link may carry a long token)
       if (req.page.kind === 'APPLICATION_FORM') s.formUrl ??= s.url;
     }
     if (req.event === 'replay' && (req.answers?.length || req.text)) {
@@ -579,10 +584,13 @@ export class V3SessionService {
         base: `Apply to this job: ${jobUrl}\nThe job's tab was closed before the application finished, and Plato opened the application again.`,
         did: [],
         turns: 0,
-        replay: { at: null, pages, tried: 'last' },
+        replay: { at: null, pages, tried: 'last', job: jobUrl },
       };
+      // plato_next_link: another link follows, so a sign-in page there is not a stop yet (the extension's run.ts)
       const out = this.scriptCalls(s, [
-        ...(last ? [{ name: 'navigate', input: { url: last } }] : []),
+        ...(last
+          ? [{ name: 'navigate', input: { url: last, plato_next_link: true } }]
+          : []),
         { name: 'read_page', input: {} },
       ]);
       await this.save(s);
@@ -1068,6 +1076,10 @@ export class V3SessionService {
     for (const c of calls)
       if (c.name === 'read_page') this.noteFill(s, c, res(c)); // the element names
     const failed = calls.find((c) => !res(c)?.ok);
+    if (sc.replay?.tried === 'job' && (!failed || failed.name === 'navigate'))
+      return this.handBack(s, "the form's saved links did not open it"); // on the job's page now: the model's Apply path
+    if (failed?.name === 'navigate' && sc.replay?.at === null)
+      return this.nextLink(s); // a saved link that does not even load
     if (failed)
       return this.handBack(
         s,
@@ -1160,6 +1172,32 @@ export class V3SessionService {
     }
   }
 
+  /** The saved link did not open a recorded page (expired, moved, a sign-in): the form's first page, then the job's
+   * apply page, where the model takes over (it types no URLs itself). */
+  private nextLink(s: Session) {
+    const sc = s.script!;
+    const r = sc.replay!;
+    if (r.tried === 'last' && s.formUrl) {
+      r.tried = 'form';
+      sc.did.push("the last page's link did not open the form");
+      return this.scriptCalls(s, [
+        {
+          name: 'navigate',
+          input: { url: s.formUrl, ...(r.job && { plato_next_link: true }) },
+        },
+        { name: 'read_page', input: {} },
+      ]);
+    }
+    if (r.tried !== 'job' && r.job) {
+      r.tried = 'job';
+      sc.did.push(
+        "the form's saved links did not open it, so it opened the job's page",
+      );
+      return this.scriptCalls(s, [{ name: 'navigate', input: { url: r.job } }]);
+    }
+    return this.handBack(s, "the form's saved links did not open it");
+  }
+
   /** One step of the closed-tab replay on the page `text` shows (refill.ts planReplay). */
   private replayStep(
     s: Session,
@@ -1169,17 +1207,7 @@ export class V3SessionService {
     const r = sc.replay!;
     if (r.at === null) {
       const at = replayAt(text, s.url, r.pages);
-      if (at < 0) {
-        if (r.tried === 'last' && s.formUrl) {
-          r.tried = 'form'; // the last page's link expired or moved: the form's first page
-          sc.did.push("the last page's link did not open the form");
-          return this.scriptCalls(s, [
-            { name: 'navigate', input: { url: s.formUrl } },
-            { name: 'read_page', input: {} },
-          ]);
-        }
-        return this.handBack(s, "the form's saved links did not open it");
-      }
+      if (at < 0) return this.nextLink(s);
       r.at = at;
     }
     const at = r.at;

@@ -131,6 +131,17 @@ describe('rows and settle: the batch seen through the server list and what this 
     expect(r.current()?.status).toBe('finished');
     expect(r.isActive()).toBe(false);
   });
+  it('finished once every job was looped: a job waiting for the seeker does not hold it open; an interrupted one whose tab is open does', () => {
+    const r = createBatchRunner(mem().store, clock);
+    r.start(pick(['1', '2', '3']), 'x', true);
+    r.record('1', 'submitted', 'ok');
+    const items = [item('2', 'NEEDS_USER'), item('3', 'REVIEW')];
+    r.settle(items, { sessions: { 2: { step: 'needs-user' } }, tabsAlive: new Set(['3']) }); // 3: no session here, its tab still open: picked back up
+    expect(r.isActive()).toBe(true);
+    const rows = r.settle(items, { sessions: { 2: { step: 'needs-user' } }, tabsAlive: new Set() }); // 3's tab is gone: it waits like 2
+    expect(rows.map((x) => x.status)).toEqual(['submitted', 'needs', 'interrupted']);
+    expect(r.current()?.status).toBe('finished');
+  });
   it('an item the server put back to PENDING (lease lost) is queued again, never counted as finished', () => {
     const r = createBatchRunner(mem().store, clock);
     r.start(pick(['1']), 'x', true);

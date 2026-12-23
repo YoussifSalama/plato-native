@@ -646,3 +646,55 @@ describe('questions answered on the web', () => {
     await expect(svc.answerFromWeb('seeker2', i.id, [{ id: 'notice', value: 'x' }])).rejects.toThrow('not found');
   });
 });
+
+describe('the finished batch: each question once, one answer for every form that asked it', () => {
+  const two = async () => {
+    const t = setup();
+    const a = await item(t.prisma, t.svc, 1);
+    const b = await item(t.prisma, t.svc, 2);
+    for (const it of [a, b]) await drive(t.svc, A, await t.svc.claim(A, it.id), upToReview);
+    await t.svc.setWaiting(a.id, { kind: 'ask', text: 'Two questions', questions: [{ id: 'n1', label: 'Notice period?', type: 'choice', options: ['2 weeks', '1 month'] }, { id: 'v1', label: 'Need a visa?', type: 'boolean' }] });
+    await t.svc.setWaiting(b.id, { kind: 'ask', text: 'One question', questions: [{ id: 'x9', label: 'notice  period', type: 'choice', options: ['1 month', '2 weeks'] }] });
+    return { ...t, a, b };
+  };
+  const row = (prisma: any, id: string) => prisma.applyBatchItem.rows.find((r: any) => r.id === id);
+  it('nothing is asked before the batch looped; then each question once, with every form that asked it', async () => {
+    const { svc, a, b } = await two();
+    expect(await svc.roundQuestions('seeker1', 0, 5)).toMatchObject({ finished: false, questions: { total: 0 } });
+    expect(await svc.markLooped(A, [a.id, b.id, 'not-an-id'])).toEqual({ looped: 2 });
+    const r = await svc.roundQuestions('seeker1', 0, 5);
+    expect(r).toMatchObject({ finished: true, counts: { total: 2, sent: 0, waiting: 2 }, questions: { total: 2 }, site: { total: 0 } });
+    expect(r.questions.items[0]).toMatchObject({ label: 'Notice period?', type: 'choice' });
+    expect(r.questions.items[0].asked_by.map((x: any) => x.item_id)).toEqual([a.id, b.id]);
+    expect((await svc.roundQuestions('seeker1', 1, 1)).questions.items.map((q: any) => q.label)).toEqual(['Need a visa?']); // paged
+  });
+  it('the web answer goes to both forms: the one with all its answers carries on, the other waits for the rest', async () => {
+    const { svc, prisma, a, b } = await two();
+    await svc.markLooped(A, [a.id, b.id]);
+    const key = (await svc.roundQuestions('seeker1', 0, 5)).questions.items[0].key;
+    expect(await svc.answerGroup('seeker1', key, ' 1 month ', true)).toEqual({ label: 'Notice period?', done: [b.id] });
+    expect(row(prisma, b.id).web_answer.answers).toEqual([{ id: 'x9', label: 'notice  period', value: '1 month' }]);
+    expect(row(prisma, a.id).web_answer).toBeFalsy();
+    expect(row(prisma, a.id).waiting.given).toEqual([{ id: 'n1', value: '1 month' }]);
+    expect((await svc.roundQuestions('seeker1', 0, 5)).questions.items.map((q: any) => q.label)).toEqual(['Need a visa?']);
+    await expect(svc.answerGroup('seeker1', 'no such question', 'x', true)).rejects.toThrow('No form');
+  });
+  it('a panel answer is kept on the form but not sent to the browser; skip hands the jobs back to the browser', async () => {
+    const { svc, prisma, a, b } = await two();
+    const key = (await svc.markLooped(A, [a.id, b.id]), await svc.roundQuestions('seeker1', 0, 5)).questions.items[0].key;
+    expect((await svc.answerGroup('seeker1', key, '2 weeks', false)).done).toEqual([b.id]);
+    expect(row(prisma, b.id).web_answer).toBeFalsy();
+    expect(row(prisma, b.id).waiting.given).toEqual([{ id: 'x9', value: '2 weeks' }]);
+    const visa = (await svc.roundQuestions('seeker1', 0, 5)).questions.items.find((q: any) => q.label === 'Need a visa?')!.key;
+    expect(await svc.skipGroup('seeker1', visa)).toEqual({ skipped: 1 });
+    expect(row(prisma, a.id).web_answer).toMatchObject({ answers: [], skip: true });
+  });
+  it('a job waiting on the job site is listed apart, with what it waits for', async () => {
+    const t = setup();
+    const a = await item(t.prisma, t.svc, 1);
+    await drive(t.svc, A, await t.svc.claim(A, a.id), upToReview);
+    await t.svc.recordStop(A, a.id, { reason: 'captcha', message: 'The site asks for a human check.' });
+    await t.svc.markLooped(A, [a.id]);
+    expect((await t.svc.roundQuestions('seeker1', 0, 5)).site).toMatchObject({ total: 1, items: [{ item_id: a.id, kind: 'captcha', text: 'The site asks for a human check.' }] });
+  });
+});

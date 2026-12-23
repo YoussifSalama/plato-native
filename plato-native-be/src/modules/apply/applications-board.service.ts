@@ -3,6 +3,7 @@ import type { ApplyBatch, ApplyBatchItem } from '@prisma/client';
 import { companyMark, jobCompany } from '../discovery/company';
 import { approvedJobs, currentRound, holds } from '../extension/round';
 import {
+  quiet,
   type Stage,
   stageOf,
   type Waiting,
@@ -242,7 +243,8 @@ export class ApplicationsBoardService {
       jobSeekerId,
     );
     const held = await holds(this.prisma, jobSeekerId, items, batches);
-    const entries = items.map((i) => this.fromItem(i, held.get(i.id)));
+    const online = await this.online(jobSeekerId);
+    const entries = items.map((i) => this.fromItem(i, held.get(i.id), online));
     const counts: Record<string, number> = {};
     for (const e of entries) counts[e.stage] = (counts[e.stage] ?? 0) + 1;
     const tailored = items.filter((i) => i.resume_choice === 'tailored');
@@ -256,21 +258,16 @@ export class ApplicationsBoardService {
     if (!only) shown.sort((a, b) => RANK[a.stage] - RANK[b.stage]);
     const at = job ? shown.findIndex((e) => e.job_id === job) : -1;
     const from = at >= 0 ? Math.floor(at / take) * take : skip;
-    const devices = await this.prisma.extensionDevice.findMany({
+    const linked = await this.prisma.extensionDevice.count({
       where: { job_seeker_id: jobSeekerId, revoked_at: null },
-      select: { last_used_at: true },
     });
-    const seen = Math.max(
-      0,
-      ...devices.map((d) => d.last_used_at?.getTime() ?? 0),
-    );
     return {
       running,
       started_at: batches.at(-1)?.created_at ?? null,
       label: batches.length === 1 ? (batches[0].label ?? null) : null,
       hold: batches.some((b: ApplyBatch) => b.hold),
-      online: Date.now() - seen < ONLINE_MS,
-      linked: devices.length > 0,
+      online,
+      linked: linked > 0,
       counts: {
         total: items.length,
         sent: counts.sent ?? 0,
@@ -302,8 +299,25 @@ export class ApplicationsBoardService {
     };
   }
 
-  private fromItem(item: ApplyBatchItem, held?: 'tailoring' | 'review'): Entry {
-    const s = stageOf(item, held ?? null);
+  /** A linked browser talked to the server lately: it is working, so a question waits for its batch to loop. */
+  private async online(jobSeekerId: string) {
+    const devices = await this.prisma.extensionDevice.findMany({
+      where: { job_seeker_id: jobSeekerId, revoked_at: null },
+      select: { last_used_at: true },
+    });
+    const seen = Math.max(
+      0,
+      ...devices.map((d) => d.last_used_at?.getTime() ?? 0),
+    );
+    return Date.now() - seen < ONLINE_MS;
+  }
+
+  private fromItem(
+    item: ApplyBatchItem,
+    held?: 'tailoring' | 'review',
+    online = false,
+  ): Entry {
+    const s = quiet(stageOf(item, held ?? null), item, online);
     return {
       job_id: item.job_id,
       item,
@@ -338,8 +352,9 @@ export class ApplicationsBoardService {
       }),
     ]);
     const held = await holds(this.prisma, jobSeekerId, items, batches);
+    const online = await this.online(jobSeekerId);
     const entries = [
-      ...items.map((i) => this.fromItem(i, held.get(i.id))),
+      ...items.map((i) => this.fromItem(i, held.get(i.id), online)),
       ...apps.map(fromApp),
     ].sort((a, b) => b.percent - a.percent); // the furthest along first; equal ones keep their place in line
     return {
@@ -395,7 +410,8 @@ export class ApplicationsBoardService {
         step: e.step,
         need: e.need,
         // The answers were given here; the browser has not carried on yet.
-        answered: !!e.item?.web_answer,
+        answered: !!(e.item?.web_answer as { answers?: unknown[] } | null)
+          ?.answers?.length,
         // The tailored CV made for this job, to look at; whether a file already went up, and which kind.
         resume: cv ? { id: cv.id, approved: cv.approved } : null,
         resume_choice: e.item?.resume_choice ?? null,

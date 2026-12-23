@@ -26,11 +26,10 @@ import { createTokenStore } from '../core/token-store';
 import { newPassword, savedPassword, wipeVault } from '../core/vault';
 import type { ApiItem, Decision, Evidence, PolicyMap, SearchJob } from '../core/types';
 import { registry } from '../providers';
-import { tabsOf, render, type Actions, type DoneToday, type PanelState, type PickKey } from './view';
+import { tabsOf, render, type Actions, type PanelState, type PickKey } from './view';
 import { canStart, supported, JOBS_PAGE_SIZE, latestBatch, queuedItems, visibleJobs } from './jobs-view';
-import { noticeText, type Notice } from '../core/notice';
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
-import { askLabel, stepsOf } from './batch-view';
+import { groupsOf, questionKey, stepLabel, WAITING } from './batch-view';
 import { clearAskDraft } from './ask-form';
 import { memoryLow, readMachine, tabCap } from '../core/capacity';
 import { createErrorReporter, describeError, pageOf } from '../core/error-report';
@@ -55,40 +54,14 @@ const reviews = new Map<string, FormReview>();
 // The batch: one at a time, up to MAX_BATCH_JOBS, guarded in core/batch-runner.ts. Its record lives in session storage
 // (a reloaded panel finds it again; a browser restart adopts what the server still lists).
 const RUN_KEY = 'run';
+// Nothing outside the panel: the end of the batch is told inside the panel and on Plato only (owner, 23 Dec).
 const runner = createBatchRunner({
   get: async () => {
     const r = (await chrome.storage.session.get(RUN_KEY))[RUN_KEY] as BatchRun | undefined;
     return r && Array.isArray(r.itemIds) && r.outcomes ? r : null;
   },
   set: (r) => chrome.storage.session.set({ [RUN_KEY]: r }),
-  notify: (n) => {
-    notify(n);
-    if (n.kind !== 'finished') keepDone(n);
-  },
 });
-// Browser notifications: every outcome the batch record shows, each stop that needs the seeker, the batch finishing.
-// The id carries the item, so a click opens that job's tab.
-function notify(n: Notice) {
-  const t = noticeText(n);
-  if (!t) return;
-  const id = `plato:${'itemId' in n ? n.itemId : 'batch'}:${n.kind}:${Date.now()}`;
-  void Promise.resolve(chrome.notifications.create(id, { type: 'basic', iconUrl: 'icon128.png', title: t.title.slice(0, 120), message: t.message.slice(0, 250), priority: t.urgent ? 2 : 0, requireInteraction: t.urgent })).catch(() => undefined);
-}
-chrome.notifications.onClicked.addListener((id) => {
-  void chrome.notifications.clear(id);
-  const tabId = orch.session(id.split(':')[1] ?? '')?.tabId;
-  if (tabId === undefined) return;
-  void chrome.tabs.update(tabId, { active: true }).then((t) => void (t?.windowId !== undefined && chrome.windows.update(t.windowId, { focused: true }))).catch(() => undefined);
-});
-// Done today: what ended in this browser since midnight, for the log on the Applying view. Local storage, so a
-// browser restart keeps it; yesterday's falls off when it is read.
-const DONE_KEY = 'doneToday';
-const sinceMidnight = (d: DoneToday[]) => d.filter((x) => x.at >= new Date().setHours(0, 0, 0, 0)).slice(0, 100);
-function keepDone(n: Exclude<Notice, { kind: 'finished' }>) {
-  if (!('note' in n) || n.kind === 'needs-user') return;
-  state.today = sinceMidnight([{ itemId: n.itemId, title: n.meta.title, company: n.meta.company, kind: n.kind, note: n.note.slice(0, 160), at: Date.now() }, ...(state.today ?? []).filter((d) => d.itemId !== n.itemId)]);
-  void chrome.storage.local.set({ [DONE_KEY]: state.today }).catch(() => undefined);
-}
 const MAX_TABS = 10;
 
 const orch = createOrchestrator({
@@ -176,11 +149,11 @@ function track(itemId: string, call: BrowserCall, ok: boolean) {
   else if (call.name !== 'file_upload') return;
   const did = (state.did ??= {});
   did[itemId] = { uploaded: did[itemId]?.uploaded || call.name === 'file_upload', filled: refs.size };
-  // in place, like the progress line: a full redraw per field would detach the buttons under the pointer
-  const on = root.querySelector(`[data-item="${itemId}"] .moments .on span`);
+  // in place: a full redraw per field would detach the buttons under the pointer
+  const on = root.querySelector(`[data-item="${itemId}"] .steps3 .on span`);
   const r = state.rows.find((x) => x.itemId === itemId);
   if (call.name === 'file_upload') scheduleDraw();
-  else if (on && r) on.textContent = stepsOf(r, state).at(-1)!;
+  else if (on && r) on.textContent = stepLabel(r, state, 1);
 }
 
 let drawTimer: ReturnType<typeof setTimeout> | undefined;
@@ -189,7 +162,6 @@ const draw = () => {
   drawTimer = undefined;
   state.inMotion = [...v3Running, ...eaRunning];
   state.here = activeTab === undefined ? undefined : state.items.find((i) => orch.session(i.id)?.tabId === activeTab)?.id;
-  if (state.today) state.today = sinceMidnight(state.today);
   render(document, root, state, actions, registry);
 };
 // Background redraws (a loop's progress, the periodic refresh) are coalesced, and held while the person has the menu,
@@ -274,6 +246,7 @@ const metaOf = (i: ApiItem): JobMeta => {
 
 let preselected = false;
 let finishedToasted: string | null = null;
+let loopedSig = ''; // the waiting jobs last told to the server as looped
 async function refresh() {
   try {
     const flushed = await orch.flushOutbox();
@@ -312,10 +285,17 @@ async function refresh() {
     state.rows = runner.settle(state.items, live);
     state.run = runner.current();
     state.eta = runner.eta(state.rows, tabLimit());
+    // The batch looped every job: the panel opens on what is left for the seeker (the only notice: no browser
+    // notification, no badge before this), and Plato may ask the same questions on the website now.
     if (state.run?.status === 'finished' && finishedToasted !== state.run.id) {
       finishedToasted = state.run.id;
       state.view = 'batch';
-      toast('All done. You can apply to more jobs now.', 'ok');
+    }
+    const waiting = state.run?.status === 'finished' ? state.rows.filter((r) => WAITING.includes(r.status)) : [];
+    const sig = waiting.map((r) => `${r.itemId}:${state.sessions[r.itemId]?.code ?? r.item?.state}`).join(',');
+    if (waiting.length && sig !== loopedSig) {
+      loopedSig = sig;
+      void api.looped(waiting.map((r) => r.itemId).slice(0, 50)).catch((e) => log('warn', `looped: ${e instanceof Error ? e.message : String(e)}`));
     }
     // the first look at the queue: the newest pick made on Plato is ticked for the next batch
     if (!preselected) {
@@ -329,7 +309,9 @@ async function refresh() {
     carryOnFromWeb();
     if (runner.isActive()) setTimeout(() => void runQueue(), 0);
     void resumeOrphans(); // a reloaded panel picks its open jobs back up by itself
-    if (!Object.values(state.sessions).some((x) => x.message === 'submit_failed' || x.step === 'armed')) void chrome.action.setBadgeText({ text: '' });
+    // the icon says "!" only once the batch is finished and something waits for the seeker
+    void chrome.action.setBadgeText({ text: waiting.length ? '!' : '' });
+    if (waiting.length) void chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return fail(e);
     state.status = state.status === 'loading' ? 'ready' : state.status;
@@ -350,11 +332,9 @@ const setStep = (item: ApiItem, step: 'preparing' | 'review' | 'armed' | 'needs-
   if (!orch.session(item.id)) return void delete state.sessions[item.id]; // the job was cancelled or lost meanwhile: nothing to show as live
   state.sessions[item.id] = { step, message, detail, ...extra };
   if (step === 'needs-user') {
-    // the seeker is looking at the tab: say what is needed right there (amber overlay) and on the icon
+    // whoever opens the tab sees what is needed right there (amber overlay); the panel asks at the end of the batch
     const tabId = orch.session(item.id)?.tabId;
     if (tabId !== undefined) void chrome.tabs.sendMessage(tabId, { type: NEEDS_YOU, text: 'Plato needs you here' }).catch(() => undefined);
-    void chrome.action.setBadgeText({ text: '!' });
-    void chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
   }
 };
 
@@ -437,17 +417,11 @@ async function finishRun(item: ApiItem, s: Session, result: EaResult | V3Result)
     setStep(item, 'armed');
     const review = 'review' in result ? result.review : undefined;
     keepReview(item.id, review);
-    if (review) {
-      notify({ kind: 'review', itemId: item.id, meta: { title: item.job?.title ?? 'A job', company: item.job?.company ?? '' }, reason: review.holdReason });
-      void chrome.action.setBadgeText({ text: '!' });
-      void chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
-    }
   }
   else if (result.kind === 'skip') {
     await orch.skip(s, result.reason, result.why); // SKIPPED with the true reason, not "needs you"
     delete state.sessions[item.id];
     runner.record(item.id, 'skipped', result.why);
-    toast(`Skipped “${item.job?.title ?? 'job'}”: ${result.why}`);
   } else if (result.kind === 'unconfirmed') {
     // pressed once; never again. The page's own marker (page-state.ts) may still prove it, e.g. LinkedIn's "Application sent"
     const ev = orch.session(item.id) ? await orch.observe(s).catch(() => ({ kind: 'unknown' }) as Evidence) : ({ kind: 'unknown' } as Evidence);
@@ -459,12 +433,9 @@ async function finishRun(item: ApiItem, s: Session, result: EaResult | V3Result)
   else {
     setStep(item, 'needs-user', result.why.includes(RESUME_ASK) ? 'resume' : 'questions', result.why, { code, ...('stop' in result && { stop: result.stop, ask: result.ask }) });
     if ('stop' in result && result.stop === 'captcha') watchCaptcha(item);
-    notify({ kind: 'needs-user', itemId: item.id, meta: { title: item.job?.title ?? 'A job', company: item.job?.company ?? '' }, note: result.why });
     const raw = 'raw' in result ? result.raw : undefined;
     const states = 'states' in result ? result.states : undefined;
     void api.stop(item.id, { reason: ('reason' in result && result.reason) || stopKind(result.why), message: result.why.slice(0, 300), code, ...(raw && { detail: raw.slice(0, 2000) }), ...(states?.length && { states }) }).catch(() => undefined); // for the stop report and GET /admin/errors?code=
-    void chrome.action.setBadgeText({ text: '!' });
-    void chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
   }
 }
 // Real mouse / key events through chrome.debugger: what custom dropdowns, boxes and buttons accept.
@@ -1193,7 +1164,6 @@ function afterPrepare(item: ApiItem, s: Session, r: 'needs-user' | 'failed' | 's
     // closed posting / already applied: the server has it as SKIPPED with the true reason
     delete state.sessions[item.id];
     runner.record(item.id, 'skipped', msg || 'Nothing to apply to.');
-    toast(`Skipped “${item.job?.title ?? 'job'}”: ${msg || 'nothing to apply to'}`);
   } else if (r === 'needs-user') setStep(item, 'needs-user', String((s.item.detail as { reason?: string } | null)?.reason ?? ''), msg || undefined);
   else {
     delete state.sessions[item.id];
@@ -1325,31 +1295,6 @@ async function startBatch() {
   void runQueue();
 }
 
-async function stopBatch() {
-  const run = runner.current();
-  if (!run || run.status !== 'running') return;
-  // still queued on the server and not opened by this panel meanwhile (a job that started since takes the session path below)
-  const queued = state.rows.filter((r) => r.status === 'queued' && !orch.session(r.itemId) && state.items.find((i) => i.id === r.itemId)?.state === 'PENDING').map((r) => r.itemId);
-  if (queued.length) {
-    const r = await api.dropFromQueue(queued);
-    log('info', `Stopped: ${r.dropped} waiting job(s) removed.`);
-    queued.forEach((id) => runner.record(id, 'cancelled', 'Not started: you stopped the batch.'));
-  }
-  let failed = 0;
-  for (const r of state.rows) {
-    const s = orch.session(r.itemId);
-    if (!s) continue;
-    // Armed (review mode arms before the review list): cancel only when Plato never pressed Submit and the filled form
-    // is still on the page. Pressed, sent, or unknown (panel restarted): the person settles it.
-    const armed = s.item.state === 'AWAITING_SUBMIT';
-    if (armed && (pressedBy.get(r.itemId)?.() !== false || (await probeFor(s.item)).kind !== 'form-present')) continue;
-    if (!(await cancelSession(s, 'Stopped before Submit. Nothing was sent.', armed ? 'stopped_before_submit' : undefined))) failed++;
-  }
-  if (failed) toast(`${failed} job${failed === 1 ? '' : 's'} could not be cancelled on the server; the tab was closed. Refresh to see the truth.`, 'err');
-  // A job another browser is working on can't be stopped from here; it leaves this batch so the batch can end.
-  for (const r of state.rows) if (r.status === 'elsewhere') runner.record(r.itemId, 'gone', 'Left to the other linked browser working on it.');
-  await refresh();
-}
 // Cancel one open job: the server records CANCELLED, the tab closes so nothing keeps running on it. A cancel the
 // server refuses (the loop moved the item meanwhile) still closes the tab and drops the session; the next refresh
 // shows what the server has. Returns whether the server accepted it.
@@ -1565,7 +1510,14 @@ function carryOnFromWeb() {
   for (const item of state.items) {
     const w = item.web_answer;
     const sess = state.sessions[item.id];
-    if (!w?.answers?.length || usedWeb.get(item.id) === w.at || sess?.step !== 'needs-user' || !sess.ask || !orch.session(item.id)) continue;
+    if (!w || (!w.answers?.length && !w.skip) || usedWeb.get(item.id) === w.at || sess?.step !== 'needs-user' || !orch.session(item.id)) continue;
+    if (w.skip) {
+      // "Skip these jobs" on Plato: let them go here, before Submit; nothing was sent
+      usedWeb.set(item.id, w.at);
+      void cancelSession(orch.session(item.id)!, 'Skipped by you on Plato. Nothing was sent.').then(() => refresh());
+      continue;
+    }
+    if (!sess.ask) continue;
     usedWeb.set(item.id, w.at);
     clearAskDraft(item.id);
     log('info', `Answered on Plato: “${item.job?.title ?? item.id}” carries on.`);
@@ -1653,14 +1605,6 @@ const actions: Actions = {
     },
   },
   batch: {
-    stop: (what) => {
-      if (what === 'yes') {
-        state.stopArmed = false;
-        return void guard(stopBatch);
-      }
-      state.stopArmed = what === 'ask';
-      draw();
-    },
     pause: (on) => {
       runner.pause(on);
       log('info', on ? 'Paused: no new job starts.' : 'Carrying on.');
@@ -1809,32 +1753,29 @@ const actions: Actions = {
       state.chatOpen = true;
       void guard(() => consultOrchestrator(`I opened the ticket for "${item.job?.title ?? 'this job'}" at ${item.job?.company ?? ''}: ${what}. Look at the fields listed for this job and my profile. If you can write the answer from my facts, do it and put it in the form; if a fact is truly missing, ask me for that one thing. Be brief.`));
     },
-    newBatch: () => {
-      runner.clear();
-      state.run = null;
-      state.rows = [];
-      state.jobs.picked = [];
-      state.view = 'jobs';
-      draw();
-    },
-    tab: (tab) => {
+    ask: (on) => {
       const run = runner.current();
-      if (run) state.batchTab = { run: run.id, tab };
+      state.asking = on && run ? { run: run.id, done: 0, total: groupsOf(state).length } : undefined;
       draw();
     },
-    // Several forms asked the same questions: the answer is kept once, then each job gets it under its own
-    // question ids (matched by the question's words) and runs again.
-    answerMany: (items, text, answers) =>
+    // One answer for every form of the batch that asked this question. It is kept on each form on the server (so Plato
+    // does not ask it again) and saved for later forms; a form that now has all its answers carries on at once.
+    answerGroup: (g, value) =>
       void guard(async () => {
-        if (answers?.length) void api.remember(answers.map((x) => ({ question: x.label.slice(0, 300), value: x.value.slice(0, 1000) }))).catch(() => undefined);
-        const said = new Map((answers ?? []).map((x) => [askLabel(x.label), x.value]));
-        for (const item of items) {
-          note(item.id, text.slice(0, 4000));
+        const q = g.question;
+        await api.answerQuestion(questionKey(q), value).catch(() => api.remember([{ question: q.label.slice(0, 300), value: value.slice(0, 1000) }]).catch(() => undefined));
+        if (state.asking) state.asking.done++;
+        const given = (state.given ??= {});
+        for (const { item, id } of g.asked) {
           const own = state.sessions[item.id]?.ask ?? [];
-          const mine = own.flatMap((q) => (said.has(askLabel(q.label)) ? [{ id: q.id, label: q.label, value: said.get(askLabel(q.label))! }] : []));
-          if (mine.length) v3Answers.set(item.id, mine);
-          jot(item.id, `The seeker answered (shared with ${items.length - 1} other form${items.length === 2 ? '' : 's'}): ${text.replace(/\n/g, '; ').slice(0, 160)}`);
-          await rerun(item);
+          const mine = [...(given[item.id] ?? []).filter((x) => x.id !== id), { id, label: own.find((x) => x.id === id)?.label ?? q.label, value }];
+          if (own.length && !own.every((x) => x.required === false || mine.some((m) => m.id === x.id))) {
+            given[item.id] = mine; // more of its questions to go
+            continue;
+          }
+          delete given[item.id];
+          clearAskDraft(item.id);
+          await carryOn(item, mine.map((m) => `${m.label} → ${m.value}`).join('\n'), mine);
         }
       }),
     skipMany: (items) =>
@@ -1849,15 +1790,16 @@ const actions: Actions = {
         }
         await refresh();
       }),
-    // The failed jobs of the finished batch, as a new selection: the server lets a FAILED job be tried again.
+    // The jobs of the finished batch that did not go (failed, or let go by the seeker), as a new selection.
     retryFailed: () => {
       const run = runner.current();
       if (!run) return;
-      const failed = state.rows.filter((r) => r.status === 'failed');
+      const failed = state.rows.filter((r) => r.status === 'failed' || r.status === 'cancelled');
       for (const r of failed) state.jobs.known[r.meta.jobId] ??= { id: r.meta.jobId, title: r.meta.title, company: r.meta.company, location: null, source: r.meta.provider ?? '', match: null, applyable: true } satisfies SearchJob;
       runner.clear();
       state.run = null;
       state.rows = [];
+      state.asking = undefined;
       state.jobs.picked = failed.map((r) => `job:${r.meta.jobId}` as PickKey).slice(0, MAX_BATCH_JOBS);
       state.view = 'jobs';
       state.sheet = state.jobs.picked.length > 0;
@@ -1885,8 +1827,6 @@ const actions: Actions = {
       orch.stopAll();
       await api.unpair().catch(() => undefined); // best effort; the device list on the web can also remove it
       await tokens.clear();
-      state.today = [];
-      await chrome.storage.local.remove(DONE_KEY).catch(() => undefined);
       state.status = 'unpaired';
       state.items = [];
       state.sessions = {};
@@ -1994,7 +1934,6 @@ async function showItem() {
   if (Date.now() - req.at > APPLY_NOW_MS) return;
   await refresh();
   state.view = 'batch';
-  if (state.run?.status === 'finished') state.batchTab = { run: state.run.id, tab: 'jobs' };
   draw();
   const card = root.querySelector(`[data-item="${CSS.escape(req.itemId)}"]`);
   card?.scrollIntoView({ block: 'center' });
@@ -2050,7 +1989,6 @@ async function boot() {
     state.status = 'unpaired';
     return draw();
   }
-  state.today = sinceMidnight(((await chrome.storage.local.get(DONE_KEY).catch(() => ({}))) as { doneToday?: DoneToday[] }).doneToday ?? []);
   await refresh();
   void applyNow();
   void showItem();

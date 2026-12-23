@@ -1,4 +1,3 @@
-import type { Notice } from './notice';
 import type { ApiItem } from './types';
 import type { SessionStep } from '../panel/view';
 
@@ -65,10 +64,12 @@ export interface Live {
 export interface RunStore {
   get(): Promise<BatchRun | null>;
   set(run: BatchRun | null): Promise<void>;
-  notify?(n: Notice): void; // each outcome as it is recorded, and the batch finishing (core/notice.ts)
 }
 
-const OPEN: RowStatus[] = ['queued', 'running', 'needs', 'interrupted', 'elsewhere'];
+// What keeps the batch going. A job waiting for the seeker (needs, verify) has been looped: the batch is finished
+// once every job was looped, and what waits is asked at the end (owner, 23 Dec). An interrupted job whose tab is
+// still open is picked back up by the panel, so it is still open; one whose tab is gone waits like the rest.
+const OPEN: RowStatus[] = ['queued', 'running', 'elsewhere'];
 
 /** The selection before a batch exists: toggling past the cap is refused (false), never silently truncated. */
 export function pickToggle<K extends string>(picked: K[], key: K, max = MAX_BATCH_JOBS): { picked: K[]; refused: boolean } {
@@ -159,7 +160,6 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
       const st = run.started[id];
       run.outcomes[id] = { kind, note: note.slice(0, 300), at: now(), ...(st && { ms: now() - st }) };
       void save();
-      store.notify?.({ kind, itemId: id, meta: run.meta[id]!, note });
     },
     /** Every row of the batch from what the server lists now and what this panel holds. Pure. */
     rows(items: ApiItem[], live: Live): Row[] {
@@ -168,17 +168,16 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
     },
     /**
      * After every refresh: an item the server no longer lists and this panel never settled is "gone"; the batch is
-     * finished once no row is open. A row waiting for the person's word (VERIFY) does not hold the batch open.
+     * finished once every job was looped: none in line, none running. What waits for the seeker does not hold it open.
      */
     settle(items: ApiItem[], live: Live): Row[] {
       if (!run) return [];
       for (const id of run.itemIds) if (!run.outcomes[id] && !live.busy?.has(id) && !items.some((i) => i.id === id)) api.record(id, 'gone', 'Settled outside this panel (another browser, or the Plato web app).');
       const rows = api.rows(items, live);
-      if (run.status === 'running' && !rows.some((r) => OPEN.includes(r.status))) {
+      if (run.status === 'running' && !rows.some((r) => OPEN.includes(r.status) || (r.status === 'interrupted' && live.tabsAlive.has(r.itemId)))) {
         run.status = 'finished';
         run.finishedAt = now();
         void save();
-        store.notify?.({ kind: 'finished', submitted: Object.values(run.outcomes).filter((o) => o.kind === 'submitted').length, total: run.itemIds.length });
       }
       return rows;
     },

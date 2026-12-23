@@ -180,6 +180,48 @@ export class ExtensionWebController {
     return this.batches.setHold(await this.seekerId(req), p.data.hold);
   }
 
+  // Applications: the finished batch's questions, once each (paged), and the jobs waiting on the job site.
+  @Get('round/questions')
+  async roundQuestions(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: unknown,
+  ) {
+    const p = pageSchema.safeParse(query);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.roundQuestions(
+      await this.seekerId(req),
+      p.data.skip,
+      p.data.take,
+    );
+  }
+
+  // One answer for every form that asked this question; saved so no form asks it again.
+  @Post('round/questions/answer')
+  async answerRound(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const p = groupAnswerSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    const jobSeekerId = await this.seekerId(req);
+    const r = await this.batches.answerGroup(
+      jobSeekerId,
+      p.data.key,
+      p.data.value,
+      true,
+    );
+    await this.answersSvc.remember(
+      { jobSeekerId, deviceId: 'web', scopes: [] },
+      [{ question: r.label.slice(0, 300), value: p.data.value.trim() }],
+    );
+    return { sent: r.done.length };
+  }
+
+  // "Skip these jobs": the browser holding them cancels them before Submit.
+  @Post('round/questions/skip')
+  async skipRound(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const p = z.object({ key: z.string().min(1).max(2000) }).safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.skipGroup(await this.seekerId(req), p.data.key);
+  }
+
   // Check each CV: "Use my original resume" for one job.
   @Post('items/:id/resume')
   async chooseResume(
@@ -248,6 +290,14 @@ export class ExtensionWebController {
 
 const featuredSchema = z.object({ featured: z.boolean() });
 const holdSchema = z.object({ hold: z.boolean() });
+const groupAnswerSchema = z.object({
+  key: z.string().min(1).max(2000),
+  value: z.string().trim().min(1).max(1000),
+});
+const pageSchema = z.object({
+  skip: z.coerce.number().int().min(0).default(0),
+  take: z.coerce.number().int().min(1).max(20).default(5),
+});
 const webAnswersSchema = z.object({
   answers: z
     .array(z.object({ id: z.string().max(40), value: z.string().max(1000) }))
@@ -501,6 +551,38 @@ export class ExtensionApiController {
     if (!(await limiter.hit(`remember:${req.extension.deviceId}`, 60, MINUTE)))
       throw tooMany();
     return this.answersSvc.remember(req.extension, p.data.entries);
+  }
+
+  // The batch looped every job: what waits for the seeker may now be asked on the platform too (owner, 23 Dec).
+  @Post('round/looped')
+  @ExtensionScopes('apply:write')
+  looped(@Req() req: ExtensionRequest, @Body() body: unknown) {
+    const p = z
+      .object({ itemIds: z.array(z.string().max(40)).min(1).max(50) })
+      .safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.markLooped(req.extension, p.data.itemIds);
+  }
+
+  // One answer, given in the panel, for every form of the round that asked it: kept on each form (so the platform
+  // does not ask it again) and saved for later forms. The panel carries the forms on itself.
+  @Post('questions/answer')
+  @ExtensionScopes('apply:write')
+  async answerQuestion(@Req() req: ExtensionRequest, @Body() body: unknown) {
+    const p = groupAnswerSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    if (!(await limiter.hit(`remember:${req.extension.deviceId}`, 60, MINUTE)))
+      throw tooMany();
+    const r = await this.batches.answerGroup(
+      req.extension.jobSeekerId,
+      p.data.key,
+      p.data.value,
+      false,
+    );
+    await this.answersSvc.remember(req.extension, [
+      { question: r.label.slice(0, 300), value: p.data.value.trim() },
+    ]);
+    return { done: r.done };
   }
 
   // The run stopped for the seeker: keep why (state is unchanged), for the stop report.

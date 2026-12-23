@@ -157,6 +157,18 @@ describe('rows and settle: the batch seen through the server list and what this 
     expect(webAnswersOf(answered, new Map([['2', 't1']]))).toBeNull(); // used already
     expect(webAnswersOf({ ...answered, web_answer: { answers: [], skip: true, at: 't2' } }, o.used)).toBeNull(); // a skip is no answer
   });
+  it('a finished batch takes in a job answered on Plato from another batch: in the batch, with its own row', () => {
+    const r = createBatchRunner(mem().store, clock);
+    r.start(pick(['1']), 'x', true);
+    r.record('1', 'submitted', 'ok');
+    r.settle([], quiet);
+    expect(r.current()?.status).toBe('finished');
+    const other = { itemId: '9', meta: { jobId: 'j9', title: 'Job 9', company: 'Co', provider: 'lever' } };
+    expect(r.add([other])).toBe(0); // a plain job does not join a finished batch
+    expect(r.add([other], true)).toBe(1);
+    expect(r.current()!.itemIds).toContain('9');
+    expect(r.rows([item('9', 'CLAIMED')], quiet).map((x) => x.itemId)).toEqual(['1', '9']);
+  });
   it('the batch record is gone (Chrome restarted): a job answered on Plato still starts; a plain queued one waits for a batch', () => {
     const o = { tried: new Set<string>(), webTried: new Set<string>(), used: new Map<string, string>(), ok: () => true, busy: () => false };
     const answered = { ...item('7', 'PENDING'), web_answer: { answers: [{ id: 'n1', label: 'Notice period?', value: '1 month' }], at: 't1' } };

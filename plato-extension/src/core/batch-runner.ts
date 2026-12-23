@@ -142,8 +142,9 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
       return run;
     },
     /** Jobs sent from Plato while a batch runs join it: one line, one batch. Returns how many were new. */
-    add(items: { itemId: string; meta: JobMeta }[]): number {
-      if (!run || run.status !== 'running') return 0;
+    add(items: { itemId: string; meta: JobMeta }[], answered = false): number {
+      // answered: jobs answered on Plato that start now; a finished batch takes them in too (a row, looped, the badge)
+      if (!run || (run.status !== 'running' && !(answered && run.status === 'finished'))) return 0;
       const jobs = new Set(run.itemIds.filter((id) => !run!.outcomes[id]).map((id) => run!.meta[id]!.jobId)); // a job that ended here may be tried again as a new item
       const fresh = items.filter((i) => !run!.itemIds.includes(i.itemId) && !jobs.has(i.meta.jobId));
       for (const i of fresh) {

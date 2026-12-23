@@ -1292,7 +1292,7 @@ async function runQueue() {
   // a finished batch starts only the jobs answered on Plato after it (back in the queue once their lease ran out)
   const waiting = startable(runner.current(), state.items, { tried, webTried, used: usedWeb, ok: (i) => canStart(i, state, registry), busy: (id) => !!state.sessions[id] });
   if (!waiting.length) return;
-  runner.add(waiting.filter((i) => !runner.current()?.itemIds.includes(i.id)).map((i) => ({ itemId: i.id, meta: metaOf(i) }))); // answered on Plato, outside this batch: one line, one batch
+  runner.add(waiting.filter((i) => !runner.current()?.itemIds.includes(i.id)).map((i) => ({ itemId: i.id, meta: metaOf(i) })), true); // answered on Plato, outside this batch: one line, one batch (finished or not)
   let slots = tabLimit() - busyTabs();
   if (slots <= 0) return;
   launching = true; // before any await: two refreshes arriving together must not both start jobs
@@ -1316,7 +1316,8 @@ async function runQueue() {
 
 // Jobs of the current batch that still wait for the seeker or are being sent (answered after the batch finished).
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-const unsettled = () => state.rows.filter((r) => WAITING.includes(r.status) || r.status === 'running').length;
+// a started job back in the queue (its lease ran out) still belongs to this batch: its questions or answers are open
+const unsettled = () => state.rows.filter((r) => WAITING.includes(r.status) || r.status === 'running' || (r.status === 'queued' && (!!state.run?.started[r.itemId] || !!r.item?.web_answer?.answers?.length))).length;
 
 // ---- the batch begins here, and only here ----
 async function startBatch() {

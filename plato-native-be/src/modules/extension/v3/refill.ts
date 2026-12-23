@@ -178,7 +178,7 @@ export interface ReplayPage {
   step: string;
   url?: string;
   fills: { label?: string; value: string }[];
-  fields: { label: string; value: string }[];
+  fields: { label: string; value: string; source?: string }[];
 }
 export type ReplayStep =
   | {

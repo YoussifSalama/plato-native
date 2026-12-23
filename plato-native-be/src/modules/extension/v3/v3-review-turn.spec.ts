@@ -381,4 +381,41 @@ describe('v3 turn: the no-AI refill', () => {
     expect(s.placeholders).toEqual([{ step: 'Screening', label: 'Notice period', value: 'Pending' }]);
     await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(ConflictException);
   });
+  // The hand-over after the script (owner 2026-12-23): a summary, not the whole old conversation.
+  const OLD = Array.from({ length: 12 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: [{ type: 'text', text: `OLD TURN ${i} ${'textbox "Some field" value="x" [ref_9]\n'.repeat(60)}` }] }));
+  const sent = (create: jest.Mock) => (create.mock.calls.at(-1) as unknown as [{ messages: { role: string; content: { text?: string }[] }[] }])[0].messages;
+
+  it('the hand-over sends one summary message, never the old conversation (kept in the archive)', async () => {
+    const { answer, step, create, s } = refill(['Screening']);
+    s.messages = structuredClone(OLD) as never;
+    const r = await step(await answer(), SCREEN('Pending'));
+    await step(r, SCREEN('1 month'));
+    const users = sent(create).filter((m) => m.role === 'user');
+    expect(users).toHaveLength(1);
+    const text = users[0].content.map((c) => c.text ?? '').join('');
+    expect(text).not.toContain('OLD TURN');
+    for (const part of ['not repeated', 'The job: Engineer at Initech', 'The seeker answered your questions', 'put "1 month" into "Notice period"', 'The page as it is now', 'textbox "Notice period"'])
+      expect([part, text.includes(part)]).toEqual([part, true]);
+    expect((s as unknown as { archive: unknown[] }).archive).toHaveLength(12);
+    const before = (JSON.stringify(OLD).length + text.length) / 4;
+    const after = text.length / 4;
+    expect(after).toBeLessThan(before / 3);
+  });
+
+  it('after the hand-over the lock still holds (a mismatch leaves the dummy open, Submit refused)', async () => {
+    const { answer, step, svc, s } = refill(['Screening']);
+    s.messages = structuredClone(OLD) as never;
+    await step(await answer(), 'heading "Screening" [ref_1]\ntextbox "Something else" [ref_4]');
+    expect(s.placeholders).toHaveLength(1);
+    await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(ConflictException);
+  });
+
+  it('a SUBMIT_READY after the hand-over still goes through the review', async () => {
+    const { answer, step, create, s } = refill(['Screening']);
+    s.messages = structuredClone(OLD) as never;
+    create.mockImplementation(() => Promise.resolve({ content: [{ type: 'text', text: 'SUBMIT_READY done\n```json\n{"fields":[{"label":"Notice period","value":"1 month","source":"answer"}]}\n```' }], usage: { input_tokens: 1, output_tokens: 1 } }));
+    const r = await step(await answer(), SCREEN('Pending'));
+    const out = await step(r, SCREEN('1 month'));
+    expect('outcome' in out && out.outcome).toMatchObject({ kind: 'submit_ready', review: { fields: [{ label: 'Notice period', value: '1 month', source: 'answer' }] } });
+  });
 });

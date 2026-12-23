@@ -123,6 +123,7 @@ interface Session {
   roles?: Record<string, string>; // element ref -> its role in the page trees (button, link, checkbox…)
   url?: string; // the last page URL the extension reported, for the progress log
   formUrl?: string; // where the application form was first reached: the replay's second link to it
+  archive?: Anthropic.Beta.BetaMessageParam[]; // the conversation before a scripted hand-over: kept for the record, never sent again
   // Placeholders (owner 2026-12-23): a required field no source answers gets a dummy value so the form moves on, and the
   // question is asked at the end. Submit is locked while `placeholders` or an unanswered question's fields are open.
   placeholders: Placeholder[]; // the fields that hold a placeholder now (page, label, dummy), from STEP notes, lists, ASKs and typed dummies
@@ -154,6 +155,7 @@ interface Session {
       uploads?: { ref: string; label: string }[];
     };
     lastMove?: string;
+    tree?: string; // the last page tree the script read
     // the closed-tab replay: the recorded pages, the one the form is on (null: just opened a saved link), the link tried
     replay?: {
       at: number | null;
@@ -339,7 +341,7 @@ const replayPages = (s: Pick<Session, 'progress'>): ReplayPage[] => {
     for (const f of p.fields)
       r.fields = [
         ...r.fields.filter((x) => norm(x.label) !== norm(f.label)),
-        { label: f.label, value: f.value },
+        { label: f.label, value: f.value, source: f.source },
       ];
   }
   return out;
@@ -1090,6 +1092,7 @@ export class V3SessionService {
     const tree = calls.findLast((c) => c.name === 'read_page');
     if (!tree) return this.scriptCalls(s, [{ name: 'read_page', input: {} }]); // after a press: read the page it led to
     const text = res(tree)?.text ?? '';
+    sc.tree = text; // the page as the model will get it at the hand-over
     if (sc.filling) {
       const { step, items, uploads = [] } = sc.filling;
       const bad = items.find((i) => !holds(text, i.ref, i.value));
@@ -1272,10 +1275,38 @@ export class V3SessionService {
       : s.placeholders.length
         ? `\nIt stopped because ${why ?? 'it could go no further'}. These fields still hold a placeholder; replace each with the seeker's answer:\n${placeholderLines(s)}\nThey may be on earlier pages: go Back to them (allowed, you have not answered SUBMIT_READY). Read the page first. ${REUSE}`
         : "\nEvery placeholder now holds the seeker's answer. Read the page; if it is not the page with the final Submit, go forward to it; then write its STEP note and answer SUBMIT_READY with the whole list.";
-    s.messages.push({
-      role: 'user',
-      content: [{ type: 'text', text: `${sc.base}${did}${left}` }],
-    });
+    // The model starts over from a summary, not the whole old conversation (owner 2026-12-23): the job, the pages as
+    // recorded, what the script did, what is open, and the page now. System prompt and tools are the same (cached).
+    const pages = replayPages(s)
+      .map(
+        (p) =>
+          `- "${p.step}"${p.url ? ` (${p.url.slice(0, 200)})` : ''}: ${
+            p.fields
+              .map(
+                (f) =>
+                  `${f.label} = "${f.value.slice(0, 80)}" (${f.source ?? 'typed'})`,
+              )
+              .join('; ') || 'no fields listed'
+          }`,
+      )
+      .join('\n');
+    const summary = [
+      'Your earlier conversation on this application is not repeated; this is where it stands.',
+      `The job: ${s.sources.job.split('\n').slice(0, 3).join(', ')}`,
+      sc.base,
+      pages &&
+        `The form's pages as recorded (field = value (source)):\n${pages}`,
+      `${did}${left}`.trim(),
+      sc.tree &&
+        `The page as it is now${s.url ? ` (${s.url.slice(0, 300)})` : ''}, read just now:\n${sc.tree.slice(0, 8000)}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    // ponytail: the last 100 messages kept; the record is for reading, not for a replay of the model
+    s.archive = [...(s.archive ?? []), ...storedHistory(s.messages)].slice(
+      -100,
+    );
+    s.messages = [{ role: 'user', content: [{ type: 'text', text: summary }] }];
     return this.advance(s);
   }
 

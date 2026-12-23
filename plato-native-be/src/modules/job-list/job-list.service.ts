@@ -12,6 +12,7 @@ import { CADENCE_DAYS } from '../insights/alert-rules';
 import { occupationWhere, wantedWork } from '../insights/seeker-work';
 import { OccupationService } from '../occupation/occupation.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SERVED_COUNTRIES } from '../discovery/countries';
 import { MatchingService } from '../discovery/matching.service';
 import { buildJobSeekerSnapshot } from '../discovery/job-seeker-snapshot';
 import { JobSeekerPreferenceService } from '../user/job-seeker-preference.service';
@@ -204,6 +205,7 @@ export class JobListService {
         { feed: { in: INDEX_FEEDS } },
         { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },
         { company: { in: spellings } },
+        { country_codes: { hasSome: SERVED_COUNTRIES } },
         occupationWhere(work),
         ...(since ? [{ created_at: { gte: since } }] : []),
       ],

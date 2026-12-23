@@ -176,17 +176,24 @@ describe('country in the query', () => {
     );
   });
 
-  it('follows new places from chat, and an explicit list wins', () => {
+  // Only the served countries (Egypt, Saudi Arabia, UAE) stay; none left = all three (indexFilter).
+  it('follows new places from chat, and an explicit list wins, within the served countries', () => {
     expect(mergeDiscoveryQuery(base, {}).countries).toEqual(['EG']);
     expect(
-      mergeDiscoveryQuery(base, { locations: ['Toronto, Canada'] }).countries,
-    ).toEqual(['CA']);
+      mergeDiscoveryQuery(base, { locations: ['Dubai, UAE'] }).countries,
+    ).toEqual(['AE']);
     expect(
       mergeDiscoveryQuery(base, {
-        locations: ['Toronto, Canada'],
-        countries: ['US'],
+        locations: ['Dubai, UAE'],
+        countries: ['SA'],
       }).countries,
-    ).toEqual(['US']);
+    ).toEqual(['SA']);
+    expect(
+      mergeDiscoveryQuery(base, { locations: ['Toronto, Canada'] }).countries,
+    ).toEqual([]);
+    expect(
+      mergeDiscoveryQuery(base, { countries: ['US', 'AE'] }).countries,
+    ).toEqual(['AE']);
   });
 });
 

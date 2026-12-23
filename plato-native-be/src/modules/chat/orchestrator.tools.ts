@@ -35,7 +35,7 @@ const startJobSearchParams = z.object({
     .array(z.enum(COUNTRY_CODES))
     .nullable()
     .describe(
-      'ISO country codes to restrict the search to (e.g. CA, US, EG). Jobs based elsewhere are dropped (remote jobs stay when they hire from the seeker\'s country), so set it whenever the seeker names a country ("jobs in Canada", "only US"). Null derives it from the locations.',
+      'ISO country codes to restrict the search to: only EG, SA or AE (Plato serves Egypt, Saudi Arabia and the UAE; any other code is dropped). Set it whenever the seeker names one of them ("jobs in Riyadh", "only UAE"). Null derives it from the locations; none = all three.',
     ),
   visaSponsorshipRequired: z
     .boolean()

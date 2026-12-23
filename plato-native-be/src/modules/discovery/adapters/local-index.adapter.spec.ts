@@ -146,17 +146,21 @@ describe('indexFilter: the job index (2026-12-14)', () => {
     expect(t).not.toContain('On-site');
   });
 
-  it('any work setup and no place: no place rule at all', () => {
-    const t = text(
-      indexFilter({
-        ...base,
-        countries: [],
-        locations: [],
-        remoteTypes: ['any'],
-      }),
-    );
-    expect(t).not.toContain('country_codes');
-    expect(t).not.toContain('work_arrangement');
+  // Owner, 23 Dec 2026: Plato serves Egypt, Saudi Arabia and the UAE only.
+  it('any work setup and no place: the three served countries, nothing else', () => {
+    const f = indexFilter({
+      ...base,
+      countries: [],
+      locations: [],
+      remoteTypes: ['any'],
+    });
+    expect(f.country_codes).toEqual({ $in: ['EG', 'SA', 'AE'] });
+    expect(text(f)).not.toContain('work_arrangement');
+  });
+
+  it('a search elsewhere still never leaves the served countries', () => {
+    const f = indexFilter({ ...base, countries: ['US'], locations: [] });
+    expect(f.country_codes).toEqual({ $in: ['EG', 'SA', 'AE'] });
   });
 
   it('job types, levels and words left out become query rules', () => {

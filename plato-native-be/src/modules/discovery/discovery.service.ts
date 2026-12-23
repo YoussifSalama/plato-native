@@ -69,7 +69,12 @@ import { DiscoveryQueryOverrides, mergeDiscoveryQuery } from './query-merge';
 import { RunProgressBus } from './run-progress.bus';
 import { NotificationsBus } from '../notifications/notifications.bus';
 import { resolvePlaces } from './country-resolver';
-import { countryName, countryNamesOf, resolveCountry } from './countries';
+import {
+  countryName,
+  countryNamesOf,
+  resolveCountry,
+  SERVED_COUNTRIES,
+} from './countries';
 import { excludesCountry } from '../apply/eligibility';
 import { companyMark, jobCompany, normalizeCompany } from './company';
 import { jobEligibility } from './job-eligibility';
@@ -1761,6 +1766,9 @@ export class DiscoveryService implements OnModuleInit {
           ...(filters.withClosed ? [{ expired_at: { not: null } }] : []),
         ],
       });
+    // Only jobs in the served countries (Egypt, Saudi Arabia, UAE): matches from older, wider searches stay
+    // stored but leave every list and count.
+    and.push({ country_codes: { hasSome: SERVED_COUNTRIES } });
     if (filters.level) and.push(levelWhere(filters.level));
     if (filters.jobType) and.push(jobTypeWhere(filters.jobType));
     if (filters.location) and.push(locationWhere(filters.location));

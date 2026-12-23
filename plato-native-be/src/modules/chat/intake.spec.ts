@@ -2,7 +2,7 @@ import { buildQuestionCard } from './intake';
 import { JobSeekerSnapshot } from '../discovery/job-seeker-snapshot';
 
 const snapshot = {
-  preferredLocations: ['Toronto, Canada', 'remote_us'],
+  preferredLocations: ['Dubai, UAE', 'remote_us'],
   workSetup: ['remote'],
   visaSponsorshipRequired: true,
   residenceCountry: 'EG',
@@ -35,7 +35,7 @@ describe('buildQuestionCard', () => {
   it('pre-fills every answer from the profile (the backup)', () => {
     const by = Object.fromEntries(card.questions.map((q) => [q.id, q]));
     expect(by.residence_country.default).toBe('EG');
-    expect(by.target_countries.default).toEqual(['CA']);
+    expect(by.target_countries.default).toEqual(['AE']); // served countries only (remote_us drops out)
     expect(by.work_setup.default).toEqual(['remote']);
     expect(by.visa.default).toBe('yes');
     expect(by.min_salary.default).toEqual({
@@ -47,7 +47,7 @@ describe('buildQuestionCard', () => {
 
   it("offers the seeker's own countries first, as tappable chips", () => {
     const codes = card.questions[0].options!.map((o) => o.value);
-    expect(codes.slice(0, 2)).toEqual(['EG', 'CA']);
+    expect(codes.slice(0, 2)).toEqual(['EG', 'AE']);
     expect(card.questions[0].options![0].label).toBe('Egypt');
   });
 });

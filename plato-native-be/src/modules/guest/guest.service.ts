@@ -39,7 +39,11 @@ import {
   LocalIndexAdapter,
 } from '../discovery/adapters/local-index.adapter';
 import { DiscoveryQuery } from '../discovery/adapters/types';
-import { countryName, resolveCountry } from '../discovery/countries';
+import {
+  countryName,
+  resolveCountry,
+  SERVED_COUNTRIES,
+} from '../discovery/countries';
 import { fitsSearch } from '../discovery/discovery-run.helpers';
 import {
   companyMark,
@@ -487,9 +491,13 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
               ...new Set(
                 [...(s?.locations ?? []), analysis.extraction.location.country]
                   .map((l) => (l ? resolveCountry(l) : null))
-                  .filter((c): c is NonNullable<typeof c> => !!c),
+                  // Only the served countries (Egypt, Saudi Arabia, UAE).
+                  .filter(
+                    (c): c is NonNullable<typeof c> =>
+                      !!c && SERVED_COUNTRIES.includes(c),
+                  ),
               ),
-            ].slice(0, 2),
+            ].slice(0, 3),
             remoteTypes: (s?.work_setup ?? []).filter(
               (w): w is GuestSearchInput['remoteTypes'][number] =>
                 w === 'remote' || w === 'hybrid' || w === 'onsite',

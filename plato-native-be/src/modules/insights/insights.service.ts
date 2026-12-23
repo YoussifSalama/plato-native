@@ -17,7 +17,7 @@ import {
   indexFilter,
   INDEX_FEEDS,
 } from '../discovery/adapters/local-index.adapter';
-import { resolveCountry } from '../discovery/countries';
+import { resolveCountry, SERVED_COUNTRIES } from '../discovery/countries';
 import { DiscoveryService } from '../discovery/discovery.service';
 import { OccupationService } from '../occupation/occupation.service';
 import { CompanyCatalogService } from './company-catalog.service';
@@ -49,7 +49,12 @@ export interface SettingsPatch {
 
 const DAY = 86_400_000;
 // Open job-index rows: the only jobs the Following page counts, suggests and searches (board 4b).
-const INDEX_OPEN = { feed: { $in: INDEX_FEEDS }, expired_at: null };
+// Only the served countries (Egypt, Saudi Arabia, UAE), like every search and list.
+const INDEX_OPEN = {
+  feed: { $in: INDEX_FEEDS },
+  expired_at: null,
+  country_codes: { $in: SERVED_COUNTRIES },
+};
 const OPEN: Prisma.JobWhereInput = {
   OR: [{ expired_at: null }, { expired_at: { isSet: false } }],
 };
@@ -414,6 +419,7 @@ export class InsightsService {
         const where: Prisma.JobWhereInput = {
           company: { in: await companySpellings(this.prisma, [name]) },
           feed: { in: INDEX_FEEDS },
+          country_codes: { hasSome: SERVED_COUNTRIES },
           AND: [
             { OR: [{ expired_at: null }, { expired_at: { isSet: false } }] },
             work.codes.length ? occupationWhere(work) : { id: { in: [] } },

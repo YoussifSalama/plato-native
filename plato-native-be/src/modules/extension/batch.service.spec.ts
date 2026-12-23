@@ -233,6 +233,22 @@ describe('transitions', () => {
     await prisma.applySession.create({ data: { item_id: c.id, job_seeker_id: 'seeker1', data: {}, placeholders: ['Notice period'] } });
     await expect(svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).rejects.toThrow('placeholder_on_form: Notice period');
     prisma.applySession.rows[0].placeholders = [];
+    svc.v3Lock = () => ['Notice period']; // the live session is ahead of the row and wins
+    await expect(svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).rejects.toThrow('placeholder_on_form');
+    svc.v3Lock = () => undefined;
+    expect(await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).toMatchObject({ state: 'AWAITING_SUBMIT' });
+    await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 5, to: 'SUBMITTED_CONFIRMED', detail: { marker: 'Thanks' } });
+    expect(prisma.applySession.rows).toHaveLength(0); // the conversation goes with the application
+  });
+
+  it('fails closed: a v3 item (it has a review) with no live and no saved session is not armed', async () => {
+    const { prisma, svc } = setup();
+    const b = await svc.createBatch('seeker1', [(await addJob(prisma)).id]);
+    const c = await svc.claim(A, b.items[0].id);
+    await drive(svc, A, c, upToReview);
+    await svc.saveReview(c.id, { fields: [], complete: true, hold: false } as any);
+    await expect(svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).rejects.toThrow('placeholder_on_form');
+    svc.v3Lock = () => []; // its live session has nothing open
     expect(await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).toMatchObject({ state: 'AWAITING_SUBMIT' });
   });
 
@@ -245,6 +261,7 @@ describe('transitions', () => {
     await drive(svc, A, c, upToReview);
     const review = { fields: [{ label: 'Email', value: 'a@b.c', source: 'cv', verified: true, status: 'ok', sensitive: false }], complete: true, hold: false, approvedBy: 'auto', approvedAt: 'now' } as any;
     await svc.saveReview(c.id, review);
+    await prisma.applySession.create({ data: { item_id: c.id, job_seeker_id: 'seeker1', data: {}, placeholders: [] } });
     await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' });
     await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 5, to: 'SUBMITTED_CONFIRMED', detail: { marker: 'Thanks' } });
     expect(app(prisma).evidence).toMatchObject({ confirmed_by: 'page_marker', review });

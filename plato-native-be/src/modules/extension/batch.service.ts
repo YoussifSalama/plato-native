@@ -51,6 +51,12 @@ const RETRYABLE = ['FAILED', 'SKIPPED', 'EXPIRED'];
 const retryable = (reapply?: boolean | null) =>
   reapply ? [...RETRYABLE, 'SUBMITTED'] : RETRYABLE;
 const LIVE: ItemState[] = [...PRE_ARMED, 'AWAITING_SUBMIT', 'VERIFY'];
+const SESSION_OVER: string[] = [
+  'SUBMITTED_CONFIRMED',
+  'SUBMITTED_ATTESTED',
+  'SKIPPED',
+  'CANCELLED',
+];
 
 type Detail = Record<string, any>;
 const det = (d: unknown): Detail => (d as Detail | null) ?? {};
@@ -97,6 +103,8 @@ export class ExtensionBatchService {
   // ponytail: policy lookup is a field so tests can enable a fixture
   // provider; production always uses the real gate (provider-policy.ts).
   policy: (provider: string) => ProviderPolicy = policyFor;
+  // Set by the v3 engine (v3-session.service.ts): the open placeholders of an item's live session; undefined = not in memory.
+  v3Lock?: (itemId: string) => string[] | undefined;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -763,15 +771,21 @@ export class ExtensionBatchService {
       );
     if (t.to === 'VERIFY' && !d.reason)
       throw new BadRequestException('VERIFY needs a reason');
-    // Never armed over a placeholder (owner 2026-12-23): the v3 session's own record of form fields that still hold one
+    // Never armed over a placeholder (owner 2026-12-23): the v3 session's own record of form fields that still hold one.
+    // Fails closed: a v3 item (it has a review) with neither a live session nor a saved one is not armed.
     if (t.to === 'AWAITING_SUBMIT') {
-      const open = (
-        await this.prisma.applySession.findUnique({
-          where: { item_id: item.id },
-          select: { placeholders: true },
-        })
-      )?.placeholders;
-      if (open?.length)
+      const open =
+        this.v3Lock?.(item.id) ??
+        (
+          await this.prisma.applySession.findUnique({
+            where: { item_id: item.id },
+            select: { placeholders: true },
+          })
+        )?.placeholders ??
+        ((item.detail as { review?: unknown } | null)?.review
+          ? ['(no saved session)']
+          : []);
+      if (open.length)
         throw new ConflictException(
           `placeholder_on_form: ${open.slice(0, 5).join(', ')}`,
         );
@@ -838,6 +852,11 @@ export class ExtensionBatchService {
       },
     });
     if (r.count !== 1) throw new ConflictException('Item changed; reload it');
+    if (SESSION_OVER.includes(t.to))
+      // the v3 conversation is not needed any more
+      await this.prisma.applySession.deleteMany({
+        where: { item_id: item.id },
+      });
     const updated = await this.item(p, itemId);
     await this.mirror(updated, t.to, state);
     // One seeker's browser found the posting closed: closed for everyone, but only on the page's own words, never on a

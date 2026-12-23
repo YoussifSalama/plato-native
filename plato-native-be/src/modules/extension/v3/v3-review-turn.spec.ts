@@ -23,7 +23,11 @@ function setup(mode: 'auto' | 'review' | null, replies: string[], setting: 'auto
     findUnique: jest.fn((a: { where: { item_id: string } }) => Promise.resolve(rows.get(a.where.item_id) ?? null)),
     deleteMany: jest.fn((a: { where: { item_id: string } }) => Promise.resolve({ count: Number(rows.delete(a.where.item_id)) })),
   };
-  const prisma = { jobSeeker: { findUnique: jest.fn(() => Promise.resolve({ extension_settings: { submitMode: setting } })) }, applySession };
+  const prisma = {
+    jobSeeker: { findUnique: jest.fn(() => Promise.resolve({ extension_settings: { submitMode: setting } })) },
+    job: { findUnique: jest.fn(() => Promise.resolve({ url: 'https://x.test/job', apply_url: null })) },
+    applySession,
+  };
   const svc = new V3SessionService(prisma as never, batches as never, {} as never);
   const create = jest.fn(() => Promise.resolve({ content: [{ type: 'text', text: replies.shift() ?? 'BLOCKED out of replies' }], usage: { input_tokens: 1, output_tokens: 1 } }));
   (svc as unknown as { client: unknown }).client = { beta: { messages: { create } } };
@@ -32,7 +36,8 @@ function setup(mode: 'auto' | 'review' | null, replies: string[], setting: 'auto
     hosts: ['x.test'], pending: new Map(), createAccounts: false, submitAllowed: false, submitPressed: false, batchId: 'b1',
     sources: { cv: 'Youssif Salama, Cairo', profile: [], job: 'Engineer at Initech', today: '2026-11-26', coverLetter: true, saved: [] },
     said: [], resumeUploaded: false, listAsked: false, startedAt: Date.now(), lastAt: Date.now(),
-    placeholders: [] as string[], asked: [] as { id: string; answer?: string }[], fixAsked: false, progress: [] as unknown[], review: undefined as unknown,
+    placeholders: [] as { step: string; label: string; value: string }[], asked: [] as { id: string; answer?: string }[], fixAsked: false, progress: [] as unknown[], review: undefined as unknown,
+    stepRetry: 0, refs: {} as Record<string, string>, fills: [] as unknown[], page: undefined as string | undefined, stepAgain: undefined as boolean | undefined,
   };
   (svc as unknown as { sessions: Map<string, unknown> }).sessions.set('i1', s);
   return { svc, create, saved, s, batches, rows, prisma };
@@ -170,13 +175,13 @@ describe('v3 turn: placeholders', () => {
 
   it('the answer names the placeholdered fields; Submit opens only once the list shows them filled', async () => {
     const { svc, s, create } = withTools([
-      'ASK: one fact\n```json\n{"questions":[{"id":"notice","label":"What is your notice period?","type":"text","fields":["Notice period"]}]}\n```',
+      `${STEP2}\nASK: one fact\n\`\`\`json\n{"questions":[{"id":"notice","label":"What is your notice period?","type":"text","fields":["Notice period"]}]}\n\`\`\``,
       'SUBMIT_READY early\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Notice period","value":"Immediately","source":"placeholder"}]}\n```',
-      'SUBMIT_READY fixed\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Notice period","value":"1 month","source":"answer"}]}\n```',
+      'STEP Screening\n```json\n{"fields":[{"label":"Notice period","value":"1 month","source":"answer"}]}\n```\nSUBMIT_READY fixed\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Notice period","value":"1 month","source":"answer"}]}\n```',
       'CONFIRMED Thanks for applying',
     ]);
     await svc.turn(P, 'i1', { event: 'continue' });
-    expect(s.placeholders).toEqual(['Notice period']);
+    expect(s.placeholders).toEqual([{ step: 'Screening', label: 'Notice period', value: 'Immediately' }]);
     await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(ConflictException);
     const r = await svc.turn(P, 'i1', { event: 'seeker_answer', text: 'Notice: 1 month', answers: [{ id: 'notice', label: 'What is your notice period?', value: '1 month' }] });
     const asked = (create.mock.calls[1] as unknown as [{ messages: { role: string; content: { text?: string }[] }[] }])[0].messages.at(-1)!.content[0].text!;
@@ -229,5 +234,65 @@ describe('v3 turn: placeholders', () => {
     expect(c.map((m) => m.content.some((b) => b.cache_control))).toEqual([false, false, true, false, true]);
     expect(JSON.stringify(msgs)).not.toContain('cache_control');
     expect(JSON.stringify(storedHistory(msgs))).not.toContain('"image"');
+  });
+});
+
+describe('v3 turn: placeholders, round 2', () => {
+  function withTools(replies: (string | { content: unknown[] })[]) {
+    const t = setup('auto', []);
+    t.create.mockImplementation(() => {
+      const r = replies.shift() ?? 'BLOCKED out of replies';
+      return Promise.resolve({ content: (typeof r === 'string' ? [{ type: 'text', text: r }] : r.content) as { type: string; text: string }[], usage: { input_tokens: 1, output_tokens: 1 } });
+    });
+    return t;
+  }
+
+  it('Try again ("start") opens a fresh conversation but keeps the lock and tells the model which fields hold dummies', async () => {
+    const { svc, rows, prisma, batches } = withTools([{ content: [{ type: 'text', text: STEP2 }, tool('c1')] }]);
+    await svc.turn(P, 'i1', { event: 'continue' });
+    const svc2 = new V3SessionService(prisma as never, batches as never, {} as never); // a reloaded panel, a restarted backend
+    const create2 = jest.fn(() => Promise.resolve({ content: [{ type: 'text', text: 'BLOCKED stop' }], usage: { input_tokens: 1, output_tokens: 1 } }));
+    (svc2 as unknown as { client: unknown }).client = { beta: { messages: { create: create2 } } };
+    const fresh = { ...setup('auto', []).s, messages: [], placeholders: [], asked: [], progress: [] };
+    jest.spyOn(svc2 as unknown as { open: () => Promise<unknown> }, 'open').mockImplementation(() => {
+      (svc2 as unknown as { sessions: Map<string, unknown> }).sessions.set('i1', fresh);
+      return Promise.resolve(fresh);
+    });
+    await svc2.turn(P, 'i1', { event: 'start' });
+    expect(fresh.placeholders).toEqual([{ step: 'Screening', label: 'Notice period', value: 'Immediately' }]);
+    const first = (create2.mock.calls[0] as unknown as [{ messages: { content: { text?: string }[] }[] }])[0].messages[0].content[0].text!;
+    expect(first).toContain('page "Screening", field "Notice period" (holds "Immediately")');
+    expect(rows.get('i1')?.placeholders).toEqual(['Notice period']); // the saved row still locks arming
+  });
+
+  it('an unreadable STEP note is asked for again with the next message', async () => {
+    const { svc, s, create } = withTools([
+      { content: [{ type: 'text', text: '**STEP Screening**\n```json\n{"fields":[{"label":"Notice per' }, tool('c1')] },
+      'BLOCKED stop',
+    ]);
+    await svc.turn(P, 'i1', { event: 'continue' });
+    expect(s.stepAgain).toBe(true);
+    await svc.turn(P, 'i1', { event: 'results', results: [{ call_id: 'c1', ok: true, text: 'Clicked' }] });
+    expect(lastUserText(create)).toContain('Your last STEP note could not be read');
+  });
+
+  it('a field typed with the placeholder text is recorded even when the STEP note leaves it out', async () => {
+    const { svc, s } = withTools([{ content: [{ type: 'text', text: 'STEP Personal\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"}]}\n```' }, tool('c4')] }]);
+    s.pending = new Map([
+      ['r1', { call_id: 'r1', name: 'read_page', input: {} }],
+      ['c2', { call_id: 'c2', name: 'left_click', input: { target: { type: 'ref', ref: 'ref_5' } } }],
+      ['c3', { call_id: 'c3', name: 'type', input: { text: 'Pending' } }],
+    ]);
+    await svc.turn(P, 'i1', {
+      event: 'results',
+      page: { kind: 'APPLICATION_FORM', url: 'https://x.test/apply/1', fields: 3 },
+      results: [
+        { call_id: 'r1', ok: true, text: 'textbox "Full name" value="Youssif Salama" [ref_4]\ntextbox "Middle name" required [ref_5]' },
+        { call_id: 'c2', ok: true, text: 'Clicked' },
+        { call_id: 'c3', ok: true, text: 'Typed' },
+      ],
+    });
+    expect(s.placeholders).toEqual([{ step: 'Personal', label: 'Middle name', value: 'Pending' }]);
+    expect(s.progress).toMatchObject([{ step: 'Personal', fills: [{ ref: 'ref_5', label: 'Middle name', value: 'Pending', url: 'https://x.test/apply/1' }] }]);
   });
 });

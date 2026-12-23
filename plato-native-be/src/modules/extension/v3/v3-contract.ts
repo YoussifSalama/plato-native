@@ -129,7 +129,7 @@ export const askQuestionSchema = z.object({
 });
 export type AskQuestion = z.infer<typeof askQuestionSchema>;
 export const askSchema = z.object({
-  questions: z.array(askQuestionSchema).min(1).max(8),
+  questions: z.array(askQuestionSchema).min(1).max(20),
 });
 
 export const REVIEW_SOURCES = [

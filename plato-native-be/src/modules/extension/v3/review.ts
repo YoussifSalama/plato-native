@@ -52,44 +52,96 @@ export function parseFieldList(text: string): ClaimedField[] | null {
   }
 }
 
-/** A STEP note (the fields of one form page, written as the model leaves it): `STEP <title>` and the same JSON block. */
-export function parseStep(text: string): { step: string; fields: ClaimedField[] } | null {
-  const m = /^STEP\b[:\s]*(.*)$/m.exec(text);
+/** A STEP note (the fields of one form page, written as the model leaves it): `STEP <title>` and the same JSON block.
+ * `unreadable`: the marker is there but its block is not (cut off at the token limit, broken JSON). */
+const STEP_LINE = /^[\s*#>_`-]*STEP\b\**[:\s]*(.*)$/m;
+export function parseStep(text: string): { step: string; fields: ClaimedField[] } | 'unreadable' | null {
+  const m = STEP_LINE.exec(text);
   if (!m) return null;
-  const body = text.slice(m.index).split(/^(?=SUBMIT_READY\b|ASK\s*:)/m)[0];
+  const body = text.slice(m.index).split(/^(?=[\s*#>_`-]*(?:SUBMIT_READY\b|ASK\s*:))/m)[0];
   const fields = parseFieldList(body);
-  return fields && { step: m[1].trim().slice(0, 200), fields };
+  return fields ? { step: m[1].replace(/[*_`]+/g, '').trim().slice(0, 200), fields } : 'unreadable';
 }
 
 // ---- placeholders (owner 2026-12-23) ------------------------------------------
 // A required field no source answers gets a dummy value so the form moves on; the question is collected and asked at
-// the end. A placeholder is never sent: the backend keeps its own record of the labels that hold one, from every STEP
-// note, field list and ASK, and only the same label listed later with a real source clears it.
+// the end. A placeholder is never sent: the backend keeps its own record of each one (page, label, dummy value) and only
+// a later STEP note of the SAME page clears it, with a changed value from a real source or the seeker's own answer.
 
-export type AskedQuestion = AskQuestion & { answer?: string };
-/** The record after a STEP note or a SUBMIT_READY list: placeholdered labels added, labels now holding a real value removed. */
-export function trackPlaceholders(open: string[], fields: ClaimedField[]): string[] {
-  const out = new Map(open.map((l) => [norm(l), l]));
-  for (const f of fields) {
-    if (f.source === 'placeholder') out.set(norm(f.label), f.label);
-    else out.delete(norm(f.label));
-  }
-  return [...out.values()];
+export const PLACEHOLDER_TEXT = 'Pending'; // the free-text dummy the rules prescribe: typed anywhere, it is a placeholder
+export const FINAL_PAGE = 'final page'; // the page of a placeholder seen outside a STEP note (SUBMIT_READY, ASK, a typed dummy)
+export type AskedQuestion = AskQuestion & { answer?: string }; // answer '' = answered in the seeker's own words
+export interface Placeholder {
+  step: string;
+  label: string;
+  value: string;
 }
+const REAL = new Set<string>(['cv', 'profile', 'answer', 'rule']); // "guess" never clears a placeholder
+// Field kinds that never get a dummy (owner 2026-12-23): a required one with no source parks the job there with an ASK.
+// One typed anyway is a hard stop: only the seeker's own answer clears it. Edit here; the prompt lists the names.
+export const NEVER_PLACEHOLDER: [name: string, label: RegExp][] = [
+  ['email', /e-?mail|البريد/],
+  ['phone', /phone|mobile|telephone|whatsapp|هاتف|جوال|موبايل|رقم التواصل/],
+  ['legal declarations, signatures and consent attestations', /signature|sign(ed)? here|declar|attest|certif(y|ication)|consent|acknowledg|i (confirm|agree)|اقرار|توقيع|اقر|موافق/],
+  ['work authorization', /authori[sz]\w*\b.*\bwork\b|work authori[sz]|eligib\w* to work|right to work|work permit|legally (able|permitted|allowed) to work|تصريح (عمل|العمل)|مصرح|يحق لك العمل|اذن عمل/],
+  ['visa / sponsorship', /\bvisas?\b|sponsor|تاشيره|كفاله|كفيل/],
+];
+export const hardPlaceholder = (label: string) => NEVER_PLACEHOLDER.some(([, re]) => re.test(labelText(label)));
+const same = (a: string, b: string) => norm(a) === norm(b);
+
+/** The record after a STEP note of `step` (null: a SUBMIT_READY list or an ASK, which only add). A placeholder clears only
+ * when its page's note lists the label again with a real source and a value other than the dummy, or with the value
+ * the seeker answered for it. */
+export function trackPlaceholders(open: Placeholder[], fields: ClaimedField[], step: string | null, asked: AskedQuestion[]): Placeholder[] {
+  let out = [...open];
+  for (const f of fields) {
+    if (f.source === 'placeholder') {
+      if (step === null && out.some((p) => same(p.label, f.label))) continue;
+      const p = { step: step ?? FINAL_PAGE, label: f.label, value: f.value };
+      out = [...out.filter((x) => !(same(x.step, p.step) && same(x.label, p.label))), p];
+      continue;
+    }
+    if (step === null) continue;
+    const answer = asked.find((q) => q.answer && q.fields?.some((l) => same(l, f.label)))?.answer;
+    out = out.filter(
+      (p) =>
+        !(
+          same(p.step, step) &&
+          same(p.label, f.label) &&
+          ((!hardPlaceholder(p.label) && REAL.has(f.source) && !same(f.value, p.value)) || (f.source !== 'guess' && !!answer && same(f.value, answer)))
+        ),
+    );
+  }
+  return out;
+}
+
+/** What the server saw typed on a page that the model's own list does not account for: a field holding exactly the
+ * placeholder text, or a labelled field it filled and never listed. Conservative: a false alarm only asks one more question. */
+export function suspectFills(fills: { ref: string; label?: string; value: string }[], fields: ClaimedField[]): ClaimedField[] {
+  const last = new Map(fills.map((f) => [f.ref, f])); // the last value typed into each element
+  return [...last.values()]
+    .filter((f) => {
+      if (same(f.value, PLACEHOLDER_TEXT)) return true;
+      if (!f.label || !norm(f.value)) return false;
+      return !fields.some((x) => same(x.label, f.label!) || norm(x.value).startsWith(norm(f.value)));
+    })
+    .map((f) => ({ label: f.label ?? `the field ${f.ref}`, value: f.value, source: 'placeholder' as const }));
+}
+
 /** The questions for the labels still holding a placeholder: the model's own (from its ASK or STEP notes), else one made
  * from the label. Never empty when `open` is not. */
 export function placeholderQuestions(open: string[], asked: AskedQuestion[], noted: ClaimedField[]): AskQuestion[] {
   const out: AskQuestion[] = [];
   open.forEach((label, i) => {
-    if (out.some((q) => q.fields?.some((f) => norm(f) === norm(label)))) return;
-    const own = asked.find((q) => q.fields?.some((f) => norm(f) === norm(label))) ?? noted.find((n) => n.ask && norm(n.label) === norm(label))?.ask;
+    if (out.some((q) => q.fields?.some((f) => same(f, label)))) return;
+    const own = asked.find((q) => q.fields?.some((f) => same(f, label))) ?? noted.find((n) => n.ask && same(n.label, label))?.ask;
     const q: AskedQuestion = own
       ? { ...own, fields: own.fields?.length ? own.fields : [label] }
       : { id: `field${i + 1}`, label: `What should Plato enter for "${label}"?`, type: 'text', why: `The form requires "${label}" and nothing Plato has states it.`, fields: [label] };
     delete q.answer;
     out.push({ ...q, id: out.some((x) => x.id === q.id) ? `${q.id}-${i}`.slice(0, 40) : q.id, required: true });
   });
-  return out.slice(0, 8);
+  return out.slice(0, 20);
 }
 
 // ---- normalising ------------------------------------------------------------

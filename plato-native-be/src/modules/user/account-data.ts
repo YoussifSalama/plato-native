@@ -16,6 +16,7 @@ export const ACCOUNT_DATA: [model: string, scope: Scope][] = [
   ['chatThread', 'seeker'],
   ['careerThread', 'seeker'],
   ['mockInterview', 'seeker'],
+  ['applySession', 'seeker'],
   ['applyBatchItem', 'seeker'],
   ['applyBatch', 'seeker'],
   ['jobApplication', 'seeker'],

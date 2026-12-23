@@ -85,10 +85,13 @@ export const WAITING_ROWS: RowStatus[] = ['needs', 'verify', 'interrupted'];
  * in the queue holding answers from Plato. A started job back in the queue without answers (its lease ran out while
  * the panel was closed) does not count: it may be picked again in a new batch.
  */
-export const openRows = (rows: Row[]) => rows.filter((r) => WAITING_ROWS.includes(r.status) || r.status === 'running' || (r.status === 'queued' && !!r.item?.web_answer?.answers?.length && !r.item.web_answer.skip)).length;
+export const openRows = (rows: Row[], o: WebTries) => rows.filter((r) => WAITING_ROWS.includes(r.status) || r.status === 'running' || (r.status === 'queued' && !!r.item && webStartable(r.item, o))).length;
 /** A job of this batch that started, then went back to the queue (lease ran out): picked again, it starts over. */
 export const backInLine = (r: Row, run: BatchRun | null) => r.status === 'queued' && !!run?.started[r.itemId] && !r.item?.web_answer?.answers?.length;
 
+type WebTries = { webTried: Set<string>; used: Map<string, string> };
+/** Queued with answers from Plato that no run used and no start tried yet (one try per set of answers). */
+const webStartable = (i: ApiItem, o: WebTries) => !!webAnswersOf(i, o.used) && !o.webTried.has(`${i.id}:${i.web_answer!.at}`);
 /** Answers given on Plato that no run here used yet (not a skip): the job goes on with them as seeker_answer. */
 export const webAnswersOf = (i: ApiItem, used: Map<string, string>) => (i.web_answer?.answers?.length && !i.web_answer.skip && used.get(i.id) !== i.web_answer.at ? i.web_answer : null);
 
@@ -99,7 +102,7 @@ export const webAnswersOf = (i: ApiItem, used: Map<string, string>) => (i.web_an
  */
 export function startable(run: BatchRun | null, items: ApiItem[], o: { tried: Set<string>; webTried: Set<string>; used: Map<string, string>; ok: (i: ApiItem) => boolean; busy: (id: string) => boolean }): ApiItem[] {
   if (run?.paused) return [];
-  return items.filter((i) => i.state === 'PENDING' && !o.busy(i.id) && o.ok(i) && ((run?.status === 'running' && run.itemIds.includes(i.id) && !o.tried.has(i.id)) || (!!webAnswersOf(i, o.used) && !o.webTried.has(`${i.id}:${i.web_answer!.at}`))));
+  return items.filter((i) => i.state === 'PENDING' && !o.busy(i.id) && o.ok(i) && ((run?.status === 'running' && run.itemIds.includes(i.id) && !o.tried.has(i.id)) || webStartable(i, o)));
 }
 
 export function createBatchRunner(store: RunStore, now: () => number = () => Date.now()) {

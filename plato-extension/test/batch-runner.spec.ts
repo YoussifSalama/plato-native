@@ -178,10 +178,12 @@ describe('rows and settle: the batch seen through the server list and what this 
     expect(r.current()?.status).toBe('finished');
     const rows = r.rows([item('2', 'PENDING')], quiet); // recover() put it back
     expect(rows[1]!.status).toBe('queued');
-    expect(openRows(rows)).toBe(0);
+    const tries = { webTried: new Set<string>(), used: new Map<string, string>() };
+    expect(openRows(rows, tries)).toBe(0);
     expect(backInLine(rows[1]!, r.current())).toBe(true); // the end screen offers it again
     const answered = r.rows([{ ...item('2', 'PENDING'), web_answer: { answers: [{ id: 'n', label: 'Notice?', value: '1 month' }], at: 't' } }], quiet);
-    expect(openRows(answered)).toBe(1); // holding answers from Plato: still this batch's
+    expect(openRows(answered, tries)).toBe(1); // holding answers from Plato: still this batch's
+    expect(openRows(answered, { ...tries, webTried: new Set(['2:t']) })).toBe(0); // its one start with them failed: no longer holds new batches
     r.clear();
     expect(r.start(pick(['2']), 'again', true).itemIds).toEqual(['2']);
   });

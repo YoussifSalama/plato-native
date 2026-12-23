@@ -1316,7 +1316,7 @@ async function runQueue() {
 
 // Jobs of the current batch that still wait for the seeker or are being sent (answered after the batch finished).
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-const unsettled = () => openRows(state.rows);
+const unsettled = () => openRows(state.rows, { webTried, used: usedWeb });
 
 // ---- the batch begins here, and only here ----
 async function startBatch() {

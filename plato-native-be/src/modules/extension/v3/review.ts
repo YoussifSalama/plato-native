@@ -110,6 +110,33 @@ export function looseSame(a: string, b: string, phone = false): boolean {
   return bare(a) && bare(b) && Math.min(da.length, db.length) >= 8 && (da.endsWith(db) || db.endsWith(da));
 }
 
+const items = (v: string) => v.split(/\s*[,;|]\s*/).map(norm).filter(Boolean);
+const sameSet = (a: string, b: string) => {
+  const [x, y] = [items(a), items(b)];
+  return x.length === y.length && x.every((i) => y.includes(i));
+};
+const site = (v: string) => norm(v.replace(/^\s*(https?:\/\/)?(www\.)?/i, '').replace(/\/+\s*$/, ''));
+/** The seeker's answer as the site rewrote it: a date in another format, a number without its unit ("25000 EGP" →
+ * "25000", "30 days" → "30"), picks in another order, a link with or without https://www. and the last slash. A unit
+ * change ("1 month" → "30") is not the same: the seeker is shown the form's value to confirm (placeholderQuestions). */
+export function reformatted(a: string, b: string): boolean {
+  if (onlyDate(a) && onlyDate(b)) {
+    const kb = dateKeys(b);
+    return [...dateKeys(a)].some((k) => k.length === 10 && kb.has(k));
+  }
+  const num = (v: string) => {
+    const t = norm(v);
+    const n = t.match(/\d+(\.\d+)?/g);
+    const unit = t.replace(/\d+(\.\d+)?/, '').trim();
+    return n?.length === 1 && !/\s/.test(unit) ? { n: Number(n[0]), unit } : undefined;
+  };
+  const [na, nb] = [num(a), num(b)];
+  if (na && nb) return na.n === nb.n && (!na.unit || !nb.unit || na.unit === nb.unit);
+  const link = (v: string) => /^\S+\.\S+$/.test(v.trim());
+  if (link(a) && link(b)) return site(a) === site(b);
+  return items(a).length > 1 && sameSet(a, b);
+}
+
 /** The record after a STEP note of `step` (null: a SUBMIT_READY list or an ASK, which only add). A placeholder clears
  * when its page's note (any page's, for one seen outside a note) lists the label again with
  * - source "answer", once the seeker answered it: their answer written any way (looseSame), or anything but the dummy
@@ -128,8 +155,9 @@ export function trackPlaceholders(open: Placeholder[], fields: ClaimedField[], s
     if (step === null || f.source === 'guess') continue;
     const q = asked.find((x) => x.answer !== undefined && x.fields?.some((l) => same(l, f.label)));
     const answer = q?.answer;
-    // a choice: the exact option the seeker picked
-    const matches = (a: string) => (q?.options?.length ? same(f.value, a) : looseSame(f.value, a, phoneLabel(f.label)));
+    // a choice: the exact option the seeker picked; several picks in any order; else any writing of the same value
+    const matches = (a: string) =>
+      q?.type === 'multi' ? sameSet(f.value, a) : q?.options?.length ? same(f.value, a) : looseSame(f.value, a, phoneLabel(f.label)) || reformatted(f.value, a);
     const clears = (p: Placeholder) =>
       f.source === 'answer'
         ? answer !== undefined && (answer ? matches(answer) : !same(f.value, p.value))
@@ -163,6 +191,11 @@ export function placeholderQuestions(open: string[], asked: AskedQuestion[], not
     const q: AskedQuestion = own
       ? { ...own, fields: own.fields?.length ? own.fields : [label] }
       : { id: `field${i + 1}`, label: `What should Plato enter for "${label}"?`, type: 'text', why: `The form requires "${label}" and nothing Plato has states it.`, fields: [label] };
+    // answered, but the form shows it another way ("1 month" → "30"): never the same question again; the form's value to confirm
+    const answer = asked.find((x) => x.fields?.some((f) => same(f, label)))?.answer;
+    const shown = answer ? noted.findLast((n) => same(n.label, label) && n.source !== 'placeholder' && !same(n.value, PLACEHOLDER_TEXT))?.value : undefined;
+    if (shown && answer)
+      Object.assign(q, { label: `The form shows "${shown}" for "${label}" (you answered "${answer}"). Is that right?`, type: 'text', options: undefined, suggested: shown, why: 'The site wrote your answer its own way. Keep it, or type what it should say.' });
     delete q.answer;
     out.push({ ...q, id: out.some((x) => x.id === q.id) ? `${q.id}-${i}`.slice(0, 40) : q.id, required: true });
   });

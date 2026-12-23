@@ -1,4 +1,4 @@
-import { buildReview, checkField, dateKeys, foundIn, hardPlaceholder, looseSame, parseFieldList, parseStep, polarity, profileEntries, saidEntries, sensitivity, suspectFills, trackPlaceholders, type ClaimedField, type ReviewContext } from './review';
+import { buildReview, placeholderQuestions, reformatted, checkField, dateKeys, foundIn, hardPlaceholder, looseSame, parseFieldList, parseStep, polarity, profileEntries, saidEntries, sensitivity, suspectFills, trackPlaceholders, type ClaimedField, type ReviewContext } from './review';
 import { parseAsk, parseOutcome } from './v3-contract';
 
 const CV = `Youssif Salama
@@ -399,5 +399,25 @@ describe('placeholders, review 3', () => {
   it('R5: "Mobile" alone is a phone field', () => {
     for (const l of ['Mobile', 'Mobile *', 'Cell', 'Mobile phone *', 'Cell number']) expect([l, hardPlaceholder(l)]).toEqual([l, true]);
     expect(hardPlaceholder('Mobile app experience')).toBe(false);
+  });
+});
+
+describe('placeholders, review 4: the answer as the site rewrote it', () => {
+  const clears = (label: string, answer: string, shown: string, type: 'text' | 'multi' = 'text') =>
+    trackPlaceholders([{ step: 'S', label, value: 'Pending' }], [{ label, value: shown, source: 'answer' }], 'S', [{ id: 'q', label, type, fields: [label], answer }]).length === 0;
+  it('U2: a date, a number without its unit, picks in another order, a link without https://www clear', () => {
+    expect(clears('Start date', '2027-01-15', '15/01/2027')).toBe(true);
+    expect(clears('Expected salary', '25000 EGP', '25000')).toBe(true);
+    expect(clears('Notice period', '30 days', '30')).toBe(true);
+    expect(clears('Languages', 'A, B', 'B, A', 'multi')).toBe(true);
+    expect(clears('LinkedIn', 'linkedin.com/in/x', 'https://www.linkedin.com/in/x/')).toBe(true);
+    expect(reformatted('500000', '1500000')).toBe(false);
+    expect(clears('Notice period', '1 month', '30')).toBe(false); // a unit change: not the same
+  });
+  it('U2: still locked after an answer, the seeker confirms the form\'s value instead of the same question again', () => {
+    const asked = [{ id: 'notice', label: 'What is your notice period?', type: 'text' as const, fields: ['Notice period'], answer: '1 month' }];
+    const [q] = placeholderQuestions(['Notice period'], asked, [{ label: 'Notice period', value: '30', source: 'answer' }]);
+    expect(q).toMatchObject({ id: 'notice', suggested: '30', fields: ['Notice period'] });
+    expect(q.label).toContain('The form shows "30" for "Notice period" (you answered "1 month")');
   });
 });

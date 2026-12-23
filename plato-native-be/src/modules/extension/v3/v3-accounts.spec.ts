@@ -48,3 +48,18 @@ describe('v3: review 3, the server lock spares the way to the form and the form 
     expect(svc.refuse(s('APPLICATION_FORM', 5), 'left_click', click('ref_6'))).toBe('');
   });
 });
+
+// Review 4: the server sees names and roles only, so the one-word sends stay refused on the form (a picker's Done is the
+// executor's to judge, by its button type).
+describe('v3: review 4, the server lock on one-word sends', () => {
+  const svc = new V3SessionService({} as never, {} as never, {} as never) as unknown as { refuse(s: object, name: string, input: object): string };
+  const names = ['Apply', 'Confirm', 'Save', 'Apply now', 'Apply for this job', 'Submit application', 'Send', 'Done', 'Next'];
+  const refs = Object.fromEntries(names.map((n, i) => [`ref_${i}`, n]));
+  const roles = Object.fromEntries(names.map((_, i) => [`ref_${i}`, 'button']));
+  const s = { hosts: ['jobs.example'], createAccounts: true, refs, roles, page: 'APPLICATION_FORM', fields: 6, asked: [], placeholders: [{ step: 'Apply', label: 'Notice period', value: 'Pending' }] };
+  const press = (n: string) => svc.refuse(s, 'left_click', { target: { type: 'ref', ref: `ref_${names.indexOf(n)}` } });
+  it('refuses Apply, Apply now, Apply for this job, Submit application and Send on the form; Done and Next go to the executor', () => {
+    for (const n of ['Apply', 'Apply now', 'Apply for this job', 'Submit application', 'Send']) expect([n, press(n)]).toEqual([n, expect.stringMatching(/could send/)]);
+    for (const n of ['Done', 'Next']) expect([n, press(n)]).toEqual([n, '']);
+  });
+});

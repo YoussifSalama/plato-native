@@ -174,8 +174,8 @@ const PASSWORD_ON = `- Passwords: you never see or choose one; Plato makes and k
 const SENDS =
   /\b(submit|send|apply|finish|complete|confirm|done)\b|review (and|&) submit|إرسال|ارسال|تقديم|تأكيد|تاكيد|إنهاء|انهاء/i;
 // A one-word close of a picker or a dialog ("Done" under a date picker): not a send by its word alone (isSubmit still is)
-const PICKER =
-  /^\W*(done|ok|okay|apply|confirm|select|close|cancel|save|set|تم)\W*$/i;
+// The server sees no button type: "Apply", "Confirm", "Save" stay refused; the executor decides on a "Done" by its type.
+const PICKER = /^\W*(done|ok|okay|select|close|cancel|set|تم)\W*$/i;
 const TINY = /^[0-9٠-٩]{1,2}$/;
 
 const STEP_AGAIN =
@@ -464,7 +464,7 @@ export class V3SessionService {
             1,
             Number(process.env.SEMANTIC_ANSWER_MIN_SIM ?? 0.8),
           );
-          if (!hit) return q;
+          if (!hit || q.suggested) return q; // the form's own value to confirm stays
           // A pick must be one of the form's own options; else the old answer is only shown as text.
           const pick =
             q.type === 'boolean'
@@ -834,11 +834,10 @@ export class V3SessionService {
               kind: 'ask',
               question:
                 'The form is filled except for these answers. Plato sends nothing until you give them.',
-              questions: placeholderQuestions(
-                open,
-                s.asked,
-                s.progress.flatMap((x) => x.fields),
-              ),
+              questions: placeholderQuestions(open, s.asked, [
+                ...s.progress.flatMap((x) => x.fields),
+                ...listed,
+              ]),
             });
           } else outcome = { ...parsed, review: await this.review(s, list) };
           s.fixAsked = false;

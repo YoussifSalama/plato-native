@@ -1,5 +1,6 @@
 import { ApiError, createApi } from '../core/api';
 import { keepLive } from '../core/live';
+import { dropOne } from './drop';
 import { skippedText } from './skipped';
 import { createOrchestrator, OrchestratorError, type Session } from '../core/orchestrator';
 import { createOutbox } from '../core/outbox';
@@ -1682,8 +1683,7 @@ const actions: Actions = {
         const s = orch.session(item.id);
         if (s) await cancelSession(s, 'Cancelled before Submit. Nothing was sent.');
         else if (item.state === 'PENDING') {
-          await api.dropFromQueue([item.id]);
-          runner.record(item.id, 'cancelled', 'Removed from this batch.');
+          if (await dropOne(api, item.id)) runner.record(item.id, 'cancelled', 'Removed from this batch.'); // refused (armed elsewhere): the refresh shows what it is
         }
         await refresh();
       }),
@@ -1853,8 +1853,7 @@ const actions: Actions = {
           const s = orch.session(item.id);
           if (s) await cancelSession(s, 'Skipped by you before Submit. Nothing was sent.');
           else if (item.state === 'PENDING') {
-            await api.dropFromQueue([item.id]);
-            runner.record(item.id, 'cancelled', 'Skipped by you. Nothing was sent.');
+            if (await dropOne(api, item.id)) runner.record(item.id, 'cancelled', 'Skipped by you. Nothing was sent.');
           }
         }
         await refresh();

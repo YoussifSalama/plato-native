@@ -62,7 +62,41 @@ export function createApi(cfg: ApiConfig) {
     return (await res.json()) as T;
   }
 
+  // The seeker's live events, read as Server-Sent Events over fetch (EventSource cannot send the Bearer header).
+  // Calls onData with each event's data; resolves when the server ends the stream, throws when it cannot open.
+  async function stream(onData: (data: string) => void, signal: AbortSignal): Promise<void> {
+    const token = await cfg.getToken();
+    if (!token) throw new ApiError(401, 'Not paired');
+    const res = await doFetch(cfg.base + '/extension/v1/events', {
+      headers: { Accept: 'text/event-stream', Authorization: `Bearer ${token}` },
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal,
+    });
+    if (!res.ok || !res.body) throw new ApiError(res.status, 'Live events refused');
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      buf += value.replace(/\r\n?/g, '\n');
+      for (let i = buf.indexOf('\n\n'); i >= 0; i = buf.indexOf('\n\n')) {
+        const data = buf
+          .slice(0, i)
+          .split('\n')
+          .filter((l) => l.startsWith('data:'))
+          .map((l) => l.slice(5).trimStart())
+          .join('\n');
+        buf = buf.slice(i + 2);
+        if (data) onData(data);
+      }
+    }
+  }
+
   return {
+    stream,
     exchange: (code: string, device_label: string, ext_version: string) =>
       call<{ token: string; device_id: string; scopes: string[]; expires_at: string }>(
         'POST',

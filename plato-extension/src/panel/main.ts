@@ -1,4 +1,5 @@
 import { ApiError, createApi } from '../core/api';
+import { keepLive } from '../core/live';
 import { skippedText } from './skipped';
 import { createOrchestrator, OrchestratorError, type Session } from '../core/orchestrator';
 import { createOutbox } from '../core/outbox';
@@ -2041,6 +2042,7 @@ async function boot() {
   void applyNow();
   void showItem();
   setInterval(() => document.visibilityState === 'visible' && void refresh(), 15_000);
+  keepLive(api.stream, () => refresh()); // real-time sync: a change on Plato shows here at once; the poll above is the fallback
   setInterval(() => runner.isActive() && ((state.eta = runner.eta(state.rows, tabLimit())), scheduleDraw()), 5_000); // the estimate counts down between refreshes
   // jobs queued from the website show up as soon as the seeker comes back to the panel
   window.addEventListener('focus', () => void refresh());

@@ -1,0 +1,92 @@
+// Real-time sync: the panel reads its batches again the moment something changes on the web or the server (a job
+// removed or skipped on Plato, answers given there, a CV approved, a job queued), not on its next 15 s poll. The
+// poll stays as the fallback. One stream per panel; it reopens by itself when the network or the server drops it.
+
+/** Events worth a re-read: queue changes, and an application that settled. A step of a job still filling is not. */
+export function wanted(data: string): boolean {
+  try {
+    const e = JSON.parse(data) as { step?: string; status?: string };
+    return e.step === 'queue' || e.status !== 'IN_PROGRESS';
+  } catch {
+    return false;
+  }
+}
+
+export interface LiveOptions {
+  debounceMs?: number; // a burst of events reads once
+  retryMs?: number; // first wait before reopening; doubles to maxRetryMs while it keeps failing
+  maxRetryMs?: number;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (t: unknown) => void;
+}
+
+/**
+ * Keep the live stream open and call `onChange` (one at a time, coalesced) when it says something changed, and once
+ * after a reopen (what happened while it was closed). Returns stop().
+ */
+export function keepLive(
+  stream: (onData: (data: string) => void, signal: AbortSignal) => Promise<void>,
+  onChange: () => Promise<unknown> | void,
+  o: LiveOptions = {},
+): () => void {
+  const later = o.setTimeout ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const cancel = o.clearTimeout ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>));
+  const debounceMs = o.debounceMs ?? 500;
+  const maxRetry = o.maxRetryMs ?? 60_000;
+  let alive = true;
+  let ctrl: AbortController | null = null;
+  let timer: unknown = null;
+  let busy = false;
+  let again = false;
+
+  const run = async () => {
+    if (busy) return void (again = true);
+    busy = true;
+    try {
+      await onChange();
+    } catch {
+      /* the poll catches up */
+    } finally {
+      busy = false;
+      if (again && alive) {
+        again = false;
+        void run();
+      }
+    }
+  };
+  const soon = () => {
+    if (timer !== null) cancel(timer);
+    timer = later(() => {
+      timer = null;
+      if (alive) void run();
+    }, debounceMs);
+  };
+
+  void (async () => {
+    let wait = o.retryMs ?? 3_000;
+    let first = true;
+    while (alive) {
+      ctrl = new AbortController();
+      let heard = false;
+      try {
+        if (!first) soon(); // reopened: catch up on what was missed
+        first = false;
+        await stream((d) => {
+          heard = true;
+          if (wanted(d)) soon();
+        }, ctrl.signal);
+      } catch {
+        /* closed or refused: wait and reopen */
+      }
+      if (!alive) break;
+      wait = heard ? (o.retryMs ?? 3_000) : Math.min(wait * 2, maxRetry);
+      await new Promise<void>((r) => later(r, wait));
+    }
+  })();
+
+  return () => {
+    alive = false;
+    ctrl?.abort();
+    if (timer !== null) cancel(timer);
+  };
+}

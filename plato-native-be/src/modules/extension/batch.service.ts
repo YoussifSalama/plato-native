@@ -4,8 +4,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -23,7 +21,7 @@ import {
   PRE_ARMED,
   TERMINAL,
 } from './batch-state';
-import { limiter } from './extension-auth.guard';
+import { hitOrThrow } from './extension-auth.guard';
 import {
   PROBE_PROVIDERS,
   probeListing,
@@ -978,11 +976,7 @@ export class ExtensionBatchService {
   }
 
   async heartbeat(p: ExtensionPrincipal, itemId: string, attemptId: string) {
-    if (!(await limiter.hit(`hb:${itemId}`, 6, 60_000)))
-      throw new HttpException(
-        'Too many requests',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+    await hitOrThrow(`hb:${itemId}`, 6, 60_000); // TooManyRequests: the controller adds Retry-After
     const item = await this.item(p, itemId);
     const r = await this.prisma.applyBatchItem.updateMany({
       where: {

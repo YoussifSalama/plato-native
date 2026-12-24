@@ -223,7 +223,19 @@ describe('route protection over HTTP', () => {
     for (let i = 0; i < TOKEN_LIMIT.limit - 1; i++)
       await limiter.hit('tok:d1', TOKEN_LIMIT.limit, TOKEN_LIMIT.windowMs);
     await http().get('/extension/v1/me').set(bearer()).expect(200);
-    await http().get('/extension/v1/me').set(bearer()).expect(429);
+    const r = await http().get('/extension/v1/me').set(bearer()).expect(429);
+    // fixed window: Retry-After = whole seconds until it resets, so the extension waits that long, not a guess
+    const sec = Number(r.headers['retry-after']);
+    expect(sec).toBeGreaterThanOrEqual(55);
+    expect(sec).toBeLessThanOrEqual(60);
+  });
+
+  it('Retry-After counts down to the end of the window (not the full window each time)', async () => {
+    const t0 = 1_000_000;
+    await limiter.hit('k', 1, 60_000, t0);
+    expect(await limiter.retryAfterSec('k', 60_000, t0 + 45_500)).toBe(15);
+    expect(await limiter.retryAfterSec('k', 60_000, t0 + 59_999)).toBe(1);
+    expect(await limiter.retryAfterSec('none', 60_000)).toBe(60); // no live window: the whole window
   });
 
   it('token is rejected on web device routes and other routes', async () => {
@@ -244,10 +256,11 @@ describe('route protection over HTTP', () => {
         .post('/extension/pairing/start')
         .set('Cookie', cookie())
         .expect(201);
-    await http()
+    const r = await http()
       .post('/extension/pairing/start')
       .set('Cookie', cookie())
       .expect(429);
+    expect(Number(r.headers['retry-after'])).toBeGreaterThan(0); // per-route limits say when too
   });
 
   it('exchange: needs extension origin, validates body, throttles per caller', async () => {

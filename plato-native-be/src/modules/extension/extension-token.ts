@@ -43,6 +43,8 @@ export interface RateLimitStore {
   hit(limiter: string, key: string, windowMs: number): Promise<number>;
   count(limiter: string, key: string): Promise<number>;
   reset(limiter: string, keys: string[]): Promise<void>;
+  /** When the key's live window ends; null when it has none. */
+  resetAt?(limiter: string, key: string): Promise<Date | null>;
   entries(limiter?: string): Promise<(LimitEntry & { limiter: string })[]>;
 }
 
@@ -103,6 +105,24 @@ export class RateLimiter {
       } catch (e) {
         onStoreError(e);
       }
+  }
+
+  /**
+   * Whole seconds until the key's window ends (at least 1), for a 429's Retry-After.
+   * Unknown (no live window) = the full window.
+   */
+  async retryAfterSec(key: string, windowMs: number, now = Date.now()) {
+    let reset: number | undefined;
+    if (store?.resetAt)
+      try {
+        reset = (await store.resetAt(this.name, key))?.getTime();
+      } catch (e) {
+        onStoreError(e);
+      }
+    const local = this.hits.get(key)?.reset;
+    if (reset === undefined && local !== undefined && local > now)
+      reset = local;
+    return Math.max(1, Math.ceil(((reset ?? now + windowMs) - now) / 1000));
   }
 
   async count(key: string, now = Date.now()) {

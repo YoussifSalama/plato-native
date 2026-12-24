@@ -69,6 +69,30 @@ describe('api client: 429 retry', () => {
     expect(b.waits).toEqual([]);
   });
 
+  it("a job's own calls (/items/...) wait out a fixed window of up to 60 s; other calls keep the 15 s cap", async () => {
+    const turn = setup(tooMany('45'), okRes({ name: 'cv.pdf', mime: 'application/pdf', data: '' }));
+    await expect(turn.api.file('it1')).resolves.toMatchObject({ name: 'cv.pdf' });
+    expect(turn.waits).toEqual([45_000]);
+    const full = setup(tooMany('60'), okRes({}));
+    await full.api.transition('it1', { seq: 1 } as never);
+    expect(full.waits).toEqual([60_000]);
+    const over = setup(tooMany('61'), okRes({}));
+    await expect(over.api.stop('it1', { reason: 'x', message: 'y' })).rejects.toMatchObject({ status: 429 });
+    expect(over.f).toHaveBeenCalledTimes(1);
+    const other = setup(tooMany('45'), okRes({}));
+    await expect(other.api.settings()).rejects.toMatchObject({ status: 429 });
+    expect(other.waits).toEqual([]);
+  });
+
+  it('an unauthenticated call (pairing) is never retried: the seeker sees the limit at once', async () => {
+    for (const ra of [undefined, '2']) {
+      const { f, api, waits } = setup(tooMany(ra), okRes({ token: 't' }));
+      await expect(api.exchange('ABCD-EFGH', 'Laptop', '0.1.0')).rejects.toMatchObject({ status: 429 });
+      expect(f).toHaveBeenCalledTimes(1);
+      expect(waits).toEqual([]);
+    }
+  });
+
   it('other errors are not retried', async () => {
     const { f, api, waits } = setup({ ...tooMany(), status: 500, statusText: 'Server Error' } as Response);
     await expect(api.batches()).rejects.toMatchObject({ status: 500 });

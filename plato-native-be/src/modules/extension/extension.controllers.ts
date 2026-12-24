@@ -7,7 +7,6 @@ import {
   Get,
   Logger,
   HttpException,
-  HttpStatus,
   NotFoundException,
   Param,
   Post,
@@ -29,7 +28,10 @@ import {
   ExtensionRequest,
   isExtensionOrigin,
   ExtensionScopes,
+  hitOrThrow,
   limiter,
+  tooManyRequests,
+  TooManyRequests,
 } from './extension-auth.guard';
 import { ExtensionBatchService } from './batch.service';
 import { TRANSITION_TARGETS } from './batch-state';
@@ -64,8 +66,6 @@ import { ProofService, proofSchema } from './proof.service';
 import { ErrorLogService } from '../error-log/error-log.service';
 
 const MINUTE = 60_000;
-const tooMany = () =>
-  new HttpException('Too many requests', HttpStatus.TOO_MANY_REQUESTS);
 
 // ---- Group A: the seeker's web session (cookie). Never accepts the token. ----
 @Controller('extension')
@@ -91,7 +91,7 @@ export class ExtensionWebController {
   @Post('pairing/start')
   async start(@Req() req: AuthenticatedRequest) {
     const id = await this.seekerId(req);
-    if (!(await limiter.hit(`start:${id}`, 5, MINUTE))) throw tooMany();
+    await hitOrThrow(`start:${id}`, 5, MINUTE, req.res);
     return this.extension.startPairing(id);
   }
 
@@ -394,11 +394,10 @@ export class ExtensionPairingController {
       throw new ForbiddenException('Origin not allowed');
     // Wrong guesses are throttled per caller and, as a breaker, across all callers.
     const ip = req.ip ?? 'unknown';
-    if (
-      !(await limiter.hit(`xchg:${ip}`, 5, MINUTE)) ||
-      (await limiter.count('xchg-fail')) >= 50
-    )
-      throw tooMany();
+    if (!(await limiter.hit(`xchg:${ip}`, 5, MINUTE)))
+      throw await tooManyRequests(`xchg:${ip}`, MINUTE, req.res);
+    if ((await limiter.count('xchg-fail')) >= 50)
+      throw await tooManyRequests('xchg-fail', 10 * MINUTE, req.res);
     const parsed = exchangeSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Invalid request');
     try {
@@ -492,8 +491,7 @@ export class ExtensionApiController {
   async orchestrate(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = orchestratorSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`orch:${req.extension.deviceId}`, 20, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`orch:${req.extension.deviceId}`, 20, MINUTE, req.res);
     return this.orchestrator.turn(req.extension, p.data);
   }
 
@@ -513,8 +511,7 @@ export class ExtensionApiController {
       );
       throw new BadRequestException('Invalid request');
     }
-    if (!(await limiter.hit(`decide:${req.extension.deviceId}`, 60, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`decide:${req.extension.deviceId}`, 60, MINUTE, req.res);
     return this.answersSvc.decide(req.extension, id, p.data);
   }
 
@@ -549,8 +546,7 @@ export class ExtensionApiController {
   @Get('items/:id/file')
   @ExtensionScopes('apply:read')
   async resumeFile(@Req() req: ExtensionRequest, @Param('id') id: string) {
-    if (!(await limiter.hit(`file:${req.extension.deviceId}`, 20, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`file:${req.extension.deviceId}`, 20, MINUTE, req.res);
     return this.resumeFiles.file(req.extension, id);
   }
 
@@ -560,8 +556,7 @@ export class ExtensionApiController {
   async remember(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = rememberSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`remember:${req.extension.deviceId}`, 60, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`remember:${req.extension.deviceId}`, 60, MINUTE, req.res);
     return this.answersSvc.remember(req.extension, p.data.entries);
   }
 
@@ -596,8 +591,7 @@ export class ExtensionApiController {
   async answerQuestion(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = groupAnswerSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`remember:${req.extension.deviceId}`, 60, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`remember:${req.extension.deviceId}`, 60, MINUTE, req.res);
     const r = await this.batches.answerGroup(
       req.extension.jobSeekerId,
       p.data.key,
@@ -620,8 +614,7 @@ export class ExtensionApiController {
   ) {
     const p = stopSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`stop:${req.extension.deviceId}`, 60, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`stop:${req.extension.deviceId}`, 60, MINUTE, req.res);
     await this.batches.recordStop(req.extension, id, p.data);
     return { ok: true };
   }
@@ -636,8 +629,7 @@ export class ExtensionApiController {
   ) {
     const p = answersSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`ans:${req.extension.deviceId}`, 40, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`ans:${req.extension.deviceId}`, 40, MINUTE, req.res);
     return this.answersSvc.draft(req.extension, id, p.data);
   }
 
@@ -665,8 +657,7 @@ export class ExtensionApiController {
   async addSiteAccount(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = siteAccountSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`acct:${req.extension.deviceId}`, 20, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`acct:${req.extension.deviceId}`, 20, MINUTE, req.res);
     return this.settings.addSiteAccount(
       req.extension.jobSeekerId,
       req.extension.deviceId,
@@ -754,7 +745,13 @@ export class ExtensionApiController {
   ) {
     const p = heartbeatSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    return this.batches.heartbeat(req.extension, id, p.data.attempt_id);
+    return this.batches
+      .heartbeat(req.extension, id, p.data.attempt_id)
+      .catch((e: unknown) => {
+        if (e instanceof TooManyRequests)
+          req.res?.setHeader('Retry-After', String(e.retryAfterSec));
+        throw e;
+      });
   }
 
   @Post('items/:id/transition')
@@ -780,8 +777,7 @@ export class ExtensionApiController {
   ) {
     const p = proofSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`proof:${req.extension.deviceId}`, 20, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`proof:${req.extension.deviceId}`, 20, MINUTE, req.res);
     return this.proofs.save(req.extension, id, p.data);
   }
 
@@ -799,8 +795,7 @@ export class ExtensionApiController {
   async clientError(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = clientErrorSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`err:${req.extension.deviceId}`, 30, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`err:${req.extension.deviceId}`, 30, MINUTE, req.res);
     this.errorLog.client(req, req.extension.jobSeekerId, p.data);
     return { ok: true };
   }

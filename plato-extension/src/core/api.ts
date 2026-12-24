@@ -23,10 +23,13 @@ export interface ApiConfig {
 
 // A 429 is waited out, not turned into a stop: 10 parallel jobs can briefly pass a per-device limit. Every 429 the
 // API sends is refused before anything is done (the guard, or a limiter at the top of the handler), so the same
-// request can be sent again. Retry-After when the server gives one, else 1 s, 2 s, 4 s plus up to 50% jitter;
-// at most 3 retries and 15 s of waiting in all, then the 429 is thrown as before.
+// request can be sent again. Retry-After (the server's seconds until its fixed window resets) when given, else
+// 1 s, 2 s, 4 s plus up to 50% jitter; at most 3 retries. Waiting in all: up to 60 s for a job's own calls
+// (/items/...: turn, file, transition, stops, answers, heartbeat; the lease is 90 s), 15 s for the rest; past that
+// the 429 is thrown as before. Unauthenticated calls (pairing) are never retried: the seeker sees the limit at once.
 const RETRY_429_BASE_MS = [1000, 2000, 4000];
 const RETRY_429_BUDGET_MS = 15_000;
+const RETRY_429_ITEM_BUDGET_MS = 60_000;
 
 /** Retry-After as milliseconds (delta-seconds or an HTTP date); null when missing or unreadable. */
 export function retryAfterMs(value: string | null | undefined, now = Date.now()): number | null {
@@ -55,6 +58,7 @@ export function createApi(cfg: ApiConfig) {
     }
     let res: Response;
     let waited = 0;
+    const budget = !auth ? 0 : path.startsWith('/extension/v1/items/') ? RETRY_429_ITEM_BUDGET_MS : RETRY_429_BUDGET_MS;
     for (let attempt = 0; ; attempt++) {
       try {
         res = await doFetch(cfg.base + path, {
@@ -74,7 +78,7 @@ export function createApi(cfg: ApiConfig) {
       if (res.status !== 429 || base === undefined) break;
       const hinted = retryAfterMs(res.headers?.get?.('Retry-After'));
       const wait = hinted ?? Math.round(base * (1 + Math.random() * 0.5));
-      if (waited + wait > RETRY_429_BUDGET_MS) break; // the server asks for longer than we hold a job: fail as before
+      if (waited + wait > budget) break; // longer than this call may wait (or not retried at all): fail as before
       waited += wait;
       await sleep(wait);
     }

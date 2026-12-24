@@ -9,7 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { ExtensionPrincipal, ExtensionService } from './extension.service';
 import { ExtensionScope, RateLimiter } from './extension-token';
 import {
@@ -48,6 +48,38 @@ export const isExtensionOrigin = (origin: string | undefined) =>
 export const TOKEN_LIMIT = { limit: 600, windowMs: 60_000 };
 export const limiter = new RateLimiter('extension');
 
+export class TooManyRequests extends HttpException {
+  constructor(readonly retryAfterSec: number) {
+    super('Too many requests', HttpStatus.TOO_MANY_REQUESTS);
+  }
+}
+
+/**
+ * Counts a hit on the extension limiter. Over the limit: a 429 whose Retry-After header says
+ * in how many seconds this window resets (fixed windows: the extension waits that long, then
+ * sends the same request again; nothing was done yet, so a repeat is safe).
+ */
+export async function hitOrThrow(
+  key: string,
+  limit: number,
+  windowMs: number,
+  res?: Response,
+) {
+  if (await limiter.hit(key, limit, windowMs)) return;
+  throw await tooManyRequests(key, windowMs, res);
+}
+
+/** The 429 for a key already over its limit, Retry-After set on the response when there is one. */
+export async function tooManyRequests(
+  key: string,
+  windowMs: number,
+  res?: Response,
+) {
+  const sec = await limiter.retryAfterSec(key, windowMs);
+  res?.setHeader('Retry-After', String(sec));
+  return new TooManyRequests(sec);
+}
+
 @Injectable()
 export class ExtensionAuthGuard implements CanActivate {
   constructor(
@@ -81,17 +113,12 @@ export class ExtensionAuthGuard implements CanActivate {
     const userId = await userOfSeeker(principal.jobSeekerId);
     if (userId && (await sessionState(userId))?.blocked) throw blockedError();
 
-    if (
-      !(await limiter.hit(
-        `tok:${principal.deviceId}`,
-        TOKEN_LIMIT.limit,
-        TOKEN_LIMIT.windowMs,
-      ))
-    )
-      throw new HttpException(
-        'Too many requests',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+    await hitOrThrow(
+      `tok:${principal.deviceId}`,
+      TOKEN_LIMIT.limit,
+      TOKEN_LIMIT.windowMs,
+      context.switchToHttp().getResponse<Response>(),
+    );
 
     if (!scopes.every((s) => principal.scopes.includes(s)))
       throw new ForbiddenException('Missing scope');

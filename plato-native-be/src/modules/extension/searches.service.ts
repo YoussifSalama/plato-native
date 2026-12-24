@@ -12,6 +12,7 @@ import { extensionProvider, policyFor } from './provider-policy';
 import { applyHistory } from './apply-history';
 import { fitPercent } from '../discovery/discovery-run.helpers';
 import { sourceLabel } from '../discovery/source-label';
+import { companyTile } from '../discovery/company';
 
 export const DISCOVERY_MATCHES = 'DISCOVERY_MATCHES';
 export interface MatchEngine {
@@ -235,6 +236,7 @@ export class SearchesService {
         id: job.id,
         title: job.title,
         company: job.company,
+        ...companyTile(job), // logo, icon
         location: job.location,
         source: job.source,
         // Where it is posted, as the seeker may see it ("Workday", "Company site", "LinkedIn"): the panel shows this,

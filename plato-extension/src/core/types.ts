@@ -89,6 +89,8 @@ export interface SearchJob {
   id: string;
   title: string;
   company: string;
+  logo?: string | null; // the company's logo, else its website's icon (both given by Plato)
+  icon?: string | null;
   location: string | null;
   source: string; // raw, for routing only: show source_label
   source_label?: string; // what to show: the ATS name, "Company site" or "LinkedIn"

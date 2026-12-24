@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
-import { companyMark, jobCompany } from '../discovery/company';
+import { companyMark, companyTile, jobCompany } from '../discovery/company';
 import {
   BadRequestException,
   ConflictException,
@@ -396,7 +396,7 @@ export class ExtensionBatchService {
           ? {
               title: j.title,
               company: jobCompany(j),
-              ...tileOf(j),
+              ...companyTile(j),
               url: j.url,
               apply_url: j.apply_url,
               where: whereOf(j),
@@ -1487,17 +1487,6 @@ export class ExtensionBatchService {
   }
 }
 
-// The panel's company tile: the logo, else the website's icon. ponytail: the same public favicon service as the web's
-// CompanyTile (board-ui.tsx), named here so the extension itself holds no third-party address.
-const tileOf = (j: Parameters<typeof companyMark>[0]) => {
-  const { logo, domain } = companyMark(j);
-  return {
-    logo,
-    icon: domain
-      ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`
-      : null,
-  };
-};
 const dto = (i: any) => ({
   id: i.id,
   batch_id: i.batch_id,

@@ -100,6 +100,16 @@ describe('panel view', () => {
     expect(full.a.jobs.sheet).toHaveBeenCalledWith(true);
   });
 
+  it('the list and the sheet show the company logo, else its icon, else initials', () => {
+    const logo = job(1, { logo: 'https://cdn.test/logo.png' });
+    const icon = job(2, { icon: 'https://cdn.test/icon.png' });
+    const jobs = { ...base().jobs, searches: [{ id: 's1', title: 'Dev', locations: [], job_count: 3, created_at: '2026-12-24T00:00:00Z' }] as unknown as PanelState['jobs']['searches'], searchId: 's1', jobs: [logo, icon, job(3)], jobsTotal: 3, known: { j1: logo, j2: icon, j3: job(3) }, picked: ['job:j1', 'job:j2', 'job:j3'] as PanelState['jobs']['picked'] };
+    const tiles = (root: HTMLElement, sel: string) => [...root.querySelectorAll(sel)].map((e) => e.querySelector('img')?.getAttribute('src') ?? e.textContent);
+    const want = ['https://cdn.test/logo.png', 'https://cdn.test/icon.png', 'AC'];
+    expect(tiles(draw({ jobs }).root, '.job .av')).toEqual(want);
+    expect(tiles(draw({ jobs, sheet: true }).root, '.mini .av')).toEqual(want);
+  });
+
   it('the sheet lists the picked jobs with a remove control, states the rules, and Start is the only control that starts', () => {
     const jobs = { ...base().jobs, known: { j1: job(1), j2: job(2) }, picked: ['job:j1', 'job:j2', 'item:iPENDING'] as PanelState['jobs']['picked'] };
     const { root, a, buttons } = draw({ items: [item('PENDING')], jobs, sheet: true, settings: { autoSubmit: true, coverLetter: true, speed: 'smart', customMessage: '', tabs: 4, resume: null, resumeMode: 'profile' }, autoSubmitPreview: true });

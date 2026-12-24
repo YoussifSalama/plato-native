@@ -52,14 +52,14 @@ describe('SearchesService', () => {
     };
     const discovery: any = {
       referenceScore: async () => 1,
-      getMatches: async (_id: string, a: any) => ((call = a), { total: 1, items: [{ extension_queued: true, match_score: 0.9, job: { id: 'j1', title: 'Dev', company: 'Acme', location: null, source: 'LEVER', apply_url: null, url: 'https://x.test', applications: [] } }] }),
+      getMatches: async (_id: string, a: any) => ((call = a), { total: 1, items: [{ extension_queued: true, match_score: 0.9, job: { id: 'j1', title: 'Dev', company: 'Acme', company_logo: 'https://cdn.test/a.png', company_domain: 'acme.test', location: null, source: 'LEVER', apply_url: null, url: 'https://x.test', applications: [] } }] }),
     };
     const id = 'a'.repeat(24);
     const out = await new SearchesService(prisma, discovery).jobs('s1', id, { q: 'react', sort: 'newest', skip: 0, take: 8 });
     expect(call.filters).toMatchObject({ q: 'react', sort: 'newest', tab: 'discover', runIds: [id] });
     expect(call.shortlistedOnly).toBe(true);
     expect(out.total).toBe(1);
-    expect(out.items[0]).toMatchObject({ id: 'j1', queued: true });
+    expect(out.items[0]).toMatchObject({ id: 'j1', queued: true, logo: 'https://cdn.test/a.png', icon: expect.stringContaining('domain=acme.test') });
     expect(out.queued).toEqual(['jq']);
     // Labels, never the raw source (the index's vendor name must not reach the seeker).
     expect(out.sources).toEqual([{ value: 'Lever', count: 2 }, { value: 'Greenhouse', count: 1 }]);

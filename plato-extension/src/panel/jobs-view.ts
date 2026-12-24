@@ -32,15 +32,15 @@ export function latestBatch(items: ApiItem[], ok: (i: ApiItem) => boolean = () =
 export const pickMeta = (key: PickKey, s: PanelState) => {
   if (key.startsWith('item:')) {
     const i = s.items.find((x) => x.id === key.slice(5));
-    return i ? { title: i.job?.title ?? 'Job', company: i.job?.company ?? '', via: i.provider ? label(i.provider) : '' } : null;
+    return i ? { title: i.job?.title ?? 'Job', company: i.job?.company ?? '', via: i.provider ? label(i.provider) : '', logo: i.job?.logo, icon: i.job?.icon } : null;
   }
   const j = s.jobs.known[key.slice(4)];
-  return j ? { title: j.title, company: j.company, via: label(j.site ?? j.source) } : null;
+  return j ? { title: j.title, company: j.company, via: label(j.site ?? j.source), logo: j.logo, icon: j.icon } : null;
 };
 
 // Failed / Cancelled and how many rounds a job was in: the same tags as the website's results (owner, 1 Dec).
 const OUTCOME: Record<string, [string, string]> = { applied: ['Applied', 'tagp'], failed: ['Failed', 'tagp warn'], cancelled: ['Cancelled', 'tagp'] };
-function row(doc: Document, o: { key: PickKey; title: string; company: string; where: string; via: string; match?: number | null; fromPlato?: boolean; outcome?: string | null; tries?: number; off?: string | null; on: boolean; locked: boolean; extra?: Node | null }, a: Actions, busy: boolean) {
+function row(doc: Document, o: { key: PickKey; title: string; company: string; tile?: { logo?: string | null; icon?: string | null } | null; where: string; via: string; match?: number | null; fromPlato?: boolean; outcome?: string | null; tries?: number; off?: string | null; on: boolean; locked: boolean; extra?: Node | null }, a: Actions, busy: boolean) {
   const el = h(doc, 'div', { class: `job${o.on ? ' sel' : ''}${o.off || o.locked ? ' off' : ''}`, attrs: { role: 'checkbox', 'aria-checked': String(o.on), 'aria-disabled': String(!!(o.off || o.locked)), tabindex: '0', 'data-key': o.key } });
   const t = h(doc, 'span', { class: 't' }, h(doc, 'strong', { text: o.title }), h(doc, 'span', { text: [o.company, o.where].filter(Boolean).join(' · ') }));
   if (o.off) t.append(h(doc, 'span', { class: 'why', text: o.off }));
@@ -48,7 +48,7 @@ function row(doc: Document, o: { key: PickKey; title: string; company: string; w
     const tag = o.outcome ? OUTCOME[o.outcome] : undefined;
     t.append(h(doc, 'span', {}, `via ${o.via}`, o.fromPlato ? h(doc, 'span', { class: 'tagp', text: 'From Plato' }) : null, tag ? h(doc, 'span', { class: tag[1], text: tag[0] }) : null, o.tries ? h(doc, 'span', { class: 'tagp', text: `Tried ${o.tries}×`, attrs: { title: `In ${o.tries} round${o.tries === 1 ? '' : 's'} before` } }) : null));
   }
-  el.append(h(doc, 'span', { class: 'ck' }, icon(doc, 'check')), avatar(doc, o.company), t);
+  el.append(h(doc, 'span', { class: 'ck' }, icon(doc, 'check')), avatar(doc, o.company, 'av', o.tile), t);
   if (o.match) el.append(h(doc, 'span', { class: `match num${o.match >= 85 ? ' hi' : ''}`, text: `${Math.round(o.match)}%`, attrs: { title: 'Your match on Plato' } }));
   else if (o.extra) el.append(o.extra);
   else el.append(h(doc, 'span'));
@@ -77,7 +77,7 @@ export function renderJobs(doc: Document, s: PanelState, a: Actions, registry: R
     for (const i of queued) {
       const key: PickKey = `item:${i.id}`;
       const remove = h(doc, 'button', { class: 'btn ghost sm', type: 'button', text: 'Remove', disabled: s.busy, onclick: () => a.jobs.dropItem(i.id), attrs: { 'aria-label': `Remove ${i.job?.title ?? 'job'} from the queue` } });
-      list.append(row(doc, { key, title: i.job?.title ?? 'Job', company: i.job?.company ?? '', where: i.batch?.label ? `“${i.batch.label}” search` : 'Picked on Plato', via: i.provider ? (registry.get(i.provider)?.label ?? i.provider) : '', off: supported(i, s, registry) ? null : blockedWhy(i, s, registry), on: j.picked.includes(key), locked: running, extra: remove }, a, !!s.busy));
+      list.append(row(doc, { key, title: i.job?.title ?? 'Job', company: i.job?.company ?? '', tile: i.job, where: i.batch?.label ? `“${i.batch.label}” search` : 'Picked on Plato', via: i.provider ? (registry.get(i.provider)?.label ?? i.provider) : '', off: supported(i, s, registry) ? null : blockedWhy(i, s, registry), on: j.picked.includes(key), locked: running, extra: remove }, a, !!s.busy));
     }
     out.push(list);
   }
@@ -143,7 +143,7 @@ function jobRow(doc: Document, x: SearchJob, s: PanelState, a: Actions, running:
   const key: PickKey = `job:${x.id}`;
   const from = x.source_label ?? label(x.source);
   const site = x.site && label(x.site) !== from ? `${from} → ${label(x.site)}` : from;
-  return row(doc, { key, title: x.title, company: x.company, where: x.location ?? '', via: site, match: x.match, fromPlato: !!x.queued, outcome: x.outcome, tries: x.tries, off: x.queued && queuedItems(s).some((i) => i.job_id === x.id) ? 'Queued on Plato already (above).' : x.applyable ? null : x.outcome === 'in_progress' ? 'Plato is applying to it now.' : 'Plato can’t fill this site yet.', on: s.jobs.picked.includes(key), locked: running }, a, !!s.busy);
+  return row(doc, { key, title: x.title, company: x.company, tile: x, where: x.location ?? '', via: site, match: x.match, fromPlato: !!x.queued, outcome: x.outcome, tries: x.tries, off: x.queued && queuedItems(s).some((i) => i.job_id === x.id) ? 'Queued on Plato already (above).' : x.applyable ? null : x.outcome === 'in_progress' ? 'Plato is applying to it now.' : 'Plato can’t fill this site yet.', on: s.jobs.picked.includes(key), locked: running }, a, !!s.busy);
 }
 
 /** The dock: the selection against the cap, or the running batch's progress. Always in view. */
@@ -175,7 +175,7 @@ export function renderSheet(doc: Document, s: PanelState, a: Actions): Node[] {
   const sentBefore = s.jobs.picked.filter((k) => k.startsWith('job:') && s.jobs.known[k.slice(4)]?.applied).length;
   const list = h(doc, 'div', { class: 'minilist' });
   for (const p of picks)
-    list.append(h(doc, 'div', { class: 'mini' }, avatar(doc, p.meta?.company ?? '?'), h(doc, 'span', { class: 't' }, h(doc, 'strong', { text: p.meta?.title ?? 'Job' }), h(doc, 'span', { text: [p.meta?.company, p.meta?.via && `via ${p.meta.via}`].filter(Boolean).join(' · ') })),
+    list.append(h(doc, 'div', { class: 'mini' }, avatar(doc, p.meta?.company ?? '?', 'av', p.meta), h(doc, 'span', { class: 't' }, h(doc, 'strong', { text: p.meta?.title ?? 'Job' }), h(doc, 'span', { text: [p.meta?.company, p.meta?.via && `via ${p.meta.via}`].filter(Boolean).join(' · ') })),
       h(doc, 'button', { class: 'ibtn', type: 'button', onclick: () => a.jobs.toggle(p.key), attrs: { 'aria-label': `Remove ${p.meta?.title ?? 'job'}` } }, icon(doc, 'close'))));
   const fact = (ico: Parameters<typeof icon>[1], strong: string, text: string) => h(doc, 'div', { class: 'fact' }, icon(doc, ico), h(doc, 'span', {}, h(doc, 'b', { text: strong }), ` ${text}`));
   const tabs = Math.min(tabsOf(s), n || 1);

@@ -253,7 +253,7 @@ const autoSubmitDefault = () => (__FLAVOR__ === 'fixtures' ? !!state.settings?.a
 // (the summary read "? Job" for every sent job).
 const metaOf = (i: ApiItem): JobMeta => {
   const k = state.jobs.known[i.job_id];
-  return { jobId: i.job_id, title: i.job?.title ?? k?.title ?? 'Job', company: i.job?.company ?? k?.company ?? '', provider: i.provider, logo: i.job?.logo ?? null, icon: i.job?.icon ?? null };
+  return { jobId: i.job_id, title: i.job?.title ?? k?.title ?? 'Job', company: i.job?.company ?? k?.company ?? '', provider: i.provider, logo: i.job?.logo ?? k?.logo ?? null, icon: i.job?.icon ?? k?.icon ?? null };
 };
 
 let preselected = false;
@@ -1868,7 +1868,7 @@ const actions: Actions = {
       if (open) return toast(`Wait for the ${plural(open, 'job')} still going in this batch first.`, 'err');
       const again = state.rows.filter((r) => backInLine(r, run)).map((r) => `item:${r.itemId}` as PickKey); // started, back in the queue: picked again as they are
       const failed = state.rows.filter((r) => r.status === 'failed' || r.status === 'cancelled');
-      for (const r of failed) state.jobs.known[r.meta.jobId] ??= { id: r.meta.jobId, title: r.meta.title, company: r.meta.company, location: null, source: r.meta.provider ?? '', match: null, applyable: true } satisfies SearchJob;
+      for (const r of failed) state.jobs.known[r.meta.jobId] ??= { id: r.meta.jobId, title: r.meta.title, company: r.meta.company, logo: r.meta.logo, icon: r.meta.icon, location: null, source: r.meta.provider ?? '', match: null, applyable: true } satisfies SearchJob;
       runner.clear();
       state.run = null;
       state.rows = [];

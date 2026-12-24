@@ -386,6 +386,17 @@ describe('lease, heartbeat and recovery', () => {
     expect(prisma.applySession.rows).toHaveLength(0);
   });
 
+  it('a job never claimed (no attempt_id field, as Mongo stores it) can be released from the web', async () => {
+    const { prisma, svc } = setup();
+    const it = await item(prisma, svc);
+    const row = prisma.applyBatchItem.rows.find((r: { id: string }) => r.id === it.id) as Record<string, unknown>;
+    delete row.attempt_id;
+    const read = prisma.applyBatchItem.findFirst; // Prisma reads a missing optional field back as null
+    prisma.applyBatchItem.findFirst = async (a: unknown) => { const r = await read(a); return r && { attempt_id: null, ...r }; };
+    await expect(svc.release('seeker1', it.id)).resolves.toEqual({ released: true });
+    expect(row.state).toBe('CANCELLED');
+  });
+
   it('release restores the prior application status, not a delete', async () => {
     const { prisma, svc } = setup();
     const it = await item(prisma, svc);

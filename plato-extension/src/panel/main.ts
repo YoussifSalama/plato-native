@@ -319,6 +319,7 @@ async function refresh() {
     if (Date.now() - errorAt > 12_000) state.error = undefined; // a fresh failure stays on screen long enough to read
     for (const i of state.items) if (i.held) tried.delete(i.id); // refused while its CV was being made: it may start once that is done
     carryOnFromWeb();
+    void startFromPlato();
     if (runner.isActive() || state.items.some((i) => i.state === 'PENDING' && webReady(i))) setTimeout(() => void runQueue(), 0);
     void resumeOrphans(); // a reloaded panel picks its open jobs back up by itself
     // the icon says "!" only once the batch is finished and something waits for the seeker
@@ -1315,6 +1316,24 @@ async function runQueue() {
 // Jobs of the current batch that still wait for the seeker or are being sent (answered after the batch finished).
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const unsettled = () => openRows(state.rows, { webTried, used: usedWeb });
+
+// Jobs the seeker sent from Plato start here by themselves: pressing Apply on Plato is the go-ahead (owner 24 Dec 2026,
+// the platform is where they act). Once per Plato batch; Chrome grants the any-site access only from a click, so until
+// it was granted once the batch is ticked and the panel asks for that one Start press.
+const autoStarted = new Set<string>();
+async function startFromPlato() {
+  if (runner.isActive() || unsettled() || runner.current()?.paused) return;
+  const batch = latestBatch(queuedItems(state), (i) => canStart(i, state, registry) && !autoStarted.has(i.batch_id));
+  if (!batch.length) return;
+  autoStarted.add(batch[0]!.batch_id);
+  state.jobs.picked = batch.map((i) => `item:${i.id}` as PickKey);
+  const granted = __FLAVOR__ === 'fixtures' || (await chrome.permissions.contains(ANY_SITE).catch(() => false));
+  if (!granted) {
+    toast(`${plural(batch.length, 'job')} from Plato ${batch.length === 1 ? 'is' : 'are'} ready. Press Start once to let Plato open job sites.`, undefined, 12_000);
+    return draw();
+  }
+  await guard(startBatch);
+}
 
 // ---- the batch begins here, and only here ----
 async function startBatch() {

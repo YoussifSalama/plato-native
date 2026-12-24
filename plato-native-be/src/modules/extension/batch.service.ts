@@ -1159,7 +1159,8 @@ export class ExtensionBatchService {
     const st = item.state;
     if (st === 'PENDING' || PRE_ARMED.includes(st)) {
       const r = await this.prisma.applyBatchItem.updateMany({
-        where: { id: item.id, state: st as any, attempt_id: item.attempt_id },
+        // a job never claimed has no attempt_id field at all, and `attempt_id: null` never matches a missing field on Mongo
+        where: { id: item.id, state: st as any, ...(item.attempt_id ? { attempt_id: item.attempt_id } : {}) },
         data: { state: 'CANCELLED', lease_expires_at: null },
       });
       if (r.count !== 1) throw new ConflictException('Item changed; try again');

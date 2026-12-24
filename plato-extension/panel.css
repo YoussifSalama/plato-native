@@ -138,7 +138,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .qcard.error .qt, .qcard.lost .qt { color: var(--err-fg); }
 .qcard .ecode { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .qcard .ecode code { user-select: all; font: 600 12.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg); letter-spacing: .04em; }
-.qcard.captcha .qt, .qcard.refused .qt { color: var(--warn-fg); }
+.qcard.captcha .qt, .qcard.refused .qt, .qcard.access .qt, .qcard.blocked .qt, .qcard.tokens .qt { color: var(--warn-fg); }
 .ask { display: grid; gap: 8px; margin-top: 8px; }
 .ask .steps { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--fg2); }
 .ask .dots { display: inline-flex; gap: 4px; }

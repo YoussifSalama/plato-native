@@ -14,7 +14,7 @@ import type { BrowserCall, CallResult } from '../v3/contract';
 import type { PageState } from '../dom/page-state';
 import { createExecutor } from '../v3/executor';
 import { SAME_TAB_SOURCE } from '../v3/same-tab';
-import { ALREADY_APPLIED, newCode, runV3, type StopKind, type V3Result } from '../v3/run';
+import { ALREADY_APPLIED, newCode, outOfTokens, runV3, type StopKind, type V3Result } from '../v3/run';
 import type { AskQuestion, Review, SeekerAnswer } from '../v3/contract';
 import type { TurnRequest } from '../v3/contract';
 import { runAiApply, type EaResult } from './ai-apply';
@@ -834,6 +834,7 @@ const v3Answers = new Map<string, SeekerAnswer[]>(); // the form's structured an
 const lostResult = (e: unknown): V3Result => {
   const msg = e instanceof Error ? e.message : String(e);
   // the raw error goes to the stop record (raw), never on the card: it can be a status line or a JSON body
+  if (e instanceof ApiError && e.status === 402) return outOfTokens(e.message, msg); // the seeker's tokens ran out: Plans on Plato, not Try again
   if (e instanceof ApiError && e.status === 0) return { kind: 'needs-user', stop: 'error', why: 'Plato could not reach its server. Check your internet connection, then press Try again. Nothing was typed or sent since the last step.', raw: msg, reason: 'server-error' };
   if (e instanceof ApiError) return { kind: 'needs-user', stop: 'error', why: `Plato’s server had a problem (HTTP ${e.status}). Nothing was typed or sent since the last step. Press Try again; if it happens again, send us the error code below.`, raw: msg, reason: 'server-error' };
   return { kind: 'needs-user', stop: 'lost', why: 'Plato lost contact with the job’s tab. Nothing was sent. Open the tab, then press Try again.', raw: msg, reason: 'page-lost' };

@@ -26,7 +26,7 @@ export interface ProviderCapabilities {
 
 export type PrepareResult =
   | { kind: 'ready' }
-  | { kind: 'needs-user'; reason: 'login' | 'mfa' | 'captcha' | 'questions'; detail?: string }
+  | { kind: 'needs-user'; reason: 'login' | 'mfa' | 'captcha' | 'questions' | 'site_access' | 'page_not_ready'; detail?: string } // site_access: Plato is not allowed on the page's site; page_not_ready: the page never loaded or keeps scripts out
   | { kind: 'skip'; reason: 'closed' | 'already_applied'; message: string } // nothing to do on this job: SKIPPED, not a failure
   | { kind: 'unsupported'; message: string };
 

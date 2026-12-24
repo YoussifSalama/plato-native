@@ -8,10 +8,10 @@ import type { Registry } from '../providers/registry';
 import { renderChat, type Assistant } from './assistant';
 import { icon, type IconName } from './icons';
 import { headerSummary, renderBatch, type QuestionGroup } from './batch-view';
-import { tabsFor, type Capacity } from '../core/capacity';
+import { MAX_TABS, tabsFor, type Capacity } from '../core/capacity';
 
 /** Jobs at once for this seeker on this computer: their Speed, within what the computer can take. */
-export const tabsOf = (s: Pick<PanelState, 'settings' | 'capacity'>) => tabsFor(s.settings?.speed, s.capacity ?? null, 10, s.settings?.tabs);
+export const tabsOf = (s: Pick<PanelState, 'settings' | 'capacity'>) => tabsFor(s.settings?.speed, s.capacity ?? null, MAX_TABS, s.settings?.tabs);
 
 // Pure rendering: state in, DOM out. Text only (textContent): job titles come
 // from third-party listings and must never be parsed as HTML.

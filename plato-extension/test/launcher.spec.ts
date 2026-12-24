@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiItem } from '../src/core/types';
 import { createBatchRunner } from '../src/core/batch-runner';
-import { createLauncher, type LauncherDeps } from '../src/panel/launcher';
+import { createGate, createLauncher, type LauncherDeps } from '../src/panel/launcher';
 
 const item = (id: string) => ({ id, state: 'PENDING' }) as ApiItem;
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -130,5 +130,31 @@ describe('the batch line: a slot frees when its job stops, never waiting for the
     expect(l.busy.has('j1')).toBe(false);
     for (let k = 0; k < 5; k++) await tick();
     expect(l.started).toEqual(['j2', 'j3', 'j4']); // the freed slot went to j4 (ended() looked at the line again)
+  });
+});
+
+describe('gate: reruns count too (owner, 24 Dec: at most 5 jobs in parallel)', () => {
+  it('ten stopped jobs set going together: five run, the rest follow in order, one per freed place, none twice', async () => {
+    const gate = createGate(() => 5);
+    const started: string[] = [];
+    const waited: string[] = [];
+    const end = new Map<string, (e?: Error) => void>();
+    const go = (id: string) => gate.run(id, () => new Promise<void>((ok, no) => { started.push(id); end.set(id, (e) => (e ? no(e) : ok())); }), () => waited.push(id));
+    const ids = Array.from({ length: 10 }, (_, k) => `j${k + 1}`);
+    const runs = ids.map((id) => go(id).catch(() => undefined));
+    await tick();
+    expect(started).toEqual(ids.slice(0, 5));
+    expect(waited).toEqual(ids.slice(5));
+    await go('j1'); // pressed again while running, and while waiting
+    await go('j9');
+    expect(gate.ids()).toHaveLength(10);
+    end.get('j3')!();
+    end.get('j1')!(new Error('tab closed')); // a failed run frees its place too
+    await tick();
+    expect(started).toEqual([...ids.slice(0, 5), 'j6', 'j7']);
+    for (let k = 0; k < 5; k++) { for (const f of end.values()) f(); await tick(); }
+    await Promise.all(runs);
+    expect(started).toEqual(ids);
+    expect(gate.ids()).toEqual([]);
   });
 });

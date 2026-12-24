@@ -91,3 +91,38 @@ export function createLauncher<S>(d: LauncherDeps<S>) {
   return { run, inUse, isStarting: (id: string) => starting.has(id), reset: () => fails.clear() }; // reset: a new batch tries every job afresh
 }
 export type Launcher = ReturnType<typeof createLauncher>;
+
+/**
+ * At most `limit` jobs worked on at once, however each one got going: the launcher starts new jobs, but Try again, an
+ * answer to several jobs and Submit for me set a stopped job going again directly. The rest wait here, first come first
+ * served. A job already running or waiting is not taken twice.
+ */
+export function createGate(limit: () => number) {
+  const active = new Set<string>();
+  const line: { id: string; go: () => void }[] = [];
+  const next = () => {
+    while (line.length && active.size < limit()) {
+      const w = line.shift()!;
+      active.add(w.id);
+      w.go();
+    }
+  };
+  const ids = () => [...active, ...line.map((w) => w.id)];
+  return {
+    ids, // running or waiting for a place
+    async run(id: string, job: () => Promise<void>, onWait?: () => void) {
+      if (ids().includes(id)) return;
+      await new Promise<void>((go) => {
+        line.push({ id, go });
+        next();
+        if (!active.has(id)) onWait?.();
+      });
+      try {
+        await job();
+      } finally {
+        active.delete(id);
+        next();
+      }
+    },
+  };
+}

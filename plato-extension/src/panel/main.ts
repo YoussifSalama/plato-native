@@ -30,7 +30,7 @@ import type { ApiItem, Decision, Evidence, PolicyMap } from '../core/types';
 import { registry } from '../providers';
 import { tabsOf, render, type Actions, type PanelState } from './view';
 import { beginBatch } from './start-batch';
-import { createLauncher } from './launcher';
+import { createGate, createLauncher } from './launcher';
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
 import { canStart, groupsOf, nextFromPlato, oldFromPlato, runAgainPlan, sentJustNow, stepLabel, supported, WAITING } from './batch-view';
 import { clearAskDraft } from './ask-form';
@@ -67,7 +67,6 @@ const runner = createBatchRunner({
   },
   set: (r) => chrome.storage.session.set({ [RUN_KEY]: r }),
 });
-const MAX_TABS = 10;
 
 const orch = createOrchestrator({
   api,
@@ -176,7 +175,7 @@ let drawTimer: ReturnType<typeof setTimeout> | undefined;
 const draw = () => {
   clearTimeout(drawTimer);
   drawTimer = undefined;
-  state.inMotion = [...v3Running, ...eaRunning];
+  state.inMotion = gate.ids();
   state.here = activeTab === undefined ? undefined : state.items.find((i) => orch.session(i.id)?.tabId === activeTab)?.id;
   render(document, root, state, actions, registry);
 };
@@ -245,9 +244,9 @@ async function probeFor(item: ApiItem): Promise<Evidence> {
   return (await def.adapter()).inspectOutcome(tabId);
 }
 
-// The seeker's speed setting decides how many jobs are open at once (careful 2, smart 4, fast 8).
-// The seeker's Speed within what this computer can take (core/capacity.ts): 2 on a light laptop, up to 8 on a strong one.
-const tabLimit = () => Math.min(tabsOf(state), MAX_TABS);
+// The seeker's speed setting decides how many jobs are open at once (careful 2, smart 4, fast 5).
+// The seeker's Speed within what this computer can take (core/capacity.ts): 2 on a light laptop, never more than 5 (MAX_TABS).
+const tabLimit = () => tabsOf(state);
 // Jobs Plato is working on now. A job waiting for the seeker (needs you, or "please check") keeps its tab open but
 // not a slot: otherwise N stuck jobs froze the queue for good.
 const busyIds = () => Object.entries(state.sessions).filter(([id, x]) => x.step !== 'needs-user' && x.step !== 'armed' && state.items.find((i) => i.id === id)?.state !== 'VERIFY').map(([id]) => id);
@@ -297,7 +296,7 @@ async function refresh() {
       if (open.length) runner.adopt(open.map((i) => ({ itemId: i.id, meta: metaOf(i) })), open[0]!.batch?.label ? `“${open[0]!.batch!.label}” search` : 'Picked on Plato', autoSubmitDefault());
     }
     const run = runner.current();
-    const live: Live = { sessions: state.sessions, tabsAlive: new Set(), busy: new Set([...v3Running, ...eaRunning]) };
+    const live: Live = { sessions: state.sessions, tabsAlive: new Set(), busy: new Set(gate.ids()) };
     if (run) for (const id of run.itemIds) if (!state.sessions[id] && (await tabAlive(id))) live.tabsAlive.add(id);
     state.rows = runner.settle(state.items, live);
     state.run = runner.current();
@@ -584,7 +583,13 @@ const stopKind = (why: string) =>
   : 'ai-asked';
 
 // ---- Every site: the AI fills the page and drives it (ai-apply.ts) ----
-async function runAi(item: ApiItem) {
+// Every run goes through the gate: never more than tabLimit() jobs at once, first starts and reruns together.
+const gate = createGate(() => tabLimit());
+const runAi = (item: ApiItem) =>
+  gate.run(item.id, async () => {
+    if (orch.session(item.id)) await driveItem(item); // skipped or lost while it waited: nothing to run
+  }, () => jot(item.id, 'Waiting for a free place: another job has to finish or stop first.'));
+async function driveItem(item: ApiItem) {
   if (__ENGINE__ === 'v3') return runV3Item(item); // engine v3: the backend brain plans, this panel executes (src/v3/)
   if (eaRunning.has(item.id)) return;
   eaRunning.add(item.id);

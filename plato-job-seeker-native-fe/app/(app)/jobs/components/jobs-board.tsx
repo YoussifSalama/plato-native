@@ -561,8 +561,8 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
                       </span>
                       <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, fontSize: 13, color: "#33445C", whiteSpace: "nowrap" }}>
                         <BoardMark size={17} radius={5} />
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{why}</span>
-                        {warn && <span style={{ flex: "none", fontSize: 12, fontWeight: 600, color: "#8A5200", background: "#FFF4DD", padding: "3px 8px", borderRadius: 7 }}>{warn}</span>}
+                        <span className="jb-why">{why}</span>
+                        {warn && <span className="jb-old">{warn}</span>}
                         {!gone && m.job.maybe_closed && m.job.posted_at && (
                           <span className="jb-old" title="Plato can't check this site. Open View to be sure before you apply.">
                             Posted {timeAgo(m.job.posted_at)}, may be closed

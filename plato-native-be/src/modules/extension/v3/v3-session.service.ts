@@ -1467,7 +1467,7 @@ export class V3SessionService {
           { name: 'read_page', input: {} },
         ]);
       case 'move':
-        record(shapeOf(text, page.next));
+        record(shapeOf(text, plan.label)); // the button's own text: the map may hold only its marker
         m.at++;
         sc.did.push(`pressed "${plan.label}" on "${step}"`);
         m.title = undefined;

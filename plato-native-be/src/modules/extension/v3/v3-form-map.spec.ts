@@ -140,6 +140,22 @@ describe('v3: a second seeker on a mapped job', () => {
     expect(JSON.stringify(data).toLowerCase()).not.toMatch(/mona|111 222|https/);
   });
 
+  it.each(['Save and continue', 'Continue', 'Proceed'])('review 3: a Next kept as a marker ("%s") is recorded by its own text, so the run confirms the same version', async (label) => {
+    const marked = [{ ...MAP.pages[0], next: tok(label) }, MAP.pages[1]];
+    const { svc, create, formMap, start, step } = setup({ job_id: 'j1', host: MAP.host, pages: marked, version: 3, confirmed_count: 1, disabled: false, misses: 0 });
+    const contact = (filled = false) => CONTACT(filled).replace('button "Next"', `button "${label}"`);
+    let r = await start();
+    for (const tree of [contact(), contact(true), undefined, DETAILS()]) r = await step(r, tree);
+    await step(r, DETAILS(true));
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockImplementation(() => Promise.resolve({ content: [{ type: 'text', text: 'CONFIRMED Thanks' }], usage: { input_tokens: 1, output_tokens: 1 } }) as never);
+    await svc.turn(P, 'i1', { event: 'check' });
+    const data = (formMap.update.mock.calls.at(-1) as unknown as [{ data: Record<string, unknown> }])[0].data;
+    expect(data).toMatchObject({ confirmed_count: { increment: 1 } });
+    expect(data.version).toBeUndefined();
+    expect((data.pages as { next?: string }[])[0].next).toBe(label); // another seeker wrote the marker: now the text
+  });
+
   it('not on the form yet: the model starts from the page it read, and no miss is counted', async () => {
     const { create, formMap, start, step, lastUser } = setup();
     create.mockImplementationOnce(() => Promise.resolve({ content: [{ type: 'tool_use', id: 'tu1', name: 'read_page', input: {} }], usage: { input_tokens: 1, output_tokens: 1 } }) as never);
@@ -389,6 +405,13 @@ describe('form map: planMap checks the page before any fill', () => {
       expect(one(label)).toEqual({ kind: 'fill', items: [{ ref: 'ref_8', label, value }], uploads: [] });
     expect(one('LinkedIn URL')).toMatchObject({ kind: 'model' }); // no LinkedIn line
     expect(planMap(CONTACT(true, 'textbox "LinkedIn URL" [ref_8]\n'), 'https://x.test/a', withField({ role: 'textbox', label: 'LinkedIn URL' }), 0, [...profile, { key: 'LinkedIn', value: 'https://linkedin.test/in/mona' }])).toMatchObject({ kind: 'fill' });
+  });
+  it('review 3: a real label that starts with # is a text, not a marker', () => {
+    expect(tok('# of years of experience')).toMatch(/^#[0-9a-f]{16}$/);
+    const map = withField({ role: 'textbox', label: '# of years of experience' });
+    expect(plan(CONTACT(true, 'textbox "# of years of experience" value="5" [ref_8]\n'), map)).toMatchObject({ kind: 'move' });
+    const built = buildMap([{ ...A_RUN()[0], fields: [], shape: shapeOf('heading "Contact" [ref_1]\ntextbox "# of years of experience" [ref_2]') }], A_PROFILE)!;
+    expect(built.pages[0].fields[0].label).toBe(tok('# of years of experience'));
   });
   it('a map page whose title and Next are markers is still found and pressed by their hash', () => {
     const marked = { ...MAP, pages: [{ ...MAP.pages[0], step: tok('Contact'), next: tok('Next') }, MAP.pages[1]] };

@@ -23,6 +23,8 @@ const INPUT = new Set([
   'radio',
 ]);
 
+/** A marker exactly: a real label may start with # ("# of years of experience"). */
+const marker = (t: string) => /^#[0-9a-f]{16}$/.test(t);
 /** The server's secret for the map's hashes (FORM_MAP_SECRET); none in production: the map stays off (fail closed). */
 const secret = () =>
   process.env.FORM_MAP_SECRET ||
@@ -36,10 +38,9 @@ const hmac = (t: string) => {
 /** A text as the map compares it, without keeping it: `#` + an HMAC of its normalized form. A marker is its own token.
  * ponytail: a new FORM_MAP_SECRET makes every stored marker unknown (those maps then hand every page to the model). */
 export const tok = (t: string) =>
-  t.startsWith('#') ? t : `#${hmac(`text:${norm(t)}`)}`;
+  marker(t) ? t : `#${hmac(`text:${norm(t)}`)}`;
 /** Who wrote a version, without the seeker's id: matchable only with the server's secret. */
 export const seekerTag = (id: string) => hmac(`seeker:${id}`);
-const marker = (t: string) => t.startsWith('#');
 
 /** One input of a page as the map keeps it. label and each option: the text, or its marker (not confirmed by a second
  * seeker yet: the model fills that input). from: a PROFILE line's key, 'resume', or 'model' (only the model fills it);

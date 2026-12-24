@@ -30,7 +30,7 @@ import { tabsOf, render, type Actions, type PanelState } from './view';
 import { beginBatch } from './start-batch';
 import { createLauncher } from './launcher';
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
-import { canStart, groupsOf, nextFromPlato, sentJustNow, stepLabel, supported, WAITING } from './batch-view';
+import { canStart, groupsOf, nextFromPlato, oldFromPlato, sentJustNow, stepLabel, supported, WAITING } from './batch-view';
 import { clearAskDraft } from './ask-form';
 import { jobTab, rerunPlan, type TabDeps } from '../v3/replay';
 import { memoryLow, readMachine, tabCap } from '../core/capacity';
@@ -1212,7 +1212,7 @@ function afterPrepare(item: ApiItem, s: Session, r: 'needs-user' | 'failed' | 's
 
 // One job of the batch: claim, open its tab (grouped), prepare, run.
 // Claims the job and opens its tab; returns its run (minutes long), which the launcher does not wait for.
-async function startItem(item: ApiItem): Promise<(() => Promise<unknown>) | void> {
+async function claimItem(item: ApiItem): Promise<Session> {
   // The page that holds the form: the posting's own apply link when it is a web page (aggregators like Google Jobs link
   // to the company's real page there; any site, owner 4 Dec), else the listing. Same rule as the backend's applyPageOf.
   const web = (u?: string | null) => !!u && URL.canParse(u) && /^https?:$/.test(new URL(u).protocol);
@@ -1222,6 +1222,11 @@ async function startItem(item: ApiItem): Promise<(() => Promise<unknown>) | void
   const s = await orch.claim(item);
   runner.markStarted(item.id);
   jobUrlOf.set(item.id, job);
+  return s;
+}
+
+async function openItem(item: ApiItem, s: Session): Promise<(() => Promise<unknown>) | void> {
+  const job = jobUrlOf.get(item.id)!;
   // A tab already open for this job (the panel was closed and reopened): reuse it, never open a second one. A new tab
   // for a job that ran before (a Chrome crash, "Try again", answers given on Plato) refills it by script (v3/replay.ts).
   withWebAnswers(item);
@@ -1284,14 +1289,32 @@ const launcher = createLauncher({
   limit: () => tabLimit(),
   busyIds,
   memoryLow: () => memoryLow(),
-  setup: startItem,
+  claim: claimItem,
+  open: openItem,
+  // claimed, then the tab or the page failed: a needs-you stop with Try again (never 'preparing' forever, holding a slot)
+  stopped: async (item, s, e) => {
+    log('error', `A job stopped while opening: ${e instanceof Error ? e.message : String(e)}`);
+    if (orch.session(item.id)) await finishRun(item, s, lostResult(e));
+    else delete state.sessions[item.id];
+    scheduleDraw();
+  },
+  transient: (e) => e instanceof ApiError && (e.status === 0 || e.status === 409 || e.status === 429 || e.status >= 500),
   tried: (i) => {
     tried.add(i.id);
     if (i.web_answer) webTried.add(`${i.id}:${i.web_answer.at}`); // one try per set of answers
   },
-  failed: (_i, e, starting) => {
-    log('error', `${starting ? 'A job could not start' : 'A job stopped with an error'}: ${e instanceof Error ? e.message : String(e)}`);
-    if (starting) toast(e instanceof OrchestratorError ? e.message : 'One job could not be started. Nothing was submitted.', 'err');
+  retry: (i) => {
+    tried.delete(i.id);
+    if (i.web_answer) webTried.delete(`${i.id}:${i.web_answer.at}`);
+  },
+  failed: (i, e, starting) => {
+    const msg = e instanceof Error ? e.message : String(e);
+    log('error', `${starting ? 'A job could not start' : 'A job stopped with an error'}: ${msg}`);
+    if (!starting) return;
+    // never claimed, still in line: failed on the batch, so the batch ends and "Run it again" takes it
+    runner.record(i.id, 'failed', `Plato could not start it: ${(e instanceof OrchestratorError || e instanceof ApiError ? msg : 'an unexpected error').slice(0, 200)}. Nothing was submitted.`);
+    toast(e instanceof OrchestratorError ? e.message : 'One job could not be started. Nothing was submitted.', 'err');
+    void refresh();
   },
   ended: () => void refresh(), // its slot is free: the next job in line starts (refresh runs the line)
   log: (text) => log('info', text),
@@ -1314,6 +1337,7 @@ async function startBatch(queued: ApiItem[], again: string[] = []) {
   state.autoSubmit = auto;
   log('info', `Batch started: ${r.all.length} job(s), ${tabLimit()} at a time, ${r.mode === 'auto' ? 'Apply for me' : 'check before each Submit'} (saved on Plato).`);
   tried.clear();
+  launcher.reset();
   finishedToasted = null;
   if (r.rejected.length) {
     // Name each skipped job and why (owner, 30 Nov: "8 selected, 4 applied, the other 4 weren't mentioned anywhere").
@@ -1339,7 +1363,7 @@ async function fromPlato() {
   if (!leader || starting || state.status !== 'ready') return;
   const all = nextFromPlato(state, registry);
   const next = all.filter(isFresh);
-  const old = all.filter((i) => !isFresh(i)).map((i) => i.id);
+  const old = oldFromPlato(state, registry, isFresh); // never this batch's own jobs: Start / Remove act on exactly what is listed
   if (old.join() !== (state.waitingOld ?? []).join()) {
     state.waitingOld = old;
     scheduleDraw();
@@ -1844,8 +1868,9 @@ const actions: Actions = {
         if (!run) return;
         const open = unsettled();
         if (open) return void toast(`Wait for the ${plural(open, 'job')} still going in this batch first.`, 'err');
-        const again = state.rows.filter((r) => backInLine(r, run) && r.item).map((r) => r.item!); // started, back in the queue: they go again as they are
         const failed = state.rows.filter((r) => r.status === 'failed' || r.status === 'cancelled');
+        const stillQueued = failed.flatMap((r) => state.items.filter((i) => i.id === r.itemId && i.state === 'PENDING')); // could not start: the same item goes again (a new batch would refuse it as queued)
+        const again = [...state.rows.filter((r) => backInLine(r, run) && r.item).map((r) => r.item!), ...stillQueued]; // started, back in the queue: they go again as they are
         for (const r of failed) known.set(r.meta.jobId, r.meta);
         const jobIds = [...new Set(failed.map((r) => r.meta.jobId))].filter((id) => !again.some((i) => i.job_id === id));
         if (!again.length && !jobIds.length) return;

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ApiItem, ItemState } from '../src/core/types';
 import { createBatchRunner, type BatchRun, type Row } from '../src/core/batch-runner';
 import { avatar, render, type Actions, type PanelState } from '../src/panel/view';
-import { groupsOf, questionKey, sentJustNow } from '../src/panel/batch-view';
+import { groupsOf, nextFromPlato, oldFromPlato, questionKey, sentJustNow } from '../src/panel/batch-view';
 import { createRegistry } from '../src/providers/registry';
 import { DEFINITIONS } from '../src/providers/definitions';
 import type { ProviderDefinition } from '../src/providers/types';
@@ -122,6 +122,28 @@ describe('panel view', () => {
     const b = batch([item('FILLING', { id: 's' })], {}, { outcomes: [['s', 'submitted', 'Sent.']], finish: true });
     const end = draw({ ...b, items, waitingOld: ['o1', 'o2'] });
     expect([...end.root.querySelectorAll('#old-jobs button')].map((x) => x.textContent)).toEqual(['Start 2 jobs', 'Remove them']);
+  });
+
+  it('the old-jobs list never holds this batch\'s own jobs: the end card shows exactly what Start / Remove act on', () => {
+    // a finished batch: b1 went back in line (answered on Plato, not this batch's to drop), f1 could not start (failed, still PENDING)
+    const b1 = item('PENDING', { id: 'b1' }), f1 = item('PENDING', { id: 'f1' }), o1 = item('PENDING', { id: 'o1' });
+    const r = createBatchRunner({ get: async () => null, set: async () => undefined });
+    r.start([b1, f1, item('FILLING', { id: 's' })].map((i) => ({ itemId: i.id, meta: { jobId: i.job_id, title: 'Engineer', company: 'Acme', provider: 'fx' } })), 'Frontend', true);
+    r.record('s', 'submitted', 'Sent.');
+    r.record('f1', 'failed', 'Plato could not start it.');
+    r.markStarted('b1');
+    r.record('b1', 'skipped', 'x'); // settle it so the batch finishes, then put it back in line as the server would after an answer on Plato
+    const run = r.current() as BatchRun;
+    delete run.outcomes.b1;
+    run.status = 'finished';
+    const st = { ...base(), run, items: [b1, f1, o1] };
+    st.rows = r.rows(st.items, { sessions: {}, tabsAlive: new Set() });
+    const old = oldFromPlato(st, registry, () => false);
+    expect(old).toEqual(['o1']);
+    expect(nextFromPlato(st, registry).map((i) => i.id)).not.toContain('f1'); // a job that could not start waits for "Run it again", never a new batch by itself
+    const end = draw({ ...st, waitingOld: old });
+    expect(end.root.querySelector('#old-jobs strong')!.textContent).toBe('1 job sent from Plato earlier is still waiting');
+    expect([...end.root.querySelectorAll('#old-jobs button')].map((x) => x.textContent)).toEqual(['Start 1 job', 'Remove it']);
   });
 
   it('no Find jobs tab, no tab switcher, no job picking, no start sheet and no CV or submit choice, in any state', () => {

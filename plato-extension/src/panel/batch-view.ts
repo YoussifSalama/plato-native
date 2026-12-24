@@ -86,9 +86,15 @@ export const supported = (i: ApiItem, s: Pick<PanelState, 'policy'>, registry: R
 /** It may open now: a job whose CV is being made, or waits for the seeker's OK, keeps its place in the line. */
 export const canStart = (i: ApiItem, s: Pick<PanelState, 'policy'>, registry: Registry) => !i.held && supported(i, s, registry);
 /** Sent from Plato and not in the batch running now: the next batch, started by itself. */
-export const queuedItems = (s: Pick<PanelState, 'items' | 'run'>) => s.items.filter((i) => i.state === 'PENDING' && !(s.run && s.run.status === 'running' && s.run.itemIds.includes(i.id)));
+// A job this batch already settled while it was still queued (it could not start: failed) is not queued again by itself:
+// "Run it again" takes it, never a new batch on the next refresh.
+export const queuedItems = (s: Pick<PanelState, 'items' | 'run'>) => s.items.filter((i) => i.state === 'PENDING' && !(s.run && s.run.itemIds.includes(i.id) && (s.run.status === 'running' || s.run.outcomes[i.id])));
 /** What starts next by itself: queued from Plato on a site Plato can fill; a CV the seeker still has to OK on Plato waits there (its Apply sends it again). */
 export const nextFromPlato = (s: Pick<PanelState, 'items' | 'run' | 'policy'>, registry: Registry) => queuedItems(s).filter((i) => i.held !== 'review' && supported(i, s, registry));
+
+/** Queued on Plato long ago, outside this batch: listed with one Start / Remove. What the panel shows is what those buttons act on. */
+export const oldFromPlato = (s: Pick<PanelState, 'items' | 'run' | 'policy'>, registry: Registry, fresh: (i: ApiItem) => boolean) =>
+  nextFromPlato(s, registry).filter((i) => !fresh(i) && !s.run?.itemIds.includes(i.id)).map((i) => i.id);
 
 /** How long "just sent from Plato" lasts: an Apply on Plato, or a batch the web made, in the last 15 minutes. */
 export const FRESH_MS = 15 * 60_000;
@@ -296,7 +302,7 @@ function endView(doc: Document, s: PanelState, a: Actions): View {
   const failed = rows.some((r) => r.status === 'failed');
   const again = rows.filter((r) => RETRY.includes(r.status) || backInLine(r, s.run)).length;
   const cv = cvCard(doc, rows);
-  const old = oldOf(s).filter((i) => !s.run!.itemIds.includes(i.id));
+  const old = oldOf(s);
   const oldCard = old.length
     ? h(doc, 'section', { class: 'platocard', id: 'old-jobs' }, h(doc, 'strong', { text: `${plural(old.length, 'job')} sent from Plato earlier ${old.length === 1 ? 'is' : 'are'} still waiting` }), h(doc, 'p', { text: `${old.length === 1 ? 'It starts' : 'They start'} only when you say so.` }),
       h(doc, 'div', { class: 'rowacts' }, ...oldButtons(doc, s, a, old.length).map((b) => ((b.className = b.className.replace(' big', ' sm')), b))))

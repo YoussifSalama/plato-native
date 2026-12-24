@@ -6,6 +6,7 @@
 export function wanted(data: string): boolean {
   try {
     const e = JSON.parse(data) as { step?: string; status?: string };
+    if (e.step === 'heartbeat') return false; // the server keeping a quiet stream open
     return e.step === 'queue' || e.status !== 'IN_PROGRESS';
   } catch {
     return false;
@@ -25,7 +26,7 @@ export interface LiveOptions {
  * after a reopen (what happened while it was closed). Returns stop().
  */
 export function keepLive(
-  stream: (onData: (data: string) => void, signal: AbortSignal) => Promise<void>,
+  stream: (onData: (data: string) => void, signal: AbortSignal, onOpen?: () => void) => Promise<void>,
   onChange: () => Promise<unknown> | void,
   o: LiveOptions = {},
 ): () => void {
@@ -67,19 +68,23 @@ export function keepLive(
     let first = true;
     while (alive) {
       ctrl = new AbortController();
-      let heard = false;
+      let opened = false;
       try {
         if (!first) soon(); // reopened: catch up on what was missed
         first = false;
-        await stream((d) => {
-          heard = true;
-          if (wanted(d)) soon();
-        }, ctrl.signal);
+        await stream(
+          (d) => {
+            opened = true;
+            if (wanted(d)) soon();
+          },
+          ctrl.signal,
+          () => (opened = true), // the server answered: a later idle cut is not a failure to back off from
+        );
       } catch {
         /* closed or refused: wait and reopen */
       }
       if (!alive) break;
-      wait = heard ? (o.retryMs ?? 3_000) : Math.min(wait * 2, maxRetry);
+      wait = opened ? (o.retryMs ?? 3_000) : Math.min(wait * 2, maxRetry);
       await new Promise<void>((r) => later(r, wait));
     }
   })();

@@ -113,3 +113,23 @@ describe('the panel sync starts once, from any way of linking, and stops on unli
     expect(sync.on).toBe(true);
   });
 });
+
+describe('heartbeat and backoff', () => {
+  it('the server heartbeat never wakes the panel', () => {
+    expect(wanted(JSON.stringify({ step: 'heartbeat', status: 'HEARTBEAT' }))).toBe(false);
+  });
+
+  it('a stream that opened and was cut while quiet reopens after the short wait, not a doubled one', async () => {
+    vi.useFakeTimers();
+    let opened = 0;
+    const stream = (_d: (d: string) => void, _s: AbortSignal, onOpen?: () => void) => {
+      opened++;
+      onOpen?.();
+      return opened < 4 ? Promise.resolve() : new Promise<void>(() => undefined); // cut quietly 3 times
+    };
+    const stop = keepLive(stream, async () => undefined, { debounceMs: 10, retryMs: 50 });
+    await vi.advanceTimersByTimeAsync(160); // 3 reopens at 50 ms each; doubling would need 50+100+200
+    expect(opened).toBe(4);
+    stop();
+  });
+});

@@ -97,7 +97,9 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(t)
       t = window.setTimeout(applicationsChanged, 300)
     }
-    const stop = liveSource(applicationEventsUrl(), soon, soon)
+    // a keep-alive from the server is not a change
+    const onEvent = (msg: MessageEvent) => !String(msg.data).includes('"step":"heartbeat"') && soon()
+    const stop = liveSource(applicationEventsUrl(), onEvent, soon)
     return () => {
       window.clearTimeout(t)
       stop()

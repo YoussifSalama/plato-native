@@ -18,6 +18,7 @@ export type ApplyStep =
   | 'skipped'
   | 'failed'
   | 'expired'
+  | 'heartbeat' // keeps a quiet stream open through proxies; never a change, every client ignores it
   | 'queue'; // an extension batch/item changed (queued, removed, skipped, answered): every open page reads again
 
 export interface ApplyEvent {
@@ -66,6 +67,19 @@ export class ApplyEventsBus {
       itemId: itemId ?? null,
       state: state ?? null,
     });
+  }
+
+  /** The keep-alive sent on a quiet stream: no change, every client ignores it. */
+  static heartbeat(): ApplyEvent {
+    return {
+      applicationId: '',
+      jobId: '',
+      status: 'HEARTBEAT',
+      step: 'heartbeat',
+      message: '',
+      attempt: 0,
+      at: new Date().toISOString(),
+    };
   }
 
   stream(jobSeekerId: string): Observable<ApplyEvent> {

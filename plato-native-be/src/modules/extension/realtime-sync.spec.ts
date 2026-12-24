@@ -1,3 +1,7 @@
+jest.mock('@nestjs/jwt', () => ({
+  JwtService: class {},
+  JwtModule: { register: () => ({}) },
+})); // ESM-only, not loadable by jest; unused here
 import { ApplyEvent, ApplyEventsBus } from '../apply/apply-events.bus';
 import { ExtensionBatchService } from './batch.service';
 import { QueueService } from './queue.service';
@@ -152,5 +156,42 @@ describe('queue changes are published to the seeker', () => {
     expect(got).toEqual([
       expect.objectContaining({ step: 'queue', itemId: ID }),
     ]);
+  });
+});
+
+describe('the extension stream (/extension/v1/events)', () => {
+  it('sends a heartbeat every 25 s and ends once the browser is revoked', async () => {
+    jest.useFakeTimers();
+    const { ExtensionApiController, EVENTS_HEARTBEAT_MS } =
+      await import('./extension.controllers');
+    const bus = new ApplyEventsBus();
+    let live = true;
+    const service = {
+      authenticate: async () => (live ? { deviceId: 'd1' } : null),
+    };
+    const args: unknown[] = Array(13).fill(undefined);
+    args[0] = service;
+    args[12] = bus;
+    const ctl = new (ExtensionApiController as any)(...args);
+    const got: any[] = [];
+    let done = false;
+    ctl
+      .events({
+        headers: { authorization: 'Bearer tok' },
+        extension: { jobSeekerId: 's1', deviceId: 'd1', scopes: [] },
+      })
+      .subscribe({
+        next: (e: any) => got.push(e.data),
+        complete: () => (done = true),
+      });
+    bus.queueChanged('s1', 'i1', 'CANCELLED');
+    await jest.advanceTimersByTimeAsync(EVENTS_HEARTBEAT_MS);
+    expect(got.map((e) => e.step)).toEqual(['queue', 'heartbeat']);
+    live = false; // unlinked on the web
+    await jest.advanceTimersByTimeAsync(EVENTS_HEARTBEAT_MS);
+    expect(done).toBe(true);
+    bus.queueChanged('s1', 'i2', 'CANCELLED');
+    expect(got).toHaveLength(2); // it hears nothing after that
+    jest.useRealTimers();
   });
 });

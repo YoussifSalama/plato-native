@@ -64,7 +64,7 @@ export function createApi(cfg: ApiConfig) {
 
   // The seeker's live events, read as Server-Sent Events over fetch (EventSource cannot send the Bearer header).
   // Calls onData with each event's data; resolves when the server ends the stream, throws when it cannot open.
-  async function stream(onData: (data: string) => void, signal: AbortSignal): Promise<void> {
+  async function stream(onData: (data: string) => void, signal: AbortSignal, onOpen?: () => void): Promise<void> {
     const token = await cfg.getToken();
     if (!token) throw new ApiError(401, 'Not paired');
     const res = await doFetch(cfg.base + '/extension/v1/events', {
@@ -76,6 +76,7 @@ export function createApi(cfg: ApiConfig) {
       signal,
     });
     if (!res.ok || !res.body) throw new ApiError(res.status, 'Live events refused');
+    onOpen?.();
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
     for (;;) {

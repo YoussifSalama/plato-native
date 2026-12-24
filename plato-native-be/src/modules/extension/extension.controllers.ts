@@ -17,7 +17,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
-import { map } from 'rxjs';
+import { concatMap, filter, interval, map, merge, share, takeUntil } from 'rxjs';
 import { ApplyEventsBus } from '../apply/apply-events.bus';
 import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -415,6 +415,8 @@ export class ExtensionPairingController {
   }
 }
 
+export const EVENTS_HEARTBEAT_MS = 25_000;
+
 // ---- Group C: token API. Bearer only, per-route scopes, extension origin only. ----
 @Controller('extension/v1')
 @UseGuards(ExtensionAuthGuard)
@@ -707,12 +709,26 @@ export class ExtensionApiController {
   // The seeker's live events (the web's stream: queue changes and every application step), so the panel reads its
   // batches again the moment something changes on the web or the server, not on its next poll. Bearer, so the panel
   // reads it with fetch (EventSource cannot send the header).
+  // Every 25 s: a heartbeat (a quiet stream is not cut by a proxy's idle timeout) and the token checked again, so a
+  // browser unlinked or revoked on the web stops hearing this seeker's events then, not when the stream next ends.
   @Sse('events')
   @ExtensionScopes('apply:read')
   events(@Req() req: ExtensionRequest) {
-    return this.applyEvents
-      .stream(req.extension.jobSeekerId)
-      .pipe(map((data) => ({ data })));
+    const token = (req.headers.authorization ?? '').slice(7);
+    const beats = interval(EVENTS_HEARTBEAT_MS).pipe(
+      concatMap(async () => !!(await this.service.authenticate(token).catch(() => null))),
+      share(),
+    );
+    return merge(
+      this.applyEvents.stream(req.extension.jobSeekerId),
+      beats.pipe(
+        filter(Boolean),
+        map(() => ApplyEventsBus.heartbeat()),
+      ),
+    ).pipe(
+      takeUntil(beats.pipe(filter((live) => !live))),
+      map((data) => ({ data })),
+    );
   }
 
   // Work waiting for this seeker (also sweeps expired leases).

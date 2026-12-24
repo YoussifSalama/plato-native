@@ -125,6 +125,14 @@ describe('v3: a second seeker on a mapped job', () => {
     expect(rows.filter((u) => u.meta.map).every((u) => u.input_tokens === 0 && u.meta.scripted)).toBe(true);
   });
 
+  it('a brand-new job opened in a new tab comes as `replay` with no saved pages: the map walk starts the same as on `start`', async () => {
+    const { create, svc } = setup();
+    const r = await svc.turn(P, 'i1', { event: 'replay', page: { ...FORM, kind: 'JOB_DESCRIPTION' } } as never);
+    expect(names(r)).toEqual(['read_page']);
+    expect(r).toMatchObject({ careful: true });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('their confirmed run confirms the same version (the branch field they never saw stays), and ends a run of misses', async () => {
     const { svc, create, formMap, start, step } = setup();
     let r = await start();

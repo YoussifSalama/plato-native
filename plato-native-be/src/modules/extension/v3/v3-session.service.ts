@@ -633,7 +633,8 @@ export class V3SessionService {
       return out;
     }
     if (
-      req.event === 'start' &&
+      fresh && // the extension sends `replay` for every new tab, a brand-new job's too: with no saved pages it is a start
+      !s.said.length &&
       s.map &&
       !s.mapRun &&
       !s.messages.length &&

@@ -6,6 +6,7 @@ import { formAdapter, pageReader, SITE_ACCESS, PAGE_NOT_READY } from '../src/pro
 import { PAGE_SETTLE, PAGE_STATE, PING } from '../src/core/messages';
 import { ApiError, createApi } from '../src/core/api';
 import { outOfTokens } from '../src/v3/run';
+import { accessWhy, NO_ACCESS } from '../src/panel/handoff';
 import type { ApiItem, ItemState } from '../src/core/types';
 import { createBatchRunner, type BatchRun, type Row } from '../src/core/batch-runner';
 import { render, type Actions, type PanelState } from '../src/panel/view';
@@ -77,6 +78,7 @@ describe('HTTP 402: the seeker ran out of Plato tokens', () => {
     expect(r).toMatchObject({ kind: 'needs-user', stop: 'tokens', reason: 'out-of-tokens' });
     expect(r.kind === 'needs-user' && r.why).toMatch(/^You have run out of Plato tokens for this month\. /);
     expect(r.kind === 'needs-user' && r.why).not.toMatch(/server had a problem|HTTP 402|Try again/i);
+    expect(outOfTokens('This needs about 300 Plato tokens; you have 12.')).toMatchObject({ stop: 'tokens', why: expect.stringMatching(/^This needs about 300 Plato tokens; you have 12\. /) });
     expect(outOfTokens('Payment Required')).toMatchObject({ why: expect.stringMatching(/^You have run out of Plato tokens\. /) }); // no message from the server
   });
 });
@@ -107,6 +109,7 @@ describe('stop cards that are not questions', () => {
   it('no access to the site: "Allow Plato on job sites" (asks Chrome, then runs again), no answer box', () => {
     const { a, card, buttons } = drawStop({ step: 'needs-user', message: 'site_access', detail: SITE_ACCESS('henkel.csod.com') });
     expect(card.querySelector('.qcard.ask, form, textarea')).toBeNull();
+    expect(card.textContent).toContain('Nothing was filled or sent.'); // the job's first page: true here
     expect(card.querySelector('.qcard.access .qt')!.textContent).toBe('Plato needs access to job sites');
     expect(buttons).toEqual(['Allow Plato on job sites', 'Go to that tab']);
     (card.querySelector('#continue-h') as HTMLButtonElement).click();
@@ -116,6 +119,7 @@ describe('stop cards that are not questions', () => {
     const { card, buttons } = drawStop({ step: 'needs-user', message: 'page_not_ready', detail: PAGE_NOT_READY });
     expect(card.querySelector('.qcard.ask, form, textarea')).toBeNull();
     expect(card.querySelector('.qcard.blocked .qt')!.textContent).toBe('Plato could not work on this page');
+    expect(card.textContent).toContain('Nothing was filled or sent.');
     expect(buttons).toEqual(['Go to that tab', 'Try again']);
   });
   it('tokens ran out: the server’s words and Plans on Plato, no Try again and no error code', () => {
@@ -129,5 +133,32 @@ describe('stop cards that are not questions', () => {
     expect(buttons).not.toContain('Try again');
     expect(card.querySelector('.ecode')).toBeNull();
     expect(card.textContent).not.toMatch(/server had a problem|HTTP 402/);
+  });
+  it('tokens wait for a confirmed email (402 email_unverified): its own card, a link to Plato’s pages, no Plans', () => {
+    const r = outOfTokens('Confirm your email to get your 1,000 free tokens');
+    expect(r).toMatchObject({ kind: 'needs-user', stop: 'email', reason: 'email-unverified', why: expect.stringMatching(/^Confirm your email to get your 1,000 free tokens\. /) });
+    const { card, buttons } = drawStop({ step: 'needs-user', message: 'questions', detail: r.kind === 'needs-user' ? r.why : '', stop: 'email', code: 'PL-ABCDEF' });
+    expect(card.querySelector('.qt')!.textContent).toBe('Confirm your email to get your free Plato tokens');
+    expect(card.textContent).toContain('Confirm your email to get your 1,000 free tokens.');
+    expect((card.querySelector('a#confirm-email-h') as HTMLAnchorElement).getAttribute('href')).toBe('https://app.plato.test/');
+    expect(card.querySelector('a[href*="/plans"]')).toBeNull();
+    expect(buttons).not.toContain('Try again');
+    expect(card.querySelector('.ecode')).toBeNull();
+  });
+  it('a blocked stop mid-form (the AI gave up, fields may be filled): no claim that nothing was filled or sent', () => {
+    const { card, buttons } = drawStop({ step: 'needs-user', message: 'questions', detail: 'The form keeps rejecting the phone number.', stop: 'blocked', code: 'PL-ABCDEF' });
+    expect(card.querySelector('.qcard.blocked .qt')!.textContent).toBe('Plato could not work on this page');
+    expect(card.textContent).not.toMatch(/nothing was (filled|sent)|nothing was filled or sent/i);
+    expect(buttons).toEqual(['Copy', 'Go to that tab', 'Try again']);
+  });
+  it('no access after the application moved to another site mid-run: the access card, no "nothing was filled" claim', () => {
+    const why = accessWhy(NO_ACCESS('https://careers.acme.com/apply'));
+    expect(why).toBe('The application continued on another site (https://careers.acme.com/apply), and Plato is not allowed on other sites yet. Plato needs access to job sites: press “Allow Plato on job sites”.');
+    const { a, card, buttons } = drawStop({ step: 'needs-user', message: 'questions', detail: why, stop: 'access', code: 'PL-ABCDEF' });
+    expect(card.querySelector('.qcard.access .qt')!.textContent).toBe('Plato needs access to job sites');
+    expect(card.textContent).not.toMatch(/nothing was filled/i);
+    expect(buttons).toEqual(['Copy', 'Allow Plato on job sites', 'Go to that tab']);
+    (card.querySelector('#continue-h') as HTMLButtonElement).click();
+    expect(a.batch.retry).toHaveBeenCalled();
   });
 });

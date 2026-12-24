@@ -392,7 +392,7 @@ function row(doc: Document, r: Row, s: PanelState, a: Actions, registry: Registr
           const copy = btn(doc, 'Copy', () => void navigator.clipboard.writeText(c).then(() => (copy.textContent = 'Copied')).catch(() => undefined), 'btn ghost sm');
           return h(doc, 'p', { class: 'ecode' }, 'Error code ', h(doc, 'code', { text: c }), copy);
         };
-        const card = (title: string, text: string, hint: string | null, ...acts: Node[]) => el.append(h(doc, 'div', { class: `qcard ${stop}` }, h(doc, 'p', { class: 'qt', text: title }), h(doc, 'p', { class: 'q', text }, hint ? h(doc, 'small', { text: hint }) : null), sess?.code && stop !== 'tokens' ? code(sess.code) : null, acts.length ? h(doc, 'div', { class: 'chips' }, ...acts) : null));
+        const card = (title: string, text: string, hint: string | null, ...acts: Node[]) => el.append(h(doc, 'div', { class: `qcard ${stop}` }, h(doc, 'p', { class: 'qt', text: title }), h(doc, 'p', { class: 'q', text }, hint ? h(doc, 'small', { text: hint }) : null), sess?.code && stop !== 'tokens' && stop !== 'email' ? code(sess.code) : null, acts.length ? h(doc, 'div', { class: 'chips' }, ...acts) : null));
         const open = (cls = 'btn sm') => btn(doc, 'Go to that tab', () => a.batch.watch(item), cls, { disabled: s.busy });
         const again = (text = 'Try again', cls = 'btn primary sm') => btn(doc, text, () => a.batch.retry(item), cls, { disabled: s.busy, id: `continue-${item.id}` });
         switch (stop) {
@@ -427,15 +427,22 @@ function row(doc: Document, r: Row, s: PanelState, a: Actions, registry: Registr
           case 'lost':
             card('Plato lost the job’s tab', why, 'Nothing was sent. Reopen the tab, then continue.', open(), again());
             break;
-          case 'access': // the job's page is on a site Plato may not read yet: Chrome asks once, inside this click
-            card('Plato needs access to job sites', why, 'Chrome asks once. Nothing was filled or sent.', again('Allow Plato on job sites'), open());
+          case 'access': // a site Plato may not read yet: Chrome asks once, inside this click. Only a job's first page
+            // (prepare) proves nothing was filled; after a move to another site mid-application nothing is claimed
+            card('Plato needs access to job sites', why, sess?.message === 'site_access' ? 'Chrome asks once. Nothing was filled or sent.' : 'Chrome asks once.', again('Allow Plato on job sites'), open());
             break;
-          case 'blocked':
-            card('Plato could not work on this page', why, 'A problem with the job’s page, not a question for you. Nothing was filled or sent.', open(), again());
+          case 'blocked': // page_not_ready stops before the page is touched; the others (the AI's own "blocked", too many
+            // steps, the debugger lost) can come mid-form, after fields were filled or even Submit pressed: no claim there
+            card('Plato could not work on this page', why, sess?.message === 'page_not_ready' ? 'A problem with the job’s page, not a question for you. Nothing was filled or sent.' : 'Not a question for you. Look at the job’s tab before you try again: Try again carries on from the page as it is.', open(), again());
             break;
           case 'tokens': // HTTP 402: Try again would only fail the same way; the remedy is a plan or a top-up on Plato
             card('Your Plato tokens ran out', why, 'Get more tokens on Plato, then come back and continue this job.',
               h(doc, 'a', { class: 'btn primary sm', id: `plans-${item.id}`, href: `${__WEB_ORIGIN__}/plans`, attrs: { target: '_blank', rel: 'noreferrer' } }, 'See plans on Plato'),
+              btn(doc, 'Continue', () => a.batch.retry(item), 'btn ghost sm', { disabled: s.busy }));
+            break;
+          case 'email': // 402 email_unverified: the free tokens wait for a confirmed email; Plato's pages show "Send the link again"
+            card('Confirm your email to get your free Plato tokens', why, 'Open Plato and confirm your email (it can send the link again), then come back and continue this job.',
+              h(doc, 'a', { class: 'btn primary sm', id: `confirm-email-${item.id}`, href: `${__WEB_ORIGIN__}/`, attrs: { target: '_blank', rel: 'noreferrer' } }, 'Confirm my email on Plato'),
               btn(doc, 'Continue', () => a.batch.retry(item), 'btn ghost sm', { disabled: s.busy }));
             break;
           default:

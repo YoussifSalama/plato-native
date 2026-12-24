@@ -9,7 +9,7 @@ import { BatchError, createBatchRunner, openRows, startable, webAnswersOf, type 
 import { blockingError, type FormReview } from '../core/form-review';
 import { NEEDS_YOU, PAGE_LOCK, PING, V3, type PageLockMessage } from '../core/messages';
 import type { PageInfo, V3Op } from '../content/v3-reader';
-import { ANY_SITE, ensureReader, movedNote, NO_ACCESS, noReader, type ReaderDeps } from './handoff';
+import { accessWhy, ANY_SITE, ensureReader, movedNote, NO_ACCESS, noReader, type ReaderDeps } from './handoff';
 import type { BrowserCall, CallResult } from '../v3/contract';
 import type { PageState } from '../dom/page-state';
 import { createExecutor } from '../v3/executor';
@@ -1141,7 +1141,7 @@ async function runV3Item(item: ApiItem) {
       jot(item.id, `Plato's server refused Submit (${msg}); nothing was pressed.`);
       return void (await finishRun(item, s, held ? { kind: 'ready', review: held } : { kind: 'needs-user', why: NOT_LISTED, stop: 'error', reason: 'server-error' }));
     }
-    await finishRun(item, s, e instanceof NeedsSiteAccess ? { kind: 'needs-user', why: `${msg} Press Try again and choose Allow.`, stop: 'blocked' } : e instanceof DebuggerLost ? { kind: 'needs-user', why: `${msg} Press Try again once the page has finished loading.`, stop: 'blocked' } : lostResult(e));
+    await finishRun(item, s, e instanceof NeedsSiteAccess ? { kind: 'needs-user', why: accessWhy(msg), stop: 'access' } : e instanceof DebuggerLost ? { kind: 'needs-user', why: `${msg} Press Try again once the page has finished loading.`, stop: 'blocked' } : lostResult(e));
   } finally {
     chrome.tabs.onUpdated.removeListener(onLoaded);
     v3Running.delete(item.id);

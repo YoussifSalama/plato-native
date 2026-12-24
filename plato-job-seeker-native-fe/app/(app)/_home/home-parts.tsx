@@ -369,6 +369,8 @@ function eventText(kind: HomeEventKind, company: string) {
       return <>{c} is in line</>
     case "needs_you":
       return <>{c} needs something from you</>
+    case "skipped":
+      return <>{c} was skipped</>
     default:
       return <>{c} didn&apos;t go through</>
   }

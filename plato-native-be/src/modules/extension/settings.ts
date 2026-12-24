@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 // How the extension applies for this seeker. Stored on the job seeker, edited from the extension panel
 // (or by the Plato AI there). Only settings that change real behaviour live here.
-export const SPEED_TABS = { careful: 2, smart: 4, fast: 8 } as const; // jobs open at once
+export const SPEED_TABS = { careful: 2, smart: 4, fast: 5 } as const; // jobs open at once; 5 = the most a batch works on in parallel (owner, 24 Dec; extension core/capacity.ts MAX_TABS)
 export const settingsPatchSchema = z
   .object({
     autoSubmit: z.boolean(), // kept so old saved settings still parse; always submitMode === 'auto'; a patch's own value is ignored

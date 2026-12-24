@@ -90,6 +90,14 @@ describe('home rules', () => {
     expect(ev[0].at).toEqual(daysAgo(0.1));
   });
 
+  it('a skipped application is "skipped", not a failure', () => {
+    const kinds = recentEvents([
+      app({ status: 'SKIPPED' }),
+      app({ status: 'EXPIRED' }),
+    ]).map((e) => e.kind);
+    expect(kinds).toEqual(['skipped', 'failed']);
+  });
+
   it('summary counts what was sent in the last 24 hours', () => {
     expect(
       recentActivity(

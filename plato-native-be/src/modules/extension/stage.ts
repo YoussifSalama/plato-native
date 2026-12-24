@@ -15,6 +15,7 @@ export interface StageItem {
   resume_choice?: string | null;
   resume_state?: string | null;
   waiting?: unknown;
+  web_answer?: unknown;
 }
 
 /** What the run stopped for (ApplyBatchItem.waiting). */
@@ -32,7 +33,28 @@ export interface Waiting {
     suggested?: string;
   }[];
   at?: string;
+  given?: { id: string; value: string }[]; // answers given so far, one question at a time (round-questions.ts)
+  looped?: boolean; // the extension's batch looped every job: the platform may ask now (owner, 23 Dec)
 }
+
+/** What the seeker did on Plato about it (ApplyBatchItem.web_answer), for the browser that holds the job. */
+export interface WebAnswer {
+  answers: { id: string; label: string; value: string }[];
+  skip?: boolean; // let the job go
+  go?: boolean; // "Try again" / "I did it, continue"
+  submit?: boolean; // with go: they checked the answers, send it
+  at: string;
+}
+// Rows written before 24 Dec hold `{ unset: true }` in these two fields (Prisma stores it as the value of a Json
+// field instead of clearing it): only a value with its own words counts.
+export const asked = (i: { waiting?: unknown }) => {
+  const w = i.waiting as Waiting | null | undefined;
+  return w?.text ? w : null;
+};
+export const webAnswer = (i: { web_answer?: unknown }) => {
+  const a = i.web_answer as WebAnswer | null | undefined;
+  return a?.at ? a : null;
+};
 
 /** Why a queued job may not start yet: its CV is still being made, or the seeker wants to see it first. */
 export function heldBy(
@@ -68,6 +90,9 @@ export function stageOf(
     return { stage: 'skipped', percent: 0, step: 'Skipped' };
   if (st === 'CANCELLED')
     return { stage: 'cancelled', percent: 0, step: 'Removed' };
+  // Its browser went away while it waited for the seeker (the lease ran out): still theirs to answer, nothing starts it.
+  if (st === 'PENDING' && asked(item)?.looped && !webAnswer(item))
+    return { stage: 'needs', percent: 80, step: 'Needs you' };
   if (st === 'PENDING') {
     if (held === 'tailoring')
       return item.resume_state === 'tailoring'
@@ -85,7 +110,7 @@ export function stageOf(
   }
   const [percent, step] = WORKING[st] ?? [80, 'Filling the form'];
   // Questions are asked without a change of state (the run carries on when they are answered).
-  if (st === 'NEEDS_USER' || st === 'VERIFY' || item.waiting)
+  if (st === 'NEEDS_USER' || st === 'VERIFY' || asked(item))
     return { stage: 'needs', percent, step: 'Needs you' };
   return { stage: 'working', percent, step };
 }
@@ -101,12 +126,27 @@ export function waitingOf(item: {
       kind: 'verify',
       text: 'Plato pressed Send but the site never confirmed it. Check the page to be sure.',
     };
-  const w = item.waiting as Waiting | null | undefined;
-  if (w?.text) return w;
+  const w = asked(item);
+  if (w) return w;
   if (item.state !== 'NEEDS_USER') return null;
   const last = (item.detail as { last?: { message?: string } } | null)?.last;
   return {
     kind: 'stop',
     text: last?.message ?? 'One step on the site needs you.',
   };
+}
+
+/**
+ * Nothing is asked mid-batch (owner, 23 Dec): a job waiting for the seeker reads as still in progress until the
+ * extension says its batch looped every job (waiting.looped), or no linked browser is working (offline). VERIFY is
+ * not a question of the batch: it always shows.
+ */
+export function quiet(
+  s: ReturnType<typeof stageOf>,
+  item: StageItem,
+  online: boolean,
+): ReturnType<typeof stageOf> {
+  if (s.stage !== 'needs' || item.state === 'VERIFY' || !online) return s;
+  if (asked(item)?.looped) return s;
+  return { stage: 'working', percent: s.percent, step: 'Filling the form' };
 }

@@ -1,5 +1,5 @@
-import { buildReview, checkField, dateKeys, foundIn, parseFieldList, polarity, profileEntries, saidEntries, sensitivity, type ClaimedField, type ReviewContext } from './review';
-import { parseOutcome } from './v3-contract';
+import { buildReview, placeholderQuestions, reformatted, checkField, dateKeys, foundIn, hardPlaceholder, looseSame, parseFieldList, parseStep, polarity, profileEntries, saidEntries, sensitivity, suspectFills, trackPlaceholders, type ClaimedField, type ReviewContext } from './review';
+import { parseAsk, parseOutcome } from './v3-contract';
 
 const CV = `Youssif Salama
 youssif@example.com | +20 100 123 4567 | Cairo, Egypt
@@ -292,5 +292,151 @@ describe('profile and conversation entries', () => {
       { key: 'Salary', value: '4000' },
       { value: 'I can start next month' },
     ]);
+  });
+});
+
+describe('placeholders: the lock clears only on a real replacement (owner 2026-12-23)', () => {
+  const ph = [{ step: 'Screening', label: 'Notice period', value: 'Immediately' }];
+  const f = (value: string, source: string) => ({ label: 'Notice period', value, source }) as ClaimedField;
+  it('the same dummy relabelled (guess, cv, answer) stays locked; "guess" never clears even with a new value', () => {
+    for (const src of ['guess', 'cv', 'answer']) expect(trackPlaceholders(ph, [f('Immediately', src)], 'Screening', [])).toEqual(ph);
+    expect(trackPlaceholders(ph, [f('1 month', 'guess')], 'Screening', [], () => true)).toEqual(ph);
+    expect(trackPlaceholders(ph, [f('1 month', 'answer')], 'Screening', [])).toEqual(ph); // "answer" with nothing answered (E2)
+    expect(trackPlaceholders(ph, [f('1 month', 'cv')], 'Screening', [])).toEqual(ph); // not backed by the CV (E2)
+    expect(trackPlaceholders(ph, [f('1 month', 'cv')], 'Screening', [], () => true)).toEqual([]);
+  });
+  it('the same label on another page, or in a SUBMIT_READY list, does not clear it', () => {
+    const loc = [{ step: 'Page 2', label: 'Location', value: 'Pending' }];
+    expect(trackPlaceholders(loc, [{ label: 'Location', value: 'Cairo', source: 'cv' }], 'Page 4', [])).toEqual(loc);
+    expect(trackPlaceholders(loc, [{ label: 'Location', value: 'Cairo', source: 'cv' }], null, [])).toEqual(loc);
+  });
+  it('the seeker\'s real answer equal to the dummy clears it', () => {
+    const asked = [{ id: 'notice', label: 'Notice?', type: 'text' as const, fields: ['Notice period'], answer: 'Immediately' }];
+    expect(trackPlaceholders(ph, [f('Immediately', 'answer')], 'Screening', asked)).toEqual([]);
+    expect(trackPlaceholders(ph, [f('Immediately', 'guess')], 'Screening', asked)).toEqual(ph);
+  });
+  it('typed values: the placeholder text, or a labelled field the list never mentions', () => {
+    expect(suspectFills([{ ref: 'ref_1', value: 'pending' }], [])).toEqual([{ label: 'the field ref_1', value: 'pending', source: 'placeholder' }]);
+    expect(suspectFills([{ ref: 'ref_2', label: 'City', value: 'Cai' }], [{ label: 'City', value: 'Cairo', source: 'cv' }])).toEqual([]);
+    expect(suspectFills([{ ref: 'ref_3', label: 'Notice', value: '2 weeks' }], [])).toMatchObject([{ label: 'Notice', source: 'placeholder' }]);
+  });
+  it('an unreadable STEP note is told apart from none', () => {
+    expect(parseStep('no note here')).toBeNull();
+    expect(parseStep('**STEP 2**\n```json\n{"fields":[{"label":"A"')).toBe('unreadable');
+    expect(parseStep('**STEP Work history**\n```json\n{"fields":[]}\n```')).toEqual({ step: 'Work history', fields: [] });
+  });
+  it('9 questions parse as 9, each with its fields', () => {
+    const qs = Array.from({ length: 9 }, (_, i) => ({ id: `q${i}`, label: `Question ${i}?`, type: 'text', fields: [`Field ${i}`] }));
+    const ask = parseAsk(`ASK: nine\n\`\`\`json\n${JSON.stringify({ questions: qs })}\n\`\`\``);
+    expect(ask.questions).toHaveLength(9);
+    expect(ask.questions[8]).toMatchObject({ id: 'q8', fields: ['Field 8'] });
+  });
+});
+
+describe('never a dummy in these fields (owner 2026-12-23)', () => {
+  it('email, phone, declarations, work authorization and visa are hard: only the seeker\'s answer clears them', () => {
+    for (const l of ['Email address', 'Mobile phone', 'Signature', 'I certify that the information is true', 'Are you legally authorized to work in the UAE?', 'Will you require visa sponsorship?'])
+      expect([l, hardPlaceholder(l)]).toEqual([l, true]);
+    expect(hardPlaceholder('Notice period')).toBe(false);
+    const ph = [{ step: 'Contact', label: 'Mobile phone', value: 'Pending' }];
+    expect(trackPlaceholders(ph, [{ label: 'Mobile phone', value: '+20 100 123 4567', source: 'profile' }], 'Contact', [])).toEqual(ph);
+    const asked = [{ id: 'phone', label: 'Your phone?', type: 'text' as const, fields: ['Mobile phone'], answer: '+20 100 123 4567' }];
+    expect(trackPlaceholders(ph, [{ label: 'Mobile phone', value: '+20 100 123 4567', source: 'answer' }], 'Contact', asked)).toEqual([]);
+  });
+});
+
+describe('review 2: an answered field is never asked again forever; nothing else opens the lock', () => {
+  const phone = (answer: string) => [{ id: 'phone', label: 'Your phone?', type: 'text' as const, fields: ['Phone number'], answer }];
+  const parked = [{ step: 'final page', label: 'Phone number', value: '' }]; // from the ASK, parked on its page
+  it('E1: a parked hard field clears from its real page\'s note, in the site\'s format, in the seeker\'s own words', () => {
+    expect(trackPlaceholders(parked, [{ label: 'Phone number', value: '+20 100 123 4567', source: 'answer' }], 'Contact', phone('+20 100 123 4567'))).toEqual([]);
+    expect(trackPlaceholders(parked, [{ label: 'Phone number', value: '1001234567', source: 'answer' }], 'Contact', phone('+20 100 123 4567'))).toEqual([]);
+    expect(trackPlaceholders(parked, [{ label: 'Phone number', value: '+20 100 123 4567', source: 'answer' }], 'Contact', phone(''))).toEqual([]);
+    const yes = [{ step: 'Screening', label: 'Willing to relocate?', value: 'No' }];
+    const asked = [{ id: 'r', label: 'Relocate?', type: 'boolean' as const, fields: ['Willing to relocate?'], answer: 'Yes' }];
+    expect(trackPlaceholders(yes, [{ label: 'Willing to relocate?', value: 'Yes, I do', source: 'answer' }], 'Screening', asked)).toEqual([]);
+    expect(trackPlaceholders(parked, [{ label: 'Phone number', value: '+20 100 999 0000', source: 'answer' }], 'Contact', phone('+20 100 123 4567'))).toEqual(parked);
+  });
+  it('E2: a value its source does not hold, or "answer" with no answer, keeps the lock', () => {
+    const ph = [{ step: 'Screening', label: 'Years of experience', value: '0' }];
+    expect(trackPlaceholders(ph, [{ label: 'Years of experience', value: '99', source: 'cv' }], 'Screening', [], () => false)).toEqual(ph);
+    expect(trackPlaceholders(ph, [{ label: 'Years of experience', value: '9', source: 'answer' }], 'Screening', [])).toEqual(ph);
+  });
+  it('E3: a phone typed in the site\'s format is the CV\'s phone, not a dummy', () => {
+    expect(suspectFills([{ ref: 'ref_1', label: 'Phone', value: '1001234567' }], [{ label: 'Phone number', value: '+20 100 123 4567', source: 'cv' }])).toEqual([]);
+    expect(suspectFills([{ ref: 'ref_1', label: 'Phone', value: '1001234567' }], [], (v) => looseSame(v, '+20 100 123 4567', true))).toEqual([]);
+    expect(looseSame('10 years', '2010')).toBe(false);
+  });
+  it('E4: field names only', () => {
+    for (const l of ['Certifications', 'Mobile development experience', 'Signature project', 'Design of consent flows']) expect([l, hardPlaceholder(l)]).toEqual([l, false]);
+    for (const l of ['Phone number', 'E-mail', 'Applicant signature', 'I agree and consent to the declaration']) expect([l, hardPlaceholder(l)]).toEqual([l, true]);
+  });
+});
+
+describe('placeholders, review 3', () => {
+  it('R1: Yes/No only matches a bare Yes/No and its plain restatement; a choice needs its exact option', () => {
+    expect(looseSame('Yes, with sponsorship', 'Yes, without sponsorship')).toBe(false);
+    expect(looseSame('Yes, now', 'Yes, in the future')).toBe(false);
+    expect(looseSame('No', 'No, but I will need it later')).toBe(false);
+    expect(looseSame('Yes', 'Yes, I do')).toBe(true);
+    expect(looseSame('No, I am not', 'no')).toBe(true);
+    const visa = [{ step: 'Screening', label: 'Do you need visa sponsorship?', value: 'No' }];
+    const asked = [{ id: 'v', label: 'Visa?', type: 'text' as const, fields: ['Do you need visa sponsorship?'], answer: 'Yes, with sponsorship' }];
+    expect(trackPlaceholders(visa, [{ label: 'Do you need visa sponsorship?', value: 'Yes, without sponsorship', source: 'answer' }], 'Screening', asked)).toEqual(visa);
+    const pick = [{ step: 'Screening', label: 'Relocate?', value: 'No' }];
+    const choice = [{ id: 'r', label: 'Relocate?', type: 'choice' as const, options: ['Yes', 'No'], fields: ['Relocate?'], answer: 'Yes' }];
+    expect(trackPlaceholders(pick, [{ label: 'Relocate?', value: 'Yes, I do', source: 'answer' }], 'Screening', choice)).toEqual(pick);
+    expect(trackPlaceholders(pick, [{ label: 'Relocate?', value: 'Yes', source: 'answer' }], 'Screening', choice)).toEqual([]);
+  });
+  it('R2: digits compare loosely only for a phone, by its national number; a salary compares exactly', () => {
+    expect(looseSame('500000', '1500000')).toBe(false);
+    expect(looseSame('500000', '1500000', true)).toBe(false);
+    expect(looseSame('01001234567', '+20 100 123 4567', true)).toBe(true);
+    const pay = [{ step: 'Screening', label: 'Expected salary', value: '0' }];
+    const asked = [{ id: 'p', label: 'Salary?', type: 'text' as const, fields: ['Expected salary'], answer: '500000' }];
+    expect(trackPlaceholders(pay, [{ label: 'Expected salary', value: '1500000', source: 'answer' }], 'Screening', asked)).toEqual(pay);
+  });
+  it('R5: "Mobile" alone is a phone field', () => {
+    for (const l of ['Mobile', 'Mobile *', 'Cell', 'Mobile phone *', 'Cell number']) expect([l, hardPlaceholder(l)]).toEqual([l, true]);
+    expect(hardPlaceholder('Mobile app experience')).toBe(false);
+  });
+});
+
+describe('placeholders, review 4: the answer as the site rewrote it', () => {
+  const clears = (label: string, answer: string, shown: string, type: 'text' | 'multi' = 'text') =>
+    trackPlaceholders([{ step: 'S', label, value: 'Pending' }], [{ label, value: shown, source: 'answer' }], 'S', [{ id: 'q', label, type, fields: [label], answer }]).length === 0;
+  it('U2: a date, a number without its unit, picks in another order, a link without https://www clear', () => {
+    expect(clears('Start date', '2027-01-15', '15/01/2027')).toBe(true);
+    expect(clears('Expected salary', '25000 EGP', '25000')).toBe(true);
+    expect(clears('Notice period', '30 days', '30')).toBe(true);
+    expect(clears('Languages', 'A, B', 'B, A', 'multi')).toBe(true);
+    expect(clears('LinkedIn', 'linkedin.com/in/x', 'https://www.linkedin.com/in/x/')).toBe(true);
+    expect(reformatted('500000', '1500000')).toBe(false);
+    expect(clears('Notice period', '1 month', '30')).toBe(false); // a unit change: not the same
+  });
+  it('U2: still locked after an answer, the seeker confirms the form\'s value instead of the same question again', () => {
+    const asked = [{ id: 'notice', label: 'What is your notice period?', type: 'text' as const, fields: ['Notice period'], answer: '1 month' }];
+    const [q] = placeholderQuestions(['Notice period'], asked, [{ label: 'Notice period', value: '30', source: 'answer' }]);
+    expect(q).toMatchObject({ id: 'notice', suggested: '30', fields: ['Notice period'] });
+    expect(q.label).toContain('The form shows "30" for "Notice period" (you answered "1 month")');
+  });
+});
+
+describe('review 5: a date whose day and month could swap', () => {
+  it('Y2: 01/02/2027 for the answer 2027-02-01 is not taken as the same date: the review holds with "check this date"', () => {
+    const c = ctx({ answers: [{ key: 'Start date', value: '2027-02-01' }] });
+    const r = buildReview([{ label: 'Start date', value: '01/02/2027', source: 'answer' }], c, 'auto');
+    expect(r).toMatchObject({ hold: true, fields: [{ status: 'unverified', evidence: expect.stringContaining('Check this date') }] });
+    expect(buildReview([{ label: 'Start date', value: '15/01/2027', source: 'answer' }], ctx({ answers: [{ key: 'Start date', value: '2027-01-15' }] }), 'auto')).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
+  });
+});
+
+describe('review 6: CV dates are not held', () => {
+  it('Z1: a CV date written as in the CV passes with no note; one rewritten gets the note but no hold; an answer still holds', () => {
+    const c = ctx({ cv: 'Initech, 01/02/2020 - 05/06/2023', answers: [] });
+    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], c, 'auto')).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
+    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], c, 'auto').fields[0].evidence).toBeUndefined();
+    const iso = ctx({ cv: 'Initech, 2020-02-01 to 2023-06-05', answers: [] });
+    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], iso, 'auto')).toMatchObject({ hold: false, fields: [{ evidence: expect.stringContaining('Check this date') }] });
   });
 });

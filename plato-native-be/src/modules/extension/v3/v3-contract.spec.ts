@@ -123,7 +123,7 @@ ASK: The form requires two facts your profile does not hold.
     expect(o.kind === 'ask' && o.question).toBe('One thing.');
   });
   it('no block, malformed JSON, or too many questions: the line itself becomes one free-text question (never nothing)', () => {
-    for (const text of ['ASK: Are you authorised to work in Peru?', 'ASK: Are you authorised to work in Peru? ```json {not json``` ', `ASK: Are you authorised to work in Peru? {"questions":${JSON.stringify(Array.from({ length: 9 }, (_, i) => ({ id: 'q' + i, label: 'Q' + i, type: 'text' })))}}`]) {
+    for (const text of ['ASK: Are you authorised to work in Peru?', 'ASK: Are you authorised to work in Peru? ```json {not json``` ', `ASK: Are you authorised to work in Peru? {"questions":${JSON.stringify(Array.from({ length: 21 }, (_, i) => ({ id: 'q' + i, label: 'Q' + i, type: 'text' })))}}`]) {
       const o = parseOutcome(text);
       expect(o.kind === 'ask' && o.questions).toEqual([{ id: 'answer', label: 'Are you authorised to work in Peru?', type: 'textarea', required: true }]);
     }

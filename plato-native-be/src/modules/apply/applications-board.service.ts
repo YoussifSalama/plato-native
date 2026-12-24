@@ -3,18 +3,26 @@ import type { ApplyBatch, ApplyBatchItem } from '@prisma/client';
 import { companyMark, jobCompany } from '../discovery/company';
 import { approvedJobs, currentRound, holds } from '../extension/round';
 import {
+  quiet,
   type Stage,
   stageOf,
   type Waiting,
   waitingOf,
+  webAnswer,
 } from '../extension/stage';
 import { PrismaService } from '../prisma/prisma.service';
 
 // What the Applications page (board 4a) and "Plato at work" (board 3b) show. A job sent to the extension has no
 // application row until a browser takes it, so both are read together here and the pages never have to merge them.
-export const GROUPS = ['progress', 'needs', 'sent', 'failed'] as const;
+export const GROUPS = [
+  'progress',
+  'needs',
+  'sent',
+  'failed',
+  'skipped',
+] as const;
 export type Group = (typeof GROUPS)[number];
-const PROBLEMS = ['FAILED', 'EXPIRED', 'SKIPPED'] as const;
+const PROBLEMS = ['FAILED', 'EXPIRED'] as const;
 const OPEN = [
   'QUEUED',
   'IN_PROGRESS',
@@ -77,7 +85,7 @@ type Entry = {
   stage: Stage;
   percent: number;
   step: string;
-  need: Waiting | null;
+  need: (Waiting & { review?: unknown }) | null;
   at: Date;
 };
 
@@ -98,7 +106,10 @@ function fromApp(app: AppLite): Entry {
       need: null,
       at: app.submitted_at ?? app.updated_at,
     };
-  if ((PROBLEMS as readonly string[]).includes(app.status))
+  if (
+    app.status === 'SKIPPED' ||
+    (PROBLEMS as readonly string[]).includes(app.status)
+  )
     return {
       ...base,
       stage: app.status === 'SKIPPED' ? 'skipped' : 'failed',
@@ -147,6 +158,11 @@ const RANK: Record<Stage, number> = {
   cancelled: 7,
 };
 
+const grouped = (item?: ApplyBatchItem | null) => {
+  const w = item ? waitingOf(item) : null;
+  return w?.kind === 'ask' && !!w.looped && !webAnswer(item!);
+};
+
 @Injectable()
 export class ApplicationsBoardService {
   constructor(private readonly prisma: PrismaService) {}
@@ -154,10 +170,17 @@ export class ApplicationsBoardService {
   /** The first page of every group in one read, and how many tailored CVs wait for the seeker's OK. */
   async board(jobSeekerId: string, take: number) {
     const open = await this.open(jobSeekerId);
-    const [progress, needs, sent, failed] = await Promise.all(
+    const [progress, needs, sent, failed, skipped] = await Promise.all(
       GROUPS.map((g) => this.list(jobSeekerId, g, 0, take, open)),
     );
-    return { progress, needs, sent, failed, cvs_to_check: open.toCheck };
+    return {
+      progress,
+      needs,
+      sent,
+      failed,
+      skipped,
+      cvs_to_check: open.toCheck,
+    };
   }
 
   async list(
@@ -166,12 +189,23 @@ export class ApplicationsBoardService {
     skip: number,
     take: number,
     known?: Awaited<ReturnType<ApplicationsBoardService['open']>>,
+    each = false, // every job with its own questions (the activity panel, which has no question box on top)
   ) {
     const open = known ?? (await this.open(jobSeekerId));
     if (group === 'progress' || group === 'needs') {
+      // A finished batch's questions are asked once on top of the page (round/questions), not again per job.
       const all = open.entries.filter(
-        (e) => (e.stage === 'needs') === (group === 'needs'),
+        (e) =>
+          (e.stage === 'needs') === (group === 'needs') &&
+          !(e.stage === 'needs' && !each && grouped(e.item)),
       );
+      return {
+        items: await this.hydrate(jobSeekerId, all.slice(skip, skip + take)),
+        total: all.length,
+      };
+    }
+    if (group === 'skipped') {
+      const all = await this.skipped(jobSeekerId, open.jobs);
       return {
         items: await this.hydrate(jobSeekerId, all.slice(skip, skip + take)),
         total: all.length,
@@ -197,6 +231,46 @@ export class ApplicationsBoardService {
       this.prisma.jobApplication.count({ where }),
     ]);
     return { items: await this.hydrate(jobSeekerId, rows.map(fromApp)), total };
+  }
+
+  /**
+   * Jobs let go before anything was sent, as the extension's end list calls them. "Skip" cancels the item and drops its
+   * application row, so those are read from the items (the latest per job); the rest are applications marked SKIPPED
+   * (closed, already applied). A job with any other application is shown by that one.
+   */
+  // ponytail: read whole and paged in memory (two collections, one row per job); a union in the database if it grows.
+  private async skipped(jobSeekerId: string, openJobs: string[]) {
+    const [items, apps] = await Promise.all([
+      this.prisma.applyBatchItem.findMany({
+        where: {
+          job_seeker_id: jobSeekerId,
+          state: 'CANCELLED',
+          job_id: { notIn: openJobs },
+        },
+      }),
+      this.prisma.jobApplication.findMany({
+        where: { job_seeker_id: jobSeekerId, job_id: { notIn: openJobs } },
+        select: APP,
+      }),
+    ]);
+    const byJob = new Map<string, Entry>();
+    for (const item of items) {
+      const had = byJob.get(item.job_id);
+      if (!had || had.at < item.updated_at)
+        byJob.set(item.job_id, {
+          job_id: item.job_id,
+          item,
+          stage: 'skipped',
+          percent: 0,
+          step: 'Skipped',
+          need: null,
+          at: item.updated_at,
+        });
+    }
+    for (const app of apps)
+      if (app.status === 'SKIPPED') byJob.set(app.job_id, fromApp(app));
+      else byJob.delete(app.job_id);
+    return [...byJob.values()].sort((a, b) => +b.at - +a.at);
   }
 
   /** One application as the same row every list shows; null = not this seeker's. */
@@ -242,7 +316,8 @@ export class ApplicationsBoardService {
       jobSeekerId,
     );
     const held = await holds(this.prisma, jobSeekerId, items, batches);
-    const entries = items.map((i) => this.fromItem(i, held.get(i.id)));
+    const online = await this.online(jobSeekerId);
+    const entries = items.map((i) => this.fromItem(i, held.get(i.id), online));
     const counts: Record<string, number> = {};
     for (const e of entries) counts[e.stage] = (counts[e.stage] ?? 0) + 1;
     const tailored = items.filter((i) => i.resume_choice === 'tailored');
@@ -256,21 +331,16 @@ export class ApplicationsBoardService {
     if (!only) shown.sort((a, b) => RANK[a.stage] - RANK[b.stage]);
     const at = job ? shown.findIndex((e) => e.job_id === job) : -1;
     const from = at >= 0 ? Math.floor(at / take) * take : skip;
-    const devices = await this.prisma.extensionDevice.findMany({
+    const linked = await this.prisma.extensionDevice.count({
       where: { job_seeker_id: jobSeekerId, revoked_at: null },
-      select: { last_used_at: true },
     });
-    const seen = Math.max(
-      0,
-      ...devices.map((d) => d.last_used_at?.getTime() ?? 0),
-    );
     return {
       running,
       started_at: batches.at(-1)?.created_at ?? null,
       label: batches.length === 1 ? (batches[0].label ?? null) : null,
       hold: batches.some((b: ApplyBatch) => b.hold),
-      online: Date.now() - seen < ONLINE_MS,
-      linked: devices.length > 0,
+      online,
+      linked: linked > 0,
       counts: {
         total: items.length,
         sent: counts.sent ?? 0,
@@ -302,13 +372,33 @@ export class ApplicationsBoardService {
     };
   }
 
-  private fromItem(item: ApplyBatchItem, held?: 'tailoring' | 'review'): Entry {
-    const s = stageOf(item, held ?? null);
+  /** A linked browser talked to the server lately: it is working, so a question waits for its batch to loop. */
+  private async online(jobSeekerId: string) {
+    const devices = await this.prisma.extensionDevice.findMany({
+      where: { job_seeker_id: jobSeekerId, revoked_at: null },
+      select: { last_used_at: true },
+    });
+    const seen = Math.max(
+      0,
+      ...devices.map((d) => d.last_used_at?.getTime() ?? 0),
+    );
+    return Date.now() - seen < ONLINE_MS;
+  }
+
+  private fromItem(
+    item: ApplyBatchItem,
+    held?: 'tailoring' | 'review',
+    online = false,
+  ): Entry {
+    const s = quiet(stageOf(item, held ?? null), item, online);
+    const need = s.stage === 'needs' ? waitingOf(item) : null;
+    // "Check the answers, then Plato sends it": what it filled, so they can be checked here
+    const review = (item.detail as { review?: unknown } | null)?.review;
     return {
       job_id: item.job_id,
       item,
       ...s,
-      need: s.stage === 'needs' ? waitingOf(item) : null,
+      need: need?.kind === 'review' && review ? { ...need, review } : need,
       at: item.updated_at,
     };
   }
@@ -338,8 +428,9 @@ export class ApplicationsBoardService {
       }),
     ]);
     const held = await holds(this.prisma, jobSeekerId, items, batches);
+    const online = await this.online(jobSeekerId);
     const entries = [
-      ...items.map((i) => this.fromItem(i, held.get(i.id))),
+      ...items.map((i) => this.fromItem(i, held.get(i.id), online)),
       ...apps.map(fromApp),
     ].sort((a, b) => b.percent - a.percent); // the furthest along first; equal ones keep their place in line
     return {
@@ -395,7 +486,7 @@ export class ApplicationsBoardService {
         step: e.step,
         need: e.need,
         // The answers were given here; the browser has not carried on yet.
-        answered: !!e.item?.web_answer,
+        answered: !!e.item && !!webAnswer(e.item),
         // The tailored CV made for this job, to look at; whether a file already went up, and which kind.
         resume: cv ? { id: cv.id, approved: cv.approved } : null,
         resume_choice: e.item?.resume_choice ?? null,
@@ -408,7 +499,10 @@ export class ApplicationsBoardService {
         failure_kind: app?.failure_kind ?? null,
         error:
           e.stage === 'failed' || e.stage === 'skipped'
-            ? (app?.error ?? null)
+            ? (app?.error ??
+              (e.item?.state === 'CANCELLED'
+                ? 'Skipped before Submit. Nothing was sent.'
+                : null))
             : null,
         engine: app?.engine ?? (e.item ? 'EXTENSION' : null),
         created_at: e.item?.created_at ?? app?.created_at ?? null,

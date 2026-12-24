@@ -14,7 +14,7 @@ beforeAll(() => {
 
 describe('production bundle', () => {
   it('ships no fixture provider, probe, or local fixture origin', () => {
-    expect(readdirSync(join(root, 'dist/production')).sort()).toEqual(['background.js', 'content.js', 'icon128.png', 'icon16.png', 'icon32.png', 'icon48.png', 'manifest.json', 'panel.css', 'panel.html', 'panel.js']);
+    expect(readdirSync(join(root, 'dist/production')).sort()).toEqual(['PlusJakartaSans.woff2', 'background.js', 'content.js', 'icon128.png', 'icon16.png', 'icon32.png', 'icon48.png', 'manifest.json', 'panel.css', 'panel.html', 'panel.js']);
     for (const f of ['background.js', 'panel.js', 'content.js']) {
       const src = read('production', f);
       expect(src).not.toMatch(/fixtureProvider|platoProbe|127\.0\.0\.1:4012|plato:inspect/);
@@ -29,11 +29,11 @@ describe('production bundle', () => {
     expect(read('production', 'content.js')).not.toMatch(/localhost|127\.0\.0\.1|plato:inspect/);
   });
 
-  it('the service worker only takes a pairing code, "Apply now" and "Open in extension" from the Plato web app: one exchange call, no other handler, no tabs', () => {
+  it('the service worker only takes a pairing code, "Apply now" and "Finish in Chrome" from the Plato web app: one exchange call, no other handler, no tabs', () => {
     const sw = read('production', 'background.js');
     // Messages only from outside (the web app, limited by externally_connectable), never from content scripts.
     expect(sw).not.toMatch(/onMessage\.|onConnect|XMLHttpRequest|WebSocket|sendBeacon|tabs\./);
-    // Session storage only to hand "Apply now" jobs and "Open in extension" searches to the panel (memory only,
+    // Session storage only to hand "Apply now" jobs and "Finish in Chrome" items to the panel (memory only,
     // trusted contexts only): it is only ever written here.
     expect([...new Set(sw.match(/storage\.session\.[a-z]+/gi) ?? [])]).toEqual(['storage.session.set']);
     expect(sw).toMatch(/onMessageExternal/);

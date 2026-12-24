@@ -24,8 +24,7 @@ export function buildManifest(o: { flavor: Flavor; apiOrigin: string; webOrigin?
     // scripting + optional any-site access (owner, 2026-11-13): a job's Apply button can hand the application to the
     // company's own site. The seeker grants "any site" once (Start batch); Plato then loads its page reader only into a
     // tab its own run led to (the job's tab, or a tab that tab opened), never into anything else.
-    // notifications: the seeker hears each outcome (applied, needs you, skipped, not sent, batch finished) outside the panel.
-    permissions: ['sidePanel', 'storage', 'tabGroups', 'debugger', 'scripting', 'notifications', 'system.cpu', 'system.memory'],
+    permissions: ['sidePanel', 'storage', 'tabGroups', 'debugger', 'scripting', 'system.cpu', 'system.memory'],
     optional_host_permissions: ['https://*/*', 'http://*/*'],
     icons: ICONS,
     action: { default_title: 'Plato Apply', default_icon: ICONS },
@@ -42,6 +41,7 @@ export function buildManifest(o: { flavor: Flavor; apiOrigin: string; webOrigin?
         `connect-src ${o.apiOrigin}`,
         "img-src 'self' data: https:", // company logos: they come from the employers' own hosts
         "style-src 'self'",
+        "font-src 'self'", // Plus Jakarta Sans, shipped in the package (PlusJakartaSans.woff2)
         "frame-src 'none'",
         "form-action 'none'",
         "base-uri 'none'",

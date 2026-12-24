@@ -23,7 +23,9 @@ export const applyPageOf = (job: {
   url: string;
 }): string =>
   // the first link a browser can open: a mailto: or junk apply_url falls back to the posting
-  [job.apply_url, job.url].find((u) => !!u && URL.canParse(u) && /^https?:$/.test(new URL(u).protocol)) ?? job.url;
+  [job.apply_url, job.url].find(
+    (u) => !!u && URL.canParse(u) && /^https?:$/.test(new URL(u).protocol),
+  ) ?? job.url;
 
 export const callResultSchema = z.object({
   call_id: z.string().min(1).max(64),
@@ -65,8 +67,10 @@ export const turnRequestSchema = z.object({
   // start: open the conversation. results: the previous turn's calls were run. seeker_answer: the seeker answered an ASK.
   // solved: the seeker cleared a human check. submit: the item is armed, the model may press Submit once.
   // continue: the seeker did what the site needed (made the account, signed in, confirmed the email) or looked at the page; carry on from it.
+  // replay: the job's tab was closed before the end and opened again: a fresh conversation that first refills the recorded pages by script.
   event: z.enum([
     'start',
+    'replay',
     'results',
     'seeker_answer',
     'solved',
@@ -120,13 +124,14 @@ export const askQuestionSchema = z.object({
   other: z.boolean().optional(), // "Something else" with a free text box, beside the options
   why: z.string().max(300).optional(), // the form field behind it and the fact the profile lacks
   required: z.boolean().optional(), // default true
+  fields: z.array(z.string().min(1).max(300)).max(20).optional(), // the form labels that hold a placeholder until this is answered
   // Set by the backend, never the model: the seeker's closest earlier answer (semantic search), pre-filled.
   suggested: z.string().max(1000).optional(),
   suggestedFrom: z.string().max(300).optional(),
 });
 export type AskQuestion = z.infer<typeof askQuestionSchema>;
 export const askSchema = z.object({
-  questions: z.array(askQuestionSchema).min(1).max(8),
+  questions: z.array(askQuestionSchema).min(1).max(20),
 });
 
 export const REVIEW_SOURCES = [
@@ -187,7 +192,14 @@ export type ParsedOutcome =
   | { kind: 'submit_ready'; summary: string };
 
 export type TurnResponse =
-  | { version: 1; turn: number; calls: BrowserCall[]; submit_allowed: boolean }
+  | {
+      version: 1;
+      turn: number;
+      calls: BrowserCall[];
+      submit_allowed: boolean;
+      placeholders?: string[]; // form labels still holding a placeholder: the executor never presses Submit while any
+      careful?: true; // none open, but answers were put in: a step press on a page with no fields is refused (it may send)
+    }
   | { version: 1; turn: number; outcome: Outcome };
 
 const KEYWORD =
@@ -241,8 +253,8 @@ export function parseOutcome(text: string): ParsedOutcome {
   if (site)
     return {
       kind: 'site',
-      page: SITE[site[1]!.toUpperCase() as keyof typeof SITE],
-      reason: site[2]!.trim().slice(0, 300),
+      page: SITE[site[1].toUpperCase() as keyof typeof SITE],
+      reason: site[2].trim().slice(0, 300),
     };
   if (/^BLOCKED\b/i.test(t))
     return {

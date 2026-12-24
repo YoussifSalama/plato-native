@@ -122,3 +122,65 @@ it('row: one application as the list shows it, with its open run; another seeker
   });
   expect(await svc.row('someone-else', sent.id)).toBeNull();
 });
+
+it('nothing is asked mid-batch: with the browser working, a question shows only once its batch looped every job', async () => {
+  const { add, svc, prisma } = await setup();
+  await prisma.extensionDevice.create({
+    data: { job_seeker_id: S, revoked_at: null, last_used_at: new Date() },
+  });
+  const asking = await add(1, 'REVIEW', {
+    waiting: { kind: 'ask', text: 'Notice period?', questions: [] },
+  });
+  await add(2, 'VERIFY');
+  let b = await svc.board(S, 10);
+  expect(b.progress.items.map((i) => [i.title, i.step])).toEqual([
+    ['Role 1', 'Filling the form'],
+  ]);
+  expect(b.needs.items.map((i) => i.title)).toEqual(['Role 2']); // "was it sent?" is not a question of the batch
+  asking.waiting = { ...asking.waiting, looped: true };
+  b = await svc.board(S, 10);
+  // asked once on top of the page (round/questions), not again as its own card; the progress column lets it go
+  expect(b.needs.items.map((i) => i.title)).toEqual(['Role 2']);
+  expect(b.progress.total).toBe(0);
+  expect((await svc.live(S, 0, 10)).counts).toMatchObject({
+    needs: 2,
+    working: 0,
+  });
+});
+
+it('a skipped job has its own group: "Skip" leaves only a cancelled item; retried, it leaves; sent, it never shows there', async () => {
+  const { add, app, svc } = await setup();
+  const skip = await add(1, 'CANCELLED', { updated_at: new Date(2) });
+  await add(1, 'CANCELLED', { job_id: skip.job_id, updated_at: new Date(1) }); // skipped twice: one row
+  await app(2, 'SKIPPED', { error: 'Closed', updated_at: new Date(3) });
+  const sent = await app(3, 'SUBMITTED', { submitted_at: new Date() });
+  await add(3, 'CANCELLED', { job_id: sent.job_id });
+  let b = await svc.board(S, 10);
+  expect(b.skipped.total).toBe(2);
+  expect(b.skipped.items.map((i) => [i.title, i.stage, i.error])).toEqual([
+    ['Role 2', 'skipped', 'Closed'],
+    ['Role 1', 'skipped', 'Skipped before Submit. Nothing was sent.'],
+  ]);
+  expect(b.failed.total).toBe(0);
+  expect((await svc.list(S, 'skipped', 1, 1)).items).toHaveLength(1);
+  await add(1, 'PENDING', { job_id: skip.job_id }); // applied again
+  b = await svc.board(S, 10);
+  expect([b.skipped.total, b.progress.total]).toEqual([1, 1]);
+});
+
+it('a stopped job always says why; its browser gone, it still needs the seeker; "Try again" given, it does not ask again', async () => {
+  const { add, svc, prisma } = await setup();
+  const stop = { kind: 'stop', text: 'The page never loaded.', looped: true };
+  const a = await add(1, 'PENDING', { waiting: stop }); // the lease ran out while it waited
+  await add(2, 'REVIEW', { waiting: { unset: true }, web_answer: { unset: true } }); // an old row: nothing is asked
+  const review = { fields: [{ label: 'City', value: 'Cairo' }] };
+  await add(3, 'AWAITING_SUBMIT', { waiting: { kind: 'review', text: 'Look at the answers.', looped: true }, detail: { review } });
+  await add(4, 'REVIEW', { waiting: { kind: 'ask', text: 'Notice?', looped: true, questions: [{ id: 'n', label: 'Notice?', type: 'text' }] } });
+  let b = await svc.board(S, 10);
+  expect(b.needs.items.map((i) => i.need?.text).sort()).toEqual(['Look at the answers.', 'The page never loaded.']);
+  expect(b.needs.items.find((i) => i.need?.kind === 'review')?.need).toMatchObject({ review });
+  expect((await svc.list(S, 'needs', 0, 10, undefined, true)).total).toBe(3); // the activity panel: the question too
+  await prisma.applyBatchItem.update({ where: { id: a.id }, data: { web_answer: { answers: [], go: true, at: 't' } } });
+  b = await svc.board(S, 10);
+  expect(b.needs.items.map((i) => i.need?.kind)).toEqual(['review']);
+});

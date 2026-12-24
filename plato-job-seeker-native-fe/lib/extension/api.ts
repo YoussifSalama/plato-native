@@ -28,5 +28,30 @@ export const getExtensionProgress = async () => (await apiClient.get<ExtensionPr
 // Put jobs in the extension's queue: each becomes a waiting job in the panel. Jobs whose site the
 // extension cannot apply on (or already queued / applied) come back in `rejected` with the reason.
 // `reapply`: the seeker confirmed applying again to jobs Plato already marked as sent.
-export const createApplyBatch = async (jobIds: string[], resumes?: Record<string, "profile" | "tailored">, reapply?: boolean, hold?: boolean) =>
-  (await apiClient.post<{ batch_id: string | null; items: { id: string; job_id: string }[]; rejected: { job_id: string; reason: string }[] }>("/extension/apply-batches", { jobIds, ...(resumes && { resumes }), ...(reapply && { reapply }), ...(hold && { hold }) })).data
+// The balance covers only some of them: nothing starts until the seeker saw that and chose (TokensCoverDialog).
+export type TokensCover = { code: "tokens_cover_part"; jobs: number; covers: number; inLine: number; needed: number; balance: number }
+export const TOKENS_COVER_EVENT = "plato:tokens-cover"
+export type TokensCoverAsk = { info: TokensCover; answer: (go: boolean) => void }
+/** The seeker saw the warning and chose not to start: not a failure. */
+export class NotStarted extends Error {
+  constructor() {
+    super("Nothing was started, and no tokens were used.")
+  }
+}
+const askCover = (info: TokensCover) =>
+  new Promise<boolean>((answer) => {
+    // preventDefault = a dialog took it; without one, never start part of a batch silently
+    if (window.dispatchEvent(new CustomEvent<TokensCoverAsk>(TOKENS_COVER_EVENT, { detail: { info, answer }, cancelable: true }))) answer(false)
+  })
+export const createApplyBatch = async (jobIds: string[], resumes?: Record<string, "profile" | "tailored">, reapply?: boolean, hold?: boolean) => {
+  const send = async (covered?: boolean) =>
+    (await apiClient.post<{ batch_id: string | null; items: { id: string; job_id: string }[]; rejected: { job_id: string; reason: string }[] }>("/extension/apply-batches", { jobIds, ...(resumes && { resumes }), ...(reapply && { reapply }), ...(hold && { hold }), ...(covered && { covered }) })).data
+  try {
+    return await send()
+  } catch (e) {
+    const info = (e as { response?: { data?: TokensCover } })?.response?.data
+    if (info?.code !== "tokens_cover_part") throw e
+    if (!(await askCover(info))) throw new NotStarted()
+    return send(true)
+  }
+}

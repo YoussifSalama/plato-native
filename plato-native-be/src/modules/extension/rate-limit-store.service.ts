@@ -102,6 +102,11 @@ export class RateLimitStoreService
     return d ? num(d.n) : 0;
   }
 
+  async resetAt(limiter: string, key: string) {
+    const [d] = await this.find({ _id: `${limiter}|${key}` }, 1);
+    return d ? date(d.reset) : null;
+  }
+
   async reset(limiter: string, keys: string[]) {
     if (!keys.length) return;
     await this.prisma.$runCommandRaw({

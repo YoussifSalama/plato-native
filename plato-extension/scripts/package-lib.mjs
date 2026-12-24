@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 
 // Exactly what a production build may contain. Anything else (probe.js,
 // source maps, fixtures, stray files) fails the guard.
-export const ALLOWED_FILES = ['background.js', 'icon128.png', 'icon16.png', 'icon32.png', 'icon48.png', 'manifest.json', 'panel.css', 'panel.html', 'panel.js'];
+export const ALLOWED_FILES = ['background.js', 'icon128.png', 'icon16.png', 'icon32.png', 'icon48.png', 'manifest.json', 'PlusJakartaSans.woff2', 'panel.css', 'panel.html', 'panel.js'];
 const OPTIONAL_FILES = ['content.js']; // only when the manifest declares a content script
 const FORBIDDEN_IN_JS = [/fixtureProvider/, /platoProbe/, /plato:inspect/, /127\.0\.0\.1/, /localhost/, /\(fixtures\)/, /FIXTURE_ORIGIN/];
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/;
@@ -44,7 +44,7 @@ export function assertProductionDir(dir) {
   assertAllowedNames(listFiles(dir), hasContent);
 
   if (/fixture/i.test(manifest.name)) fail(`manifest name marks a fixtures build: ${manifest.name}`);
-  if (JSON.stringify(manifest.permissions) !== JSON.stringify(['sidePanel', 'storage', 'tabGroups', 'debugger', 'scripting', 'notifications', 'system.cpu', 'system.memory'])) fail(`unexpected permissions: ${JSON.stringify(manifest.permissions)}`);
+  if (JSON.stringify(manifest.permissions) !== JSON.stringify(['sidePanel', 'storage', 'tabGroups', 'debugger', 'scripting', 'system.cpu', 'system.memory'])) fail(`unexpected permissions: ${JSON.stringify(manifest.permissions)}`);
   // Any-site access exists only as OPTIONAL (asked once at Start batch, owner 2026-11-13), and exactly this pair.
   if (JSON.stringify(manifest.optional_host_permissions) !== JSON.stringify(['https://*/*', 'http://*/*'])) fail(`unexpected optional_host_permissions: ${JSON.stringify(manifest.optional_host_permissions)}`);
   // host_permissions only for the Plato web app's own origins: https, exact host, no wildcard, not local.

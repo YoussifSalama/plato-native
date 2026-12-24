@@ -45,3 +45,6 @@ export const movedNote = (url: string) => {
 
 export const NO_ACCESS = (url: string) =>
   `The application continued on another site (${url}), and Plato is not allowed on other sites yet. The seeker can allow it in the Plato panel (Start batch asks once), then press Try again.`;
+
+/** The seeker's words for that stop: the note above without its instruction to the model, and the button to press. */
+export const accessWhy = (msg: string) => `${msg.replace(/\s*The seeker can allow it[\s\S]*$/, '')} Plato needs access to job sites: press “Allow Plato on job sites”.`;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BrowserCall, CallResult, Outcome, Review, TurnRequest, TurnResponse } from '../src/v3/contract';
 import type { PageState } from '../src/dom/page-state';
-import { CAPTCHA_WHY, LOOP_WHY, NO_SOLVE, SITE_WHY, TOO_MANY_WHY, newCode, onPage, runV3, type V3RunDeps } from '../src/v3/run';
+import { CAPTCHA_WHY, LOOP_WHY, NO_SOLVE, SENT_LOCKED_WHY, SITE_WHY, TOO_MANY_WHY, newCode, onPage, runV3, type V3RunDeps } from '../src/v3/run';
 
 // A scripted brain: each entry is what the backend answers to the next turn request. The loop under test
 // executes the calls through a fake executor and must post the results in order.
@@ -118,6 +118,23 @@ describe('runV3: the loop over the backend brain', () => {
     const answers = [{ id: 'review-0', label: 'Expected salary (USD)', value: '3500' }];
     expect(await h.run({ event: 'seeker_answer', text: 'Change these fields before submitting: Expected salary (USD): 3500', answers })).toEqual({ kind: 'ready', review: fresh });
     expect(h.reqs[0]).toMatchObject({ event: 'seeker_answer', answers });
+  });
+
+  it('a field still holding a placeholder: the executor never gets the Submit gate, whatever submit_allowed says', async () => {
+    const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_9' } }, 's')], submit_allowed: true, placeholders: ['Notice period'] }, { outcome: { kind: 'blocked', reason: 'stop' } }], { autoSubmit: true });
+    await h.run({ event: 'submit', approved: true });
+    expect(h.execd.map((e) => [e.call.call_id, e.allowed])).toEqual([['s', false]]);
+  });
+
+  it('placeholders open: every call goes out marked plato_locked; none open: unmarked', async () => {
+    const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'a')], placeholders: ['Notice period'] }, { calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'b')] }, { calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'c')], careful: true }, { outcome: { kind: 'blocked', reason: 'stop' } }]);
+    await h.run();
+    expect(h.execd.map((e) => [e.call.call_id, e.call.input.plato_locked, e.call.input.plato_careful])).toEqual([['a', true, undefined], ['b', undefined, undefined], ['c', undefined, true]]);
+  });
+
+  it('the site shows a confirmation after a press while a placeholder is open: stop error, never a claimed success', async () => {
+    const h = harness([{ calls: [call('left_click', { target: { type: 'ref', ref: 'ref_2' } }, 'a')], placeholders: ['Notice period'] }], { pages: [{}, { kind: 'SUBMITTED', confirmed: 'Thank you for applying' }] });
+    expect(await h.run()).toMatchObject({ kind: 'needs-user', why: SENT_LOCKED_WHY, stop: 'error', reason: 'sent-with-placeholder' });
   });
 
   it('a run that begins at Submit (armed item, "Submit for me"): no arm, no refill; a SUBMIT_READY after it is "unconfirmed", never a second press', async () => {
@@ -284,5 +301,66 @@ describe('runV3: what the page is decides before the brain acts', () => {
   });
   it('no step cap in the extension; an older backend\'s turn limit is still "too many steps"', async () => {
     expect(await harness([{ outcome: { kind: 'blocked', reason: 'Turn limit (40) reached.' } }]).run()).toMatchObject({ why: TOO_MANY_WHY, reason: 'too-many-steps' });
+  });
+});
+
+describe('the closed-tab replay (src/v3/replay.ts)', () => {
+  it('a job reopened in a new tab: its first turn becomes the replay once, the seeker answers riding along', async () => {
+    const { replayIfSaved, firstTurn } = await import('../src/v3/replay');
+    await replayIfSaved({ id: 'r1' } as never, 7);
+    const answers = [{ id: 'q', label: 'Notice', value: '1 month' }];
+    expect(firstTurn('r1', { event: 'seeker_answer', text: 'x', answers })).toEqual({ event: 'replay', text: 'x', answers });
+    expect(firstTurn('r1', { event: 'start' })).toEqual({ event: 'start' }); // once
+    expect(firstTurn('r2', { event: 'start' })).toEqual({ event: 'start' });
+  });
+  it('the reopened page is a sign-in: the run stops the usual way before any turn', async () => {
+    const h = harness([], { pages: [{ kind: 'LOGIN' }] });
+    expect(await h.run({ event: 'replay' })).toMatchObject({ kind: 'needs-user', stop: 'site', reason: 'login' });
+    expect(h.reqs).toHaveLength(0);
+  });
+});
+
+describe('the replay opening its saved links (review 6)', () => {
+  it('Z3: a sign-in behind a saved link is no stop while another link follows; behind the last one it is', async () => {
+    const nav = (next: boolean) => call('navigate', { url: 'https://x/apply/9', ...(next && { plato_next_link: true }) }, 'n');
+    const h = harness([{ calls: [nav(true)] }, { outcome: { kind: 'blocked', reason: 'stop' } }], { pages: [{}, { kind: 'LOGIN' }] });
+    expect(await h.run({ event: 'replay' })).toMatchObject({ stop: 'blocked' });
+    expect(h.reqs).toHaveLength(2);
+    const h2 = harness([{ calls: [nav(false)] }], { pages: [{}, { kind: 'LOGIN' }] });
+    expect(await h2.run({ event: 'replay' })).toMatchObject({ stop: 'site', reason: 'login' });
+  });
+});
+
+describe('the job tab, shared by a new job and Try again (review 6, v3/replay.ts jobTab)', () => {
+  const deps = (alive: boolean) => {
+    const opened: string[] = [];
+    const adopted: number[] = [];
+    return { opened, adopted, d: { alive: async () => alive, open: async (u: string) => (opened.push(u), 42), adopt: async (id: number) => void adopted.push(id) } };
+  };
+  it('N1: Try again with the tab closed opens a new tab, adopts it, and the next turn is a replay', async () => {
+    const { jobTab, firstTurn } = await import('../src/v3/replay');
+    const t = deps(false);
+    expect(await jobTab(t.d, { id: 'j1' } as never, 7, 'https://x/job')).toEqual({ tabId: 42, reopened: true });
+    expect([t.opened, t.adopted]).toEqual([['https://x/job'], [42]]);
+    expect(firstTurn('j1', { event: 'start' })).toEqual({ event: 'replay' });
+  });
+  it('N2: a re-picked job without answers (no tab) also replays; a live tab is kept and starts as before', async () => {
+    const { jobTab, firstTurn } = await import('../src/v3/replay');
+    await jobTab(deps(false).d, { id: 'j2' } as never, undefined, 'https://x/job');
+    expect(firstTurn('j2', { event: 'start' })).toEqual({ event: 'replay' });
+    const t = deps(true);
+    expect(await jobTab(t.d, { id: 'j3' } as never, 9, 'https://x/job')).toEqual({ tabId: 9, reopened: false });
+    expect(t.opened).toEqual([]);
+    expect(firstTurn('j3', { event: 'start' })).toEqual({ event: 'start' });
+  });
+});
+
+describe('Try again with the tab closed, by item state (review 7, rerunPlan)', () => {
+  it('P1: REVIEW with a new tab only waits for it to load (no PREPARING); NEEDS_USER/CLAIMED prepare; an open tab resumes', async () => {
+    const { rerunPlan } = await import('../src/v3/replay');
+    expect(rerunPlan('REVIEW', true)).toBe('load');
+    expect(rerunPlan('REVIEW', false)).toBe('run');
+    expect(rerunPlan('NEEDS_USER', true)).toBe('prepare');
+    expect(rerunPlan('CLAIMED', false)).toBe('prepare');
   });
 });

@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { ApplyEventsBus } from '../apply/apply-events.bus';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CareerResumesService } from '../career/career-resumes.service';
 import { fromOldWriter } from '../career/old-writer';
@@ -19,6 +20,7 @@ export class ResumeAheadService {
     private readonly prisma: PrismaService,
     @Inject(CAREER_RESUMES)
     private readonly resumes: Pick<CareerResumesService, 'forSeekerJob'>,
+    @Optional() private readonly events?: ApplyEventsBus,
   ) {}
 
   /** Make what is still missing for this seeker. Safe to call on every read: one worker per seeker, and a restart picks up where it stopped. */
@@ -112,5 +114,6 @@ export class ResumeAheadService {
       where: { id: item.id },
       data: { resume_state: state },
     });
+    this.events?.queueChanged(item.job_seeker_id, item.id, 'PENDING'); // its CV is ready: the panel may start it now
   }
 }

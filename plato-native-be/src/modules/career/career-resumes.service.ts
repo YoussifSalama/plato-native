@@ -3,8 +3,10 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { ApplyEventsBus } from '../apply/apply-events.bus';
 import { StorageService } from '../documents/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { fromOldWriter } from './old-writer';
@@ -32,6 +34,7 @@ export class CareerResumesService {
     private readonly storage: StorageService,
     private readonly engine: ResumeEngine,
     private readonly profiles: ResumeProfileService,
+    @Optional() private readonly events?: ApplyEventsBus,
   ) {}
 
   private async owned(userId: string, id: string) {
@@ -207,6 +210,8 @@ export class CareerResumesService {
         data: { approved: true },
       }),
     ]);
+    // A job's CV approved: its queued application may start now; the extension panel and the open pages hear it.
+    if (row.job_id) this.events?.queueChanged(row.job_seeker_id);
     return { id, approved: true };
   }
 

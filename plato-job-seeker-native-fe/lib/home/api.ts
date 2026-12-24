@@ -5,7 +5,7 @@ import type { JobEligibility, JobMatch } from "@/lib/jobs/api"
 // Every number carries its period in days (SPEC D5): this week = the last 7 days, the funnel = the last 30.
 
 export type HomeJob = { id: string; title: string; company: string; company_logo: string | null; company_domain: string | null }
-export type HomeEventKind = "offer" | "interview" | "viewed" | "rejected" | "sent" | "applying" | "queued" | "needs_you" | "failed"
+export type HomeEventKind = "offer" | "interview" | "viewed" | "rejected" | "sent" | "applying" | "queued" | "needs_you" | "failed" | "skipped"
 export type HomeMatch = Pick<JobMatch, "id" | "match_percent" | "match_label" | "reasons" | "saved"> & {
   job_id: string
   match_score: number | null

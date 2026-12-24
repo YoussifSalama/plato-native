@@ -2,6 +2,7 @@
 import { ExtensionBatchService, HISTORY_CAP, withHistory } from './batch.service';
 import { limiter } from './extension-auth.guard';
 import { PROVIDER_POLICY } from './provider-policy';
+import { questionKey } from './round-questions';
 import { fakePrisma, model } from './testing/fake-prisma';
 import { probeListing } from '../discovery/job-freshness.service';
 
@@ -10,6 +11,10 @@ jest.mock('../discovery/job-freshness.service', () => ({
   ...jest.requireActual('../discovery/job-freshness.service'),
   probeListing: jest.fn(async () => null),
 }));
+
+// No credits system in tests, unless one sets the balance.
+let tokens: { balance: number; each: number } | null = null;
+jest.mock('./apply-tokens', () => ({ requireApplyTokens: jest.fn(), applyTokens: jest.fn(async () => tokens) }));
 
 const A = { deviceId: 'dev-A', jobSeekerId: 'seeker1', scopes: [] };
 const B = { deviceId: 'dev-B', jobSeekerId: 'seeker1', scopes: [] };
@@ -176,7 +181,7 @@ describe('list', () => {
     prisma.job.rows[0].company = 'Acme';
     const [row] = await svc.list(A);
     expect(row.id).toBe(it.id);
-    expect(row.job).toEqual({ title: 'Dev', company: 'Acme', logo: null, icon: null, url: 'https://x.test/1', apply_url: null });
+    expect(row.job).toEqual({ title: 'Dev', company: 'Acme', logo: null, icon: null, url: 'https://x.test/1', apply_url: null, where: { country: null, currency: null } });
     // the company tile: the index's logo, and the website's icon behind it
     Object.assign(prisma.job.rows[0], { org_logo: 'https://cdn.acme.test/l.png', org_domain: 'acme.test' });
     expect((await svc.list(A))[0].job).toMatchObject({ logo: 'https://cdn.acme.test/l.png', icon: expect.stringContaining('domain=acme.test') });
@@ -224,6 +229,34 @@ describe('transitions', () => {
     expect(capped[HISTORY_CAP - 1].at).toBe('new');
   });
 
+  it('never armed while the v3 session records a field holding a placeholder', async () => {
+    const { prisma, svc } = setup();
+    const job = await addJob(prisma);
+    const b = await svc.createBatch('seeker1', [job.id]);
+    const c = await svc.claim(A, b.items[0].id);
+    await drive(svc, A, c, upToReview);
+    await prisma.applySession.create({ data: { item_id: c.id, job_seeker_id: 'seeker1', data: {}, placeholders: ['Notice period'] } });
+    await expect(svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).rejects.toThrow('placeholder_on_form: Notice period');
+    prisma.applySession.rows[0].placeholders = [];
+    svc.v3Lock = () => ['Notice period']; // the live session is ahead of the row and wins
+    await expect(svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).rejects.toThrow('placeholder_on_form');
+    svc.v3Lock = () => undefined;
+    expect(await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).toMatchObject({ state: 'AWAITING_SUBMIT' });
+    await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 5, to: 'SUBMITTED_CONFIRMED', detail: { marker: 'Thanks' } });
+    expect(prisma.applySession.rows).toHaveLength(0); // the conversation goes with the application
+  });
+
+  it('fails closed: a v3 item (it has a review) with no live and no saved session is not armed', async () => {
+    const { prisma, svc } = setup();
+    const b = await svc.createBatch('seeker1', [(await addJob(prisma)).id]);
+    const c = await svc.claim(A, b.items[0].id);
+    await drive(svc, A, c, upToReview);
+    await svc.saveReview(c.id, { fields: [], complete: true, hold: false } as any);
+    await expect(svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).rejects.toThrow('placeholder_on_form');
+    svc.v3Lock = () => []; // its live session has nothing open
+    expect(await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' })).toMatchObject({ state: 'AWAITING_SUBMIT' });
+  });
+
   it('the review before Submit survives the transitions and goes onto the application', async () => {
     const { prisma, svc } = setup();
     const job = await addJob(prisma);
@@ -233,6 +266,7 @@ describe('transitions', () => {
     await drive(svc, A, c, upToReview);
     const review = { fields: [{ label: 'Email', value: 'a@b.c', source: 'cv', verified: true, status: 'ok', sensitive: false }], complete: true, hold: false, approvedBy: 'auto', approvedAt: 'now' } as any;
     await svc.saveReview(c.id, review);
+    await prisma.applySession.create({ data: { item_id: c.id, job_seeker_id: 'seeker1', data: {}, placeholders: [] } });
     await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 4, to: 'AWAITING_SUBMIT' });
     await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 5, to: 'SUBMITTED_CONFIRMED', detail: { marker: 'Thanks' } });
     expect(app(prisma).evidence).toMatchObject({ confirmed_by: 'page_marker', review });
@@ -346,6 +380,25 @@ describe('lease, heartbeat and recovery', () => {
     await expect(svc.transition(A, it.id, { attempt_id: c.attempt_id, seq: 3, to: 'REVIEW' })).rejects.toThrow('Stale');
     const again = await svc.claim(B, it.id);
     expect(again.attempt_id).not.toBe(c.attempt_id);
+  });
+
+  it('a skip from the web (release) drops the saved v3 conversation too', async () => {
+    const { prisma, svc } = setup();
+    const it = await item(prisma, svc);
+    await prisma.applySession.create({ data: { item_id: it.id, job_seeker_id: 'seeker1', data: {}, placeholders: [] } });
+    await svc.release('seeker1', it.id);
+    expect(prisma.applySession.rows).toHaveLength(0);
+  });
+
+  it('a job never claimed (no attempt_id field, as Mongo stores it) can be released from the web', async () => {
+    const { prisma, svc } = setup();
+    const it = await item(prisma, svc);
+    const row = prisma.applyBatchItem.rows.find((r: { id: string }) => r.id === it.id) as Record<string, unknown>;
+    delete row.attempt_id;
+    const read = prisma.applyBatchItem.findFirst; // Prisma reads a missing optional field back as null
+    prisma.applyBatchItem.findFirst = async (a: unknown) => { const r = await read(a); return r && { attempt_id: null, ...r }; };
+    await expect(svc.release('seeker1', it.id)).resolves.toEqual({ released: true });
+    expect(row.state).toBe('CANCELLED');
   });
 
   it('release restores the prior application status, not a delete', async () => {
@@ -636,7 +689,10 @@ describe('questions answered on the web', () => {
     expect((prisma.applyBatchItem.rows[0] as any).waiting.kind).toBe('ask');
     expect(await svc.answerFromWeb('seeker1', i.id, [{ id: 'notice', value: ' 1 month ' }])).toEqual([{ id: 'notice', label: 'Notice period?', value: '1 month' }]);
     expect((await svc.list(A))[0]).toMatchObject({ web_answer: { answers: [{ id: 'notice' }] } });
-    await svc.setWaiting(i.id, null);
+    await svc.setWaiting(i.id, null); // a start: the run has not used them yet
+    const [kept] = await svc.list(A);
+    expect(kept.web_answer).toMatchObject({ answers: [{ id: 'notice' }] });
+    await svc.usedWebAnswer(A, i.id, (kept.web_answer as any).at); // the panel handed them to the run
     expect((await svc.list(A))[0].web_answer).toBeNull();
     await expect(svc.answerFromWeb('seeker1', i.id, [{ id: 'notice', value: 'x' }])).rejects.toThrow('not waiting');
   });
@@ -644,5 +700,154 @@ describe('questions answered on the web', () => {
     const { svc, it: i } = await asking();
     await expect(svc.answerFromWeb('seeker1', i.id, [{ id: 'extra', value: 'hi' }])).rejects.toThrow('Notice period?');
     await expect(svc.answerFromWeb('seeker2', i.id, [{ id: 'notice', value: 'x' }])).rejects.toThrow('not found');
+  });
+});
+
+describe('a stopped job, acted on from Plato (owner, 24 Dec)', () => {
+  const stoppedOn = async (reason = 'server-error', message = 'Plato could not start on this page.') => {
+    const t = setup();
+    const it = await item(t.prisma, t.svc);
+    await drive(t.svc, A, await t.svc.claim(A, it.id), upToReview);
+    await t.svc.setWaiting(it.id, null); // a run started
+    await t.svc.recordStop(A, it.id, { reason, message });
+    const row = () => t.prisma.applyBatchItem.rows[0] as any;
+    return { ...t, it, row };
+  };
+  it('a cleared stop is really empty, so the next stop writes its reason (Prisma stores { unset: true } as a value)', async () => {
+    const { svc, it: i, row } = await stoppedOn();
+    expect(row().waiting).toMatchObject({ kind: 'stop', text: 'Plato could not start on this page.' });
+    await svc.setWaiting(i.id, null);
+    expect([row().waiting, row().web_answer]).toEqual([null, null]);
+    // a row written before the fix reads as empty too, and gets its last stop's words once the batch looped
+    row().waiting = { unset: true };
+    row().web_answer = { unset: true };
+    expect((await svc.list(A))[0].web_answer).toBeNull();
+    expect(await svc.markLooped(A, [i.id])).toEqual({ looped: 1 });
+    expect(row().waiting).toMatchObject({ kind: 'stop', text: 'Plato could not start on this page.', looped: true });
+  });
+  it('"Try again" goes to the browser once; the next run clears it', async () => {
+    const { svc, it: i, row } = await stoppedOn('captcha', 'The site asks for a human check.');
+    await expect(svc.continueFromWeb('seeker2', i.id)).rejects.toThrow('not found');
+    await expect(svc.continueFromWeb('seeker1', i.id, true)).rejects.toThrow('not waiting'); // nothing was checked: never a Submit
+    await svc.continueFromWeb('seeker1', i.id);
+    const wa = (await svc.list(A))[0].web_answer!;
+    expect(wa).toMatchObject({ answers: [], go: true });
+    expect(wa.submit).toBeUndefined();
+    await svc.usedWebAnswer(A, i.id, wa.at);
+    expect([row().waiting, row().web_answer]).toEqual([null, null]);
+    await expect(svc.continueFromWeb('seeker1', i.id)).rejects.toThrow('not waiting');
+  });
+  it('"Send it" only for a form whose answers wait to be checked; questions and VERIFY have their own way', async () => {
+    const { svc, it: i, row } = await stoppedOn();
+    await svc.setWaiting(i.id, { kind: 'review', text: 'Look at the answers.' });
+    await expect(svc.continueFromWeb('seeker1', i.id)).rejects.toThrow('not waiting');
+    await svc.continueFromWeb('seeker1', i.id, true);
+    expect(row().web_answer).toMatchObject({ go: true, submit: true });
+    for (const w of [{ kind: 'ask' as const, text: 'Notice?' }]) {
+      await svc.setWaiting(i.id, w);
+      await expect(svc.continueFromWeb('seeker1', i.id)).rejects.toThrow('not waiting');
+    }
+  });
+});
+
+describe('the finished batch: each question once, one answer for every form that asked it', () => {
+  const two = async () => {
+    const t = setup();
+    const a = await item(t.prisma, t.svc, 1);
+    const b = await item(t.prisma, t.svc, 2);
+    for (const it of [a, b]) await drive(t.svc, A, await t.svc.claim(A, it.id), upToReview);
+    await t.svc.setWaiting(a.id, { kind: 'ask', text: 'Two questions', questions: [{ id: 'n1', label: 'Notice period?', type: 'choice', options: ['2 weeks', '1 month'] }, { id: 'v1', label: 'Need a visa?', type: 'boolean' }] });
+    await t.svc.setWaiting(b.id, { kind: 'ask', text: 'One question', questions: [{ id: 'x9', label: 'notice  period', type: 'choice', options: ['1 month', '2 weeks'] }] });
+    return { ...t, a, b };
+  };
+  const row = (prisma: any, id: string) => prisma.applyBatchItem.rows.find((r: any) => r.id === id);
+  it('nothing is asked before the batch looped; then each question once, with every form that asked it', async () => {
+    const { svc, a, b } = await two();
+    expect(await svc.roundQuestions('seeker1', 0, 5)).toMatchObject({ finished: false, questions: { total: 0 } });
+    expect(await svc.markLooped(A, [a.id, b.id, 'not-an-id'])).toEqual({ looped: 2 });
+    const r = await svc.roundQuestions('seeker1', 0, 5);
+    expect(r).toMatchObject({ finished: true, counts: { total: 2, sent: 0, waiting: 2 }, questions: { total: 2 }, site: { total: 0 } });
+    expect(r.questions.items[0]).toMatchObject({ label: 'Notice period?', type: 'choice' });
+    expect(r.questions.items[0].asked_by.map((x: any) => x.item_id)).toEqual([a.id, b.id]);
+    expect((await svc.roundQuestions('seeker1', 1, 1)).questions.items.map((q: any) => q.label)).toEqual(['Need a visa?']); // paged
+  });
+  it('the web answer goes to both forms: the one with all its answers carries on, the other waits for the rest', async () => {
+    const { svc, prisma, a, b } = await two();
+    await svc.markLooped(A, [a.id, b.id]);
+    const key = (await svc.roundQuestions('seeker1', 0, 5)).questions.items[0].key;
+    expect(await svc.answerGroup('seeker1', key, ' 1 month ', true)).toEqual({ label: 'Notice period?', done: [b.id] });
+    expect(row(prisma, b.id).web_answer.answers).toEqual([{ id: 'x9', label: 'notice  period', value: '1 month' }]);
+    expect(row(prisma, a.id).web_answer).toBeFalsy();
+    expect(row(prisma, a.id).waiting.given).toEqual([{ id: 'n1', value: '1 month' }]);
+    expect((await svc.roundQuestions('seeker1', 0, 5)).questions.items.map((q: any) => q.label)).toEqual(['Need a visa?']);
+    await expect(svc.answerGroup('seeker1', 'no such question', 'x', true)).rejects.toThrow('No form');
+  });
+  it('a panel answer is kept on the form but not sent to the browser; skip cancels the jobs on the server', async () => {
+    const { svc, prisma, a, b } = await two();
+    const key = (await svc.markLooped(A, [a.id, b.id]), await svc.roundQuestions('seeker1', 0, 5)).questions.items[0].key;
+    expect((await svc.answerGroup('seeker1', key, '2 weeks', false)).done).toEqual([b.id]);
+    expect(row(prisma, b.id).web_answer).toBeFalsy();
+    expect(row(prisma, b.id).waiting.given).toEqual([{ id: 'x9', value: '2 weeks' }]);
+    const visa = (await svc.roundQuestions('seeker1', 0, 5)).questions.items.find((q: any) => q.label === 'Need a visa?')!.key;
+    expect(await svc.skipGroup('seeker1', visa)).toEqual({ skipped: 1 });
+    expect(row(prisma, a.id).state).toBe('CANCELLED'); // no browser can claim, arm or send it now
+    await expect(svc.claim(A, a.id)).rejects.toThrow('CANCELLED');
+  });
+  it('web answers no run used survive a start and a new claim; used once, they go', async () => {
+    const { svc, prisma, a, b } = await two();
+    await svc.markLooped(A, [a.id, b.id]);
+    const key = (await svc.roundQuestions('seeker1', 0, 5)).questions.items[0].key;
+    await svc.answerGroup('seeker1', key, '1 month', true);
+    const at = row(prisma, b.id).web_answer.at;
+    await svc.setWaiting(b.id, null); // the reloaded panel started the job over
+    expect(row(prisma, b.id).web_answer.answers).toHaveLength(1);
+    expect((await svc.list(A)).find((i: any) => i.id === a.id)!.given).toEqual([{ id: 'n1', value: '1 month' }]); // the panel skips what the web answered
+    expect(await svc.usedWebAnswer(A, b.id, 'another time')).toEqual({ used: false });
+    expect(await svc.usedWebAnswer(A, b.id, at)).toEqual({ used: true });
+    expect(row(prisma, b.id).web_answer).toBeFalsy();
+    expect(row(prisma, b.id).waiting).toBeFalsy();
+  });
+  it('a work permit or a salary answer holds for one country (and currency) only', () => {
+    const visa = { label: 'Are you authorized to work here?', type: 'boolean' };
+    expect(questionKey(visa, { country: 'EG' })).not.toBe(questionKey(visa, { country: 'AE' }));
+    const pay = { label: 'Expected salary', type: 'text' };
+    expect(questionKey(pay, { country: 'EG', currency: 'EGP' })).not.toBe(questionKey(pay, { country: 'EG', currency: 'USD' }));
+    for (const label of ['Are you legally allowed to work in this country?', 'Are you eligible to work here?', 'Expected CTC', 'Expected remuneration', 'Monthly package expectation', 'هل تحتاج إلى تأشيرة؟', 'الراتب المتوقع'])
+      expect(questionKey({ label, type: 'text' }, { country: 'EG', currency: 'EGP' })).not.toBe(questionKey({ label, type: 'text' }, { country: 'SA', currency: 'SAR' }));
+    const notice = { label: 'Notice period?', type: 'text' };
+    expect(questionKey(notice, { country: 'EG' })).toBe(questionKey(notice, { country: 'AE' }));
+  });
+  it('a job waiting on the job site is listed apart, with what it waits for', async () => {
+    const t = setup();
+    const a = await item(t.prisma, t.svc, 1);
+    await drive(t.svc, A, await t.svc.claim(A, a.id), upToReview);
+    await t.svc.recordStop(A, a.id, { reason: 'captcha', message: 'The site asks for a human check.' });
+    await t.svc.markLooped(A, [a.id]);
+    expect((await t.svc.roundQuestions('seeker1', 0, 5)).site).toMatchObject({ total: 1, items: [{ item_id: a.id, kind: 'captcha', text: 'The site asks for a human check.' }] });
+  });
+});
+
+describe('tokens that cover only part of a batch', () => {
+  afterEach(() => (tokens = null));
+  it('starts nothing until the seeker was told; then only the jobs covered, after the ones already in line', async () => {
+    const { prisma, svc } = setup();
+    for (const n of [1, 2, 3, 4]) await addJob(prisma, n);
+    const ids = [1, 2, 3].map(jobId);
+    tokens = { balance: 1300, each: 600 };
+    const e: any = await svc.createBatch('seeker1', ids).catch((x: unknown) => x);
+    expect(e.getResponse()).toMatchObject({ code: 'tokens_cover_part', jobs: 3, covers: 2, inLine: 0, needed: 1800, balance: 1300 });
+    expect([prisma.applyBatch.rows.length, prisma.applyBatchItem.rows.length]).toEqual([0, 0]);
+
+    const go = (list: string[], covered?: boolean) => svc.createBatch('seeker1', list, undefined, undefined, undefined, undefined, undefined, covered);
+    const r = await go(ids, true);
+    expect(r.items.map((i: any) => i.job_id)).toEqual(ids.slice(0, 2));
+    expect(r.rejected).toEqual([{ job_id: ids[2], reason: 'tokens' }]);
+
+    // the two in line spend the rest first
+    const e2: any = await go([jobId(4)]).catch((x: unknown) => x);
+    expect(e2.getResponse()).toMatchObject({ covers: 0, inLine: 2 });
+    expect((await go([jobId(4)], true)).items).toEqual([]);
+    tokens = { balance: 1800, each: 600 };
+    expect((await go([jobId(4)])).items).toHaveLength(1); // enough: no question
   });
 });

@@ -29,7 +29,11 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JobSeekerService } from '../user/job-seeker.service';
-import { ExtensionAuthGuard, limiter } from './extension-auth.guard';
+import {
+  ExtensionAuthGuard,
+  limiter,
+  TOKEN_LIMIT,
+} from './extension-auth.guard';
 import {
   ExtensionApiController,
   ExtensionPairingController,
@@ -45,6 +49,7 @@ import { ResumeFileService } from './resume-file.service';
 import { ProofService } from './proof.service';
 import { ErrorLogService } from '../error-log/error-log.service';
 import { QueueService } from './queue.service';
+import { ApplyEventsBus } from '../apply/apply-events.bus';
 import { ExtensionSettingsService } from './settings';
 import { OrchestratorService } from './orchestrator.service';
 import { SearchesService } from './searches.service';
@@ -132,6 +137,7 @@ describe('route protection over HTTP', () => {
         { provide: ResumeFileService, useValue: {} },
         { provide: ResumeAheadService, useValue: { kick: async () => undefined } },
         { provide: ProofService, useValue: {} },
+        ApplyEventsBus,
         { provide: ErrorLogService, useValue: { client: jest.fn() } },
         {
           provide: OrchestratorService,
@@ -211,10 +217,25 @@ describe('route protection over HTTP', () => {
     await http().get('/extension/v1/me').set('Origin', ORIGIN).expect(401);
   });
 
-  it('token API: 121st request in a minute is 429', async () => {
-    for (let i = 0; i < 120; i++)
-      await http().get('/extension/v1/me').set(bearer()).expect(200);
-    await http().get('/extension/v1/me').set(bearer()).expect(429);
+  it('token API: room for 10 parallel jobs; the request past the per-device limit is 429', async () => {
+    expect(TOKEN_LIMIT.limit).toBeGreaterThanOrEqual(600);
+    // fill the window directly (600 HTTP calls would be slow), then the last allowed request and the refused one
+    for (let i = 0; i < TOKEN_LIMIT.limit - 1; i++)
+      await limiter.hit('tok:d1', TOKEN_LIMIT.limit, TOKEN_LIMIT.windowMs);
+    await http().get('/extension/v1/me').set(bearer()).expect(200);
+    const r = await http().get('/extension/v1/me').set(bearer()).expect(429);
+    // fixed window: Retry-After = whole seconds until it resets, so the extension waits that long, not a guess
+    const sec = Number(r.headers['retry-after']);
+    expect(sec).toBeGreaterThanOrEqual(55);
+    expect(sec).toBeLessThanOrEqual(60);
+  });
+
+  it('Retry-After counts down to the end of the window (not the full window each time)', async () => {
+    const t0 = 1_000_000;
+    await limiter.hit('k', 1, 60_000, t0);
+    expect(await limiter.retryAfterSec('k', 60_000, t0 + 45_500)).toBe(15);
+    expect(await limiter.retryAfterSec('k', 60_000, t0 + 59_999)).toBe(1);
+    expect(await limiter.retryAfterSec('none', 60_000)).toBe(60); // no live window: the whole window
   });
 
   it('token is rejected on web device routes and other routes', async () => {
@@ -235,10 +256,11 @@ describe('route protection over HTTP', () => {
         .post('/extension/pairing/start')
         .set('Cookie', cookie())
         .expect(201);
-    await http()
+    const r = await http()
       .post('/extension/pairing/start')
       .set('Cookie', cookie())
       .expect(429);
+    expect(Number(r.headers['retry-after'])).toBeGreaterThan(0); // per-route limits say when too
   });
 
   it('exchange: needs extension origin, validates body, throttles per caller', async () => {

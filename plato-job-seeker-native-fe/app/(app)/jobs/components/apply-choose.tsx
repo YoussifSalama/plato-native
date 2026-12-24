@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { ArrowRight, Check, FileText, LoaderCircle, Sparkles, X } from "lucide-react"
 import { ExtensionApplyModal } from "@/components/extension-apply-modal"
 import { askExtension } from "@/components/extension-auto-link"
-import { createApplyBatch, getExtensionSettings, saveResumeAsk, saveResumeMode, type ResumeMode } from "@/lib/extension/api"
+import { createApplyBatch, NotStarted, getExtensionSettings, saveResumeAsk, saveResumeMode, type ResumeMode } from "@/lib/extension/api"
 import { isOutOfTokens } from "@/lib/credits/api"
 import { queueForExtension } from "@/lib/jobs/api"
 import "../jobs.css"
@@ -55,16 +55,20 @@ export function ApplyChoose({ jobIds, onClose, onStarted }: { jobIds: string[] |
       const queued = r.jobIds ?? []
       const b = queued.length ? await createApplyBatch(queued, Object.fromEntries(queued.map((id) => [id, resume]))) : null
       const accepted = b?.items.map((i) => i.job_id) ?? []
+      // left out because the tokens don't cover them (the seeker saw that): never queued again by the hand-over
+      const short = b?.rejected.filter((x) => x.reason === "tokens").map((x) => x.job_id) ?? []
+      if (short.length === queued.length && short.length) throw new NotStarted()
       const reply = accepted.length ? await askExtension({ type: "plato:apply-now", jobIds: accepted }) : undefined
-      if (reply?.linked && !b?.rejected.some((x) => x.reason !== "duplicate")) {
+      if (reply?.linked && !b?.rejected.some((x) => x.reason !== "duplicate" && x.reason !== "tokens")) {
         setCount(accepted.length)
         setPhase("done")
       } else {
         setPhase("choose")
-        setHandoff({ ids, resume })
+        setHandoff({ ids: ids.filter((id) => !short.includes(id)), resume })
       }
     } catch (e) {
       setPhase("choose")
+      if (e instanceof NotStarted) return setError(e.message)
       // Out of tokens: the shared client opens the tokens dialog; say that here too, not "check your connection".
       const res = (e as { response?: { status?: number; data?: unknown } })?.response
       const body = res?.data

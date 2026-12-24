@@ -3,11 +3,15 @@
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Check, Circle, LoaderCircle, X } from "lucide-react"
 import { cn } from "cn"
 import { BoardMark, CompanyTile } from "@/components/board-ui"
+import { JobHead, NeedStep } from "@/app/(app)/applications/parts"
+import { listNeeds } from "@/lib/applications/api"
+import { applicationHref } from "@/lib/jobs/application-status"
+import { usePoll } from "@/lib/use-poll"
 import { getExtensionProgress, type ExtensionProgress } from "@/lib/extension/api"
-import { reasonText } from "@/lib/jobs/application-status"
 
 // What the browser extension is doing, available on every page. It only READS the state the extension already
 // records on the server; it never controls the extension.
@@ -24,11 +28,13 @@ function useProgress(open: boolean) {
     // Linking (here or in the extension's panel) shows at once, not on the next tick: the pill said
     // "not linked" next to a linked sidebar.
     window.addEventListener("plato:extension-linked", load)
+    window.addEventListener("plato:applications-changed", load) // the live stream: a job skipped or removed shows now
     window.addEventListener("focus", load)
     return () => {
       alive = false
       clearInterval(id)
       window.removeEventListener("plato:extension-linked", load)
+      window.removeEventListener("plato:applications-changed", load)
       window.removeEventListener("focus", load)
     }
   }, [open])
@@ -43,6 +49,31 @@ const useMounted = () => useSyncExternalStore(noop, () => true, () => false)
 // "Plato activity" (design board 3b): what needs the seeker, what is happening now, what is done today.
 const BOX: CSSProperties = { display: "flex", flexDirection: "column", gap: 7, padding: "12px 14px", borderRadius: 14 }
 const STEP_AT = { tailoring: 0, ready: 0, working: 1, sent: 3 } as Record<string, number>
+
+// The first jobs that need the seeker, answered right here with the same cards as the Applications page.
+const FIRST = 3
+function NeedsHere({ onClose }: { onClose: () => void }) {
+  const router = useRouter()
+  const { data } = usePoll("activity-needs", () => listNeeds(FIRST), () => 10_000)
+  return (
+    <div className="pb-apps" style={{ background: "none", display: "flex", flexDirection: "column", gap: 10 }} aria-busy={!data}>
+      {data?.items.map((r) => (
+        <div key={r.key} className="mc ask">
+          <JobHead row={r} />
+          <NeedStep
+            row={r}
+            small
+            onOpen={() => {
+              onClose()
+              router.push(r.application_id ? applicationHref(r.application_id) : "/applications?tab=needs")
+            }}
+            onDone={() => undefined}
+          />
+        </div>
+      ))}
+    </div>
+  )
+}
 
 function ProgressDrawer({ open, onClose, data }: { open: boolean; onClose: () => void; data: ExtensionProgress | null }) {
   useEffect(() => {
@@ -96,16 +127,9 @@ function ProgressDrawer({ open, onClose, data }: { open: boolean; onClose: () =>
             <h3 className="eyebrow" style={{ color: "#8A5200" }}>
               Needs you · {data!.counts.needsYou}
             </h3>
-            {needs.slice(0, 3).map((r) => (
-              <div key={r.id} style={{ ...BOX, background: "#FFF8E8", border: "1px solid #F0D490" }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: "#5C4A2A" }}>
-                  {r.company} · {r.title}
-                </span>
-                <span style={{ fontSize: 14.5, fontWeight: 700, lineHeight: 1.4 }}>{r.note ? (/\s/.test(r.note) ? r.note : reasonText(r.note)) : "One quick step and it's sent"}</span>
-              </div>
-            ))}
+            {open && <NeedsHere onClose={onClose} />}
             <Link href="/applications?tab=needs" onClick={onClose} className="btn btn-p" style={{ height: 36, alignSelf: "flex-start" }}>
-              {data!.counts.needsYou === 1 ? "Finish it" : `Finish all ${data!.counts.needsYou}`}
+              {data!.counts.needsYou === 1 ? "See it in Applications" : `See all ${data!.counts.needsYou}`}
             </Link>
           </section>
         )}

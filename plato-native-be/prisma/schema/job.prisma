@@ -478,3 +478,44 @@ model ApplyBatchItem {
   @@map("apply_batch_items")
 }
 
+
+// Engine v3's conversation for one item (v3-session.service.ts), written after every turn so a backend restart or the
+// seeker's answer a day later picks it up where it stopped: messages (screenshots stubbed), sources, review, flags and
+// a progress log of each form page (url, step, fields with label / value / source). Deleted when the application ends.
+model ApplySession {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  item_id       String   @unique @db.ObjectId
+  job_seeker_id String   @db.ObjectId
+  data          Json
+  // form labels that still hold a placeholder value: arming Submit is refused while any is here (batch.service.ts)
+  placeholders  String[] @default([])
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@map("apply_sessions")
+}
+
+// The shared form map of a job (owner 2026-12-24, extension/v3/form-map.ts): its application form as structure only
+// (page titles, input labels and types, option lists, the Next press, where a value comes from), never a seeker's value,
+// answer or URL. Written only by a run that ended CONFIRMED; used by another seeker's run only while
+// confirmed_count >= 1 and not disabled. A run that finds the form different counts a miss; 2 in a row disable it.
+model FormMap {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  job_id          String   @unique @db.ObjectId
+  host            String // a sanity check, never the key
+  pages           Json
+  version         Int      @default(1)
+  confirmed_count Int      @default(0) // confirmed submissions on this version
+  misses          Int      @default(0) // mismatches in a row
+  disabled        Boolean  @default(false)
+  by              String   @default("") // a hash of the seeker who wrote this version: another one's run confirms its texts
+  // metrics
+  confirmations   Int      @default(0)
+  mismatches      Int      @default(0)
+  map_fills       Int      @default(0) // fields filled from the map
+  model_fills     Int      @default(0) // fields the model filled on the form
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@map("form_maps")
+}

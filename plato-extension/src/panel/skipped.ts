@@ -5,6 +5,7 @@ const SKIP_WHY: Record<string, string> = {
   duplicate: 'Plato is already on it',
   no_provider: "with no web page Plato can open",
   provider_blocked: "on a site Plato can't fill yet",
+  tokens: 'not covered by your Plato tokens',
   unknown_job: 'no longer in Plato',
 };
 export function skippedText(rejected: { job_id: string; reason: string }[], known: Record<string, { title: string } | undefined>) {

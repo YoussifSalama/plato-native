@@ -227,7 +227,7 @@ export const PAGES: Record<string, PageEntry> = {
   applications: {
     path: '/applications',
     purpose:
-      "Every application in three columns: Plato is on it, Needs you (the form's question is answered right there) and Applied, plus a line for the ones that didn't go through. See all opens one list, 20 per page: ?tab=active|needs|applied|problems. Pressing a job opens its details on the side. /applications/live is 'Plato at work': the round running now, each job's state, the tailored CVs, and 'Let me check the rest' / 'Keep sending'. With nothing yet it shows a Find jobs link. A card on top says when Plato still needs the seeker's details before it can apply.",
+      "Every application in three columns: Plato is on it, Needs you (the form's question is answered right there) and Applied, plus a line for the ones that didn't go through and one for the jobs that were skipped. See all opens one list, 20 per page: ?tab=active|needs|applied|problems|skipped. Pressing a job opens its details on the side. /applications/live is 'Plato at work': the round running now, each job's state, the tailored CVs, and 'Let me check the rest' / 'Keep sending'. With nothing yet it shows a Find jobs link. A card on top says when Plato still needs the seeker's details before it can apply.",
     controls: [
       {
         id: 'applications.tab.<tab>',
@@ -244,7 +244,7 @@ export const PAGES: Record<string, PageEntry> = {
       {
         id: 'applications.retry:<applicationId>',
         label: 'Retry',
-        does: 'Tries a failed application again (asks which CV to send first)',
+        does: 'Tries a failed or skipped application again (asks which CV to send first)',
         tpl: 'applications.retry:',
       },
     ],

@@ -116,13 +116,17 @@ export class ApplyController {
   // One column's next page.
   @Get('list')
   async list(@Req() req: AuthenticatedRequest, @Query() query: unknown) {
-    const p = pageSchema.extend({ group: z.enum(GROUPS) }).safeParse(query);
+    const p = pageSchema
+      .extend({ group: z.enum(GROUPS), each: z.literal('1').optional() })
+      .safeParse(query);
     if (!p.success) throw new BadRequestException('Invalid page');
     return this.boards.list(
       await this.requireJobSeekerId(req.userId),
       p.data.group,
       p.data.skip,
       p.data.take,
+      undefined,
+      !!p.data.each,
     );
   }
 

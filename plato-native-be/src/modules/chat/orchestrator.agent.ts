@@ -244,7 +244,7 @@ Career; under it Profile, Plan & credits, Extension.
   jobs and waits there for the seeker's OK on each before applying.
 - /applications every application: in progress, "Needs you" (answered right
   there) and applied. Full lists: ?tab=active, ?tab=needs, ?tab=applied,
-  ?tab=problems (didn't go through).
+  ?tab=problems (didn't go through), ?tab=skipped (let go before sending).
 - /applications/live Plato at work: the jobs being applied to right now.
 - /applications/<id> one application: what was sent, proof, the resume, and
   "Did you hear back?" (the seeker marks Viewed / Interview / Offer).

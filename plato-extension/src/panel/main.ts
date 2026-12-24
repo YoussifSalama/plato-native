@@ -1,18 +1,20 @@
 import { ApiError, createApi } from '../core/api';
+import { keepLive, syncControl } from '../core/live';
+import { dropOne } from './drop';
 import { skippedText } from './skipped';
 import { createOrchestrator, OrchestratorError, type Session } from '../core/orchestrator';
 import { createOutbox } from '../core/outbox';
 import { captureProof, type ProofShot } from '../core/proof';
-import { BatchError, createBatchRunner, MAX_BATCH_JOBS, pickToggle, type BatchRun, type JobMeta, type Live } from '../core/batch-runner';
+import { BatchError, createBatchRunner, openRows, startable, webAnswersOf, type BatchRun, type JobMeta, type Live } from '../core/batch-runner';
 import { blockingError, type FormReview } from '../core/form-review';
 import { NEEDS_YOU, PAGE_LOCK, PING, V3, type PageLockMessage } from '../core/messages';
 import type { PageInfo, V3Op } from '../content/v3-reader';
-import { ANY_SITE, ensureReader, movedNote, NO_ACCESS, noReader, type ReaderDeps } from './handoff';
+import { accessWhy, ANY_SITE, ensureReader, movedNote, NO_ACCESS, noReader, type ReaderDeps } from './handoff';
 import type { BrowserCall, CallResult } from '../v3/contract';
 import type { PageState } from '../dom/page-state';
 import { createExecutor } from '../v3/executor';
 import { SAME_TAB_SOURCE } from '../v3/same-tab';
-import { ALREADY_APPLIED, newCode, runV3, type StopKind, type V3Result } from '../v3/run';
+import { ALREADY_APPLIED, newCode, outOfTokens, runV3, type StopKind, type V3Result } from '../v3/run';
 import type { AskQuestion, Review, SeekerAnswer } from '../v3/contract';
 import type { TurnRequest } from '../v3/contract';
 import { runAiApply, type EaResult } from './ai-apply';
@@ -24,14 +26,15 @@ import { startFormReview } from './form-review-hook';
 import { clearReviewDraft } from './review-card';
 import { createTokenStore } from '../core/token-store';
 import { newPassword, savedPassword, wipeVault } from '../core/vault';
-import type { ApiItem, Decision, Evidence, PolicyMap, SearchJob } from '../core/types';
+import type { ApiItem, Decision, Evidence, PolicyMap } from '../core/types';
 import { registry } from '../providers';
-import { tabsOf, render, type Actions, type DoneToday, type PanelState, type PickKey } from './view';
-import { canStart, supported, JOBS_PAGE_SIZE, latestBatch, queuedItems, visibleJobs } from './jobs-view';
-import { noticeText, type Notice } from '../core/notice';
+import { tabsOf, render, type Actions, type PanelState } from './view';
+import { beginBatch } from './start-batch';
+import { createGate, createLauncher } from './launcher';
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
-import { askLabel, stepsOf } from './batch-view';
+import { canStart, groupsOf, nextFromPlato, oldFromPlato, runAgainPlan, sentJustNow, stepLabel, supported, WAITING } from './batch-view';
 import { clearAskDraft } from './ask-form';
+import { jobTab, rerunPlan, type TabDeps } from '../v3/replay';
 import { memoryLow, readMachine, tabCap } from '../core/capacity';
 import { createErrorReporter, describeError, pageOf } from '../core/error-report';
 
@@ -45,51 +48,25 @@ window.addEventListener('error', (ev) => void reportError({ message: ev.message 
 window.addEventListener('unhandledrejection', (ev) => void reportError({ ...describeError(ev.reason), code: 'unhandled_rejection', page: 'panel' }));
 const outbox = createOutbox(chrome.storage.local);
 let policy: PolicyMap | undefined;
+let policyAt = 0; // when it was read (refresh reads it again after POLICY_TTL_MS, a new batch or a new link)
+const POLICY_TTL_MS = 5 * 60_000;
 const root = document.getElementById('root')!;
 const state: PanelState = {
   status: 'loading', toasts: [], items: [], sessions: {}, progress: {}, cards: {}, formReviews: {}, pendingOutbox: 0, assistant: { messages: [], thinking: false },
-  view: 'jobs', jobs: { searches: [], pickerOpen: false, jobs: [], jobsTotal: 0, known: {}, loading: false, q: '', sort: 'best', remote: false, fromPlato: false, picked: [], resumeMode: 'profile', submitMode: 'review' },
   run: null, rows: [], reviews: {},
 };
 const reviews = new Map<string, FormReview>();
 // The batch: one at a time, up to MAX_BATCH_JOBS, guarded in core/batch-runner.ts. Its record lives in session storage
 // (a reloaded panel finds it again; a browser restart adopts what the server still lists).
 const RUN_KEY = 'run';
+// Nothing outside the panel: the end of the batch is told inside the panel and on Plato only (owner, 23 Dec).
 const runner = createBatchRunner({
   get: async () => {
     const r = (await chrome.storage.session.get(RUN_KEY))[RUN_KEY] as BatchRun | undefined;
     return r && Array.isArray(r.itemIds) && r.outcomes ? r : null;
   },
   set: (r) => chrome.storage.session.set({ [RUN_KEY]: r }),
-  notify: (n) => {
-    notify(n);
-    if (n.kind !== 'finished') keepDone(n);
-  },
 });
-// Browser notifications: every outcome the batch record shows, each stop that needs the seeker, the batch finishing.
-// The id carries the item, so a click opens that job's tab.
-function notify(n: Notice) {
-  const t = noticeText(n);
-  if (!t) return;
-  const id = `plato:${'itemId' in n ? n.itemId : 'batch'}:${n.kind}:${Date.now()}`;
-  void Promise.resolve(chrome.notifications.create(id, { type: 'basic', iconUrl: 'icon128.png', title: t.title.slice(0, 120), message: t.message.slice(0, 250), priority: t.urgent ? 2 : 0, requireInteraction: t.urgent })).catch(() => undefined);
-}
-chrome.notifications.onClicked.addListener((id) => {
-  void chrome.notifications.clear(id);
-  const tabId = orch.session(id.split(':')[1] ?? '')?.tabId;
-  if (tabId === undefined) return;
-  void chrome.tabs.update(tabId, { active: true }).then((t) => void (t?.windowId !== undefined && chrome.windows.update(t.windowId, { focused: true }))).catch(() => undefined);
-});
-// Done today: what ended in this browser since midnight, for the log on the Applying view. Local storage, so a
-// browser restart keeps it; yesterday's falls off when it is read.
-const DONE_KEY = 'doneToday';
-const sinceMidnight = (d: DoneToday[]) => d.filter((x) => x.at >= new Date().setHours(0, 0, 0, 0)).slice(0, 100);
-function keepDone(n: Exclude<Notice, { kind: 'finished' }>) {
-  if (!('note' in n) || n.kind === 'needs-user') return;
-  state.today = sinceMidnight([{ itemId: n.itemId, title: n.meta.title, company: n.meta.company, kind: n.kind, note: n.note.slice(0, 160), at: Date.now() }, ...(state.today ?? []).filter((d) => d.itemId !== n.itemId)]);
-  void chrome.storage.local.set({ [DONE_KEY]: state.today }).catch(() => undefined);
-}
-const MAX_TABS = 10;
 
 const orch = createOrchestrator({
   api,
@@ -99,9 +76,20 @@ const orch = createOrchestrator({
   onLost: (id) => {
     delete state.sessions[id];
     const t = state.items.find((i) => i.id === id)?.job?.title ?? 'a job';
-    toast(`Plato lost its hold on “${t}” (the server took it back). It returns to the queue.`, 'err');
-    log('warn', `Lost hold on “${t}”: the server no longer has this browser as its owner.`);
-    void refresh();
+    void refresh().then(async () => {
+      if (!state.items.some((i) => i.id === id)) {
+        const st = (await api.itemState(id).catch(() => null))?.state;
+        if (st === 'CANCELLED' || st === 'SKIPPED') {
+          // let go on Plato ("Skip these jobs"): the server cancelled it, so its tab closes here; nothing was sent
+          const tab = await recallTab(id);
+          if (tab !== undefined) await chrome.tabs.remove(tab).catch(() => undefined);
+          return log('info', `“${t}” was let go on Plato; nothing was sent.`);
+        }
+        return log('info', st?.startsWith('SUBMITTED') ? `“${t}” was sent from another browser.` : `“${t}” was settled elsewhere${st ? ` (${st})` : ''}.`);
+      }
+      toast(`Plato lost its hold on “${t}” (the server took it back). It returns to the queue.`, 'err');
+      log('warn', `Lost hold on “${t}”: the server no longer has this browser as its owner.`);
+    });
   },
   // Proof of apply: shoot the confirmation page now, upload in the background (core/proof.ts). Never blocks or fails a run.
   onSubmitted: async (s) => {
@@ -176,25 +164,24 @@ function track(itemId: string, call: BrowserCall, ok: boolean) {
   else if (call.name !== 'file_upload') return;
   const did = (state.did ??= {});
   did[itemId] = { uploaded: did[itemId]?.uploaded || call.name === 'file_upload', filled: refs.size };
-  // in place, like the progress line: a full redraw per field would detach the buttons under the pointer
-  const on = root.querySelector(`[data-item="${itemId}"] .moments .on span`);
+  // in place: a full redraw per field would detach the buttons under the pointer
+  const on = root.querySelector(`[data-item="${itemId}"] .steps3 .on span`);
   const r = state.rows.find((x) => x.itemId === itemId);
   if (call.name === 'file_upload') scheduleDraw();
-  else if (on && r) on.textContent = stepsOf(r, state).at(-1)!;
+  else if (on && r) on.textContent = stepLabel(r, state, 1);
 }
 
 let drawTimer: ReturnType<typeof setTimeout> | undefined;
 const draw = () => {
   clearTimeout(drawTimer);
   drawTimer = undefined;
-  state.inMotion = [...v3Running, ...eaRunning];
+  state.inMotion = gate.ids();
   state.here = activeTab === undefined ? undefined : state.items.find((i) => orch.session(i.id)?.tabId === activeTab)?.id;
-  if (state.today) state.today = sinceMidnight(state.today);
   render(document, root, state, actions, registry);
 };
-// Background redraws (a loop's progress, the periodic refresh) are coalesced, and held while the person has the menu,
-// the sheet or the chat open: a full redraw under their pointer would swallow the click. Closing the overlay redraws.
-const overlayOpen = () => !!(state.menuOpen || state.sheet || state.chatOpen);
+// Background redraws (a loop's progress, the periodic refresh) are coalesced, and held while the person has the menu
+// or the chat open: a full redraw under their pointer would swallow the click. Closing the overlay redraws.
+const overlayOpen = () => !!(state.menuOpen || state.chatOpen);
 const scheduleDraw = () =>
   (drawTimer ??= setTimeout(() => {
     drawTimer = undefined;
@@ -222,6 +209,7 @@ const fail = (e: unknown) => {
   // The server logs its own HTTP errors and a BatchError is a rule the seeker hit: report only the unexpected.
   if (!(e instanceof ApiError) && !(e instanceof BatchError)) reportError({ ...describeError(e), code: e instanceof OrchestratorError ? `orchestrator_${e.code}` : 'panel_error', page: 'panel' });
   if (e instanceof ApiError && e.status === 401) {
+    sync.stop();
     void tokens.clear();
     state.status = 'unpaired';
     state.error = 'This browser is no longer linked. Link it again.';
@@ -256,35 +244,40 @@ async function probeFor(item: ApiItem): Promise<Evidence> {
   return (await def.adapter()).inspectOutcome(tabId);
 }
 
-// The seeker's speed setting decides how many jobs are open at once (careful 2, smart 4, fast 8).
-// The seeker's Speed within what this computer can take (core/capacity.ts): 2 on a light laptop, up to 8 on a strong one.
-const tabLimit = () => Math.min(tabsOf(state), MAX_TABS);
+// The seeker's speed setting decides how many jobs are open at once (careful 2, smart 4, fast 5).
+// The seeker's Speed within what this computer can take (core/capacity.ts): 2 on a light laptop, never more than 5 (MAX_TABS).
+const tabLimit = () => tabsOf(state);
 // Jobs Plato is working on now. A job waiting for the seeker (needs you, or "please check") keeps its tab open but
 // not a slot: otherwise N stuck jobs froze the queue for good.
-const busyTabs = () => Object.entries(state.sessions).filter(([id, x]) => x.step !== 'needs-user' && x.step !== 'armed' && state.items.find((i) => i.id === id)?.state !== 'VERIFY').length;
+const busyIds = () => Object.entries(state.sessions).filter(([id, x]) => x.step !== 'needs-user' && x.step !== 'armed' && state.items.find((i) => i.id === id)?.state !== 'VERIFY').map(([id]) => id);
 // This build may press Submit at all: production yes (each job then follows the batch's mode and the backend's review);
 // a --submit=off live-test build never; the test build follows its fixture setting.
 const autoSubmitDefault = () => (__FLAVOR__ === 'fixtures' ? !!state.settings?.autoSubmit : __AUTO_SUBMIT__);
-// A new batch's items come back without the job: the search row the seeker picked has its title and company
+// A new batch's items ("Run it again") come back without the job: the row of the last batch has its title and company
 // (the summary read "? Job" for every sent job).
+const known = new Map<string, JobMeta>();
 const metaOf = (i: ApiItem): JobMeta => {
-  const k = state.jobs.known[i.job_id];
-  return { jobId: i.job_id, title: i.job?.title ?? k?.title ?? 'Job', company: i.job?.company ?? k?.company ?? '', provider: i.provider, logo: i.job?.logo ?? null, icon: i.job?.icon ?? null };
+  const k = known.get(i.job_id);
+  return { jobId: i.job_id, title: i.job?.title ?? k?.title ?? 'Job', company: i.job?.company ?? k?.company ?? '', provider: i.provider, logo: i.job?.logo ?? k?.logo ?? null, icon: i.job?.icon ?? k?.icon ?? null };
 };
 
-let preselected = false;
 let finishedToasted: string | null = null;
+let loopedSig = ''; // the waiting jobs last told to the server as looped
 async function refresh() {
   try {
     const flushed = await orch.flushOutbox();
     if (flushed.stopped === 'unauthorized') throw new ApiError(401, 'unauthorized');
-    try {
-      const pol = await api.policy();
-      policy = pol.providers;
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) throw e;
-      policy = undefined; // unknown policy = everything blocked
-    }
+    // Which sites are allowed changes rarely: read once per batch / link, or after 5 minutes, not on every refresh (each
+    // refresh is a request against the device's per-minute limit, and live events add refreshes). A failed read retries.
+    if (!policy || Date.now() - policyAt > POLICY_TTL_MS)
+      try {
+        const pol = await api.policy();
+        policy = pol.providers;
+        policyAt = Date.now();
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) throw e;
+        policy = undefined; // unknown policy = everything blocked
+      }
     state.policy = policy;
     const items = await api.batches();
     const decided = await orch.reconcile(items, probeFor);
@@ -297,39 +290,36 @@ async function refresh() {
     if (state.capacity === undefined) state.capacity = tabCap(await readMachine().catch(() => ({ cores: null, memoryGB: null })));
     if (state.settings && !state.settings.createAccounts) await wipeVault().catch(() => undefined); // the seeker turned job-site accounts off: their passwords go from this browser
     state.autoSubmitPreview = autoSubmitDefault();
-    if (state.settings && !preselected) {
-      state.jobs.resumeMode = state.settings.resumeMode;
-      state.jobs.submitMode = state.settings.submitMode ?? 'review';
-    }
     // the batch record is gone (browser restart) but jobs are open on the server: they are the batch
     if (!runner.current()) {
       const open = state.items.filter((i) => i.state !== 'PENDING');
       if (open.length) runner.adopt(open.map((i) => ({ itemId: i.id, meta: metaOf(i) })), open[0]!.batch?.label ? `“${open[0]!.batch!.label}” search` : 'Picked on Plato', autoSubmitDefault());
     }
     const run = runner.current();
-    const live: Live = { sessions: state.sessions, tabsAlive: new Set(), busy: new Set([...v3Running, ...eaRunning]) };
+    const live: Live = { sessions: state.sessions, tabsAlive: new Set(), busy: new Set(gate.ids()) };
     if (run) for (const id of run.itemIds) if (!state.sessions[id] && (await tabAlive(id))) live.tabsAlive.add(id);
     state.rows = runner.settle(state.items, live);
     state.run = runner.current();
     state.eta = runner.eta(state.rows, tabLimit());
-    if (state.run?.status === 'finished' && finishedToasted !== state.run.id) {
-      finishedToasted = state.run.id;
-      state.view = 'batch';
-      toast('All done. You can apply to more jobs now.', 'ok');
+    // The batch looped every job: the panel opens on what is left for the seeker (the only notice: no browser
+    // notification, no badge before this), and Plato may ask the same questions on the website now.
+    if (state.run?.status === 'finished' && finishedToasted !== state.run.id) finishedToasted = state.run.id;
+    const waiting = state.run?.status === 'finished' ? state.rows.filter((r) => WAITING.includes(r.status)) : [];
+    const sig = waiting.map((r) => `${r.itemId}:${state.sessions[r.itemId]?.code ?? r.item?.state}`).join(',');
+    if (waiting.length && sig !== loopedSig) {
+      // remembered only once the server has it: a failed call is tried again on the next refresh
+      void api.looped(waiting.map((r) => r.itemId).slice(0, 50)).then(() => void (loopedSig = sig), (e) => log('warn', `looped: ${e instanceof Error ? e.message : String(e)}`));
     }
-    // the first look at the queue: the newest pick made on Plato is ticked for the next batch
-    if (!preselected) {
-      preselected = true;
-      if (!runner.isActive() && !state.jobs.picked.length) state.jobs.picked = latestBatch(queuedItems(state), (i) => supported(i, state, registry)).slice(0, MAX_BATCH_JOBS).map((i) => `item:${i.id}` as PickKey);
-    }
-    state.jobs.picked = state.jobs.picked.filter((k) => !k.startsWith('item:') || queuedItems(state).some((i) => `item:${i.id}` === k)); // a queued job that went away leaves the selection
     state.status = 'ready';
     if (Date.now() - errorAt > 12_000) state.error = undefined; // a fresh failure stays on screen long enough to read
     for (const i of state.items) if (i.held) tried.delete(i.id); // refused while its CV was being made: it may start once that is done
     carryOnFromWeb();
-    if (runner.isActive()) setTimeout(() => void runQueue(), 0);
+    if (runner.isActive() || state.items.some((i) => i.state === 'PENDING' && webReady(i))) setTimeout(() => void runQueue(), 0);
     void resumeOrphans(); // a reloaded panel picks its open jobs back up by itself
-    if (!Object.values(state.sessions).some((x) => x.message === 'submit_failed' || x.step === 'armed')) void chrome.action.setBadgeText({ text: '' });
+    setTimeout(() => void fromPlato(), 0); // every job sent from Plato runs: it joins the batch, or starts the next one
+    // the icon says "!" only once the batch is finished and something waits for the seeker
+    void chrome.action.setBadgeText({ text: waiting.length ? '!' : '' });
+    if (waiting.length) void chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return fail(e);
     state.status = state.status === 'loading' ? 'ready' : state.status;
@@ -350,11 +340,9 @@ const setStep = (item: ApiItem, step: 'preparing' | 'review' | 'armed' | 'needs-
   if (!orch.session(item.id)) return void delete state.sessions[item.id]; // the job was cancelled or lost meanwhile: nothing to show as live
   state.sessions[item.id] = { step, message, detail, ...extra };
   if (step === 'needs-user') {
-    // the seeker is looking at the tab: say what is needed right there (amber overlay) and on the icon
+    // whoever opens the tab sees what is needed right there (amber overlay); the panel asks at the end of the batch
     const tabId = orch.session(item.id)?.tabId;
     if (tabId !== undefined) void chrome.tabs.sendMessage(tabId, { type: NEEDS_YOU, text: 'Plato needs you here' }).catch(() => undefined);
-    void chrome.action.setBadgeText({ text: '!' });
-    void chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
   }
 };
 
@@ -437,17 +425,11 @@ async function finishRun(item: ApiItem, s: Session, result: EaResult | V3Result)
     setStep(item, 'armed');
     const review = 'review' in result ? result.review : undefined;
     keepReview(item.id, review);
-    if (review) {
-      notify({ kind: 'review', itemId: item.id, meta: { title: item.job?.title ?? 'A job', company: item.job?.company ?? '' }, reason: review.holdReason });
-      void chrome.action.setBadgeText({ text: '!' });
-      void chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
-    }
   }
   else if (result.kind === 'skip') {
     await orch.skip(s, result.reason, result.why); // SKIPPED with the true reason, not "needs you"
     delete state.sessions[item.id];
     runner.record(item.id, 'skipped', result.why);
-    toast(`Skipped “${item.job?.title ?? 'job'}”: ${result.why}`);
   } else if (result.kind === 'unconfirmed') {
     // pressed once; never again. The page's own marker (page-state.ts) may still prove it, e.g. LinkedIn's "Application sent"
     const ev = orch.session(item.id) ? await orch.observe(s).catch(() => ({ kind: 'unknown' }) as Evidence) : ({ kind: 'unknown' } as Evidence);
@@ -459,12 +441,9 @@ async function finishRun(item: ApiItem, s: Session, result: EaResult | V3Result)
   else {
     setStep(item, 'needs-user', result.why.includes(RESUME_ASK) ? 'resume' : 'questions', result.why, { code, ...('stop' in result && { stop: result.stop, ask: result.ask }) });
     if ('stop' in result && result.stop === 'captcha') watchCaptcha(item);
-    notify({ kind: 'needs-user', itemId: item.id, meta: { title: item.job?.title ?? 'A job', company: item.job?.company ?? '' }, note: result.why });
     const raw = 'raw' in result ? result.raw : undefined;
     const states = 'states' in result ? result.states : undefined;
     void api.stop(item.id, { reason: ('reason' in result && result.reason) || stopKind(result.why), message: result.why.slice(0, 300), code, ...(raw && { detail: raw.slice(0, 2000) }), ...(states?.length && { states }) }).catch(() => undefined); // for the stop report and GET /admin/errors?code=
-    void chrome.action.setBadgeText({ text: '!' });
-    void chrome.action.setBadgeBackgroundColor({ color: '#d97706' });
   }
 }
 // Real mouse / key events through chrome.debugger: what custom dropdowns, boxes and buttons accept.
@@ -604,7 +583,13 @@ const stopKind = (why: string) =>
   : 'ai-asked';
 
 // ---- Every site: the AI fills the page and drives it (ai-apply.ts) ----
-async function runAi(item: ApiItem) {
+// Every run goes through the gate: never more than tabLimit() jobs at once, first starts and reruns together.
+const gate = createGate(() => tabLimit());
+const runAi = (item: ApiItem) =>
+  gate.run(item.id, async () => {
+    if (orch.session(item.id)) await driveItem(item); // skipped or lost while it waited: nothing to run
+  }, () => jot(item.id, 'Waiting for a free place: another job has to finish or stop first.'));
+async function driveItem(item: ApiItem) {
   if (__ENGINE__ === 'v3') return runV3Item(item); // engine v3: the backend brain plans, this panel executes (src/v3/)
   if (eaRunning.has(item.id)) return;
   eaRunning.add(item.id);
@@ -811,7 +796,10 @@ async function runAi(item: ApiItem) {
         const refused = alerts.find((a) => /couldn.?t submit|could not (be )?submit|not (be )?submitted|flagged|spam|rejected|try again later|something went wrong/i.test(a));
         return { errors: errs, captcha: !!st?.captcha, ...(refused && { refused }) };
       },
-      arm: async () => void (s.item.state !== 'AWAITING_SUBMIT' && (await orch.armForSubmit(s))),
+      arm: async () => {
+        await whilePaused(item.id);
+        if (s.item.state !== 'AWAITING_SUBMIT') await orch.armForSubmit(s);
+      },
       autoSubmit: auto,
       sleep,
     });
@@ -837,6 +825,11 @@ function reportRunFailure(item: ApiItem, engine: 'v2' | 'v3', e: unknown) {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+// Pause holds every open job right before Submit (no press while paused); Resume lets them go on.
+async function whilePaused(itemId: string) {
+  if (runner.current()?.paused) jot(itemId, 'Paused before Submit: waiting for Resume.');
+  while (runner.current()?.paused) await sleep(1000);
+}
 
 // ---- Engine v3: the backend holds the Claude conversation; this panel runs each browser action in the job's tab ----
 // A stopped run remembers how its conversation continues (the seeker's answer, a solved captcha); a fresh run starts over.
@@ -846,6 +839,7 @@ const v3Answers = new Map<string, SeekerAnswer[]>(); // the form's structured an
 const lostResult = (e: unknown): V3Result => {
   const msg = e instanceof Error ? e.message : String(e);
   // the raw error goes to the stop record (raw), never on the card: it can be a status line or a JSON body
+  if (e instanceof ApiError && e.status === 402) return outOfTokens(e.message, msg); // the seeker's tokens ran out: Plans on Plato, not Try again
   if (e instanceof ApiError && e.status === 0) return { kind: 'needs-user', stop: 'error', why: 'Plato could not reach its server. Check your internet connection, then press Try again. Nothing was typed or sent since the last step.', raw: msg, reason: 'server-error' };
   if (e instanceof ApiError) return { kind: 'needs-user', stop: 'error', why: `Plato’s server had a problem (HTTP ${e.status}). Nothing was typed or sent since the last step. Press Try again; if it happens again, send us the error code below.`, raw: msg, reason: 'server-error' };
   return { kind: 'needs-user', stop: 'lost', why: 'Plato lost contact with the job’s tab. Nothing was sent. Open the tab, then press Try again.', raw: msg, reason: 'page-lost' };
@@ -1083,10 +1077,21 @@ async function runV3Item(item: ApiItem) {
       {
         turn: async (req) => {
           try {
-            return await timed(item.id, `v3:turn:${req.event}`, api.v3Turn(item.id, req));
+            const res = await timed(item.id, `v3:turn:${req.event}`, api.v3Turn(item.id, req));
+            const at = webPending.get(item.id);
+            if (req.event === 'seeker_answer' && at) {
+              // the run has the answers given on Plato now: the server may let them go
+              webPending.delete(item.id);
+              void api.usedWebAnswer(item.id, at).catch(() => undefined);
+            }
+            return res;
           } catch (e) {
             // the backend lost the conversation (restart): start over from the page as it is
-            if (e instanceof ApiError && e.status === 409 && /session_lost/.test(e.message) && req.event !== 'start' && req.event !== 'submit' && !executor.submitPressed()) return api.v3Turn(item.id, { event: 'start' }); // after a press, starting over would navigate off the confirmation (runV3 checks the page instead); a lost approval stops with NOT_LISTED
+            if (e instanceof ApiError && e.status === 409 && /session_lost/.test(e.message) && req.event !== 'start' && req.event !== 'submit' && !executor.submitPressed()) {
+              // the answers given on Plato did not reach the run: kept for the form's next question (carryOnFromWeb)
+              if (req.event === 'seeker_answer' && webPending.delete(item.id)) usedWeb.delete(item.id);
+              return api.v3Turn(item.id, { event: 'start' });
+            } // after a press, starting over would navigate off the confirmation (runV3 checks the page instead); a lost approval stops with NOT_LISTED
             throw e;
           }
         },
@@ -1102,7 +1107,10 @@ async function runV3Item(item: ApiItem) {
         pageText: () => send<string>({ op: 'page_text' }),
         page: () => send<PageState | undefined>({ op: 'state' }),
         createAccounts: !!state.settings?.createAccounts,
-        arm: async () => void (s.item.state !== 'AWAITING_SUBMIT' && (await orch.armForSubmit(s))),
+        arm: async () => {
+        await whilePaused(item.id);
+        if (s.item.state !== 'AWAITING_SUBMIT') await orch.armForSubmit(s);
+      },
         pressed: () => executor.submitPressed(),
         autoSubmit: auto,
         jot: (line) => jot(item.id, line),
@@ -1138,7 +1146,7 @@ async function runV3Item(item: ApiItem) {
       jot(item.id, `Plato's server refused Submit (${msg}); nothing was pressed.`);
       return void (await finishRun(item, s, held ? { kind: 'ready', review: held } : { kind: 'needs-user', why: NOT_LISTED, stop: 'error', reason: 'server-error' }));
     }
-    await finishRun(item, s, e instanceof NeedsSiteAccess ? { kind: 'needs-user', why: `${msg} Press Try again and choose Allow.`, stop: 'blocked' } : e instanceof DebuggerLost ? { kind: 'needs-user', why: `${msg} Press Try again once the page has finished loading.`, stop: 'blocked' } : lostResult(e));
+    await finishRun(item, s, e instanceof NeedsSiteAccess ? { kind: 'needs-user', why: accessWhy(msg), stop: 'access' } : e instanceof DebuggerLost ? { kind: 'needs-user', why: `${msg} Press Try again once the page has finished loading.`, stop: 'blocked' } : lostResult(e));
   } finally {
     chrome.tabs.onUpdated.removeListener(onLoaded);
     v3Running.delete(item.id);
@@ -1174,6 +1182,8 @@ async function resumeOrphans(): Promise<number> {
           const r = await orch.prepare(s, url); // CLAIMED / NEEDS_USER: carry on from the start of the page
           if (r !== 'review') return void afterPrepare(item, s, r);
         }
+        const w = item.web_answer;
+        if (withWebAnswers(item) && w?.go) void api.usedWebAnswer(item.id, w.at).catch(() => undefined); // no new claim clears it here: said once, not run again on the next open
         await runAi(item);
       } catch {
         delete state.sessions[item.id]; // lost the attempt: the next refresh shows the truth
@@ -1186,6 +1196,23 @@ async function resumeOrphans(): Promise<number> {
   return n;
 }
 
+// Answered on Plato while this panel was closed (or the job went back to the queue): the run goes on with those
+// answers (seeker_answer), not from a fresh start. They are marked used once that turn went through (runAi).
+const webReady = (i: ApiItem) => !!webAnswersOf(i, usedWeb);
+const webTried = new Set<string>(); // item:at, started once from a finished batch
+const webPending = new Map<string, string>(); // item -> web_answer.at, told to the server after the first seeker_answer turn
+function withWebAnswers(item: ApiItem) {
+  const w = item.web_answer;
+  if (!w || !webReady(item)) return false;
+  usedWeb.set(item.id, w.at);
+  if (w.go) return true; // Try again on Plato: a start like any other, nothing to hand over (never a Submit from here)
+  webPending.set(item.id, w.at);
+  note(item.id, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n').slice(0, 4000));
+  v3Answers.set(item.id, w.answers);
+  v3Next.set(item.id, 'seeker_answer');
+  return true;
+}
+
 // What prepare() decided when the page was not simply ready: the row says so, and the batch records what is final.
 function afterPrepare(item: ApiItem, s: Session, r: 'needs-user' | 'failed' | 'skipped') {
   const msg = String((s.item.detail as { message?: string } | null)?.message ?? '');
@@ -1193,7 +1220,6 @@ function afterPrepare(item: ApiItem, s: Session, r: 'needs-user' | 'failed' | 's
     // closed posting / already applied: the server has it as SKIPPED with the true reason
     delete state.sessions[item.id];
     runner.record(item.id, 'skipped', msg || 'Nothing to apply to.');
-    toast(`Skipped “${item.job?.title ?? 'job'}”: ${msg || 'nothing to apply to'}`);
   } else if (r === 'needs-user') setStep(item, 'needs-user', String((s.item.detail as { reason?: string } | null)?.reason ?? ''), msg || undefined);
   else {
     delete state.sessions[item.id];
@@ -1202,7 +1228,8 @@ function afterPrepare(item: ApiItem, s: Session, r: 'needs-user' | 'failed' | 's
 }
 
 // One job of the batch: claim, open its tab (grouped), prepare, run.
-async function startItem(item: ApiItem) {
+// Claims the job and opens its tab; returns its run (minutes long), which the launcher does not wait for.
+async function claimItem(item: ApiItem): Promise<Session> {
   // The page that holds the form: the posting's own apply link when it is a web page (aggregators like Google Jobs link
   // to the company's real page there; any site, owner 4 Dec), else the listing. Same rule as the backend's applyPageOf.
   const web = (u?: string | null) => !!u && URL.canParse(u) && /^https?:$/.test(new URL(u).protocol);
@@ -1212,31 +1239,41 @@ async function startItem(item: ApiItem) {
   const s = await orch.claim(item);
   runner.markStarted(item.id);
   jobUrlOf.set(item.id, job);
-  // A tab already open for this job (the panel was closed and reopened): reuse it, never open a second one.
-  const prior = await recallTab(item.id);
-  const alive = prior !== undefined && (await chrome.tabs.get(prior).then(() => true, () => false));
-  let tabId = prior;
-  if (!alive) {
-    opening++;
-    try {
-      tabId = (await chrome.tabs.create({ url: job, active: false })).id;
-    } finally {
-      opening--;
-    }
-  }
-  s.tabId = tabId;
-  if (tabId !== undefined) {
-    ownTabs.add(tabId);
-    await rememberTab(item.id, tabId);
-    await groupTab(tabId);
-  }
+  return s;
+}
+
+async function openItem(item: ApiItem, s: Session): Promise<(() => Promise<unknown>) | void> {
+  const job = jobUrlOf.get(item.id)!;
+  // A tab already open for this job (the panel was closed and reopened): reuse it, never open a second one. A new tab
+  // for a job that ran before (a Chrome crash, "Try again", answers given on Plato) refills it by script (v3/replay.ts).
+  withWebAnswers(item);
+  s.tabId = (await jobTab(tabDeps(item.id), item, await recallTab(item.id), job)).tabId;
   setStep(item, 'preparing');
   const r = await orch.prepare(s, job);
   if (r === 'review') {
     setStep(item, 'review');
-    await runAi(item); // every site: the AI fills and drives the page
-  } else afterPrepare(item, s, r);
+    return () => runAi(item); // every site: the AI fills and drives the page
+  }
+  afterPrepare(item, s, r);
 }
+
+// How the panel opens and keeps a job's tab, for v3/replay.ts jobTab.
+const tabDeps = (itemId: string): TabDeps => ({
+  alive: (id) => chrome.tabs.get(id).then(() => true, () => false),
+  open: async (url) => {
+    opening++;
+    try {
+      return (await chrome.tabs.create({ url, active: false })).id;
+    } finally {
+      opening--;
+    }
+  },
+  adopt: async (id) => {
+    ownTabs.add(id);
+    await rememberTab(itemId, id);
+    await groupTab(id);
+  },
+});
 
 // ---- runner: the batch's jobs, up to the speed setting's tabs open at once, all in one "Plato" tab group ----
 const GROUP_KEY = 'plato-group';
@@ -1258,66 +1295,72 @@ async function groupTabNow(tabId: number) {
 
 // ponytail: sliding window, not strict rounds: a slot frees as soon as a job leaves the panel's
 // sessions, so "N at a time" holds without waiting for the slowest job in a round.
-let launching = false;
 const tried = new Set<string>(); // a job that failed to start is not retried in a loop
+const launcher = createLauncher({
+  // a finished batch starts only the jobs answered on Plato after it (back in the queue once their lease ran out)
+  waiting: (isStarting) => {
+    const waiting = startable(runner.current(), state.items, { tried, webTried, used: usedWeb, ok: (i) => canStart(i, state, registry), busy: (id) => !!state.sessions[id] || isStarting(id) });
+    runner.add(waiting.filter((i) => !runner.current()?.itemIds.includes(i.id)).map((i) => ({ itemId: i.id, meta: metaOf(i) })), true); // answered on Plato, outside this batch: one line, one batch (finished or not)
+    return waiting;
+  },
+  limit: () => tabLimit(),
+  busyIds,
+  memoryLow: () => memoryLow(),
+  claim: claimItem,
+  open: openItem,
+  // claimed, then the tab or the page failed: a needs-you stop with Try again (never 'preparing' forever, holding a slot)
+  stopped: async (item, s, e) => {
+    log('error', `A job stopped while opening: ${e instanceof Error ? e.message : String(e)}`);
+    if (orch.session(item.id)) await finishRun(item, s, lostResult(e));
+    else delete state.sessions[item.id];
+    scheduleDraw();
+  },
+  transient: (e) => e instanceof ApiError && (e.status === 0 || e.status === 409 || e.status === 429 || e.status >= 500),
+  tried: (i) => {
+    tried.add(i.id);
+    if (i.web_answer) webTried.add(`${i.id}:${i.web_answer.at}`); // one try per set of answers
+  },
+  retry: (i) => {
+    tried.delete(i.id);
+    if (i.web_answer) webTried.delete(`${i.id}:${i.web_answer.at}`);
+  },
+  failed: (i, e, starting) => {
+    const msg = e instanceof Error ? e.message : String(e);
+    log('error', `${starting ? 'A job could not start' : 'A job stopped with an error'}: ${msg}`);
+    if (!starting) return;
+    // never claimed, still in line: failed on the batch, so the batch ends and "Run it again" takes it
+    runner.record(i.id, 'failed', `Plato could not start it: ${(e instanceof OrchestratorError || e instanceof ApiError ? msg : 'an unexpected error').slice(0, 200)}. Nothing was submitted.`);
+    toast(e instanceof OrchestratorError ? e.message : 'One job could not be started. Nothing was submitted.', 'err');
+    void refresh();
+  },
+  ended: () => void refresh(), // its slot is free: the next job in line starts (refresh runs the line)
+  log: (text) => log('info', text),
+});
 async function runQueue() {
-  const run = runner.current();
-  if (launching || !run || run.status !== 'running' || run.paused) return;
-  const waiting = state.items.filter((i) => run.itemIds.includes(i.id) && i.state === 'PENDING' && !tried.has(i.id) && !state.sessions[i.id] && canStart(i, state, registry));
-  if (!waiting.length) return;
-  let slots = tabLimit() - busyTabs();
-  if (slots <= 0) return;
-  launching = true; // before any await: two refreshes arriving together must not both start jobs
-  try {
-    // memory running low: no new tab while another job is still running (one always goes); the next refresh tries again
-    if (await memoryLow()) {
-      if (busyTabs() > 0) return void log('info', 'Memory is low on this computer: the next job waits for a running one to finish.');
-      slots = 1;
-    }
-    const batch = waiting.slice(0, slots);
-    batch.forEach((i) => tried.add(i.id));
-    const res = await Promise.allSettled(batch.map(startItem));
-    for (const r of res) if (r.status === 'rejected') log('error', `A job could not start: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
-    const bad = res.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-    if (bad) toast(bad.reason instanceof OrchestratorError ? bad.reason.message : 'One job could not be started. Nothing was submitted.', 'err');
-  } finally {
-    launching = false;
-  }
-  await refresh();
+  const started = await launcher.run();
+  if (started.length) await refresh();
 }
 
-// ---- the batch begins here, and only here ----
-async function startBatch() {
-  const j = state.jobs;
-  const jobIds = j.picked.filter((k) => k.startsWith('job:')).map((k) => k.slice(4));
-  const itemIds = j.picked.filter((k) => k.startsWith('item:')).map((k) => k.slice(5));
-  const cap = jobIds.length ? MAX_BATCH_JOBS : Math.max(MAX_BATCH_JOBS, itemIds.length); // the cap is on jobs picked here; the ones queued on Plato all go in one round
-  if (j.picked.length > cap) throw new BatchError('cap', `One round holds up to ${cap} jobs.`);
-  if (runner.isActive()) throw new BatchError('active', 'Plato is already applying. Wait for this round to finish.');
-  const settings = state.settings ?? (await api.settings().catch(() => null));
-  state.settings = settings;
-  if (settings && j.resumeMode !== settings.resumeMode) state.settings = await api.saveSettings({ resumeMode: j.resumeMode }).catch(() => settings); // the choice on the sheet is the seeker's preference from now on
-  const mode = j.submitMode;
-  if (state.settings && mode !== (state.settings.submitMode ?? 'review')) state.settings = await api.saveSettings({ submitMode: mode }).catch(() => state.settings); // saved on change already; this covers a failed save
-  const created = jobIds.length ? await api.createBatch(jobIds, j.searchId, jobIds.some((id) => j.known[id]?.applied), mode) : null; // the sheet warned about the ones sent before
-  const fresh = created?.items ?? [];
-  const queued = state.items.filter((i) => itemIds.includes(i.id) && i.state === 'PENDING');
-  const all = [...fresh, ...queued];
-  if (!all.length) throw new BatchError('empty', created?.rejected.length ? 'None of these jobs can be queued (already queued, applied, or not available).' : 'Pick at least one job.');
-  const label = jobIds.length ? (j.searches.find((s) => s.id === j.searchId)?.title ?? 'Picked on Plato') : (queued[0]?.batch?.label ? `“${queued[0].batch.label}” search` : 'Picked on Plato');
+// Jobs of the current batch that still wait for the seeker or are being sent (answered after the batch finished).
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const unsettled = () => openRows(state.rows, { webTried, used: usedWeb });
+
+// ---- the batch begins here, and only here: from what was chosen on Plato (start-batch.ts) ----
+let toldShort = ''; // "Run it again" for these jobs was refused once: the tokens cover only part of them, and the seeker was told
+async function startBatch(queued: ApiItem[], again: string[] = [], covered = false) {
+  policyAt = 0; // a new batch reads the allowed sites fresh on its next refresh
   const auto = autoSubmitDefault();
-  runner.start(all.map((i) => ({ itemId: i.id, meta: metaOf(i) })), label, auto, cap); // the guard: one batch, up to the cap
+  const label = queued[0]?.batch?.label ? `“${queued[0].batch.label}” search` : 'Picked on Plato';
+  const r = await beginBatch({ api, runner, meta: metaOf, autoSubmit: auto, tabs: tabLimit() }, { queued, again, covered, label, open: unsettled() });
+  state.settings = r.settings ?? state.settings;
   state.autoSubmit = auto;
-  await api.consent({ decision: 'allow', jobs: all.length, tabs: Math.min(all.length, tabLimit()), auto_submit: auto && mode === 'auto', submit_mode: mode }).catch(() => undefined); // the audit log of the go-ahead
-  log('info', `Batch started: ${all.length} job(s) (${fresh.length} new, ${queued.length} queued), ${tabLimit()} at a time, ${mode === 'auto' ? 'Apply for me' : 'check before each Submit'}.`);
+  log('info', `Batch started: ${r.all.length} job(s), ${tabLimit()} at a time, ${r.mode === 'auto' ? 'Apply for me' : 'check before each Submit'} (saved on Plato).`);
   tried.clear();
-  j.picked = [];
-  state.sheet = false;
-  state.view = 'batch';
+  launcher.reset();
   finishedToasted = null;
-  if (created?.rejected.length) {
+  if (r.rejected.length) {
     // Name each skipped job and why (owner, 30 Nov: "8 selected, 4 applied, the other 4 weren't mentioned anywhere").
-    const text = skippedText(created.rejected, j.known);
+    const text = skippedText(r.rejected, Object.fromEntries(known));
     toast(text, undefined, 12_000);
     log('warn', text);
   }
@@ -1325,31 +1368,62 @@ async function startBatch() {
   void runQueue();
 }
 
-async function stopBatch() {
-  const run = runner.current();
-  if (!run || run.status !== 'running') return;
-  // still queued on the server and not opened by this panel meanwhile (a job that started since takes the session path below)
-  const queued = state.rows.filter((r) => r.status === 'queued' && !orch.session(r.itemId) && state.items.find((i) => i.id === r.itemId)?.state === 'PENDING').map((r) => r.itemId);
-  if (queued.length) {
-    const r = await api.dropFromQueue(queued);
-    log('info', `Stopped: ${r.dropped} waiting job(s) removed.`);
-    queued.forEach((id) => runner.record(id, 'cancelled', 'Not started: you stopped the batch.'));
+// Every application the seeker just sent from Plato runs, with nothing asked here (owner, 24 Dec): while a batch runs,
+// new ones join its line; when none runs, they start the next batch. Jobs of a finished batch that still wait for the
+// seeker come first (a new batch would drop them from this panel). Chrome's any-site access is the one thing that may
+// hold them: it is asked inside the pairing click, else by the one button in the header ("Allow Plato on job sites").
+// Only what was sent just now starts by itself (an Apply on Plato, or a batch made in the last minutes): jobs queued
+// long ago would otherwise be sent the moment the panel opens. Those are listed with one Start and a Remove.
+let starting = false;
+const failedStart = new Set<string>(); // the set of jobs a start was refused for: not tried again in a loop
+const freshJobs = new Map<string, number>(); // job id -> when the seeker sent it (Apply on Plato, or Start here)
+const isFresh = (i: ApiItem) => sentJustNow(i, freshJobs);
+async function fromPlato() {
+  if (!leader || starting || state.status !== 'ready') return;
+  const all = nextFromPlato(state, registry);
+  const next = all.filter(isFresh);
+  const old = oldFromPlato(state, registry, isFresh); // never this batch's own jobs: Start / Remove act on exactly what is listed
+  if (old.join() !== (state.waitingOld ?? []).join()) {
+    state.waitingOld = old;
+    scheduleDraw();
   }
-  let failed = 0;
-  for (const r of state.rows) {
-    const s = orch.session(r.itemId);
-    if (!s) continue;
-    // Armed (review mode arms before the review list): cancel only when Plato never pressed Submit and the filled form
-    // is still on the page. Pressed, sent, or unknown (panel restarted): the person settles it.
-    const armed = s.item.state === 'AWAITING_SUBMIT';
-    if (armed && (pressedBy.get(r.itemId)?.() !== false || (await probeFor(s.item)).kind !== 'form-present')) continue;
-    if (!(await cancelSession(s, 'Stopped before Submit. Nothing was sent.', armed ? 'stopped_before_submit' : undefined))) failed++;
+  if (!next.length) {
+    if (state.access !== undefined) {
+      state.access = undefined;
+      scheduleDraw();
+    }
+    return;
   }
-  if (failed) toast(`${failed} job${failed === 1 ? '' : 's'} could not be cancelled on the server; the tab was closed. Refresh to see the truth.`, 'err');
-  // A job another browser is working on can't be stopped from here; it leaves this batch so the batch can end.
-  for (const r of state.rows) if (r.status === 'elsewhere') runner.record(r.itemId, 'gone', 'Left to the other linked browser working on it.');
-  await refresh();
+  if (runner.isActive()) {
+    const n = runner.add(next.map((i) => ({ itemId: i.id, meta: metaOf(i) })));
+    if (n) {
+      log('info', `${n} more job(s) from Plato joined the line.`);
+      void runQueue();
+    }
+    return;
+  }
+  if (unsettled()) return; // the finished batch's waiting jobs first: the finished screen says these start after
+  const sig = next.map((i) => i.id).sort().join(',');
+  if (failedStart.has(sig)) return;
+  starting = true; // before any await: two refreshes must not both start a batch
+  try {
+    const granted = __FLAVOR__ === 'fixtures' || (await chrome.permissions.contains(ANY_SITE).catch(() => false));
+    if (!granted) {
+      if (state.access !== false) {
+        state.access = false;
+        log('info', `${next.length} job(s) from Plato wait for access to job sites.`);
+        draw();
+      }
+      return;
+    }
+    state.access = undefined;
+    log('info', `From Plato: ${next.length} job(s).`);
+    await startBatch(next).catch((e) => (failedStart.add(sig), fail(e)));
+  } finally {
+    starting = false;
+  }
 }
+
 // Cancel one open job: the server records CANCELLED, the tab closes so nothing keeps running on it. A cancel the
 // server refuses (the loop moved the item meanwhile) still closes the tab and drops the session; the next refresh
 // shows what the server has. Returns whether the server accepted it.
@@ -1367,38 +1441,6 @@ async function cancelSession(s: Session, why: string, reason?: string) {
   if (tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => undefined);
   return ok;
 }
-
-// ---- jobs view: searches and their jobs ----
-async function loadSearches() {
-  const j = state.jobs;
-  j.searches = await api.searches();
-  j.searchId ??= j.searches[0]?.id; // the server orders: searches with jobs added on Plato, then newest
-  if (j.searchId) await fetchJobs(false);
-}
-async function fetchJobs(append: boolean) {
-  const j = state.jobs;
-  if (!j.searchId) return;
-  j.loading = true;
-  draw();
-  try {
-    const r = await api.searchJobs(j.searchId, { q: j.q || undefined, sort: j.sort, remoteType: j.remote ? 'REMOTE' : undefined, fromPlato: j.fromPlato || undefined, skip: append ? j.jobs.length : 0, take: JOBS_PAGE_SIZE });
-    j.jobs = append ? [...j.jobs, ...r.items] : r.items;
-    j.jobsTotal = r.total;
-    for (const x of r.items) j.known[x.id] = x;
-  } finally {
-    j.loading = false;
-  }
-}
-const togglePick = (key: PickKey) => {
-  if (runner.isActive()) return toast('Plato is applying. New jobs wait until this round finishes.');
-  const r = pickToggle(state.jobs.picked, key, MAX_BATCH_JOBS);
-  state.jobs.picked = r.picked;
-  draw();
-  if (r.refused) {
-    toast(`This round is full (${MAX_BATCH_JOBS} of ${MAX_BATCH_JOBS}). Remove one to add another.`, 'err');
-    root.querySelector(`[data-key="${key}"]`)?.classList.add('shake');
-  }
-};
 
 // ---- orchestrator: the chat, on demand ----
 const BLOCKER: Record<string, OrchestratorRequest['state']['blocked'][number]['blocker']> = { login: 'login', mfa: 'mfa', captcha: 'captcha', questions: 'questions', submit_failed: 'submit_failed' };
@@ -1565,30 +1607,88 @@ function carryOnFromWeb() {
   for (const item of state.items) {
     const w = item.web_answer;
     const sess = state.sessions[item.id];
-    if (!w?.answers?.length || usedWeb.get(item.id) === w.at || sess?.step !== 'needs-user' || !sess.ask || !orch.session(item.id)) continue;
+    if (!w || (!w.answers?.length && !w.skip && !w.go) || usedWeb.get(item.id) === w.at || !(sess?.step === 'needs-user' || (w.submit && sess?.step === 'armed')) || !orch.session(item.id)) continue;
+    if (w.skip) {
+      // "Skip these jobs" on Plato: let them go here, before Submit; nothing was sent
+      usedWeb.set(item.id, w.at);
+      void cancelSession(orch.session(item.id)!, 'Skipped by you on Plato. Nothing was sent.').then(() => refresh());
+      continue;
+    }
+    if (w.go) {
+      // "Try again", "I did it, continue" or "Send it" on Plato: the same as the button on this job's card here
+      usedWeb.set(item.id, w.at);
+      void api.usedWebAnswer(item.id, w.at).catch(() => undefined);
+      log('info', `${w.submit ? 'Send it' : 'Try again'} pressed on Plato for “${item.job?.title ?? item.id}”.`);
+      if (w.submit) submitForMe(item);
+      else void rerun(item).catch(fail);
+      continue;
+    }
+    if (!sess.ask) continue;
     usedWeb.set(item.id, w.at);
     clearAskDraft(item.id);
     log('info', `Answered on Plato: “${item.job?.title ?? item.id}” carries on.`);
+    webPending.set(item.id, w.at); // told to the server once the seeker_answer turn went through (runAi)
     void carryOn(item, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n'), w.answers).catch(fail);
   }
+}
+
+/** The seeker's explicit go-ahead for this job (here or on Plato): the loop presses Submit and confirms from the page. */
+function submitForMe(item: ApiItem) {
+  submitOverride.add(item.id);
+  setStep(item, 'preparing');
+  void runAi(item).then(() => refresh());
 }
 
 async function rerun(item: ApiItem) {
   const s = orch.session(item.id);
   if (!s) return toast('This job is not open in this panel. Release it and start it again.', 'err');
   const url = jobUrlOf.get(item.id) ?? item.job?.url ?? '';
+  // the job's tab was closed meanwhile (waiting jobs keep theirs open to the batch's end): a new one, refilled by script
+  const { tabId, reopened } = await jobTab(tabDeps(item.id), item, s.tabId ?? (await recallTab(item.id)), url);
+  s.tabId = tabId;
   setStep(item, 'preparing');
   draw();
-  // NEEDS_USER may go back through prepare; a job already past it resumes in place
-  if (item.state === 'NEEDS_USER' || item.state === 'CLAIMED') {
+  const plan = rerunPlan(item.state, reopened);
+  if (plan === 'prepare') {
     const r = await orch.prepare(s, url);
     if (r !== 'review') return void afterPrepare(item, s, r);
-  }
+  } else if (plan === 'load' && tabId !== undefined) await s.adapter.prepare({ tabId, jobUrl: url }).catch(() => undefined); // the new tab loads; the run reads it
   void runAi(item).then(() => refresh()); // the loop runs for minutes: never inside the busy guard, or every button stays disabled
 }
 
 const actions: Actions = {
-  view: (v) => ((state.view = v), (state.menuOpen = false), (state.jobs.pickerOpen = false), draw()),
+  // Chrome asks inside this click (before any await, or the gesture is spent); granted, the jobs from Plato start
+  allow: () => {
+    const ask = __FLAVOR__ === 'fixtures' ? Promise.resolve(true) : chrome.permissions.request(ANY_SITE).catch(() => false);
+    void guard(async () => {
+      if (!(await ask)) return void toast('Plato cannot open job sites without your OK. Press Allow when you are ready.');
+      state.access = undefined;
+      failedStart.clear();
+      await fromPlato();
+    });
+  },
+  // jobs sent from Plato long ago: the seeker's own Start (any-site access asked inside this click), or Remove
+  startOld: () => {
+    const ask = __FLAVOR__ === 'fixtures' ? Promise.resolve(true) : chrome.permissions.request(ANY_SITE).catch(() => false);
+    void guard(async () => {
+      if (!(await ask)) return void toast('Plato cannot open job sites without your OK. Press Start when you are ready.');
+      state.access = undefined;
+      const ids = new Set(state.waitingOld ?? []);
+      for (const i of state.items) if (ids.has(i.id)) freshJobs.set(i.job_id, Date.now());
+      failedStart.clear();
+      log('info', `Start pressed for ${ids.size} job(s) sent from Plato earlier.`);
+      await fromPlato();
+    });
+  },
+  dropOld: () =>
+    void guard(async () => {
+      const ids = state.waitingOld ?? [];
+      if (!ids.length) return;
+      const r = await api.dropFromQueue(ids);
+      log('info', `Removed ${r.dropped} job(s) sent from Plato earlier. Nothing was sent.`);
+      state.waitingOld = [];
+      await refresh();
+    }),
   menu: (open) => ((state.menuOpen = open), draw()),
   toggleLog: () => ((state.showLog = !state.showLog), draw()),
   chat: (open) => ((state.chatOpen = open), draw()),
@@ -1604,63 +1704,7 @@ const actions: Actions = {
         void runAi(item).then(() => refresh());
       }
     }),
-  jobs: {
-    pickSearch: (id) =>
-      void guard(async () => {
-        const j = state.jobs;
-        j.pickerOpen = false;
-        if (id === j.searchId) return;
-        Object.assign(j, { searchId: id, q: '', remote: false, fromPlato: false, sort: 'best', jobs: [], jobsTotal: 0 });
-        await fetchJobs(false);
-      }),
-    picker: (open) => ((state.jobs.pickerOpen = open), draw()),
-    filter: (patch) => void guard(async () => (Object.assign(state.jobs, patch), fetchJobs(false))),
-    more: () => void guard(() => fetchJobs(true)),
-    toggle: togglePick,
-    site: (site) => ((state.jobs.site = site), draw()), // client-side only: nothing is fetched
-    selectVisible: () => {
-      if (runner.isActive()) return toast('Plato is applying. New jobs wait until this round finishes.');
-      const j = state.jobs;
-      const room = MAX_BATCH_JOBS - j.picked.length;
-      const add = visibleJobs(j).filter((x) => x.applyable && !(x.queued && queuedItems(state).some((i) => i.job_id === x.id)) && !j.picked.includes(`job:${x.id}`)).map((x) => `job:${x.id}` as PickKey); // what the site chip shows, not the whole page
-      j.picked = [...j.picked, ...add.slice(0, room)];
-      draw();
-      if (add.length > room) toast(`Added ${Math.max(0, room)}. This round is full at ${MAX_BATCH_JOBS}; ${add.length - room} not added.`);
-    },
-    dropItem: (id) =>
-      void guard(async () => {
-        const r = await api.dropFromQueue([id]);
-        state.jobs.picked = state.jobs.picked.filter((k) => k !== `item:${id}`);
-        log('info', `Removed ${r.dropped} waiting job(s) from the queue.`);
-        await refresh();
-      }),
-    sheet: (open) => void guard(async () => void ((state.sheet = open), open && !state.settings && (state.settings = await api.settings().catch(() => null)))),
-    resumeMode: (mode) => ((state.jobs.resumeMode = mode), draw()),
-    // the seeker's choice is remembered at once (preselected next time, and what the web's Apply now uses)
-    submitMode: (mode) => {
-      if (state.jobs.submitMode === mode) return;
-      state.jobs.submitMode = mode;
-      draw();
-      void api.saveSettings({ submitMode: mode }).then((r) => void (state.settings = r), (e) => log('warn', `submit mode not saved: ${e instanceof Error ? e.message : String(e)}`));
-    },
-    start: () => {
-      // Any-site access, asked inside the click (Chrome shows the prompt only for a user gesture); no prompt once granted.
-      const ask = __FLAVOR__ === 'fixtures' ? Promise.resolve(false) : chrome.permissions.request(ANY_SITE).catch(() => false);
-      void guard(async () => {
-        await ask;
-        await startBatch();
-      });
-    },
-  },
   batch: {
-    stop: (what) => {
-      if (what === 'yes') {
-        state.stopArmed = false;
-        return void guard(stopBatch);
-      }
-      state.stopArmed = what === 'ask';
-      draw();
-    },
     pause: (on) => {
       runner.pause(on);
       log('info', on ? 'Paused: no new job starts.' : 'Carrying on.');
@@ -1672,8 +1716,7 @@ const actions: Actions = {
         const s = orch.session(item.id);
         if (s) await cancelSession(s, 'Cancelled before Submit. Nothing was sent.');
         else if (item.state === 'PENDING') {
-          await api.dropFromQueue([item.id]);
-          runner.record(item.id, 'cancelled', 'Removed from this batch.');
+          if (await dropOne(api, item.id)) runner.record(item.id, 'cancelled', 'Removed from this batch.'); // refused (armed elsewhere): the refresh shows what it is
         }
         await refresh();
       }),
@@ -1696,7 +1739,7 @@ const actions: Actions = {
         await carryOn(item, text, answers);
       }),
     retry: (item) => {
-      const ask = __FLAVOR__ === 'fixtures' ? Promise.resolve(false) : chrome.permissions.request(ANY_SITE).catch(() => false); // inside the click, like Start batch
+      const ask = __FLAVOR__ === 'fixtures' ? Promise.resolve(false) : chrome.permissions.request(ANY_SITE).catch(() => false); // inside the click, like Allow
       void guard(async () => {
         await ask;
         await rerun(item);
@@ -1706,10 +1749,8 @@ const actions: Actions = {
     submitNow: (item) =>
       void guard(async () => {
         if (!orch.session(item.id)) return void toast('This job is not open in this panel. Release it and start it again.', 'err');
-        submitOverride.add(item.id);
         log('info', `Submit for me pressed for “${item.job?.title ?? item.id}”.`);
-        setStep(item, 'preparing');
-        void runAi(item).then(() => refresh());
+        submitForMe(item);
       }),
     // values changed on the review list: Plato puts them on the form, then lists again (the next SUBMIT_READY)
     fixReview: (item, changes) =>
@@ -1809,32 +1850,32 @@ const actions: Actions = {
       state.chatOpen = true;
       void guard(() => consultOrchestrator(`I opened the ticket for "${item.job?.title ?? 'this job'}" at ${item.job?.company ?? ''}: ${what}. Look at the fields listed for this job and my profile. If you can write the answer from my facts, do it and put it in the form; if a fact is truly missing, ask me for that one thing. Be brief.`));
     },
-    newBatch: () => {
-      runner.clear();
-      state.run = null;
-      state.rows = [];
-      state.jobs.picked = [];
-      state.view = 'jobs';
-      draw();
-    },
-    tab: (tab) => {
+    ask: (on) => {
       const run = runner.current();
-      if (run) state.batchTab = { run: run.id, tab };
+      state.asking = on && run ? { run: run.id, done: 0, total: groupsOf(state).length } : undefined;
       draw();
     },
-    // Several forms asked the same questions: the answer is kept once, then each job gets it under its own
-    // question ids (matched by the question's words) and runs again.
-    answerMany: (items, text, answers) =>
+    // One answer for every form of the batch that asked this question. It is kept on each form on the server (so Plato
+    // does not ask it again) and saved for later forms; a form that now has all its answers carries on at once.
+    answerGroup: (g, value) =>
       void guard(async () => {
-        if (answers?.length) void api.remember(answers.map((x) => ({ question: x.label.slice(0, 300), value: x.value.slice(0, 1000) }))).catch(() => undefined);
-        const said = new Map((answers ?? []).map((x) => [askLabel(x.label), x.value]));
-        for (const item of items) {
-          note(item.id, text.slice(0, 4000));
+        const q = g.question;
+        await api.answerQuestion(g.key, value).catch(() => api.remember([{ question: q.label.slice(0, 300), value: value.slice(0, 1000) }]).catch(() => undefined));
+        if (state.asking) state.asking.done++;
+        const given = (state.given ??= {});
+        for (const { item, id } of g.asked) {
           const own = state.sessions[item.id]?.ask ?? [];
-          const mine = own.flatMap((q) => (said.has(askLabel(q.label)) ? [{ id: q.id, label: q.label, value: said.get(askLabel(q.label))! }] : []));
-          if (mine.length) v3Answers.set(item.id, mine);
-          jot(item.id, `The seeker answered (shared with ${items.length - 1} other form${items.length === 2 ? '' : 's'}): ${text.replace(/\n/g, '; ').slice(0, 160)}`);
-          await rerun(item);
+          const labelOf = (qid: string) => own.find((x) => x.id === qid)?.label ?? q.label;
+          const fromWeb = (item.given ?? []).map((x) => ({ id: x.id, label: labelOf(x.id), value: x.value })); // answered on Plato meanwhile
+          const local = [...fromWeb, ...(given[item.id] ?? [])].filter((x) => x.id !== id);
+          const mine = [...local.filter((x, i) => local.findIndex((y) => y.id === x.id) === i), { id, label: labelOf(id), value }];
+          if (own.length && !own.every((x) => x.required === false || mine.some((m) => m.id === x.id))) {
+            given[item.id] = mine; // more of its questions to go
+            continue;
+          }
+          delete given[item.id];
+          clearAskDraft(item.id);
+          await carryOn(item, mine.map((m) => `${m.label} → ${m.value}`).join('\n'), mine);
         }
       }),
     skipMany: (items) =>
@@ -1843,28 +1884,46 @@ const actions: Actions = {
           const s = orch.session(item.id);
           if (s) await cancelSession(s, 'Skipped by you before Submit. Nothing was sent.');
           else if (item.state === 'PENDING') {
-            await api.dropFromQueue([item.id]);
-            runner.record(item.id, 'cancelled', 'Skipped by you. Nothing was sent.');
+            if (await dropOne(api, item.id)) runner.record(item.id, 'cancelled', 'Skipped by you. Nothing was sent.');
           }
         }
         await refresh();
       }),
-    // The failed jobs of the finished batch, as a new selection: the server lets a FAILED job be tried again.
+    // "Run it again": the jobs of the finished batch that did not go (failed, or let go by the seeker) start at once as a
+    // new batch, each with the CV choice and submit mode chosen on Plato. Nothing to pick.
     retryFailed: () => {
-      const run = runner.current();
-      if (!run) return;
-      const failed = state.rows.filter((r) => r.status === 'failed');
-      for (const r of failed) state.jobs.known[r.meta.jobId] ??= { id: r.meta.jobId, title: r.meta.title, company: r.meta.company, location: null, source: r.meta.provider ?? '', match: null, applyable: true } satisfies SearchJob;
-      runner.clear();
-      state.run = null;
-      state.rows = [];
-      state.jobs.picked = failed.map((r) => `job:${r.meta.jobId}` as PickKey).slice(0, MAX_BATCH_JOBS);
-      state.view = 'jobs';
-      state.sheet = state.jobs.picked.length > 0;
-      draw();
+      const ask = __FLAVOR__ === 'fixtures' ? Promise.resolve(false) : chrome.permissions.request(ANY_SITE).catch(() => false); // inside the click
+      void guard(async () => {
+        await ask;
+        const run = runner.current();
+        if (!run) return;
+        const open = unsettled();
+        if (open) return void toast(`Wait for the ${plural(open, 'job')} still going in this batch first.`, 'err');
+        const { items: next, again, jobIds, failed } = runAgainPlan(state, registry, isFresh); // never the jobs queued long ago: they keep their own Start
+        for (const r of failed) known.set(r.meta.jobId, r.meta);
+        if (!again.length && !jobIds.length) return;
+        const keep = { rows: state.rows, asking: state.asking };
+        runner.clear();
+        state.run = null;
+        state.rows = [];
+        state.asking = undefined;
+        try {
+          await startBatch(next, jobIds, toldShort === jobIds.join());
+          toldShort = '';
+        } catch (e) {
+          const short = e instanceof ApiError && e.status === 409 && /tokens cover/.test(e.message);
+          toldShort = short ? jobIds.join() : '';
+          Object.assign(state, keep); // nothing started: the end list stays (the runner adopts the open items again on refresh)
+          if (short) return void toast(`${e.message} Get more tokens on Plato, or press Run it again once more to start only the jobs they cover.`, 'err', 12_000);
+          throw e;
+        }
+      });
     },
   },
-  pair: (code, label) =>
+  pair: (code, label) => {
+    // Chrome lets Plato open job sites only inside a click: this one, the code sign-in, asks once, before any await.
+    // After it, jobs sent from Plato start here by themselves.
+    const access = __FLAVOR__ === 'fixtures' ? Promise.resolve(true) : chrome.permissions.request(ANY_SITE).catch(() => false);
     void guard(async () => {
       // A refused code is not an expired link: show the server's reason, keep the form.
       const r = await api
@@ -1873,20 +1932,21 @@ const actions: Actions = {
           throw new OrchestratorError('bad_state', e instanceof ApiError && e.status !== 0 ? e.message : 'Cannot reach Plato. Try again.');
         });
       await tokens.set(r.token);
+      await access;
       state.status = 'loading';
-      preselected = false;
       await refresh();
-      await loadSearches().catch(fail);
-      toast('Linked. Jobs you added on Plato are ticked for your first batch.', 'ok');
-    }),
+      sync.start();
+      toast('Linked. Jobs you apply to on Plato run here.', 'ok');
+      void applyNow();
+    });
+  },
   unlink: () =>
     void guard(async () => {
       log('info', 'Unlink pressed: stopping, revoking this browser, clearing the token.');
       orch.stopAll();
       await api.unpair().catch(() => undefined); // best effort; the device list on the web can also remove it
+      sync.stop(); // the old account's stream closes
       await tokens.clear();
-      state.today = [];
-      await chrome.storage.local.remove(DONE_KEY).catch(() => undefined);
       state.status = 'unpaired';
       state.items = [];
       state.sessions = {};
@@ -1899,12 +1959,10 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
   if (sender.id !== chrome.runtime.id || (msg as { type?: string } | null)?.type !== 'plato:linked' || state.status !== 'unpaired') return;
   void guard(async () => {
     state.status = 'loading';
-    preselected = false;
     await refresh();
-    await loadSearches().catch(fail);
+    sync.start();
     toast('Linked from your Plato account.', 'ok');
     void applyNow();
-    void openSearch();
   });
 });
 
@@ -1936,8 +1994,8 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
   if (item) void actions.batch.cancelJob(item);
 });
 
-// "Apply now" pressed on the Plato web app (background.ts keeps the request): start those queued jobs as a batch, no
-// sheet. Chrome grants any-site access only inside a click, so without it the Start sheet opens: one press left.
+// "Apply" pressed on the Plato web app (background.ts keeps the request): those queued jobs run, as every job sent from
+// Plato does (fromPlato); the request only makes this panel look now and say so when none of them can run here.
 const APPLY_NOW_MS = 15 * 60_000;
 async function applyNow() {
   if (!leader || state.status !== 'ready') return; // not linked or still loading: boot / link runs this again
@@ -1945,45 +2003,16 @@ async function applyNow() {
   if (!req) return;
   await chrome.storage.session.remove('applyNow').catch(() => undefined);
   if (Date.now() - req.at > APPLY_NOW_MS) return;
-  await refresh(); // the web just queued them: make sure this panel has them
+  for (const id of req.jobIds) freshJobs.set(id, req.at); // sent just now: they start by themselves
+  failedStart.clear(); // a second Apply on Plato tries a refused set again (and says why if it fails again)
+  state.settings = (await api.settings().catch(() => null)) ?? state.settings; // the CV choice and the submit mode, as just set on Plato
+  await refresh(); // the web just queued them: make sure this panel has them (refresh starts them)
   const ids = new Set(req.jobIds);
-  const picked = queuedItems(state).filter((i) => ids.has(i.job_id) && supported(i, state, registry));
-  if (runner.isActive()) {
-    // a round is on: they join its line. None new = they are in it already (their CV was just approved): go on.
-    const n = runner.add(picked.map((i) => ({ itemId: i.id, meta: metaOf(i) })));
-    if (n) toast(`${n} more job${n === 1 ? '' : 's'} joined the line.`, 'ok');
-    state.view = 'batch';
-    await refresh();
-    return void runQueue();
-  }
-  if (!picked.length) return void (toast('None of the jobs from Plato can be started here.', 'err'), draw());
-  state.jobs.picked = picked.map((i) => `item:${i.id}` as PickKey);
-  state.view = 'jobs';
-  state.settings = (await api.settings().catch(() => null)) ?? state.settings; // the mode may have been changed on the web
-  state.jobs.submitMode = state.settings?.submitMode ?? 'review'; // no sheet here: the saved choice
-  log('info', `Apply now from Plato: ${picked.length} job(s).`);
-  const granted = __FLAVOR__ === 'fixtures' || (await chrome.permissions.contains(ANY_SITE).catch(() => false));
-  if (granted) return void guard(startBatch);
-  state.sheet = true;
-  toast('Press Start once to let Plato open the job sites. Next time it starts by itself.');
+  const here = state.items.some((i) => ids.has(i.job_id) && (i.state !== 'PENDING' || supported(i, state, registry)));
+  log('info', `Apply from Plato: ${req.jobIds.length} job(s).`);
+  if (!here) toast('None of the jobs from Plato can be started here.', 'err');
+  await fromPlato();
   draw();
-}
-// "Open in extension" on a web search: the Jobs tab on that search (by run, else by its thread: the web may show an
-// older run of the same search).
-async function openSearch() {
-  if (!leader || state.status !== 'ready') return;
-  const req = ((await chrome.storage.session.get('openSearch').catch(() => ({}))) as { openSearch?: { searchId: string; threadId?: string; at: number } }).openSearch;
-  if (!req) return;
-  await chrome.storage.session.remove('openSearch').catch(() => undefined);
-  if (Date.now() - req.at > APPLY_NOW_MS) return;
-  const j = state.jobs;
-  j.searches = await api.searches().catch(() => j.searches); // the web may have just made it
-  const hit = j.searches.find((c) => c.id === req.searchId) ?? (req.threadId ? j.searches.find((c) => c.thread_id === req.threadId) : undefined);
-  if (!hit) return void (toast('That search is not in the extension yet. Refresh in a moment.', 'err'), draw());
-  state.view = 'jobs';
-  state.sheet = false;
-  Object.assign(j, { searchId: hit.id, pickerOpen: false, q: '', remote: false, fromPlato: false, sort: 'best', jobs: [], jobsTotal: 0 });
-  await guard(() => fetchJobs(false));
 }
 // "Finish in Chrome" on Plato: this panel holds the job's tab, so it brings it up and says whether it could.
 async function showItem() {
@@ -1993,8 +2022,6 @@ async function showItem() {
   await chrome.storage.session.remove('showItem').catch(() => undefined);
   if (Date.now() - req.at > APPLY_NOW_MS) return;
   await refresh();
-  state.view = 'batch';
-  if (state.run?.status === 'finished') state.batchTab = { run: state.run.id, tab: 'jobs' };
   draw();
   const card = root.querySelector(`[data-item="${CSS.escape(req.itemId)}"]`);
   card?.scrollIntoView({ block: 'center' });
@@ -2002,7 +2029,6 @@ async function showItem() {
 }
 chrome.storage.session.onChanged.addListener((c) => {
   if (c.applyNow?.newValue) void applyNow();
-  if (c.openSearch?.newValue) void openSearch();
 });
 
 // Only one panel instance may run the batch (two would double-open tabs and double-ask the AI).
@@ -2022,6 +2048,29 @@ async function holdsPanelLock(): Promise<boolean> {
 // A reload or a closed panel hands the lock over at once instead of after the 8 s lease.
 window.addEventListener('pagehide', () => void chrome.storage.session.remove('panelLock').catch(() => undefined));
 
+// The linked panel's sync, started once whichever way it got linked (boot, pairing, linked from the web while open) and
+// stopped on unlink so the old account's stream closes.
+const sync = syncControl(() => {
+  policyAt = 0; // a new link reads the allowed sites fresh
+  const poll = setInterval(() => document.visibilityState === 'visible' && void refresh(), 15_000);
+  const stopLive = keepLive(api.stream, () => refresh()); // real-time sync: a change on Plato shows here at once; the poll above is the fallback
+  const eta = setInterval(() => runner.isActive() && ((state.eta = runner.eta(state.rows, tabLimit())), scheduleDraw()), 5_000); // the estimate counts down between refreshes
+  // jobs queued from the website show up as soon as the seeker comes back to the panel
+  const onFocus = () => void refresh();
+  const onVisible = () => document.visibilityState === 'visible' && void refresh();
+  window.addEventListener('focus', onFocus);
+  document.addEventListener('visibilitychange', onVisible);
+  return () => {
+    policy = undefined; // unlinked: nothing of the old account's is kept
+    policyAt = 0;
+    clearInterval(poll);
+    clearInterval(eta);
+    stopLive();
+    window.removeEventListener('focus', onFocus);
+    document.removeEventListener('visibilitychange', onVisible);
+  };
+});
+
 async function boot() {
   draw();
   // the previous panel's release (pagehide) may still be landing: look twice before refusing
@@ -2038,7 +2087,6 @@ async function boot() {
   for (const [k, v] of Object.entries(saved)) if (k.startsWith('review:')) state.reviews![k.slice(7)] = v as Review;
   state.autoSubmit = run?.autoSubmit ?? false;
   if (run?.status === 'finished') finishedToasted = run.id;
-  if (run?.status === 'running') state.view = 'batch';
   try {
     await tokens.ensureTrusted(); // before ANY read of the token
   } catch {
@@ -2050,15 +2098,9 @@ async function boot() {
     state.status = 'unpaired';
     return draw();
   }
-  state.today = sinceMidnight(((await chrome.storage.local.get(DONE_KEY).catch(() => ({}))) as { doneToday?: DoneToday[] }).doneToday ?? []);
   await refresh();
   void applyNow();
   void showItem();
-  if (state.status === 'ready') loadSearches().then(() => (draw(), openSearch()), (e) => (log('warn', `searches: ${e instanceof Error ? e.message : String(e)}`), draw()));
-  setInterval(() => document.visibilityState === 'visible' && void refresh(), 15_000);
-  setInterval(() => runner.isActive() && state.view === 'batch' && ((state.eta = runner.eta(state.rows, tabLimit())), scheduleDraw()), 5_000); // the estimate counts down between refreshes
-  // jobs queued from the website show up as soon as the seeker comes back to the panel
-  window.addEventListener('focus', () => void refresh());
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void refresh());
+  sync.start();
 }
 void boot();

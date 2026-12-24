@@ -42,7 +42,7 @@ const routes = (cls: any) =>
 describe('extension route registry', () => {
   it('web routes: JwtAuthGuard only', () => {
     const r = routes(ExtensionWebController);
-    expect(r.length).toBe(16); // + items/:id/settle, round/hold, items/:id/resume, items/:id/answers (Plato at work, 20 Dec); + GET stops (the stop report), GET/POST settings + GET site-accounts (job-site accounts, 2026-11-21)
+    expect(r.length).toBe(19); // + GET round/questions, POST round/questions/answer + skip (the finished batch's questions, 23 Dec); + items/:id/settle, round/hold, items/:id/resume, items/:id/answers (Plato at work, 20 Dec); + GET stops (the stop report), GET/POST settings + GET site-accounts (job-site accounts, 2026-11-21)
     for (const x of r) expect(x.guards).toEqual([JwtAuthGuard]);
   });
 

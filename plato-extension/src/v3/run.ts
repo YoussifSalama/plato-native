@@ -10,6 +10,7 @@
 //   - before the brain acts on a page, the page's own structure is classified (dom/page-state.ts): an account to make or
 //     a sign-in (with the seeker's "create accounts" setting off) or an email code stops the run before anything is typed;
 //   - 3 action turns in a row that change nothing on the page (same kind, URL, fields and values) stop it too.
+//   - while the server lists form fields that still hold a placeholder value, the executor never gets the Submit gate.
 import type { PageState } from '../dom/page-state';
 import type { AskQuestion, BrowserCall, CallResult, Review, TurnRequest, TurnResponse } from './contract';
 
@@ -21,10 +22,18 @@ export type V3Result =
   | { kind: 'needs-user'; why: string; resume?: 'seeker_answer' | 'solved' | 'continue'; stop?: StopKind; ask?: AskQuestion[]; code?: string; raw?: string; reason?: StopReason; states?: string[] }; // resume: the event that continues this conversation; stop: what kind of stop, so the panel draws the right card; code: the server's error code; raw: the error behind it (for us, never shown)
 // Why a run stopped for the person: a question (a form to answer), a human check on the page, the site's refusal, the
 // brain giving up, Plato's own failure (server, network), or the job's tab gone. Each gets its own card and buttons.
-export type StopKind = 'ask' | 'captcha' | 'refused' | 'blocked' | 'error' | 'lost' | 'duplicate' | 'site' | 'loop'; // site: the seeker acts on the job site (account, sign-in, email code, an unknown page), then Continue
+export type StopKind = 'ask' | 'captcha' | 'refused' | 'blocked' | 'error' | 'lost' | 'duplicate' | 'site' | 'loop' | 'access' | 'tokens' | 'email'; // site: the seeker acts on the job site (account, sign-in, email code, an unknown page), then Continue; access: Plato is not allowed on the page's site; tokens: the seeker's Plato tokens ran out (HTTP 402); email: 402 email_unverified, the free tokens wait for a confirmed email
 // Why a run stopped, as one code: the stop record's `reason` (POST /stops), counted by GET /admin/usage/v3. The panel's
 // own stops use the same codes (panel/main.ts stopKind); keep them hyphenated like the older ones there.
-export type StopReason = 'account-signup' | 'login' | 'email-verification' | 'captcha' | 'unknown-page' | 'loop' | 'too-many-steps' | 'ai-error' | 'ai-asked' | 'blocked' | 'refused' | 'server-error' | 'page-lost';
+export type StopReason = 'sent-with-placeholder' | 'account-signup' | 'login' | 'email-verification' | 'captcha' | 'unknown-page' | 'loop' | 'too-many-steps' | 'ai-error' | 'ai-asked' | 'blocked' | 'refused' | 'server-error' | 'page-lost' | 'out-of-tokens' | 'email-unverified';
+/** HTTP 402: the seeker's Plato tokens ran out. Not Plato's failure, and Try again does not fix it: the card points to Plans on Plato. */
+export function outOfTokens(serverMessage: string, raw = serverMessage): V3Result {
+  const said = serverMessage.trim();
+  // email_unverified: the server's message is the only sign here (ApiError keeps status and message, not the code)
+  if (/confirm your email/i.test(said)) return { kind: 'needs-user', stop: 'email', why: `${said.replace(/\.?$/, '.')} Plato stopped here; nothing was typed or sent since the last step.`, raw, reason: 'email-unverified' };
+  const why = said && !/^payment required$/i.test(said) ? said : 'You have run out of Plato tokens.'; // the server's own words when it sent them
+  return { kind: 'needs-user', stop: 'tokens', why: `${why.replace(/\.?$/, '.')} Plato stopped here; nothing was typed or sent since the last step.`, raw, reason: 'out-of-tokens' };
+}
 type SitePage = 'ACCOUNT_SIGNUP' | 'LOGIN' | 'EMAIL_VERIFICATION' | 'UNKNOWN';
 export const SITE_WHY: Record<SitePage, string> = {
   ACCOUNT_SIGNUP: 'This site requires creating an account. Create it in the job’s tab, then click Continue.',
@@ -33,6 +42,7 @@ export const SITE_WHY: Record<SitePage, string> = {
   UNKNOWN: 'Plato is not sure what this page is and will not guess. Look at the job’s tab, move it to the application if you can, then click Continue.',
 };
 const SITE_REASON: Record<SitePage, StopReason> = { ACCOUNT_SIGNUP: 'account-signup', LOGIN: 'login', EMAIL_VERIFICATION: 'email-verification', UNKNOWN: 'unknown-page' };
+export const SENT_LOCKED_WHY = 'The site may have received this application while some answers were still temporary placeholders. Plato stopped and did not count it as sent. Look at the job’s tab.';
 export const LOOP_WHY = 'Plato is going in circles on this page: its last 3 actions changed nothing. Look at the job’s tab; Continue picks up from the page as it is.';
 export const TOO_MANY_WHY = 'The application ran longer than Plato goes on its own. Open the tab to see where it stands; Try again continues from there.';
 // The presses and entries that should change the page; reads, screenshots, scrolls and waits do not count toward a loop.
@@ -175,13 +185,21 @@ async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V
         results.push({ call_id: call.call_id, ok: false, error: 'Not executed: an earlier action in this turn failed.' });
         continue;
       }
-      const r = await d.exec(call, res.submit_allowed);
+      // never Submit over a placeholder, whatever the flag says; and no press that may send (executor REFUSE_LOCKED)
+      const locked = !!res.placeholders?.length;
+      const mark = locked ? { plato_locked: true } : res.careful ? { plato_careful: true } : null; // executor guard()
+      const r = await d.exec(mark ? { ...call, input: { ...call.input, ...mark } } : call, res.submit_allowed && !locked);
       d.jot(`${brief(call)} → ${r.ok ? (r.image ? 'image' : (r.text ?? 'done').split('\n')[0]!.slice(0, 60)) : `ERR ${r.error ?? ''}`}`);
       if (!r.ok) failed = true;
       results.push(r);
     }
     p = await look();
-    const stop = siteStop(p);
+    // the site says it received the application while a field still held a placeholder: never counted as sent
+    if (res.placeholders?.length && (p?.confirmed || p?.kind === 'SUBMITTED'))
+      return { kind: 'needs-user', why: SENT_LOCKED_WHY, stop: 'error', reason: 'sent-with-placeholder', raw: `confirmed: ${p.confirmed ?? p.kind}; open: ${res.placeholders.join(', ').slice(0, 300)}` };
+    // a replay opening its saved links: a sign-in behind one of them is not a stop while another link follows
+    const nextLink = res.calls.some((c) => c.name === 'navigate' && c.input.plato_next_link === true);
+    const stop = nextLink && (p?.kind === 'LOGIN' || p?.kind === 'ACCOUNT_SIGNUP') ? null : siteStop(p);
     if (stop) return stop;
     // a loop: action turns that leave the page exactly as it was (read-only turns neither count nor reset it)
     if (p) {

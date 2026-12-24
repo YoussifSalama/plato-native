@@ -8,7 +8,7 @@ import { BoardMark, CompanyTile } from "@/components/board-ui"
 import { askExtension } from "@/components/extension-auto-link"
 import { applicationsChanged, chooseItemResume, errorText, getLive, setRoundHold, type AppRow, type Live } from "@/lib/applications/api"
 import { approveResume, resumeForJob, type JobResume, type ResumeChange } from "@/lib/career/api"
-import { createApplyBatch } from "@/lib/extension/api"
+import { createApplyBatch, NotStarted } from "@/lib/extension/api"
 import { JOBS_HOME } from "@/lib/jobs/links"
 import { usePoll } from "@/lib/use-poll"
 import { ResumeEditPanel } from "../../career/resume-edit"
@@ -51,7 +51,7 @@ function ReviewContent() {
         applicationsChanged()
         router.replace(list[0] ? `/jobs/review?job=${list[0]}` : "/jobs/review")
       } catch (e) {
-        setStartError(errorText(e, "Plato could not start on these jobs. Check your connection and try again."))
+        setStartError(e instanceof NotStarted ? e.message : errorText(e, "Plato could not start on these jobs. Check your connection and try again."))
       }
     })()
   }, [ids, router])

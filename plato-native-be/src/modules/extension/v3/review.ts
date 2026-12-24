@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { REVIEW_SOURCES, type Review, type ReviewField, type ReviewSource, type SensitiveCategory } from './v3-contract';
+import { askQuestionSchema, REVIEW_SOURCES, type AskQuestion, type Review, type ReviewField, type ReviewSource, type SensitiveCategory } from './v3-contract';
 
 // Review before Submit: the field list the model sends with SUBMIT_READY, checked against the sources the backend
 // itself gave the model. The model's claimed source is a claim; `verified` is what the backend found. Pure: no I/O.
@@ -25,14 +25,15 @@ export const REASK = 'List every field you filled as the JSON block, then SUBMIT
 const claimedSchema = z.object({
   label: z.string().trim().min(1).max(300),
   value: z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]).transform((v) => (Array.isArray(v) ? v.join(', ') : String(v)).slice(0, 4000)),
-  // a source outside the six is no source at all
+  // a source outside the six is no source at all; "placeholder" = a dummy value that only passes the form's check
   source: z.preprocess((v) => {
     const s = (typeof v === 'string' ? v : '').trim().toLowerCase();
-    return (REVIEW_SOURCES as readonly string[]).includes(s) ? s : 'guess';
-  }, z.enum(REVIEW_SOURCES)),
+    return s === 'placeholder' || (REVIEW_SOURCES as readonly string[]).includes(s) ? s : 'guess';
+  }, z.enum([...REVIEW_SOURCES, 'placeholder'])),
   evidence: z.string().max(2000).optional().nullable().transform((v) => v?.trim().slice(0, 300) || undefined),
+  ask: askQuestionSchema.optional().catch(undefined), // a STEP note's placeholder field: the question it will need
 });
-export type ClaimedField = { label: string; value: string; source: ReviewSource; evidence?: string };
+export type ClaimedField = { label: string; value: string; source: ReviewSource | 'placeholder'; evidence?: string; ask?: AskQuestion };
 const listSchema = z.object({ fields: z.array(claimedSchema).max(150) });
 
 /** The ```json {"fields":[…]} block after the last SUBMIT_READY (or a bare object). null = missing or invalid. */
@@ -49,6 +50,156 @@ export function parseFieldList(text: string): ClaimedField[] | null {
   } catch {
     return null;
   }
+}
+
+/** A STEP note (the fields of one form page, written as the model leaves it): `STEP <title>` and the same JSON block.
+ * `unreadable`: the marker is there but its block is not (cut off at the token limit, broken JSON). */
+const STEP_LINE = /^[\s*#>_`-]*STEP\b\**[:\s]*(.*)$/m;
+export function parseStep(text: string): { step: string; fields: ClaimedField[] } | 'unreadable' | null {
+  const m = STEP_LINE.exec(text);
+  if (!m) return null;
+  const body = text.slice(m.index).split(/^(?=[\s*#>_`-]*(?:SUBMIT_READY\b|ASK\s*:))/m)[0];
+  const fields = parseFieldList(body);
+  return fields ? { step: m[1].replace(/[*_`]+/g, '').trim().slice(0, 200), fields } : 'unreadable';
+}
+
+// ---- placeholders (owner 2026-12-23) ------------------------------------------
+// A required field no source answers gets a dummy value so the form moves on; the question is collected and asked at
+// the end. A placeholder is never sent: the backend keeps its own record of each one (page, label, dummy value) and only
+// a later STEP note of the SAME page clears it, with a changed value from a real source or the seeker's own answer.
+
+export const PLACEHOLDER_TEXT = 'Pending'; // the free-text dummy the rules prescribe: typed anywhere, it is a placeholder
+export const FINAL_PAGE = 'final page'; // the page of a placeholder seen outside a STEP note (SUBMIT_READY, ASK, a typed dummy)
+export type AskedQuestion = AskQuestion & { answer?: string }; // answer '' = answered in the seeker's own words
+export interface Placeholder {
+  step: string;
+  label: string;
+  value: string;
+}
+// Field kinds that never get a dummy (owner 2026-12-23): a required one with no source parks the job there with an ASK.
+// One typed anyway is a hard stop: only the seeker's own answer clears it. Edit here; the prompt lists the names.
+// Field names only: "Certifications", "Mobile development experience" or "Design of consent flows" are not these.
+export const NEVER_PLACEHOLDER: [name: string, label: RegExp][] = [
+  ['email', /\be-?mail\b|البريد/],
+  ['phone', /\b(tele)?phone\b|\bmobile (number|phone|no)\b|^\W*(mobile|cell)( ?(phone|number|no))?\W*$|\bcell ?(phone|number)\b|\bwhats ?app\b|هاتف|جوال|رقم (التواصل|الموبايل|المحمول)/],
+  [
+    'legal declarations, signatures and consent attestations',
+    /^\W*(e-?)?signature\W*$|\b(e-?|electronic |digital |your |applicant'?s? )signature\b|\bsign here\b|\bdeclar(e|ation)\b|\battest(ation)?\b|\bi (hereby )?(certify|confirm|declare|acknowledge|agree)\b|\bconsent\b.*\b(agree|declare|attest|confirm)|\b(agree|declare|attest|confirm)\w*\b.*\bconsent\b|اقرار|توقيع|^اقر\b/,
+  ],
+  ['work authorization', /authori[sz]\w*\b.*\bwork\b|work authori[sz]|eligib\w* to work|right to work|work permit|legally (able|permitted|allowed) to work|تصريح (عمل|العمل)|مصرح|يحق لك العمل|اذن عمل/],
+  ['visa / sponsorship', /\bvisas?\b|\bsponsor(ship|ed|ing)?\b|تاشيره|كفاله|كفيل/],
+];
+export const hardPlaceholder = (label: string) => NEVER_PLACEHOLDER.some(([, re]) => re.test(labelText(label)));
+const same = (a: string, b: string) => norm(a) === norm(b);
+const digits = (v: string) => asciiDigits(v).replace(/\D/g, '');
+export const phoneLabel = (label: string) => NEVER_PLACEHOLDER.find(([n]) => n === 'phone')![1].test(labelText(label));
+// Words that only restate a Yes / No ("Yes, I do", "No, I am not"); anything else makes it another answer.
+const RESTATE = new Set(['i', 'im', 'do', 'dont', 'don', 't', 'not', 'am', 'is', 'it', 'does', 'have', 'sure', 'of', 'course', 'yes', 'no', 'نعم', 'لا']);
+const plainYesNo = (v: string) => polarity(v) !== undefined && tokens(v).slice(1).every((t) => RESTATE.has(t));
+/** The same answer written another way: case and spacing, "Yes, I do" for a bare Yes (never "Yes, with sponsorship"
+ * for "Yes, without"), and for a phone field the same national number (1001234567 for +20 100 123 4567). Salaries
+ * and other numbers compare exactly. */
+export function looseSame(a: string, b: string, phone = false): boolean {
+  if (same(a, b)) return true;
+  const one = (v: string) => tokens(v).length === 1;
+  if (polarity(a) !== undefined && polarity(a) === polarity(b) && ((one(a) && plainYesNo(b)) || (one(b) && plainYesNo(a)))) return true;
+  if (!phone) return false;
+  const nat = (v: string) => digits(v).replace(/^0+/, ''); // 0100… and +20 100… end the same
+  const [da, db] = [nat(a), nat(b)];
+  const bare = (v: string) => !/\p{L}/u.test(v);
+  return bare(a) && bare(b) && Math.min(da.length, db.length) >= 8 && (da.endsWith(db) || db.endsWith(da));
+}
+
+const items = (v: string) => v.split(/\s*[,;|]\s*/).map(norm).filter(Boolean);
+const sameSet = (a: string, b: string) => {
+  const [x, y] = [items(a), items(b)];
+  return x.length === y.length && x.every((i) => y.includes(i));
+};
+const site = (v: string) => norm(v.replace(/^\s*(https?:\/\/)?(www\.)?/i, '').replace(/\/+\s*$/, ''));
+/** The seeker's answer as the site rewrote it: a date in another format, a number without its unit ("25000 EGP" →
+ * "25000", "30 days" → "30"), picks in another order, a link with or without https://www. and the last slash. A unit
+ * change ("1 month" → "30") is not the same: the seeker is shown the form's value to confirm (placeholderQuestions). */
+export function reformatted(a: string, b: string): boolean {
+  if (onlyDate(a) && onlyDate(b)) {
+    const kb = dateKeys(b);
+    return [...dateKeys(a)].some((k) => k.length === 10 && kb.has(k));
+  }
+  const num = (v: string) => {
+    const t = norm(v);
+    const n = t.match(/\d+(\.\d+)?/g);
+    const unit = t.replace(/\d+(\.\d+)?/, '').trim();
+    return n?.length === 1 && !/\s/.test(unit) ? { n: Number(n[0]), unit } : undefined;
+  };
+  const [na, nb] = [num(a), num(b)];
+  if (na && nb) return na.n === nb.n && (!na.unit || !nb.unit || na.unit === nb.unit);
+  const link = (v: string) => /^\S+\.\S+$/.test(v.trim());
+  if (link(a) && link(b)) return site(a) === site(b);
+  return items(a).length > 1 && sameSet(a, b);
+}
+
+/** The record after a STEP note of `step` (null: a SUBMIT_READY list or an ASK, which only add). A placeholder clears
+ * when its page's note (any page's, for one seen outside a note) lists the label again with
+ * - source "answer", once the seeker answered it: their answer written any way (looseSame), or anything but the dummy
+ *   when they answered in their own words;
+ * - cv / profile / rule, a value other than the dummy that the source really holds (`backed`, the review's own check);
+ *   never for a NEVER_PLACEHOLDER field, and "guess" never clears. */
+export function trackPlaceholders(open: Placeholder[], fields: ClaimedField[], step: string | null, asked: AskedQuestion[], backed: (f: ClaimedField) => boolean = () => false): Placeholder[] {
+  let out = [...open];
+  for (const f of fields) {
+    if (f.source === 'placeholder') {
+      if (step === null && out.some((p) => same(p.label, f.label))) continue;
+      const p = { step: step ?? FINAL_PAGE, label: f.label, value: f.value };
+      out = [...out.filter((x) => !(same(x.step, p.step) && same(x.label, p.label))), p];
+      continue;
+    }
+    if (step === null || f.source === 'guess') continue;
+    const q = asked.find((x) => x.answer !== undefined && x.fields?.some((l) => same(l, f.label)));
+    const answer = q?.answer;
+    // a choice: the exact option the seeker picked; several picks in any order; else any writing of the same value
+    const matches = (a: string) =>
+      q?.type === 'multi' ? sameSet(f.value, a) : q?.options?.length ? same(f.value, a) : looseSame(f.value, a, phoneLabel(f.label)) || reformatted(f.value, a);
+    const clears = (p: Placeholder) =>
+      f.source === 'answer'
+        ? answer !== undefined && (answer ? matches(answer) : !same(f.value, p.value))
+        : !hardPlaceholder(p.label) && !same(f.value, p.value) && backed(f);
+    out = out.filter((p) => !((same(p.step, step) || same(p.step, FINAL_PAGE)) && same(p.label, f.label) && clears(p)));
+  }
+  return out;
+}
+
+/** What the server saw typed on a page that the model's own list does not account for: a field holding exactly the
+ * placeholder text, or a labelled field it filled and never listed. A value the list or the seeker's data holds (any
+ * way it is written) is accounted for. Conservative: a false alarm only asks one more question. */
+export function suspectFills(fills: { ref: string; label?: string; value: string }[], fields: ClaimedField[], known: (v: string) => boolean = () => false): ClaimedField[] {
+  const last = new Map(fills.map((f) => [f.ref, f])); // the last value typed into each element
+  return [...last.values()]
+    .filter((f) => {
+      if (same(f.value, PLACEHOLDER_TEXT)) return true;
+      if (!f.label || !norm(f.value) || known(f.value)) return false;
+      return !fields.some((x) => same(x.label, f.label!) || norm(x.value).startsWith(norm(f.value)) || looseSame(x.value, f.value, phoneLabel(f.label!)));
+    })
+    .map((f) => ({ label: f.label ?? `the field ${f.ref}`, value: f.value, source: 'placeholder' as const }));
+}
+
+/** The questions for the labels still holding a placeholder: the model's own (from its ASK or STEP notes), else one made
+ * from the label. Never empty when `open` is not. */
+export function placeholderQuestions(open: string[], asked: AskedQuestion[], noted: ClaimedField[]): AskQuestion[] {
+  const out: AskQuestion[] = [];
+  open.forEach((label, i) => {
+    if (out.some((q) => q.fields?.some((f) => same(f, label)))) return;
+    const own = asked.find((q) => q.fields?.some((f) => same(f, label))) ?? noted.find((n) => n.ask && same(n.label, label))?.ask;
+    const q: AskedQuestion = own
+      ? { ...own, fields: own.fields?.length ? own.fields : [label] }
+      : { id: `field${i + 1}`, label: `What should Plato enter for "${label}"?`, type: 'text', why: `The form requires "${label}" and nothing Plato has states it.`, fields: [label] };
+    // answered, but the form shows it another way ("1 month" → "30"): never the same question again; the form's value to confirm
+    const answer = asked.find((x) => x.fields?.some((f) => same(f, label)))?.answer;
+    const shown = answer ? noted.findLast((n) => same(n.label, label) && n.source !== 'placeholder' && !same(n.value, PLACEHOLDER_TEXT))?.value : undefined;
+    if (shown && answer)
+      Object.assign(q, { label: `The form shows "${shown}" for "${label}" (you answered "${answer}"). Is that right?`, type: 'text', options: undefined, suggested: shown, why: 'The site wrote your answer its own way. Keep it, or type what it should say.' });
+    delete q.answer;
+    out.push({ ...q, id: out.some((x) => x.id === q.id) ? `${q.id}-${i}`.slice(0, 40) : q.id, required: true });
+  });
+  return out.slice(0, 20);
 }
 
 // ---- normalising ------------------------------------------------------------
@@ -211,13 +362,14 @@ function valueOk(f: ClaimedField, c: ReviewContext): boolean {
       return RULE_FILLS.some((r) => r.label.test(l) && r.ok(f.value, c, l));
     }
     case 'guess':
+    case 'placeholder':
       return false;
   }
 }
 
 const lines = (es: Entry[]) => es.map((e) => (e.key ? `${e.key}: ${e.value}` : e.value)).join('\n');
 /** The text an evidence quote is looked up in. Saved answers also as PROFILE shows them ("Answered before: …"). */
-function sourceText(source: ReviewSource, c: ReviewContext): string | null {
+function sourceText(source: ClaimedField['source'], c: ReviewContext): string | null {
   if (source === 'cv') return c.cv;
   if (source === 'job') return c.job;
   if (source === 'profile') return lines(c.profile);
@@ -247,16 +399,23 @@ function verify(f: ClaimedField, c: ReviewContext, sensitive: boolean): boolean 
 }
 const YES_NO = /^(yes|no|y|n|true|false|نعم|لا|اه|ايوه)$/;
 
+export const CHECK_DATE = 'Check this date: the site may read day and month the other way round.';
 export function checkField(f: ClaimedField, c: ReviewContext): ReviewField {
   const category = sensitivity(f.label);
-  const verified = verify(f, c, !!category);
+  // "01/02/2027" is 1 Feb or 2 Jan: never taken as the seeker's date by itself; the review holds for them to look
+  // written exactly as in its source: no doubt. A CV or profile date only gets the note; a seeker's answer (a former
+  // placeholder) holds the review, since the site may have rewritten it the other way round
+  const exact = c.answers.some((e) => same(e.value, f.value)) || (f.source === 'cv' && c.cv.includes(f.value.trim())) || (f.source === 'profile' && c.profile.some((e) => same(e.value, f.value)));
+  const odd = onlyDate(f.value) && [...dateKeys(f.value)].filter((k) => k.length === 10).length > 1 && !exact;
+  const verified = !(odd && f.source === 'answer') && verify(f, c, !!category);
+  const evidence = odd ? CHECK_DATE : f.evidence;
   return {
     label: f.label,
     value: f.value.slice(0, 2000),
-    source: f.source,
-    ...(f.evidence && { evidence: f.evidence }),
+    source: f.source === 'placeholder' ? 'guess' : f.source, // never reached: a list with a placeholder is not reviewed
+    ...(evidence && { evidence }),
     verified,
-    status: f.source === 'guess' ? 'guess' : verified ? 'ok' : 'unverified',
+    status: f.source === 'guess' || f.source === 'placeholder' ? 'guess' : verified ? 'ok' : 'unverified',
     sensitive: !!category,
     ...(category && { category }),
   };
@@ -267,7 +426,7 @@ export function buildReview(fields: ClaimedField[] | null, c: ReviewContext, mod
   const checked = (fields ?? []).map((f) => checkField(f, c));
   const complete = fields !== null;
   const holdReason: Review['holdReason'] =
-    mode === 'review' ? 'review_mode' : !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f)) && f.status !== 'ok') ? 'sensitive' : undefined;
+    mode === 'review' ? 'review_mode' : !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f) || f.evidence === CHECK_DATE) && f.status !== 'ok') ? 'sensitive' : undefined;
   return { fields: checked, complete, hold: !!holdReason, ...(holdReason && { holdReason }) };
 }
 

@@ -120,6 +120,27 @@ export function companyMark(job: {
   };
 }
 
+// The extension panel's company tile: the logo, else the website's icon. A job from getMatches carries its mark already
+// (company_logo, company_domain); a plain job row is read here. ponytail: the same public favicon service as the web's
+// CompanyTile (board-ui.tsx), named here so the extension itself holds no third-party address.
+export function companyTile(
+  job: Parameters<typeof companyMark>[0] & {
+    company_logo?: string | null;
+    company_domain?: string | null;
+  },
+): { logo: string | null; icon: string | null } {
+  const { logo, domain } =
+    job.company_logo !== undefined
+      ? { logo: job.company_logo, domain: job.company_domain }
+      : companyMark(job);
+  return {
+    logo,
+    icon: domain
+      ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`
+      : null,
+  };
+}
+
 // The job index says "Company" when it has no employer name.
 export const isPlaceholderCompany = (name: string | null | undefined) =>
   /^\s*company\s*$/i.test(name ?? '');

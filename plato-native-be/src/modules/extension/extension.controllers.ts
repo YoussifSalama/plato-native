@@ -7,15 +7,25 @@ import {
   Get,
   Logger,
   HttpException,
-  HttpStatus,
   NotFoundException,
   Param,
   Post,
   Query,
   Req,
+  Sse,
   UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
+import {
+  concatMap,
+  filter,
+  interval,
+  map,
+  merge,
+  share,
+  takeUntil,
+} from 'rxjs';
+import { ApplyEventsBus } from '../apply/apply-events.bus';
 import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JobSeekerService } from '../user/job-seeker.service';
@@ -26,7 +36,10 @@ import {
   ExtensionRequest,
   isExtensionOrigin,
   ExtensionScopes,
+  hitOrThrow,
   limiter,
+  tooManyRequests,
+  TooManyRequests,
 } from './extension-auth.guard';
 import { ExtensionBatchService } from './batch.service';
 import { TRANSITION_TARGETS } from './batch-state';
@@ -61,8 +74,6 @@ import { ProofService, proofSchema } from './proof.service';
 import { ErrorLogService } from '../error-log/error-log.service';
 
 const MINUTE = 60_000;
-const tooMany = () =>
-  new HttpException('Too many requests', HttpStatus.TOO_MANY_REQUESTS);
 
 // ---- Group A: the seeker's web session (cookie). Never accepts the token. ----
 @Controller('extension')
@@ -88,7 +99,7 @@ export class ExtensionWebController {
   @Post('pairing/start')
   async start(@Req() req: AuthenticatedRequest) {
     const id = await this.seekerId(req);
-    if (!(await limiter.hit(`start:${id}`, 5, MINUTE))) throw tooMany();
+    await hitOrThrow(`start:${id}`, 5, MINUTE, req.res);
     return this.extension.startPairing(id);
   }
 
@@ -167,6 +178,7 @@ export class ExtensionWebController {
       parsed.data.reapply,
       parsed.data.submitMode,
       parsed.data.hold,
+      parsed.data.covered,
     );
     void this.ahead.kick(seekerId); // its tailored CVs, in the background
     return made;
@@ -178,6 +190,48 @@ export class ExtensionWebController {
     const p = holdSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
     return this.batches.setHold(await this.seekerId(req), p.data.hold);
+  }
+
+  // Applications: the finished batch's questions, once each (paged), and the jobs waiting on the job site.
+  @Get('round/questions')
+  async roundQuestions(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: unknown,
+  ) {
+    const p = pageSchema.safeParse(query);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.roundQuestions(
+      await this.seekerId(req),
+      p.data.skip,
+      p.data.take,
+    );
+  }
+
+  // One answer for every form that asked this question; saved so no form asks it again.
+  @Post('round/questions/answer')
+  async answerRound(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const p = groupAnswerSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    const jobSeekerId = await this.seekerId(req);
+    const r = await this.batches.answerGroup(
+      jobSeekerId,
+      p.data.key,
+      p.data.value,
+      true,
+    );
+    await this.answersSvc.remember(
+      { jobSeekerId, deviceId: 'web', scopes: [] },
+      [{ question: r.label.slice(0, 300), value: p.data.value.trim() }],
+    );
+    return { sent: r.done.length };
+  }
+
+  // "Skip these jobs": the browser holding them cancels them before Submit.
+  @Post('round/questions/skip')
+  async skipRound(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const p = z.object({ key: z.string().min(1).max(2000) }).safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.skipGroup(await this.seekerId(req), p.data.key);
   }
 
   // Check each CV: "Use my original resume" for one job.
@@ -218,6 +272,24 @@ export class ExtensionWebController {
     return { saved: answers.length };
   }
 
+  // Applications > Needs you: "Try again" / "I did it, continue", or "Send it" once the filled answers were checked.
+  @Post('items/:id/continue')
+  async continueItem(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const p = z
+      .object({ submit: z.boolean().optional() })
+      .safeParse(body ?? {});
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.continueFromWeb(
+      await this.seekerId(req),
+      id,
+      p.data.submit,
+    );
+  }
+
   // Applications > Needs you: "Was it sent?" for one the site never confirmed.
   @Post('items/:id/settle')
   async settleItem(
@@ -248,6 +320,14 @@ export class ExtensionWebController {
 
 const featuredSchema = z.object({ featured: z.boolean() });
 const holdSchema = z.object({ hold: z.boolean() });
+const groupAnswerSchema = z.object({
+  key: z.string().min(1).max(2000),
+  value: z.string().trim().min(1).max(1000),
+});
+const pageSchema = z.object({
+  skip: z.coerce.number().int().min(0).default(0),
+  take: z.coerce.number().int().min(1).max(20).default(5),
+});
 const webAnswersSchema = z.object({
   answers: z
     .array(z.object({ id: z.string().max(40), value: z.string().max(1000) }))
@@ -298,6 +378,8 @@ const batchSchema = z.object({
   resumes: z.record(z.string(), z.enum(['profile', 'tailored'])).optional(),
   // The seeker confirmed "apply again" for jobs Plato already marked as sent.
   reapply: z.boolean().optional(),
+  // The seeker was told their tokens cover only part of these jobs, and wants that part.
+  covered: z.boolean().optional(),
   // "Apply for me" (auto) or "Check with me before each Submit" (review); unset = the seeker's setting decides
   submitMode: z.enum(['auto', 'review']).optional(),
   // "Let me check each CV first": tailored jobs wait for the OK on their CV; unset = the seeker's setting decides
@@ -341,11 +423,10 @@ export class ExtensionPairingController {
       throw new ForbiddenException('Origin not allowed');
     // Wrong guesses are throttled per caller and, as a breaker, across all callers.
     const ip = req.ip ?? 'unknown';
-    if (
-      !(await limiter.hit(`xchg:${ip}`, 5, MINUTE)) ||
-      (await limiter.count('xchg-fail')) >= 50
-    )
-      throw tooMany();
+    if (!(await limiter.hit(`xchg:${ip}`, 5, MINUTE)))
+      throw await tooManyRequests(`xchg:${ip}`, MINUTE, req.res);
+    if ((await limiter.count('xchg-fail')) >= 50)
+      throw await tooManyRequests('xchg-fail', 10 * MINUTE, req.res);
     const parsed = exchangeSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Invalid request');
     try {
@@ -361,6 +442,8 @@ export class ExtensionPairingController {
     }
   }
 }
+
+export const EVENTS_HEARTBEAT_MS = 25_000;
 
 // ---- Group C: token API. Bearer only, per-route scopes, extension origin only. ----
 @Controller('extension/v1')
@@ -416,6 +499,8 @@ export class ExtensionApiController {
       undefined,
       p.data.reapply,
       p.data.submitMode,
+      undefined,
+      p.data.covered,
     );
     void this.ahead.kick(req.extension.jobSeekerId);
     return made;
@@ -437,8 +522,7 @@ export class ExtensionApiController {
   async orchestrate(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = orchestratorSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`orch:${req.extension.deviceId}`, 20, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`orch:${req.extension.deviceId}`, 20, MINUTE, req.res);
     return this.orchestrator.turn(req.extension, p.data);
   }
 
@@ -458,8 +542,7 @@ export class ExtensionApiController {
       );
       throw new BadRequestException('Invalid request');
     }
-    if (!(await limiter.hit(`decide:${req.extension.deviceId}`, 60, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`decide:${req.extension.deviceId}`, 60, MINUTE, req.res);
     return this.answersSvc.decide(req.extension, id, p.data);
   }
 
@@ -476,6 +559,13 @@ export class ExtensionApiController {
     return this.resumeFiles.choose(req.extension, id, p.data.choice);
   }
 
+  // A job gone from this browser's list: how it ended (let go, sent from another browser, ...).
+  @Get('items/:id/state')
+  @ExtensionScopes('apply:read')
+  itemState(@Req() req: ExtensionRequest, @Param('id') id: string) {
+    return this.batches.itemState(req.extension, id);
+  }
+
   // The site says "you already applied": whether Plato sent this application (or the same role there) before.
   @Get('items/:id/prior-application')
   @ExtensionScopes('apply:read')
@@ -487,8 +577,7 @@ export class ExtensionApiController {
   @Get('items/:id/file')
   @ExtensionScopes('apply:read')
   async resumeFile(@Req() req: ExtensionRequest, @Param('id') id: string) {
-    if (!(await limiter.hit(`file:${req.extension.deviceId}`, 20, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`file:${req.extension.deviceId}`, 20, MINUTE, req.res);
     return this.resumeFiles.file(req.extension, id);
   }
 
@@ -498,9 +587,52 @@ export class ExtensionApiController {
   async remember(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = rememberSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`remember:${req.extension.deviceId}`, 60, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`remember:${req.extension.deviceId}`, 60, MINUTE, req.res);
     return this.answersSvc.remember(req.extension, p.data.entries);
+  }
+
+  // The batch looped every job: what waits for the seeker may now be asked on the platform too (owner, 23 Dec).
+  @Post('round/looped')
+  @ExtensionScopes('apply:write')
+  looped(@Req() req: ExtensionRequest, @Body() body: unknown) {
+    const p = z
+      .object({ itemIds: z.array(z.string().max(40)).min(1).max(50) })
+      .safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.markLooped(req.extension, p.data.itemIds);
+  }
+
+  // The answers given on the web went to the run: used once (a start or a new claim keeps unused ones).
+  @Post('items/:id/web-answer/used')
+  @ExtensionScopes('apply:write')
+  usedWebAnswer(
+    @Req() req: ExtensionRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const p = z.object({ at: z.string().min(1).max(40) }).safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.usedWebAnswer(req.extension, id, p.data.at);
+  }
+
+  // One answer, given in the panel, for every form of the round that asked it: kept on each form (so the platform
+  // does not ask it again) and saved for later forms. The panel carries the forms on itself.
+  @Post('questions/answer')
+  @ExtensionScopes('apply:write')
+  async answerQuestion(@Req() req: ExtensionRequest, @Body() body: unknown) {
+    const p = groupAnswerSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    await hitOrThrow(`remember:${req.extension.deviceId}`, 60, MINUTE, req.res);
+    const r = await this.batches.answerGroup(
+      req.extension.jobSeekerId,
+      p.data.key,
+      p.data.value,
+      false,
+    );
+    await this.answersSvc.remember(req.extension, [
+      { question: r.label.slice(0, 300), value: p.data.value.trim() },
+    ]);
+    return { done: r.done };
   }
 
   // The run stopped for the seeker: keep why (state is unchanged), for the stop report.
@@ -513,8 +645,7 @@ export class ExtensionApiController {
   ) {
     const p = stopSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`stop:${req.extension.deviceId}`, 60, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`stop:${req.extension.deviceId}`, 60, MINUTE, req.res);
     await this.batches.recordStop(req.extension, id, p.data);
     return { ok: true };
   }
@@ -529,8 +660,7 @@ export class ExtensionApiController {
   ) {
     const p = answersSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`ans:${req.extension.deviceId}`, 40, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`ans:${req.extension.deviceId}`, 40, MINUTE, req.res);
     return this.answersSvc.draft(req.extension, id, p.data);
   }
 
@@ -558,8 +688,7 @@ export class ExtensionApiController {
   async addSiteAccount(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = siteAccountSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`acct:${req.extension.deviceId}`, 20, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`acct:${req.extension.deviceId}`, 20, MINUTE, req.res);
     return this.settings.addSiteAccount(
       req.extension.jobSeekerId,
       req.extension.deviceId,
@@ -576,10 +705,20 @@ export class ExtensionApiController {
 
   @Post('queue/drop')
   @ExtensionScopes('apply:write')
-  dropFromQueue(@Req() req: ExtensionRequest, @Body() body: unknown) {
+  async dropFromQueue(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = dropSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    return this.queueSvc.drop(req.extension.jobSeekerId, p.data);
+    const id = req.extension.jobSeekerId;
+    const r = await this.queueSvc.drop(id, p.data);
+    // "Skip" names its jobs: one taken off PENDING meanwhile (claimed, not armed) is let go like Release, so the panel
+    // never hides a job the server still lists as applying. Armed/sent/settled ones refuse and stay as they are.
+    let released = 0;
+    for (const itemId of p.data.itemIds ?? [])
+      released += await this.batches.release(id, itemId).then(
+        () => 1,
+        () => 0,
+      );
+    return { ...r, dropped: r.dropped + released };
   }
 
   // "Clear queue": cancel everything still waiting. Jobs already started are not touched.
@@ -587,6 +726,34 @@ export class ExtensionApiController {
   @ExtensionScopes('apply:write')
   clearQueue(@Req() req: ExtensionRequest) {
     return this.batches.clearPending(req.extension.jobSeekerId);
+  }
+
+  // The seeker's live events (the web's stream: queue changes and every application step), so the panel reads its
+  // batches again the moment something changes on the web or the server, not on its next poll. Bearer, so the panel
+  // reads it with fetch (EventSource cannot send the header).
+  // Every 25 s: a heartbeat (a quiet stream is not cut by a proxy's idle timeout) and the token checked again, so a
+  // browser unlinked or revoked on the web stops hearing this seeker's events then, not when the stream next ends.
+  @Sse('events')
+  @ExtensionScopes('apply:read')
+  events(@Req() req: ExtensionRequest) {
+    const token = (req.headers.authorization ?? '').slice(7);
+    const beats = interval(EVENTS_HEARTBEAT_MS).pipe(
+      concatMap(
+        async () =>
+          !!(await this.service.authenticate(token).catch(() => null)),
+      ),
+      share(),
+    );
+    return merge(
+      this.applyEvents.stream(req.extension.jobSeekerId),
+      beats.pipe(
+        filter(Boolean),
+        map(() => ApplyEventsBus.heartbeat()),
+      ),
+    ).pipe(
+      takeUntil(beats.pipe(filter((live) => !live))),
+      map((data) => ({ data })),
+    );
   }
 
   // Work waiting for this seeker (also sweeps expired leases).
@@ -612,7 +779,13 @@ export class ExtensionApiController {
   ) {
     const p = heartbeatSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    return this.batches.heartbeat(req.extension, id, p.data.attempt_id);
+    return this.batches
+      .heartbeat(req.extension, id, p.data.attempt_id)
+      .catch((e: unknown) => {
+        if (e instanceof TooManyRequests)
+          req.res?.setHeader('Retry-After', String(e.retryAfterSec));
+        throw e;
+      });
   }
 
   @Post('items/:id/transition')
@@ -638,8 +811,7 @@ export class ExtensionApiController {
   ) {
     const p = proofSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`proof:${req.extension.deviceId}`, 20, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`proof:${req.extension.deviceId}`, 20, MINUTE, req.res);
     return this.proofs.save(req.extension, id, p.data);
   }
 
@@ -657,8 +829,7 @@ export class ExtensionApiController {
   async clientError(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = clientErrorSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    if (!(await limiter.hit(`err:${req.extension.deviceId}`, 30, MINUTE)))
-      throw tooMany();
+    await hitOrThrow(`err:${req.extension.deviceId}`, 30, MINUTE, req.res);
     this.errorLog.client(req, req.extension.jobSeekerId, p.data);
     return { ok: true };
   }
@@ -686,5 +857,6 @@ export class ExtensionApiController {
     private readonly proofs: ProofService,
     private readonly errorLog: ErrorLogService,
     private readonly ahead: ResumeAheadService,
+    private readonly applyEvents: ApplyEventsBus,
   ) {}
 }

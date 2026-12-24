@@ -1,4 +1,3 @@
-import type { Notice } from './notice';
 import type { ApiItem } from './types';
 import type { SessionStep } from '../panel/view';
 
@@ -65,16 +64,50 @@ export interface Live {
 export interface RunStore {
   get(): Promise<BatchRun | null>;
   set(run: BatchRun | null): Promise<void>;
-  notify?(n: Notice): void; // each outcome as it is recorded, and the batch finishing (core/notice.ts)
 }
 
-const OPEN: RowStatus[] = ['queued', 'running', 'needs', 'interrupted', 'elsewhere'];
+// What keeps the batch going. A job waiting for the seeker (needs, verify) has been looped: the batch is finished
+// once every job was looped, and what waits is asked at the end (owner, 23 Dec). An interrupted job whose tab is
+// still open is picked back up by the panel, so it is still open; one whose tab is gone waits like the rest.
+const OPEN: RowStatus[] = ['queued', 'running', 'elsewhere'];
 
 /** The selection before a batch exists: toggling past the cap is refused (false), never silently truncated. */
 export function pickToggle<K extends string>(picked: K[], key: K, max = MAX_BATCH_JOBS): { picked: K[]; refused: boolean } {
   if (picked.includes(key)) return { picked: picked.filter((k) => k !== key), refused: false };
   if (picked.length >= max) return { picked, refused: true };
   return { picked: [...picked, key], refused: false };
+}
+
+/** Jobs waiting for the seeker: looped, asked at the end of the batch (the panel's WAITING). */
+export const WAITING_ROWS: RowStatus[] = ['needs', 'verify', 'interrupted'];
+/**
+ * Jobs that still belong to this batch, so a new one may not replace it: waiting for the seeker, being sent, or back
+ * in the queue holding answers from Plato. A started job back in the queue without answers (its lease ran out while
+ * the panel was closed) does not count: it may be picked again in a new batch.
+ */
+export const openRows = (rows: Row[], o: WebTries) => rows.filter((r) => WAITING_ROWS.includes(r.status) || r.status === 'running' || (r.status === 'queued' && !!r.item && webStartable(r.item, o))).length;
+/**
+ * A job of this batch that started, then went back to the queue (lease ran out): picked again, it starts over. Also any
+ * job still queued once the batch finished (a claim the server took but whose reply was lost never reached markStarted),
+ * except a CV the seeker still has to OK on Plato.
+ */
+export const backInLine = (r: Row, run: BatchRun | null) =>
+  r.status === 'queued' && (!!run?.started[r.itemId] || (run?.status === 'finished' && r.item?.held !== 'review')) && !r.item?.web_answer?.answers?.length && !r.item?.web_answer?.go;
+
+type WebTries = { webTried: Set<string>; used: Map<string, string> };
+/** Queued with answers from Plato that no run used and no start tried yet (one try per set of answers). */
+const webStartable = (i: ApiItem, o: WebTries) => !!webAnswersOf(i, o.used) && !o.webTried.has(`${i.id}:${i.web_answer!.at}`);
+/** Answers (or a Try again) given on Plato that no run here used yet, not a skip: the job goes on. */
+export const webAnswersOf = (i: ApiItem, used: Map<string, string>) => ((i.web_answer?.answers?.length || i.web_answer?.go) && !i.web_answer.skip && used.get(i.id) !== i.web_answer.at ? i.web_answer : null);
+
+/**
+ * The queued jobs that may start now: the running batch's jobs not tried yet, and any job answered on Plato that no
+ * run here used (its lease ran out while the panel or Chrome was closed, so it is back in the queue), once per set
+ * of answers, whatever this panel remembers of its batch: the server is the source of truth. Nothing while paused.
+ */
+export function startable(run: BatchRun | null, items: ApiItem[], o: { tried: Set<string>; webTried: Set<string>; used: Map<string, string>; ok: (i: ApiItem) => boolean; busy: (id: string) => boolean }): ApiItem[] {
+  if (run?.paused) return [];
+  return items.filter((i) => i.state === 'PENDING' && !o.busy(i.id) && o.ok(i) && ((run?.status === 'running' && run.itemIds.includes(i.id) && !o.tried.has(i.id)) || webStartable(i, o)));
 }
 
 export function createBatchRunner(store: RunStore, now: () => number = () => Date.now()) {
@@ -128,8 +161,9 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
       return run;
     },
     /** Jobs sent from Plato while a batch runs join it: one line, one batch. Returns how many were new. */
-    add(items: { itemId: string; meta: JobMeta }[]): number {
-      if (!run || run.status !== 'running') return 0;
+    add(items: { itemId: string; meta: JobMeta }[], answered = false): number {
+      // answered: jobs answered on Plato that start now; a finished batch takes them in too (a row, looped, the badge)
+      if (!run || (run.status !== 'running' && !(answered && run.status === 'finished'))) return 0;
       const jobs = new Set(run.itemIds.filter((id) => !run!.outcomes[id]).map((id) => run!.meta[id]!.jobId)); // a job that ended here may be tried again as a new item
       const fresh = items.filter((i) => !run!.itemIds.includes(i.itemId) && !jobs.has(i.meta.jobId));
       for (const i of fresh) {
@@ -159,7 +193,6 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
       const st = run.started[id];
       run.outcomes[id] = { kind, note: note.slice(0, 300), at: now(), ...(st && { ms: now() - st }) };
       void save();
-      store.notify?.({ kind, itemId: id, meta: run.meta[id]!, note });
     },
     /** Every row of the batch from what the server lists now and what this panel holds. Pure. */
     rows(items: ApiItem[], live: Live): Row[] {
@@ -168,17 +201,16 @@ export function createBatchRunner(store: RunStore, now: () => number = () => Dat
     },
     /**
      * After every refresh: an item the server no longer lists and this panel never settled is "gone"; the batch is
-     * finished once no row is open. A row waiting for the person's word (VERIFY) does not hold the batch open.
+     * finished once every job was looped: none in line, none running. What waits for the seeker does not hold it open.
      */
     settle(items: ApiItem[], live: Live): Row[] {
       if (!run) return [];
       for (const id of run.itemIds) if (!run.outcomes[id] && !live.busy?.has(id) && !items.some((i) => i.id === id)) api.record(id, 'gone', 'Settled outside this panel (another browser, or the Plato web app).');
       const rows = api.rows(items, live);
-      if (run.status === 'running' && !rows.some((r) => OPEN.includes(r.status))) {
+      if (run.status === 'running' && !rows.some((r) => (OPEN.includes(r.status) && !(r.status === 'queued' && r.item?.held === 'review')) || (r.status === 'interrupted' && live.tabsAlive.has(r.itemId)))) { // a CV the seeker wants to check first waits for the end too
         run.status = 'finished';
         run.finishedAt = now();
         void save();
-        store.notify?.({ kind: 'finished', submitted: Object.values(run.outcomes).filter((o) => o.kind === 'submitted').length, total: run.itemIds.length });
       }
       return rows;
     },

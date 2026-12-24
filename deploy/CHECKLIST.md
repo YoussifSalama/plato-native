@@ -41,6 +41,11 @@ Searches read only the job index in the database (`SEARCH_OUTSIDE_SOURCES=off`).
 - `npm run prisma:push` in `plato-native-be`, against the production database. It creates the unique index on `guests.token_hash` and the guest indexes. The other schema changes need no push.
 - `SUPPORT_EMAIL`: a repository variable is optional. It defaults to the address in the deploy workflow and is shown where a seeker asks for a plan or top-up, since there is no payment provider yet.
 
+## One-time steps for the extension v3 work (December 2026)
+
+- `npm run prisma:push` in `plato-native-be`, against the production database: it creates the `form_maps` collection with its unique index on `job_id`, and the `apply_sessions` unique index on `item_id` if it is not there yet.
+- `FORM_MAP_SECRET` (a long random secret) before ever setting `FORM_MAP_ENABLED=true`; without it the map stays off in production.
+
 ## Known failing tests (before 2026-11-26, not caused by this work)
 
 | Test | Failing case | Why |

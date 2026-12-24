@@ -67,41 +67,31 @@ const tabOf = async (n) => {
 console.log(`Runtime tests, engine v3 (fixtures build, extension ${id})`);
 await T('the built manifest is the same approved one (engine is a build define, not a permission)', async () => {
   const m = await sw.evaluate(() => chrome.runtime.getManifest());
-  eq(m.permissions, ['sidePanel', 'storage', 'tabGroups', 'debugger', 'scripting', 'notifications', 'system.cpu', 'system.memory']); // scripting: off-board apply (owner, 2026-11-13); notifications: outcomes outside the panel
+  eq(m.permissions, ['sidePanel', 'storage', 'tabGroups', 'debugger', 'scripting', 'system.cpu', 'system.memory']); // scripting: off-board apply (owner, 2026-11-13)
   eq(m.optional_host_permissions, ['https://*/*', 'http://*/*']); // any-site access only as optional, asked at Start batch
   ok(!m.host_permissions, 'unexpected host access');
 });
 
 let panel = await openPanel();
 globalThis.__panel = panel;
-await T('pairing stores the token and shows the queued jobs, the newest pick ticked for the first batch; the blocked provider cannot be picked', async () => {
-  // the code screen is eight boxes since 2026-11-09: typing moves box to box
+let tab;
+await T('pairing stores the token; jobs queued on Plato earlier wait for one Start (no Jobs tab, no sheet); the blocked provider is never claimed', async () => {
+  // the code screen is eight boxes since 2026-11-09: typing moves box to box. The Connect click also asks Chrome for
+  // any-site access (the fixtures build counts it as granted). The stub's items carry no batch date: queued long ago,
+  // so they never start by themselves; a fresh Apply on Plato would start them at once
   await panel.locator('#code-0').click();
   await panel.keyboard.type('ABCDEFGH');
   await btn(panel, 'Connect').click();
-  await panel.locator('.job').filter({ hasText: 'Engineer 1' }).waitFor({ timeout: 15000 });
-  eq(await panel.locator('#picked').textContent(), '5 / 10', 'the five fillable jobs are ticked, the blocked one is not');
-  const blocked = panel.locator('.job').filter({ hasText: 'Engineer 9' });
-  eq(await blocked.getAttribute('aria-disabled'), 'true');
-  ok((await blocked.textContent()).includes('not enabled'), 'no reason shown');
-  eq(api.log.filter((l) => l.path === '/extension/v1/items/9/claim').length, 0);
-});
-
-let tab;
-await T('the batch starts only from the sheet; while it runs the Jobs view is locked and says so', async () => {
-  await btn(panel, 'Review and apply').click();
-  await panel.locator('#sheet').waitFor();
-  const sheet = await panel.locator('#sheet').textContent();
-  ok(/One round at a time/.test(sheet) && /another round when this one finishes/.test(sheet), 'the sheet states the rule');
-  ok(/Apply to 5 jobs/.test(sheet), `the sheet counts the jobs: ${sheet.slice(0, 200)}`);
-  await panel.locator('#start-batch').click();
+  await panel.locator('#batch-old').waitFor({ timeout: 15000 });
+  eq(await panel.locator('#batch-old .fl').count(), 5, 'the five fillable jobs are listed, the blocked one is not');
+  eq(api.log.filter((l) => l.path.endsWith('/claim') && l.method === 'POST').length, 0, 'nothing starts before Start');
+  await panel.locator('#start-old').click();
   tab = await tabOf(1);
-  await panel.locator('#batch-head').waitFor();
-  eq(await panel.locator('#tab-batch').getAttribute('aria-selected'), 'true', 'the panel switches to the batch');
-  await panel.locator('#tab-jobs').click();
-  ok(/when this round finishes/.test(await panel.locator('#dock').textContent()), 'the dock says one batch at a time');
-  eq(await panel.locator('.job').filter({ hasText: 'Engineer 9' }).getAttribute('aria-disabled'), 'true');
-  await panel.locator('#tab-batch').click();
+  await panel.locator('#batch-run').waitFor({ timeout: 15000 });
+  ok(/Applying to 5 jobs/.test(await panel.locator('#batch-run').textContent()), 'the five fillable jobs are one batch');
+  eq(await panel.locator('[role="tab"], #sheet, #dock, .job, #submit-mode, #resume-mode').count(), 0, 'nothing to pick or choose in the panel');
+  eq(api.log.filter((l) => l.path === '/extension/v1/items/9/claim').length, 0);
+  eq(api.log.filter((l) => l.path === '/extension/v1/settings' && l.method === 'POST').length, 0, 'the panel saves no setting (the web\'s CV choice and submit mode win)');
   eq(api.log.filter((l) => l.path.endsWith('/claim') && l.method === 'POST').length, 1, 'one tab at a time (the stub speed): one claim so far');
 });
 
@@ -226,16 +216,13 @@ await T('one Submit only: after Submit is allowed, an Enter in a text field (a r
   await tab.close();
 });
 
-await T('the batch finishes with a summary of every outcome, and a new batch may start only then', async () => {
-  await panel.locator('#batch-summary').waitFor({ timeout: 20000 });
-  const t = await panel.locator('#batch-summary').textContent();
-  ok(/All done/.test(t) && /4 of 5 applications sent/.test(t), `summary: ${t.slice(0, 200)}`);
-  ok(/Try the one that didn’t go/.test(t), 'the failed one can be retried');
-  eq(await panel.locator('.strip i').count(), 5, 'one cell per job');
-  await panel.locator('#new-batch').click();
-  await panel.locator('#dock').waitFor();
-  eq(await panel.locator('#picked').textContent(), '0 / 10', 'a fresh selection');
-  eq(await panel.locator('.job').count(), 1, 'only the blocked job is left in the queue');
+await T('the batch finishes on the board\'s end list: every job and how it ended, See my applications, Run it again for what did not go', async () => {
+  await panel.locator('#batch-end').waitFor({ timeout: 20000 });
+  ok(/4 of 5 sent/.test(await panel.locator('#batch-end h1').textContent()), 'the count');
+  eq(await panel.locator('#end-list .fl').count(), 5, 'one line per job');
+  eq(await panel.locator('#summary').textContent(), 'Finished');
+  eq(await panel.locator('#retry-failed').textContent(), 'Run it again');
+  ok(/\/applications$/.test(await panel.locator('#see-applications').getAttribute('href')), 'the applications on Plato');
 });
 
 await T('over the whole run: no request left for a third party or a real job site', async () => {

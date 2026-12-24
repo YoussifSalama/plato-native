@@ -13,7 +13,7 @@ describe('v3: the 5-minute window the model renews itself', () => {
     replies.forEach((r) => create.mockResolvedValueOnce(r));
     const svc = new V3SessionService({} as never, { assertWorking: async () => ({ job_id: 'j' }), setWaiting: async () => undefined } as never, {} as never) as any;
     svc.client = { beta: { messages: { create } } };
-    const s = { itemId: 'i', jobSeekerId: 'p', model: 'claude-sonnet-5-5', system: '', messages: [], turns: 0, window: Date.now() - 6 * 60_000, timeAsked: false, hosts: ['jobs.example'], pending: new Map(), createAccounts: true, submitAllowed: false, submitPressed: false, startedAt: 0, lastAt: Date.now() };
+    const s = { itemId: 'i', jobSeekerId: 'p', model: 'claude-sonnet-5-5', system: '', messages: [], turns: 0, window: Date.now() - 6 * 60_000, timeAsked: false, hosts: ['jobs.example'], pending: new Map(), createAccounts: true, submitAllowed: false, submitPressed: false, startedAt: 0, lastAt: Date.now(), placeholders: [], asked: [], fixAsked: false, progress: [], stepRetry: 0, refs: {}, fills: [] };
     svc.sessions.set('i', s);
     return { s, create, turn: (event = 'results') => svc.turn({ jobSeekerId: 'p' }, 'i', { event, results: [] }) };
   };

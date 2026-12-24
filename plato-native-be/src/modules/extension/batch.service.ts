@@ -1,11 +1,9 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
-import { companyMark, jobCompany } from '../discovery/company';
+import { companyMark, companyTile, jobCompany } from '../discovery/company';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -23,7 +21,7 @@ import {
   PRE_ARMED,
   TERMINAL,
 } from './batch-state';
-import { limiter } from './extension-auth.guard';
+import { hitOrThrow } from './extension-auth.guard';
 import {
   PROBE_PROVIDERS,
   probeListing,
@@ -37,12 +35,46 @@ import {
   ProviderPolicy,
 } from './provider-policy';
 import type { StoredReview } from './v3/v3-contract';
-import { requireApplyTokens } from './apply-tokens';
+import { applyTokens, requireApplyTokens } from './apply-tokens';
 import { readSettings } from './settings';
 import { currentRound, holds } from './round';
-import type { Waiting } from './stage';
+import {
+  asked,
+  type Waiting,
+  waitingOf,
+  type WebAnswer,
+  webAnswer,
+  stageOf,
+} from './stage';
+import {
+  give,
+  groupQuestions,
+  questionKey,
+  type Where,
+} from './round-questions';
 
 const OBJECT_ID = /^[0-9a-f]{24}$/;
+const whereOf = (j: {
+  country_codes?: string[] | null;
+  salary_currency?: string | null;
+}): Where => ({
+  country: [...(j.country_codes ?? [])].sort().join('/') || null,
+  currency: j.salary_currency ?? null,
+});
+/** The web's answers are there and no run has used them yet (a start or a new claim keeps them). */
+const unused = (i: { web_answer?: unknown }) =>
+  !!(i.web_answer as { answers?: unknown[] } | null)?.answers?.length;
+const wOf = asked;
+/** What a job waits for when nothing was written on it: the last stop its run reported. */
+const stopped = (i: { detail?: unknown }): Waiting => {
+  const last = (
+    i.detail as { stops?: { message?: string; reason?: string }[] } | null
+  )?.stops?.at(-1);
+  return {
+    kind: /captcha|human/i.test(last?.reason ?? '') ? 'captcha' : 'stop',
+    text: last?.message || 'Plato stopped on this job before it was sent.',
+  };
+};
 const MAX_BATCH = 50;
 // A job that already has an application in one of these may be tried again.
 const RETRYABLE = ['FAILED', 'SKIPPED', 'EXPIRED'];
@@ -51,6 +83,12 @@ const RETRYABLE = ['FAILED', 'SKIPPED', 'EXPIRED'];
 const retryable = (reapply?: boolean | null) =>
   reapply ? [...RETRYABLE, 'SUBMITTED'] : RETRYABLE;
 const LIVE: ItemState[] = [...PRE_ARMED, 'AWAITING_SUBMIT', 'VERIFY'];
+const SESSION_OVER: string[] = [
+  'SUBMITTED_CONFIRMED',
+  'SUBMITTED_ATTESTED',
+  'SKIPPED',
+  'CANCELLED',
+];
 
 type Detail = Record<string, any>;
 const det = (d: unknown): Detail => (d as Detail | null) ?? {};
@@ -97,12 +135,23 @@ export class ExtensionBatchService {
   // ponytail: policy lookup is a field so tests can enable a fixture
   // provider; production always uses the real gate (provider-policy.ts).
   policy: (provider: string) => ProviderPolicy = policyFor;
+  // Set by the v3 engine (v3-session.service.ts): the open placeholders of an item's live session; undefined = not in memory.
+  v3Lock?: (itemId: string) => string[] | undefined;
+  /** The item's saved v3 conversation (apply_sessions), once the item is over. */
+  async dropSession(itemId: string) {
+    await this.prisma.applySession.deleteMany({ where: { item_id: itemId } });
+  }
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsBus,
     private readonly events: ApplyEventsBus,
   ) {}
+
+  /** The seeker's queue changed: the web pages and the extension panel read again now (ApplyEventsBus.queueChanged). */
+  changed(jobSeekerId: string, itemId?: string | null, state?: string | null) {
+    this.events.queueChanged?.(jobSeekerId, itemId, state);
+  }
 
   // ---- web (cookie): create a batch ---------------------------------
 
@@ -116,6 +165,7 @@ export class ExtensionBatchService {
     reapply?: boolean,
     submitMode?: 'auto' | 'review',
     hold?: boolean,
+    covered?: boolean, // the seeker saw the warning: start only the jobs their tokens cover
   ) {
     const ids = [...new Set(jobIds)];
     if (
@@ -242,6 +292,7 @@ export class ExtensionBatchService {
       accepted.length,
       ...accepted.filter((_, i) => !closed[i]),
     );
+    await this.fitTokens(jobSeekerId, accepted, rejected, covered);
     // Why picked jobs were left out, for support ("8 picked, 4 applied").
     if (rejected.length)
       this.logger.log(
@@ -295,6 +346,7 @@ export class ExtensionBatchService {
           },
         }),
       );
+    this.changed(jobSeekerId, null, 'PENDING');
     // With the job, like the list: the panel's round summary read "? Job" for every job it started.
     return {
       batch_id: batch.id,
@@ -307,6 +359,43 @@ export class ExtensionBatchService {
       }),
       rejected,
     };
+  }
+
+  /**
+   * The balance does not cover every job picked (owner, 24 Dec): nothing is queued until the seeker was told and said
+   * yes (`covered`); then only the first jobs it covers start. Jobs already in line count: they spend it first.
+   */
+  private async fitTokens(
+    jobSeekerId: string,
+    accepted: { job_id: string }[],
+    rejected: { job_id: string; reason: string }[],
+    covered?: boolean,
+  ) {
+    const t = accepted.length ? await applyTokens(jobSeekerId) : null;
+    if (!t) return;
+    const open = await this.prisma.applyBatchItem.findMany({
+      where: {
+        job_seeker_id: jobSeekerId,
+        state: { in: ['PENDING', ...LIVE] },
+      },
+    });
+    const inLine = open.filter((i) =>
+      ['ready', 'tailoring', 'working'].includes(stageOf(i).stage),
+    ).length;
+    const covers = Math.max(0, Math.floor(t.balance / t.each) - inLine);
+    if (accepted.length <= covers) return;
+    if (!covered)
+      throw new ConflictException({
+        code: 'tokens_cover_part',
+        message: `Your Plato tokens cover about ${covers} of these ${accepted.length} jobs. Nothing was started.`,
+        jobs: accepted.length,
+        covers,
+        inLine,
+        needed: Math.ceil(t.each * (accepted.length + inLine)),
+        balance: Math.floor(t.balance),
+      });
+    for (const a of accepted.splice(covers))
+      rejected.push({ job_id: a.job_id, reason: 'tokens' });
   }
 
   // ---- token API ------------------------------------------------------
@@ -331,6 +420,8 @@ export class ExtensionBatchService {
         raw: true,
         url: true,
         apply_url: true,
+        country_codes: true,
+        salary_currency: true,
       },
     });
     // Which batch (and search) each job came from, so old and new runs are never mixed up on screen.
@@ -348,7 +439,9 @@ export class ExtensionBatchService {
         // Not its turn yet: its CV is being made, or the seeker wants to see it first. Claiming it is refused.
         held: held.get(r.id) ?? null,
         // The seeker answered on the web: the panel carries the run on with these.
-        web_answer: r.web_answer ?? null,
+        web_answer: webAnswer(r),
+        // Its questions answered on the web so far, one at a time: the panel does not ask them again.
+        given: wOf(r)?.given ?? null,
         // false = another linked browser is working on it right now (holds a live lease): never take
         // it over from here. No lease (VERIFY, or the sweep released it) = any linked browser may settle it.
         mine:
@@ -363,9 +456,10 @@ export class ExtensionBatchService {
           ? {
               title: j.title,
               company: jobCompany(j),
-              ...tileOf(j),
+              ...companyTile(j),
               url: j.url,
               apply_url: j.apply_url,
+              where: whereOf(j),
             }
           : null,
       };
@@ -398,7 +492,7 @@ export class ExtensionBatchService {
       data: { detail: { ...prev, stops } as object },
     });
     // The questions themselves (v3-session.service.ts) say more than the panel's one line: never written over.
-    if (!item.waiting)
+    if (!wOf(item))
       await this.setWaiting(item.id, {
         kind: /captcha|human/i.test(stop.reason) ? 'captcha' : 'stop',
         text: stop.message || 'One step on the site needs you.',
@@ -407,12 +501,23 @@ export class ExtensionBatchService {
 
   /** What the run is asking the seeker now; null = it carried on. */
   async setWaiting(itemId: string, w: Omit<Waiting, 'at'> | null) {
+    // A start (panel reloaded, job claimed again) does not drop answers given on the web that no run has used:
+    // the panel hands them to the run and says so (usedWebAnswer).
+    if (
+      !w &&
+      unused(
+        (await this.prisma.applyBatchItem
+          .findUnique({ where: { id: itemId }, select: { web_answer: true } })
+          .catch(() => null)) ?? {},
+      )
+    )
+      return;
     await this.prisma.applyBatchItem
       .update({
         where: { id: itemId },
         data: w
           ? { waiting: { ...w, at: new Date().toISOString() } as object }
-          : { waiting: { unset: true }, web_answer: { unset: true } },
+          : { waiting: null, web_answer: null },
       })
       .catch((e: Error) =>
         this.logger.warn(`item ${itemId}: waiting not saved (${e.message})`),
@@ -428,6 +533,7 @@ export class ExtensionBatchService {
       where: { id: { in: batches.map((b) => b.id) } },
       data: { hold },
     });
+    this.changed(jobSeekerId);
     return { hold };
   }
 
@@ -445,6 +551,7 @@ export class ExtensionBatchService {
       : { count: 0 };
     if (r.count !== 1)
       throw new ConflictException('This application already started');
+    this.changed(jobSeekerId, itemId);
     return { resume_choice: choice };
   }
 
@@ -460,16 +567,16 @@ export class ExtensionBatchService {
         })
       : null;
     if (!item) throw new NotFoundException('Item not found');
-    const asked = item.waiting as Waiting | null;
-    if (asked?.kind !== 'ask' || (TERMINAL as string[]).includes(item.state))
+    const w = wOf(item);
+    if (w?.kind !== 'ask' || (TERMINAL as string[]).includes(item.state))
       throw new ConflictException(
         'This application is not waiting for answers',
       );
-    const answers = (asked.questions ?? []).flatMap((q) => {
+    const answers = (w.questions ?? []).flatMap((q) => {
       const value = given.find((g) => g.id === q.id)?.value.trim();
       return value ? [{ id: q.id, label: q.label, value }] : [];
     });
-    const missing = (asked.questions ?? []).filter(
+    const missing = (w.questions ?? []).filter(
       (q) => q.required !== false && !answers.some((a) => a.id === q.id),
     );
     if (missing.length || !answers.length)
@@ -480,7 +587,251 @@ export class ExtensionBatchService {
       where: { id: item.id },
       data: { web_answer: { answers, at: new Date().toISOString() } },
     });
+    this.changed(jobSeekerId, item.id, item.state);
     return answers;
+  }
+
+  /**
+   * "Try again", "I did it, continue" or "Send it" on the web, for a job that stopped for anything but a question or
+   * VERIFY: the browser that holds it goes on. `submit` only for a form the seeker checked (kind review).
+   */
+  async continueFromWeb(jobSeekerId: string, itemId: string, submit = false) {
+    const item = OBJECT_ID.test(itemId)
+      ? await this.prisma.applyBatchItem.findFirst({
+          where: { id: itemId, job_seeker_id: jobSeekerId },
+        })
+      : null;
+    if (!item) throw new NotFoundException('Item not found');
+    const w = (TERMINAL as string[]).includes(item.state)
+      ? null
+      : waitingOf(item);
+    if (
+      !w ||
+      ['ask', 'verify'].includes(w.kind) ||
+      submit !== (w.kind === 'review')
+    )
+      throw new ConflictException('This application is not waiting for that');
+    const answer: WebAnswer = {
+      answers: [],
+      go: true,
+      ...(submit && { submit }),
+      at: new Date().toISOString(),
+    };
+    await this.prisma.applyBatchItem.update({
+      where: { id: item.id },
+      data: { web_answer: answer as object },
+    });
+    this.changed(jobSeekerId, item.id, item.state);
+    return { saved: true };
+  }
+
+  // ---- the finished batch: its questions grouped, answered once for every form that asked ----
+
+  /**
+   * The extension's batch looped every job (owner, 23 Dec: nothing is asked before that): the jobs waiting for the
+   * seeker may now be asked on the platform. A job stopped before it wrote what it waits for gets its last words.
+   */
+  async markLooped(p: ExtensionPrincipal, itemIds: string[]) {
+    const items = await this.prisma.applyBatchItem.findMany({
+      where: {
+        id: { in: itemIds.filter((id) => OBJECT_ID.test(id)) },
+        job_seeker_id: p.jobSeekerId,
+        state: { notIn: TERMINAL },
+      },
+    });
+    let n = 0;
+    for (const i of items) {
+      // the panel says it waits: one that never wrote why gets its last stop's words, never an empty card
+      const w = waitingOf(i) ?? stopped(i);
+      if (w.kind === 'verify' || w.looped) continue;
+      await this.prisma.applyBatchItem.update({
+        where: { id: i.id },
+        data: { waiting: { ...w, looped: true } },
+      });
+      n++;
+    }
+    if (n) this.changed(p.jobSeekerId);
+    return { looped: n };
+  }
+
+  /** The round's open items that wait for the seeker, once the extension said its batch looped them. */
+  private async looped(jobSeekerId: string) {
+    const { items } = await currentRound(this.prisma, jobSeekerId);
+    const open = items.filter((i) => !(TERMINAL as string[]).includes(i.state));
+    const waiting = open.filter((i) => wOf(i)?.looped && !webAnswer(i));
+    return { items, waiting };
+  }
+
+  /**
+   * Applications: "Your batch finished: 7 sent, 3 waiting": the questions of the round, once each (paged), and
+   * the jobs that need the seeker on the job site itself (an account, a sign-in, a human check).
+   */
+  async roundQuestions(jobSeekerId: string, skip: number, take: number) {
+    const { items, waiting } = await this.looped(jobSeekerId);
+    const where = await this.wheres(waiting);
+    const groups = groupQuestions(waiting, (i) => where.get(i.job_id) ?? null);
+    const site = waiting.filter((i) => wOf(i)!.kind !== 'ask');
+    const page = groups.slice(skip, skip + take);
+    const shown = [
+      ...new Set([
+        ...page.flatMap((g) => g.asked.map((a) => a.item.job_id)),
+        ...site.slice(0, take).map((i) => i.job_id),
+      ]),
+    ];
+    const jobs = shown.length
+      ? await this.prisma.job.findMany({
+          where: { id: { in: shown } },
+          select: {
+            id: true,
+            title: true,
+            company: true,
+            org_domain: true,
+            org_logo: true,
+            company_url: true,
+            raw: true,
+          },
+        })
+      : [];
+    const job = (i: { id: string; job_id: string }) => {
+      const j = jobs.find((x) => x.id === i.job_id);
+      const mark = j ? companyMark(j) : null;
+      return {
+        item_id: i.id,
+        title: j?.title ?? 'Job',
+        company: j ? jobCompany(j) : '',
+        logo: mark?.logo ?? null,
+        domain: mark?.domain ?? null,
+      };
+    };
+    return {
+      finished: waiting.length > 0,
+      counts: {
+        total: items.length,
+        sent: items.filter((i) => i.state.startsWith('SUBMITTED')).length,
+        waiting: waiting.length,
+      },
+      questions: {
+        items: page.map((g) => {
+          const q: Partial<typeof g.question> = { ...g.question };
+          delete q.id; // one form's id; the answer goes by key to every form
+          return {
+            key: g.key,
+            ...q,
+            asked_by: g.asked.map((a) => job(a.item)),
+          };
+        }),
+        total: groups.length,
+      },
+      site: {
+        items: site.slice(0, take).map((i) => ({
+          ...job(i),
+          kind: wOf(i)!.kind,
+          text: wOf(i)!.text,
+        })),
+        total: site.length,
+      },
+    };
+  }
+
+  /**
+   * One answer to a question of the round, for every form that asked it. A form with all its answers carries on:
+   * on the web its answers go to the browser (web_answer); from the panel (`carry` false) the panel goes on itself.
+   */
+  async answerGroup(
+    jobSeekerId: string,
+    key: string,
+    value: string,
+    carry: boolean,
+  ) {
+    const { items } = await currentRound(this.prisma, jobSeekerId);
+    const where = await this.wheres(items);
+    const at = new Date().toISOString();
+    let label = '';
+    const done: string[] = [];
+    for (const i of items) {
+      const w = wOf(i);
+      if (
+        (TERMINAL as string[]).includes(i.state) ||
+        w?.kind !== 'ask' ||
+        webAnswer(i)
+      )
+        continue;
+      const r = give(w, key, value.trim(), where.get(i.job_id));
+      if (!r) continue;
+      label ||= r.label; // remembered under the first form's words
+      await this.prisma.applyBatchItem.update({
+        where: { id: i.id },
+        data: {
+          waiting: { ...w, given: r.given },
+          ...(r.answers && carry && { web_answer: { answers: r.answers, at } }),
+        },
+      });
+      if (r.answers) done.push(i.id);
+    }
+    if (!label)
+      throw new NotFoundException('No form is waiting for this answer');
+    this.changed(jobSeekerId);
+    return { label, done };
+  }
+
+  /**
+   * "Skip these jobs" on the web: cancelled here, on the server, so no browser can claim, arm or send them (the
+   * panel that holds one loses its lease and closes the tab). One already armed for Submit cannot be taken back
+   * from here: the browser that holds it lets it go (web_answer.skip).
+   */
+  async skipGroup(jobSeekerId: string, key: string) {
+    const { waiting } = await this.looped(jobSeekerId);
+    const where = await this.wheres(waiting);
+    const hits = waiting.filter((i) =>
+      wOf(i)!.questions?.some(
+        (q) => questionKey(q, where.get(i.job_id)) === key,
+      ),
+    );
+    if (!hits.length)
+      throw new NotFoundException('No form is waiting for this answer');
+    const at = new Date().toISOString();
+    for (const i of hits)
+      await this.release(jobSeekerId, i.id).catch(() =>
+        this.prisma.applyBatchItem.update({
+          where: { id: i.id },
+          data: { web_answer: { answers: [], skip: true, at } },
+        }),
+      );
+    this.changed(jobSeekerId);
+    return { skipped: hits.length };
+  }
+
+  /** The panel handed the web's answers to the run: they are used, and what they answered is no longer asked. */
+  async usedWebAnswer(p: ExtensionPrincipal, itemId: string, at: string) {
+    const item = await this.item(p, itemId);
+    const wa = webAnswer(item);
+    if (wa?.at !== at) return { used: false };
+    const w = wOf(item);
+    await this.prisma.applyBatchItem.update({
+      where: { id: item.id },
+      data: {
+        web_answer: null,
+        // a question the run asked after these answers stays asked
+        ...(!(w?.at && w.at > at) && { waiting: null }),
+      },
+    });
+    this.changed(p.jobSeekerId, item.id, item.state);
+    return { used: true };
+  }
+
+  async itemState(p: ExtensionPrincipal, itemId: string) {
+    return { state: (await this.item(p, itemId)).state };
+  }
+
+  /** Where each job is and what it pays in, for the questions whose answer depends on it. */
+  private async wheres(items: { job_id: string }[]) {
+    const jobs = items.length
+      ? await this.prisma.job.findMany({
+          where: { id: { in: [...new Set(items.map((i) => i.job_id))] } },
+          select: { id: true, country_codes: true, salary_currency: true },
+        })
+      : [];
+    return new Map(jobs.map((j) => [j.id, whereOf(j)]));
   }
 
   /** "Was it sent?", answered on the web for an application the site never confirmed. */
@@ -651,8 +1002,11 @@ export class ExtensionBatchService {
         device_id: p.deviceId,
         lease_expires_at: inMs(LEASE_MS),
         detail: { lock },
-        waiting: { unset: true }, // what an earlier try stopped for
-        web_answer: { unset: true },
+        // what an earlier try stopped for; answers given on the web that no run used yet stay for the next one
+        ...(!unused(item) && {
+          waiting: null,
+          web_answer: null,
+        }),
       },
     });
     if (claimed.count !== 1)
@@ -667,6 +1021,7 @@ export class ExtensionBatchService {
           detail: { reason: 'duplicate' },
         },
       });
+      this.changed(p.jobSeekerId, item.id, 'SKIPPED');
       throw new ConflictException('This job already has an application');
     }
     // The open Applications page moves the row to "In your browser" now, not on its next poll.
@@ -712,11 +1067,7 @@ export class ExtensionBatchService {
   }
 
   async heartbeat(p: ExtensionPrincipal, itemId: string, attemptId: string) {
-    if (!(await limiter.hit(`hb:${itemId}`, 6, 60_000)))
-      throw new HttpException(
-        'Too many requests',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+    await hitOrThrow(`hb:${itemId}`, 6, 60_000); // TooManyRequests: the controller adds Retry-After
     const item = await this.item(p, itemId);
     const r = await this.prisma.applyBatchItem.updateMany({
       where: {
@@ -763,6 +1114,25 @@ export class ExtensionBatchService {
       );
     if (t.to === 'VERIFY' && !d.reason)
       throw new BadRequestException('VERIFY needs a reason');
+    // Never armed over a placeholder (owner 2026-12-23): the v3 session's own record of form fields that still hold one.
+    // Fails closed: a v3 item (it has a review) with neither a live session nor a saved one is not armed.
+    if (t.to === 'AWAITING_SUBMIT') {
+      const open =
+        this.v3Lock?.(item.id) ??
+        (
+          await this.prisma.applySession.findUnique({
+            where: { item_id: item.id },
+            select: { placeholders: true },
+          })
+        )?.placeholders ??
+        ((item.detail as { review?: unknown } | null)?.review
+          ? ['(no saved session)']
+          : []);
+      if (open.length)
+        throw new ConflictException(
+          `placeholder_on_form: ${open.slice(0, 5).join(', ')}`,
+        );
+    }
 
     const prev = (item.detail ?? {}) as Detail;
     // Back from VERIFY to Submit: only "Check the page" finding the form still filled and unsent, and only once,
@@ -816,7 +1186,7 @@ export class ExtensionBatchService {
         lease_expires_at: done || t.to === 'VERIFY' ? null : inMs(LEASE_MS),
         // Back at work on the form: nothing is asked any more.
         ...((t.to === 'PREPARING' || t.to === 'FILLING') && {
-          waiting: { unset: true },
+          waiting: null,
         }),
         // 'web' (settleFromWeb) is not a linked browser: the row keeps the one that worked on it.
         ...(item.device_id !== p.deviceId &&
@@ -825,6 +1195,7 @@ export class ExtensionBatchService {
       },
     });
     if (r.count !== 1) throw new ConflictException('Item changed; reload it');
+    if (SESSION_OVER.includes(t.to)) await this.dropSession(item.id); // the v3 conversation is not needed any more
     const updated = await this.item(p, itemId);
     await this.mirror(updated, t.to, state);
     // One seeker's browser found the posting closed: closed for everyone, but only on the page's own words, never on a
@@ -887,11 +1258,18 @@ export class ExtensionBatchService {
     const st = item.state;
     if (st === 'PENDING' || PRE_ARMED.includes(st)) {
       const r = await this.prisma.applyBatchItem.updateMany({
-        where: { id: item.id, state: st as any, attempt_id: item.attempt_id },
+        // a job never claimed has no attempt_id field at all, and `attempt_id: null` never matches a missing field on Mongo
+        where: {
+          id: item.id,
+          state: st as any,
+          ...(item.attempt_id ? { attempt_id: item.attempt_id } : {}),
+        },
         data: { state: 'CANCELLED', lease_expires_at: null },
       });
       if (r.count !== 1) throw new ConflictException('Item changed; try again');
       if (st !== 'PENDING') await this.releaseLock(item);
+      await this.dropSession(item.id); // CANCELLED here skips transition(): its saved v3 conversation goes too
+      this.changed(jobSeekerId, item.id, 'CANCELLED');
       return { released: true };
     }
     throw new ConflictException(
@@ -907,6 +1285,7 @@ export class ExtensionBatchService {
       where: { job_seeker_id: jobSeekerId, state: 'PENDING' },
       data: { state: 'CANCELLED', lease_expires_at: null },
     });
+    if (r.count) this.changed(jobSeekerId, null, 'CANCELLED');
     return { cleared: r.count };
   }
 
@@ -994,7 +1373,10 @@ export class ExtensionBatchService {
           lease_expires_at: null,
         },
       });
-      if (r.count === 1) await this.releaseLock(item);
+      if (r.count === 1) {
+        await this.releaseLock(item);
+        this.changed(jobSeekerId, item.id, 'PENDING');
+      }
     }
   }
 
@@ -1158,7 +1540,7 @@ export class ExtensionBatchService {
   // the server worker), and a sent or failed application rings the bell. VERIFY already
   // notified in markVerify. Best effort: a missed event only means the page catches up on refetch.
   private async announce(
-    item: { job_seeker_id: string; job_id: string },
+    item: { job_seeker_id: string; job_id: string; id?: string },
     to: ItemState,
     last: Detail,
     from?: ItemState,
@@ -1174,7 +1556,8 @@ export class ExtensionBatchService {
         include: { job: { select: { title: true, company: true } } },
       })
       .catch(() => null);
-    if (!app) return;
+    // No application row (a cancelled job whose lock row was just removed, or one never claimed): still say so.
+    if (!app) return this.changed(item.job_seeker_id, item.id ?? null, to);
     const step: ApplyStep =
       to === 'SUBMITTED_CONFIRMED' || to === 'SUBMITTED_ATTESTED'
         ? 'submitted'
@@ -1213,17 +1596,6 @@ export class ExtensionBatchService {
   }
 }
 
-// The panel's company tile: the logo, else the website's icon. ponytail: the same public favicon service as the web's
-// CompanyTile (board-ui.tsx), named here so the extension itself holds no third-party address.
-const tileOf = (j: Parameters<typeof companyMark>[0]) => {
-  const { logo, domain } = companyMark(j);
-  return {
-    logo,
-    icon: domain
-      ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`
-      : null,
-  };
-};
 const dto = (i: any) => ({
   id: i.id,
   batch_id: i.batch_id,

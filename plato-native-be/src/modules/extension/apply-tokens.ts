@@ -13,3 +13,12 @@ export async function requireApplyTokens(jobSeekerId: string) {
   const userId = await userOfSeeker(jobSeekerId);
   if (userId) await credits.require(userId, APPLY_TOKENS_NEEDED());
 }
+
+/** What the balance is and what one application usually costs; null = no credits system loaded. */
+export async function applyTokens(jobSeekerId: string) {
+  const credits = CreditsService.instance;
+  const userId = credits && (await userOfSeeker(jobSeekerId));
+  if (!credits || !userId) return null;
+  const { balance } = await credits.account(userId);
+  return { balance, each: APPLY_TOKENS_NEEDED() };
+}

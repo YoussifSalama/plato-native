@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { ApplyEventsBus } from '../apply/apply-events.bus';
 import { z } from 'zod';
 import { jobCompany } from '../discovery/company';
 import { fitPercent } from '../discovery/discovery-run.helpers';
@@ -23,6 +24,7 @@ export class QueueService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(DISCOVERY_MATCHES) private readonly discovery: MatchEngine,
+    @Optional() private readonly events?: ApplyEventsBus,
   ) {}
 
   /** Waiting jobs with company and match %, newest first. */
@@ -53,6 +55,7 @@ export class QueueService {
     const r = drop.length
       ? await this.prisma.applyBatchItem.updateMany({ where: { id: { in: drop.map((i) => i.id) }, job_seeker_id: jobSeekerId, state: 'PENDING' }, data: { state: 'CANCELLED', lease_expires_at: null } })
       : { count: 0 };
+    if (r.count) this.events?.queueChanged(jobSeekerId, null, 'CANCELLED'); // the web drops them now, not on its next poll
     return { dropped: r.count, companies: [...new Set(drop.map((i) => i.company))].slice(0, 10) };
   }
 }

@@ -17,7 +17,8 @@ export type ApplyStep =
   | 'retrying'
   | 'skipped'
   | 'failed'
-  | 'expired';
+  | 'expired'
+  | 'queue'; // an extension batch/item changed (queued, removed, skipped, answered): every open page reads again
 
 export interface ApplyEvent {
   applicationId: string;
@@ -27,6 +28,9 @@ export interface ApplyEvent {
   message: string;
   attempt: number;
   at: string;
+  // step 'queue' only: which item moved, and to what (applicationId/jobId may be '' then)
+  itemId?: string | null;
+  state?: string | null;
 }
 
 // ponytail: in-process pub/sub, same as RunProgressBus — Redis pub/sub when there's >1 API instance.
@@ -40,6 +44,28 @@ export class ApplyEventsBus {
 
   publish(jobSeekerId: string, event: ApplyEvent) {
     this.emitter.emit(jobSeekerId, event);
+  }
+
+  /**
+   * The seeker's extension queue changed (a job queued, removed, skipped, answered, its CV ready or approved): every
+   * open web page and the extension panel read again at once. Best effort: a missed one only waits for the next poll.
+   */
+  queueChanged(
+    jobSeekerId: string,
+    itemId?: string | null,
+    state?: string | null,
+  ) {
+    this.publish(jobSeekerId, {
+      applicationId: '',
+      jobId: '',
+      status: state ?? 'CHANGED',
+      step: 'queue',
+      message: '',
+      attempt: 0,
+      at: new Date().toISOString(),
+      itemId: itemId ?? null,
+      state: state ?? null,
+    });
   }
 
   stream(jobSeekerId: string): Observable<ApplyEvent> {

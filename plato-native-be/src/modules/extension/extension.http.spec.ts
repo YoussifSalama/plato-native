@@ -45,6 +45,7 @@ import { ResumeFileService } from './resume-file.service';
 import { ProofService } from './proof.service';
 import { ErrorLogService } from '../error-log/error-log.service';
 import { QueueService } from './queue.service';
+import { ApplyEventsBus } from '../apply/apply-events.bus';
 import { ExtensionSettingsService } from './settings';
 import { OrchestratorService } from './orchestrator.service';
 import { SearchesService } from './searches.service';
@@ -132,6 +133,7 @@ describe('route protection over HTTP', () => {
         { provide: ResumeFileService, useValue: {} },
         { provide: ResumeAheadService, useValue: { kick: async () => undefined } },
         { provide: ProofService, useValue: {} },
+        ApplyEventsBus,
         { provide: ErrorLogService, useValue: { client: jest.fn() } },
         {
           provide: OrchestratorService,

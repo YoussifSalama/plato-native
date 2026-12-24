@@ -133,6 +133,11 @@ export class ExtensionBatchService {
     private readonly events: ApplyEventsBus,
   ) {}
 
+  /** The seeker's queue changed: the web pages and the extension panel read again now (ApplyEventsBus.queueChanged). */
+  changed(jobSeekerId: string, itemId?: string | null, state?: string | null) {
+    this.events.queueChanged?.(jobSeekerId, itemId, state);
+  }
+
   // ---- web (cookie): create a batch ---------------------------------
 
   // `resumes`: the seeker already chose per job on the web's review screen (their own
@@ -324,6 +329,7 @@ export class ExtensionBatchService {
           },
         }),
       );
+    this.changed(jobSeekerId, null, 'PENDING');
     // With the job, like the list: the panel's round summary read "? Job" for every job it started.
     return {
       batch_id: batch.id,
@@ -473,6 +479,7 @@ export class ExtensionBatchService {
       where: { id: { in: batches.map((b) => b.id) } },
       data: { hold },
     });
+    this.changed(jobSeekerId);
     return { hold };
   }
 
@@ -490,6 +497,7 @@ export class ExtensionBatchService {
       : { count: 0 };
     if (r.count !== 1)
       throw new ConflictException('This application already started');
+    this.changed(jobSeekerId, itemId);
     return { resume_choice: choice };
   }
 
@@ -525,6 +533,7 @@ export class ExtensionBatchService {
       where: { id: item.id },
       data: { web_answer: { answers, at: new Date().toISOString() } },
     });
+    this.changed(jobSeekerId, item.id, item.state);
     return answers;
   }
 
@@ -552,6 +561,7 @@ export class ExtensionBatchService {
       });
       n++;
     }
+    if (n) this.changed(p.jobSeekerId);
     return { looped: n };
   }
 
@@ -671,6 +681,7 @@ export class ExtensionBatchService {
     }
     if (!label)
       throw new NotFoundException('No form is waiting for this answer');
+    this.changed(jobSeekerId);
     return { label, done };
   }
 
@@ -697,6 +708,7 @@ export class ExtensionBatchService {
           data: { web_answer: { answers: [], skip: true, at } },
         }),
       );
+    this.changed(jobSeekerId);
     return { skipped: hits.length };
   }
 
@@ -714,6 +726,7 @@ export class ExtensionBatchService {
         ...(!(w?.at && w.at > at) && { waiting: { unset: true } }),
       },
     });
+    this.changed(p.jobSeekerId, item.id, item.state);
     return { used: true };
   }
 
@@ -919,6 +932,7 @@ export class ExtensionBatchService {
           detail: { reason: 'duplicate' },
         },
       });
+      this.changed(p.jobSeekerId, item.id, 'SKIPPED');
       throw new ConflictException('This job already has an application');
     }
     // The open Applications page moves the row to "In your browser" now, not on its next poll.
@@ -1166,6 +1180,7 @@ export class ExtensionBatchService {
       if (r.count !== 1) throw new ConflictException('Item changed; try again');
       if (st !== 'PENDING') await this.releaseLock(item);
       await this.dropSession(item.id); // CANCELLED here skips transition(): its saved v3 conversation goes too
+      this.changed(jobSeekerId, item.id, 'CANCELLED');
       return { released: true };
     }
     throw new ConflictException(
@@ -1181,6 +1196,7 @@ export class ExtensionBatchService {
       where: { job_seeker_id: jobSeekerId, state: 'PENDING' },
       data: { state: 'CANCELLED', lease_expires_at: null },
     });
+    if (r.count) this.changed(jobSeekerId, null, 'CANCELLED');
     return { cleared: r.count };
   }
 
@@ -1268,7 +1284,10 @@ export class ExtensionBatchService {
           lease_expires_at: null,
         },
       });
-      if (r.count === 1) await this.releaseLock(item);
+      if (r.count === 1) {
+        await this.releaseLock(item);
+        this.changed(jobSeekerId, item.id, 'PENDING');
+      }
     }
   }
 
@@ -1432,7 +1451,7 @@ export class ExtensionBatchService {
   // the server worker), and a sent or failed application rings the bell. VERIFY already
   // notified in markVerify. Best effort: a missed event only means the page catches up on refetch.
   private async announce(
-    item: { job_seeker_id: string; job_id: string },
+    item: { job_seeker_id: string; job_id: string; id?: string },
     to: ItemState,
     last: Detail,
     from?: ItemState,
@@ -1448,7 +1467,8 @@ export class ExtensionBatchService {
         include: { job: { select: { title: true, company: true } } },
       })
       .catch(() => null);
-    if (!app) return;
+    // No application row (a cancelled job whose lock row was just removed, or one never claimed): still say so.
+    if (!app) return this.changed(item.job_seeker_id, item.id ?? null, to);
     const step: ApplyStep =
       to === 'SUBMITTED_CONFIRMED' || to === 'SUBMITTED_ATTESTED'
         ? 'submitted'

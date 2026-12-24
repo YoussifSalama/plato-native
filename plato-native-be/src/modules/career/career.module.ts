@@ -8,6 +8,7 @@ import { CareerService } from './career.service';
 import { CareerResumesService } from './career-resumes.service';
 import { CareerVoiceService } from './career-voice.service';
 import { CreditsModule } from '../credits/credits.module';
+import { ApplyModule } from '../apply/apply.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { CreditsModule } from '../credits/credits.module';
     DocumentsModule,
     UserModule,
     CreditsModule,
+    ApplyModule, // ApplyEventsBus: an approved CV tells the extension panel and the open pages
   ],
   controllers: [CareerController],
   providers: [CareerService, CareerResumesService, CareerVoiceService],

@@ -13,9 +13,12 @@ import {
   Post,
   Query,
   Req,
+  Sse,
   UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
+import { map } from 'rxjs';
+import { ApplyEventsBus } from '../apply/apply-events.bus';
 import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JobSeekerService } from '../user/job-seeker.service';
@@ -691,6 +694,17 @@ export class ExtensionApiController {
     return this.batches.clearPending(req.extension.jobSeekerId);
   }
 
+  // The seeker's live events (the web's stream: queue changes and every application step), so the panel reads its
+  // batches again the moment something changes on the web or the server, not on its next poll. Bearer, so the panel
+  // reads it with fetch (EventSource cannot send the header).
+  @Sse('events')
+  @ExtensionScopes('apply:read')
+  events(@Req() req: ExtensionRequest) {
+    return this.applyEvents
+      .stream(req.extension.jobSeekerId)
+      .pipe(map((data) => ({ data })));
+  }
+
   // Work waiting for this seeker (also sweeps expired leases).
   @Get('batches')
   @ExtensionScopes('apply:read')
@@ -788,5 +802,6 @@ export class ExtensionApiController {
     private readonly proofs: ProofService,
     private readonly errorLog: ErrorLogService,
     private readonly ahead: ResumeAheadService,
+    private readonly applyEvents: ApplyEventsBus,
   ) {}
 }

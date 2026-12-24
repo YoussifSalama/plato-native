@@ -807,9 +807,10 @@ export class V3SessionService {
       }
       if (step && step !== 'unreadable') {
         s.stepRetry = 0;
+        const noted = step.fields.map((f) => this.whole(s, f)); // a value the summary showed cut is kept whole
         const fields = [
-          ...step.fields,
-          ...suspectFills(s.fills, step.fields, this.known(s)),
+          ...noted,
+          ...suspectFills(s.fills, noted, this.known(s)),
         ];
         s.progress.push({
           at: new Date().toISOString(),
@@ -1289,10 +1290,14 @@ export class V3SessionService {
     const head = f.value.slice(0, -1);
     const full = s.progress
       .flatMap((p) => p.fields)
-      .findLast(
+      .filter(
         (x) => norm(x.label) === norm(f.label) && x.value.startsWith(head),
-      );
-    return full ? { ...f, value: full.value } : f;
+      )
+      .reduce<string | undefined>(
+        (a, x) => (x.value.length > (a?.length ?? 0) ? x.value : a),
+        undefined,
+      ); // the longest: a cut copy recorded since never wins
+    return full ? { ...f, value: full } : f;
   }
 
   /** The model takes over from the refill: the seeker's answers, what the script did, and what is left. */
@@ -1333,7 +1338,10 @@ export class V3SessionService {
       s.said.length &&
         `What the seeker told Plato in this application:\n${s.said
           .slice(-40)
-          .map((e) => `- ${e.key ? `${e.key}: ` : ''}${e.value.slice(0, 200)}`)
+          .map(
+            (e) =>
+              `- ${e.key ? `${e.key}: ` : ''}${e.value.length > 200 ? `${e.value.slice(0, 200)}…` : e.value}`,
+          )
           .join('\n')}`,
       pages &&
         `The form's pages as recorded (field = value (source)):\n${pages}`,

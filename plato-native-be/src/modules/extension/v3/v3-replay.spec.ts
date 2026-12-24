@@ -170,3 +170,13 @@ describe('v3: a replay with nothing saved (review 6)', () => {
     expect(t.lastUser()).toContain('Apply to this job: https://x.test/job');
   });
 });
+
+describe('v3: the hand-over summary marks what it cuts (review 8)', () => {
+  it("a seeker's long answer is cut at 200 characters with \"…\"", async () => {
+    const t = setup();
+    const long = 'x'.repeat(250);
+    const r = await t.svc.turn(P, 'i1', { event: 'replay', answers: [{ id: 'notice', label: 'What is your notice period?', value: long }] });
+    await t.step(r, 'heading "Contact" [ref_1]\ntextbox "Other" [ref_4]'); // a mismatch: the hand-over
+    expect(t.lastUser()).toContain(`${'x'.repeat(200)}…`);
+  });
+});

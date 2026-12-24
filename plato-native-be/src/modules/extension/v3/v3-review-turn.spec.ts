@@ -428,4 +428,17 @@ describe('v3 turn: the no-AI refill', () => {
     expect(sent(create).find((m) => m.role === 'user')!.content[0].text).toContain(`${letter.slice(0, 80)}…`);
     expect('outcome' in out && out.outcome).toMatchObject({ kind: 'submit_ready', review: { fields: [{ label: 'Notice period' }, { label: 'Cover letter', value: letter }] } });
   });
+
+  it('P4: a STEP note that repeats the cut value before SUBMIT_READY: the page record and the review keep the full letter', async () => {
+    const { answer, step, create, s } = refill(['Screening']);
+    const letter = `Dear team, ${'I build reliable systems. '.repeat(12)}`;
+    (s.progress[0] as { fields: unknown[] }).fields = [{ label: 'Cover letter', value: letter, source: 'rule' }];
+    const cut = `${letter.slice(0, 80)}…`;
+    const list = JSON.stringify({ fields: [{ label: 'Notice period', value: '1 month', source: 'answer' }, { label: 'Cover letter', value: cut, source: 'rule' }] });
+    create.mockImplementation(() => Promise.resolve({ content: [{ type: 'text', text: `STEP Screening\n\`\`\`json\n${list}\n\`\`\`\nSUBMIT_READY done\n\`\`\`json\n${list}\n\`\`\`` }], usage: { input_tokens: 1, output_tokens: 1 } }));
+    const r = await step(await answer(), SCREEN('Pending'));
+    const out = await step(r, SCREEN('1 month'));
+    expect(s.progress.flatMap((p) => (p as { fields: { label: string; value: string }[] }).fields).filter((f) => f.label === 'Cover letter').every((f) => f.value === letter)).toBe(true);
+    expect('outcome' in out && out.outcome).toMatchObject({ kind: 'submit_ready', review: { fields: [{ label: 'Notice period' }, { label: 'Cover letter', value: letter }] } });
+  });
 });

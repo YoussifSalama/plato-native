@@ -681,10 +681,20 @@ export class ExtensionApiController {
 
   @Post('queue/drop')
   @ExtensionScopes('apply:write')
-  dropFromQueue(@Req() req: ExtensionRequest, @Body() body: unknown) {
+  async dropFromQueue(@Req() req: ExtensionRequest, @Body() body: unknown) {
     const p = dropSchema.safeParse(body);
     if (!p.success) throw new BadRequestException('Invalid request');
-    return this.queueSvc.drop(req.extension.jobSeekerId, p.data);
+    const id = req.extension.jobSeekerId;
+    const r = await this.queueSvc.drop(id, p.data);
+    // "Skip" names its jobs: one taken off PENDING meanwhile (claimed, not armed) is let go like Release, so the panel
+    // never hides a job the server still lists as applying. Armed/sent/settled ones refuse and stay as they are.
+    let released = 0;
+    for (const itemId of p.data.itemIds ?? [])
+      released += await this.batches.release(id, itemId).then(
+        () => 1,
+        () => 0,
+      );
+    return { ...r, dropped: r.dropped + released };
   }
 
   // "Clear queue": cancel everything still waiting. Jobs already started are not touched.

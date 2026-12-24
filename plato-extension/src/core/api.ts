@@ -18,6 +18,23 @@ export interface ApiConfig {
   getToken: () => Promise<string | null>;
   fetch?: typeof fetch;
   timeoutMs?: number; // a hung request (the AI on a bad network) must not hold a job forever
+  sleep?: (ms: number) => Promise<void>; // tests skip the real waits between 429 retries
+}
+
+// A 429 is waited out, not turned into a stop: 10 parallel jobs can briefly pass a per-device limit. Every 429 the
+// API sends is refused before anything is done (the guard, or a limiter at the top of the handler), so the same
+// request can be sent again. Retry-After when the server gives one, else 1 s, 2 s, 4 s plus up to 50% jitter;
+// at most 3 retries and 15 s of waiting in all, then the 429 is thrown as before.
+const RETRY_429_BASE_MS = [1000, 2000, 4000];
+const RETRY_429_BUDGET_MS = 15_000;
+
+/** Retry-After as milliseconds (delta-seconds or an HTTP date); null when missing or unreadable. */
+export function retryAfterMs(value: string | null | undefined, now = Date.now()): number | null {
+  if (!value) return null;
+  const v = value.trim();
+  if (/^\d+(\.\d+)?$/.test(v)) return Math.round(Number(v) * 1000);
+  const at = Date.parse(v);
+  return Number.isNaN(at) ? null : Math.max(0, at - now);
 }
 
 // The only network path of the extension. Bearer token, no cookies, only the
@@ -25,6 +42,7 @@ export interface ApiConfig {
 export function createApi(cfg: ApiConfig) {
   const doFetch = cfg.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const timeoutMs = cfg.timeoutMs ?? 90_000; // one AI decision on a slow network can take a minute
+  const sleep = cfg.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
   async function call<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
     if (!path.startsWith('/extension/')) throw new Error('Refusing non-extension path');
@@ -36,19 +54,29 @@ export function createApi(cfg: ApiConfig) {
       headers.Authorization = `Bearer ${token}`;
     }
     let res: Response;
-    try {
-      res = await doFetch(cfg.base + path, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        credentials: 'omit',
-        cache: 'no-store',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (e) {
-      throw new ApiError(0, (e as Error)?.name === 'TimeoutError' ? 'Plato did not answer in time' : 'Network error');
+    let waited = 0;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        res = await doFetch(cfg.base + path, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'error',
+          referrerPolicy: 'no-referrer',
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (e) {
+        throw new ApiError(0, (e as Error)?.name === 'TimeoutError' ? 'Plato did not answer in time' : 'Network error');
+      }
+      const base = RETRY_429_BASE_MS[attempt]; // undefined once the retries are used up
+      if (res.status !== 429 || base === undefined) break;
+      const hinted = retryAfterMs(res.headers?.get?.('Retry-After'));
+      const wait = hinted ?? Math.round(base * (1 + Math.random() * 0.5));
+      if (waited + wait > RETRY_429_BUDGET_MS) break; // the server asks for longer than we hold a job: fail as before
+      waited += wait;
+      await sleep(wait);
     }
     if (!res.ok) {
       let msg = res.statusText;

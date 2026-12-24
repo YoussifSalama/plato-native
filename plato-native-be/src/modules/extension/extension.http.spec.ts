@@ -29,7 +29,11 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JobSeekerService } from '../user/job-seeker.service';
-import { ExtensionAuthGuard, limiter } from './extension-auth.guard';
+import {
+  ExtensionAuthGuard,
+  limiter,
+  TOKEN_LIMIT,
+} from './extension-auth.guard';
 import {
   ExtensionApiController,
   ExtensionPairingController,
@@ -213,9 +217,12 @@ describe('route protection over HTTP', () => {
     await http().get('/extension/v1/me').set('Origin', ORIGIN).expect(401);
   });
 
-  it('token API: 121st request in a minute is 429', async () => {
-    for (let i = 0; i < 120; i++)
-      await http().get('/extension/v1/me').set(bearer()).expect(200);
+  it('token API: room for 10 parallel jobs; the request past the per-device limit is 429', async () => {
+    expect(TOKEN_LIMIT.limit).toBeGreaterThanOrEqual(600);
+    // fill the window directly (600 HTTP calls would be slow), then the last allowed request and the refused one
+    for (let i = 0; i < TOKEN_LIMIT.limit - 1; i++)
+      await limiter.hit('tok:d1', TOKEN_LIMIT.limit, TOKEN_LIMIT.windowMs);
+    await http().get('/extension/v1/me').set(bearer()).expect(200);
     await http().get('/extension/v1/me').set(bearer()).expect(429);
   });
 

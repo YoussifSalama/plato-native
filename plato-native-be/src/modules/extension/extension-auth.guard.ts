@@ -42,7 +42,10 @@ export const extensionOrigin = () => extensionOrigins()[0] ?? null;
 export const isExtensionOrigin = (origin: string | undefined) =>
   !!origin && extensionOrigins().includes(origin);
 
-export const TOKEN_LIMIT = { limit: 120, windowMs: 60_000 };
+// Per device, every token route together. 600/min (was 120, set before parallel batches): 10 jobs at once
+// each poll, heartbeat, take model turns and report; at 120 they were refused mid-form (24 Dec). Per-route and
+// per-item limits in the handlers stay as they are.
+export const TOKEN_LIMIT = { limit: 600, windowMs: 60_000 };
 export const limiter = new RateLimiter('extension');
 
 @Injectable()

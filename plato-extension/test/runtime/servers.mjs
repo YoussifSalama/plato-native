@@ -35,6 +35,7 @@ function v3Turn(store, item, body) {
   const outcome = (o) => ({ version: 1, turn: st.turn, outcome: o });
   const READ = { name: 'read_page', input: { filter: 'interactive' } };
   if (body.event === 'start') { st.phase = 'fill'; return reply([READ]); }
+  if (body.event === 'replay') return reply([READ]); // like the server: a replay with no saved pages is a start; with some, the job carries on
   if (body.event === 'submit') { st.submitAllowed = true; return reply([READ]); }
   if (body.event === 'solved') return reply([READ]);
   if (body.event === 'seeker_answer') { st.answer = body.answers?.find((a) => a.id === 'why')?.value ?? body.text ?? ''; st.answers = body.answers ?? null; return reply([READ]); } // the structured answer by id; the text is the fallback
@@ -132,7 +133,7 @@ export function startServers({ extensionOrigin }) {
       const item = m && api.items.find((i) => i.id === m[1]);
       if (!item) return json(404, { message: 'Item not found' });
       if (m[2] === 'stops') return json(200, { ok: true });
-      if (m[2] === 'v3/turn') { api.v3log.push({ item: item.id, body }); if (body.event !== 'start' && !api.v3[item.id]) return json(409, { message: 'session_lost' }); return json(200, v3Turn(api.v3, item, body)); }
+      if (m[2] === 'v3/turn') { api.v3log.push({ item: item.id, body }); if (body.event !== 'start' && body.event !== 'replay' && !api.v3[item.id]) return json(409, { message: 'session_lost' }); return json(200, v3Turn(api.v3, item, body)); }
       // the resume for this application: chosen once, then served as a (tiny) PDF
       if (m[2] === 'resume') { item.resume_choice = body.choice; return json(200, { resume_choice: body.choice }); }
       if (m[2] === 'file') return item.resume_choice ? json(200, { name: `${item.resume_choice}-resume.pdf`, mime: 'application/pdf', data: Buffer.from('%PDF-1.4 fixture').toString('base64') }) : json(409, { message: 'No resume chosen for this application yet' });

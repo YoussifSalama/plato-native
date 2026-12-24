@@ -5,6 +5,7 @@
 import { pageState, type PageState } from '../dom/page-state';
 import { deepQueryAll } from '../dom/deep';
 import { ownCovers } from './overlay';
+import { askedInput, clearAsked, takeNewAsk } from './file-guard';
 
 export interface Point {
   x: number;
@@ -17,6 +18,8 @@ export interface ElementInfo {
   role: string;
   isSubmit: boolean;
   isStep?: boolean; // moves the application to its next page (Next, Continue, Save & continue): not the submission
+  opensFile?: boolean; // a press would open the device's file picker (a file input, its label, an Upload button by one)
+  fileRef?: string; // that file input's ref: file_upload goes there
 }
 export interface PageInfo {
   url: string;
@@ -36,9 +39,10 @@ export type V3Op =
   | { op: 'changed' } // text fields whose value the PAGE changed since the model last read them (a resume parse, a script), and the active ref
   | { op: 'typed' } // the executor typed or pressed keys: the active field's value is ours now
   | { op: 'focus' } // what an Enter would act on (the Submit gate on keys)
+  | { op: 'asked' } // the ref of a file input the page asked for since the last call (its picker was canceled), or null
   | { op: 'info' }
   | { op: 'state' };
-export const V3_OPS = new Set(['read_page', 'find', 'page_text', 'form_input', 'resolve', 'ready', 'describe', 'set_file', 'changed', 'typed', 'focus', 'info', 'state']);
+export const V3_OPS = new Set(['read_page', 'find', 'page_text', 'form_input', 'resolve', 'ready', 'describe', 'set_file', 'changed', 'typed', 'focus', 'info', 'state', 'asked']);
 // The focused element, for the Submit gate on keys. line: a single-line box inside a form, where Enter submits the form
 // (combo: a type-ahead or list box, where Enter picks an option). control: a focused button or link, which Enter presses.
 export interface FocusInfo {
@@ -343,8 +347,9 @@ export function describeElement(el: Element): ElementInfo {
 export function describeAt(doc: Document, q: { ref?: string; x?: number; y?: number }): ElementInfo | null {
   let el: Element | null | undefined = q.ref ? elOf(q.ref) : typeof q.x === 'number' && typeof q.y === 'number' ? doc.elementFromPoint(q.x, q.y) : undefined;
   if (el && el.nodeType !== 1) el = null; // a text node: nothing a press is gated on
+  const file = el ? pickerFor(el) : null;
   el = el?.closest('button, a, input, [role=button], [role=link]') ?? el;
-  return el ? describeElement(el) : null;
+  return el ? { ...describeElement(el), ...(file && { opensFile: true, fileRef: refOf(file) }) } : null;
 }
 const NOT_LINE = /^(checkbox|radio|file|button|submit|reset|image|hidden|range|color)$/i;
 export function focusInfo(doc: Document): FocusInfo | null {
@@ -363,19 +368,45 @@ export function focusInfo(doc: Document): FocusInfo | null {
   return { line, combo };
 }
 const isFile = (e: Element | null | undefined): e is Ctl => !!e && e.tagName === 'INPUT' && (e as Ctl).type === 'file';
+/** The file input `el` is, or names: the input itself, its label's control, the target of a for= attribute. */
+function directFile(el: Element): Ctl | null {
+  if (isFile(el)) return el;
+  const label = el.closest('label') as HTMLLabelElement | null;
+  if (isFile(label?.control)) return label.control as Ctl;
+  const forId = (el.closest('[for]') as HTMLLabelElement | null)?.htmlFor;
+  const byFor = forId ? (el.getRootNode() as Document | ShadowRoot).getElementById?.(forId) : null;
+  return isFile(byFor) ? byFor : null;
+}
+const pickFile = (all: Ctl[]) => all.find((i) => /resume|cv/i.test(`${i.name} ${i.id} ${i.accept} ${i.getAttribute('aria-label') ?? ''}`)) ?? all[0] ?? null;
+const UPLOAD_TEXT = /\b(upload|attach|browse|replace|choose (a )?files?|select (a )?files?|add (a )?(file|resume|cv))\b|رفع|ارفع|إرفاق|ارفاق|تحميل/i;
+/**
+ * The file input whose picker a press on `el` would open, or null (the executor sends file_upload there instead of the
+ * press): the input itself, the label for it, or an Upload / Attach / Browse button with one a few levels around it.
+ * A plain button (Next, Submit) is never one, even next to a file input.
+ */
+export function pickerFor(el: Element): Ctl | null {
+  const direct = directFile(el);
+  if (direct) return direct;
+  const btn = el.closest('button, a, [role=button], input[type=button]') ?? el;
+  if (!UPLOAD_TEXT.test(txt(inner(btn) || btn.getAttribute('aria-label') || (btn as Ctl).value || ''))) return null;
+  for (let p = btn.parentElement, i = 0; p && i < 4; p = p.parentElement, i++) {
+    const near = deepQueryAll<Ctl>(p, 'input[type=file]', 20);
+    if (near.length) return pickFile(near);
+  }
+  return null;
+}
 /**
  * The file input behind what the model pointed at. Sites hide it behind a styled "Upload" button or label, often in a
  * dialog inside a shadow root (LinkedIn Easy Apply): the input itself, the label's control, the nearest ancestor that
  * holds one (resume before cover letter), then any on the page including open shadow roots.
  */
 export function fileInputFor(el: Element, doc: Document): Ctl | null {
-  if (isFile(el)) return el;
-  const label = el.closest('label') as HTMLLabelElement | null;
-  if (isFile(label?.control)) return label.control as Ctl;
-  const forId = (el.closest('[for]') as HTMLLabelElement | null)?.htmlFor;
-  const byFor = forId ? (el.getRootNode() as Document | ShadowRoot).getElementById?.(forId) : null;
-  if (isFile(byFor)) return byFor;
-  const pick = (all: Ctl[]) => all.find((i) => /resume|cv/i.test(`${i.name} ${i.id} ${i.accept} ${i.getAttribute('aria-label') ?? ''}`)) ?? all[0] ?? null;
+  const direct = directFile(el);
+  if (direct) return direct;
+  // the page itself asked for this input (its picker was canceled: content/file-guard.ts): the surest guess
+  const asked = askedInput();
+  if (asked) return asked;
+  const pick = pickFile;
   for (let p = el.parentElement; p; p = p.parentElement) {
     const near = deepQueryAll<Ctl>(p, 'input[type=file]', 20);
     if (near.length) return pick(near);
@@ -395,6 +426,7 @@ export function setFile(doc: Document, ref: string, file: { name: string; mime: 
   input.files = dt.files;
   input.dispatchEvent(new w.Event('input', { bubbles: true }));
   input.dispatchEvent(new w.Event('change', { bubbles: true }));
+  clearAsked();
   return input.files?.[0]?.name === file.name ? { ok: true, message: `Uploaded ${file.name}` } : { ok: false, message: 'file_upload: the input did not take the file' };
 }
 
@@ -429,5 +461,9 @@ export function handle(doc: Document, m: V3Op): unknown {
       return pageInfo(doc);
     case 'state':
       return pageState(doc) satisfies PageState;
+    case 'asked': {
+      const el = takeNewAsk();
+      return el ? refOf(el) : null;
+    }
   }
 }

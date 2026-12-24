@@ -11,10 +11,14 @@ import { comboOptions, comboVerify, fieldPoint, groupState, optionPoint, refPoin
 import { submitForm } from '../dom/submit';
 import { inspectForm, listForms } from '../dom/inspect';
 import { createOverlay } from './overlay';
+import { createFileGuard } from './file-guard';
 import { handle as v3 } from './v3-reader';
 
 // The person can press Stop on the page; the panel hears it and cancels that job.
-const overlay = createOverlay(document, () => void chrome.runtime.sendMessage({ type: 'plato:stop' }));
+// While the page is locked for a run, no click opens the device's file picker (file_upload sets the file itself);
+// Stop, a "needs you" and the end unlock it, and the seeker's own clicks open the picker again.
+const files = createFileGuard(document);
+const overlay = createOverlay(document, () => void chrome.runtime.sendMessage({ type: 'plato:stop' }), (on) => files.set(on));
 
 const settle = createSettleWatcher(document); // watches the page from the moment the script runs
 const V3_WRITES = new Set(['form_input', 'set_file', 'ready']);

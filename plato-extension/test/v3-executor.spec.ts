@@ -25,6 +25,7 @@ function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean;
         case 'typed': return { ok: true } as T;
         case 'state': return (o.state ?? { captcha: false }) as T;
         case 'focus': return (o.focus ?? null) as T;
+        case 'asked': return null as T; // no file picker the page tried to open
       }
     },
     cdp: async (method, params = {}) => {

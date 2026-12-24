@@ -11,6 +11,9 @@
 //   - before the item is armed, steps of a multi-page form are the brain's own call (the page guard that cancelled
 //     form submits was removed 2026-11-24: it stopped Amazon's Continue / Save & continue);
 //   - file_upload takes only the staged resume (document id "resume");
+//   - the device's file picker never opens: a press on a file input, its label or an Upload button by one is not sent
+//     (the model is told to use file_upload there), and a picker the page opens anyway is canceled in the page
+//     (content/file-guard.ts) and named to the model the same way;
 //   - tabs: one tab, the job's; nothing opens or closes.
 //
 // Pacing (the "human" layer, for reliability): a short reading pause before each action, a press only once
@@ -66,6 +69,9 @@ export const REFUSE_ENTER = 'Not pressed: Enter in this box would submit the for
 export const REFUSE_ONE_KEY = 'Refused: this key submits the form. Press it alone, once (no other keys, no repeat).';
 // Typing appends. A field the page filled after the model's last read (a resume parse, a script) would end up doubled.
 export const REFUSE_FILLED = (label: string, value: string) => `Refused: "${label}" already holds "${value}", filled by the page after your last read. Typing would append to it. Read the page again; to replace a value use form_input.`;
+// A press that would open the device's file picker is never sent. ok: the model goes on (the rest of its turn still runs).
+export const PICKER_HINT = (ref: string) => `Not clicked: this opens the device's file picker, which Plato never opens. Use file_upload with document_ids ["resume"] on ${ref} instead.`;
+export const PICKER_ASKED = (ref: string) => ` The page tried to open the device's file picker; Plato blocked it. To attach the resume use file_upload with document_ids ["resume"] on ${ref}.`;
 const KEYS: Record<string, { key: string; code: string; vk: number; text?: string }> = {
   Enter: { key: 'Enter', code: 'Enter', vk: 13, text: '\r' },
   Return: { key: 'Enter', code: 'Enter', vk: 13, text: '\r' },
@@ -209,6 +215,7 @@ export function createExecutor(d: ExecDeps) {
       case 'double_click': {
         const el = await describe(t);
         const count = name === 'double_click' ? 2 : 1;
+        if (el?.opensFile) return { ok: true, text: PICKER_HINT(el.fileRef ?? (t.type === 'ref' ? t.ref : 'that field')), state: await state() };
         const stop = gate(el, allowed);
         if (stop) return { ok: false, error: stop };
         const held = await guard(el, input, allowed);
@@ -220,7 +227,8 @@ export function createExecutor(d: ExecDeps) {
         }
         // everything else is the brain's call: a step of a multi-page form, a checkbox, a menu (no gate, 2026-11-24)
         await click(await point(t), count);
-        return { ok: true, text: `Clicked${el?.text ? ` "${el.text.slice(0, 60)}"` : ''}${el?.isStep ? ' (next step)' : ''}`, state: await state() };
+        const asked = await d.send<string | null>({ op: 'asked' }).catch(() => null); // a picker the page opened: canceled
+        return { ok: true, text: `Clicked${el?.text ? ` "${el.text.slice(0, 60)}"` : ''}${el?.isStep ? ' (next step)' : ''}${typeof asked === 'string' ? PICKER_ASKED(asked) : ''}`, state: await state() };
       }
       case 'hover': {
         const at = await point(t);

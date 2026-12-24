@@ -37,5 +37,25 @@ export function sameTab(win: Window & typeof globalThis) {
   w.document.addEventListener('submit', (e) => retarget(e.target as Element | null), true);
 }
 
-/** The same function as page source, for CDP (Runtime.evaluate / Page.addScriptToEvaluateOnNewDocument). */
-export const SAME_TAB_SOURCE = `(${sameTab.toString()})(window);`;
+// The file picker's page-world half (the content script's half is content/file-guard.ts, which cancels the click a
+// picker needs). showPicker() opens it with no click, and a page may click a file input it never put on the page
+// (document.createElement('input').click()): no click reaches the content script then. Both do nothing while the
+// content script marks the page as the run's (PICKER_ATTR on <html>, set and removed with the page lock).
+export function noPicker(win: Window & typeof globalThis) {
+  const w = win as Window & typeof globalThis & { __platoNoPicker?: boolean };
+  if (w.__platoNoPicker || !w.HTMLInputElement) return;
+  w.__platoNoPicker = true;
+  const proto = w.HTMLInputElement.prototype;
+  const held = (el: HTMLInputElement) => el.type === 'file' && w.document.documentElement.hasAttribute('data-plato-no-picker');
+  const show = proto.showPicker;
+  if (show) proto.showPicker = function (this: HTMLInputElement) {
+    if (!held(this)) return show.call(this);
+  };
+  const click = proto.click;
+  proto.click = function (this: HTMLInputElement) {
+    if (!(held(this) && !this.isConnected)) return click.call(this); // on the page: the content script cancels it
+  };
+}
+
+/** Both functions as page source, for CDP (Runtime.evaluate / Page.addScriptToEvaluateOnNewDocument). */
+export const SAME_TAB_SOURCE = `(${sameTab.toString()})(window);(${noPicker.toString()})(window);`;

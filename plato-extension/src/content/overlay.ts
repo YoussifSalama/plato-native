@@ -55,7 +55,7 @@ const GUARDED = ['keydown', 'keyup', 'keypress', 'paste', 'drop', 'mousedown', '
 // Plato's own cover over the page: the "is something on top of this button?" check must look through it.
 export const ownCovers = new WeakSet<Element>();
 
-export function createOverlay(doc: Document, onStop: () => void): Overlay {
+export function createOverlay(doc: Document, onStop: () => void, onLock?: (on: boolean) => void): Overlay {
   let host: HTMLElement | undefined;
   let root: ShadowRoot | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
@@ -131,6 +131,7 @@ export function createOverlay(doc: Document, onStop: () => void): Overlay {
       if (on === locked) return;
       locked = on;
       passing = false;
+      onLock?.(on); // content/file-guard.ts: no file picker while the page is Plato's
       const win = doc.defaultView;
       for (const t of GUARDED) (on ? win?.addEventListener : win?.removeEventListener)?.call(win, t, guard, true);
       if (on) {

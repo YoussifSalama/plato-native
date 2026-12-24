@@ -508,6 +508,7 @@ model FormMap {
   confirmed_count Int      @default(0) // confirmed submissions on this version
   misses          Int      @default(0) // mismatches in a row
   disabled        Boolean  @default(false)
+  by              String   @default("") // a hash of the seeker who wrote this version: another one's run confirms its texts
   // metrics
   confirmations   Int      @default(0)
   mismatches      Int      @default(0)

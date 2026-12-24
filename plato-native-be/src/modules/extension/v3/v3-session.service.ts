@@ -100,10 +100,8 @@ const WINDOW_MS = 5 * 60_000;
 const IDLE_MS = 2 * 60 * 60_000; // a session nobody has touched for 2 h is dropped (its screenshots stay in memory until then)
 const MODEL = () => process.env.V3_MODEL ?? 'claude-sonnet-5-5';
 // The shared form map's kill switch (form-map.ts): off = no map read, written or walked, exactly the engine without it
-const MAP_ON = () =>
-  process.env.FORM_MAP_ENABLED
-    ? process.env.FORM_MAP_ENABLED === 'true'
-    : process.env.NODE_ENV !== 'production';
+// ponytail: off everywhere until it passes review (owner's reviewer, 24 Dec); FORM_MAP_ENABLED=true turns it on
+const MAP_ON = () => process.env.FORM_MAP_ENABLED === 'true';
 const PRICE: Record<
   string,
   { in: number; out: number; cacheRead: number; cacheWrite: number }
@@ -588,6 +586,7 @@ export class V3SessionService {
           progress: before.progress,
           said: before.said,
           formUrl: before.formUrl,
+          mapRun: before.mapRun, // one walk of the map per item: a Try again neither walks it again nor counts a second miss
         });
     }
     const user: Anthropic.Beta.BetaContentBlockParam[] = [];
@@ -632,6 +631,7 @@ export class V3SessionService {
     if (
       req.event === 'start' &&
       s.map &&
+      !s.mapRun &&
       !s.messages.length &&
       !s.progress.length &&
       !s.placeholders.length
@@ -1160,7 +1160,7 @@ export class V3SessionService {
       submit_allowed: false,
       ...(open.length
         ? { placeholders: open }
-        : refilled(s) && { careful: true as const }),
+        : (refilled(s) || !!s.script?.map) && { careful: true as const }), // a map walk: no step press on a page without fields
     };
   }
 
@@ -1424,9 +1424,7 @@ export class V3SessionService {
       m.fields = [];
       m.fills = [];
     };
-    const plan = planMap(text, s.url, map, m.at, (k) =>
-      this.profileValue(s, k),
-    );
+    const plan = planMap(text, s.url, map, m.at, s.sources.profile);
     switch (plan.kind) {
       case 'mismatch':
         record();
@@ -1474,16 +1472,9 @@ export class V3SessionService {
     }
   }
 
-  /** This seeker's PROFILE line of that key (one only). */
-  private profileValue(s: Session, key: string) {
-    const hits = s.sources.profile.filter(
-      (e) => e.key && norm(e.key) === norm(key),
-    );
-    return hits.length === 1 ? hits[0].value : undefined;
-  }
-
   /** The name of the element the model's click in this reply pressed (the press leaving a page with a STEP note). */
   private pressed(s: Session, uses: Anthropic.Beta.BetaToolUseBlock[]) {
+    if (s.submitAllowed) return undefined; // a press after Submit was allowed may send: never a map's Next
     const ref = uses
       .filter((u) => u.name === 'left_click')
       .map(
@@ -1518,6 +1509,7 @@ export class V3SessionService {
 
   /** The form was not what the map said: a miss (2 in a row disable the map), and the model takes over. */
   private async mapMiss(s: Session, why: string) {
+    if (s.mapRun?.missed) return; // one miss per item at most
     s.mapRun = { ...s.mapRun!, missed: true };
     this.log.warn(`item ${s.itemId}: form map mismatch (${why})`);
     try {
@@ -1544,15 +1536,6 @@ export class V3SessionService {
   private async mapConfirmed(s: Session) {
     if (!MAP_ON() || !s.jobId) return;
     try {
-      const values = [...s.sources.profile, ...s.sources.saved, ...s.said].map(
-        (e) => e.value,
-      );
-      for (const p of s.progress)
-        values.push(
-          ...p.fields.map((f) => f.value),
-          ...(p.fills ?? []).map((f) => f.value),
-        );
-      const built = buildMap(s.progress, s.sources.profile, values);
       const byModel = new Set(
         s.progress
           .filter((p) => !p.map && !p.scripted)
@@ -1568,7 +1551,20 @@ export class V3SessionService {
       const row = await this.prisma.formMap.findUnique({
         where: { job_id: s.jobId },
       });
-      if (!row) {
+      const me = createHash('sha256')
+        .update(`form-map:${s.jobSeekerId}`)
+        .digest('hex')
+        .slice(0, 16); // who wrote a version: its markers become texts only from another seeker's run
+      const old = row && {
+        host: row.host,
+        pages: row.pages as unknown as MapPage[],
+      };
+      const built = buildMap(
+        s.progress,
+        s.sources.profile,
+        old ? { map: old, promote: row.by !== me } : undefined,
+      );
+      if (!row || !old) {
         if (built)
           await this.prisma.formMap.create({
             data: {
@@ -1577,13 +1573,13 @@ export class V3SessionService {
               pages: built.pages as unknown as Prisma.InputJsonValue,
               confirmed_count: 1,
               confirmations: 1,
+              by: me,
               map_fills: s.mapRun?.fills ?? 0,
               model_fills: byModel,
             },
           });
         return;
       }
-      const old = { host: row.host, pages: row.pages as unknown as MapPage[] };
       const next = !built
         ? {}
         : confirms(old, built)
@@ -1598,6 +1594,9 @@ export class V3SessionService {
                 .pages as unknown as Prisma.InputJsonValue,
               version: { increment: 1 },
               confirmed_count: 1,
+              by: me,
+              disabled: false, // a new confirmed version starts trusted again
+              misses: 0,
             };
       await this.prisma.formMap.update({
         where: { job_id: s.jobId },

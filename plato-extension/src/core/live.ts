@@ -15,6 +15,7 @@ export function wanted(data: string): boolean {
 
 export interface LiveOptions {
   debounceMs?: number; // a burst of events reads once
+  minGapMs?: number; // re-reads start at least this far apart (a busy batch sends many events; the server limits requests)
   retryMs?: number; // first wait before reopening; doubles to maxRetryMs while it keeps failing
   maxRetryMs?: number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
@@ -37,12 +38,16 @@ export function keepLive(
   let alive = true;
   let ctrl: AbortController | null = null;
   let timer: unknown = null;
+  const minGap = o.minGapMs ?? 2_000;
   let busy = false;
   let again = false;
+  let lastStart = -Infinity;
 
+  // At most one re-read running and one waiting; each starts minGap after the one before.
   const run = async () => {
     if (busy) return void (again = true);
     busy = true;
+    lastStart = Date.now();
     try {
       await onChange();
     } catch {
@@ -51,16 +56,19 @@ export function keepLive(
       busy = false;
       if (again && alive) {
         again = false;
-        void run();
+        soon();
       }
     }
   };
   const soon = () => {
-    if (timer !== null) cancel(timer);
-    timer = later(() => {
-      timer = null;
-      if (alive) void run();
-    }, debounceMs);
+    if (timer !== null) return; // one is already waiting: it reads everything up to then
+    timer = later(
+      () => {
+        timer = null;
+        if (alive) void run();
+      },
+      Math.max(debounceMs, lastStart + minGap - Date.now()),
+    );
   };
 
   void (async () => {

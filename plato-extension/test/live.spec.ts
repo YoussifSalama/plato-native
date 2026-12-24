@@ -58,7 +58,7 @@ describe('real-time sync: the panel wakes on a live event', () => {
     const stream = (onData: (d: string) => void) => ((push = onData), new Promise<void>(() => undefined));
     let release: () => void = () => undefined;
     const refresh = vi.fn(() => new Promise<void>((r) => (release = r)));
-    const stop = keepLive(stream, refresh, { debounceMs: 10 });
+    const stop = keepLive(stream, refresh, { debounceMs: 10, minGapMs: 0 });
     await vi.advanceTimersByTimeAsync(0);
     push(queue);
     await vi.advanceTimersByTimeAsync(20);
@@ -68,7 +68,7 @@ describe('real-time sync: the panel wakes on a live event', () => {
     await vi.advanceTimersByTimeAsync(20);
     expect(refresh).toHaveBeenCalledTimes(1);
     release();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(20);
     expect(refresh).toHaveBeenCalledTimes(2);
     stop();
   });
@@ -130,6 +130,25 @@ describe('heartbeat and backoff', () => {
     const stop = keepLive(stream, async () => undefined, { debounceMs: 10, retryMs: 50 });
     await vi.advanceTimersByTimeAsync(160); // 3 reopens at 50 ms each; doubling would need 50+100+200
     expect(opened).toBe(4);
+    stop();
+  });
+});
+
+describe('a busy batch does not flood the server', () => {
+  it('re-reads start at least 2 s apart however many events come', async () => {
+    vi.useFakeTimers();
+    let push: (d: string) => void = () => undefined;
+    const stream = (onData: (d: string) => void) => ((push = onData), new Promise<void>(() => undefined));
+    const refresh = vi.fn(async () => undefined);
+    const stop = keepLive(stream, refresh, { debounceMs: 100 });
+    await vi.advanceTimersByTimeAsync(0);
+    for (let t = 0; t < 10; t++) {
+      push(queue); // an event every 500 ms for 5 s
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(refresh.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(refresh.mock.calls.length).toBeLessThanOrEqual(4); // 7 s / 2 s, never one per event
     stop();
   });
 });

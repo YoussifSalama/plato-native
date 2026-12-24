@@ -48,6 +48,8 @@ window.addEventListener('error', (ev) => void reportError({ message: ev.message 
 window.addEventListener('unhandledrejection', (ev) => void reportError({ ...describeError(ev.reason), code: 'unhandled_rejection', page: 'panel' }));
 const outbox = createOutbox(chrome.storage.local);
 let policy: PolicyMap | undefined;
+let policyAt = 0; // when it was read (refresh reads it again after POLICY_TTL_MS, a new batch or a new link)
+const POLICY_TTL_MS = 5 * 60_000;
 const root = document.getElementById('root')!;
 const state: PanelState = {
   status: 'loading', toasts: [], items: [], sessions: {}, progress: {}, cards: {}, formReviews: {}, pendingOutbox: 0, assistant: { messages: [], thinking: false },
@@ -266,13 +268,17 @@ async function refresh() {
   try {
     const flushed = await orch.flushOutbox();
     if (flushed.stopped === 'unauthorized') throw new ApiError(401, 'unauthorized');
-    try {
-      const pol = await api.policy();
-      policy = pol.providers;
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) throw e;
-      policy = undefined; // unknown policy = everything blocked
-    }
+    // Which sites are allowed changes rarely: read once per batch / link, or after 5 minutes, not on every refresh (each
+    // refresh is a request against the device's per-minute limit, and live events add refreshes). A failed read retries.
+    if (!policy || Date.now() - policyAt > POLICY_TTL_MS)
+      try {
+        const pol = await api.policy();
+        policy = pol.providers;
+        policyAt = Date.now();
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) throw e;
+        policy = undefined; // unknown policy = everything blocked
+      }
     state.policy = policy;
     const items = await api.batches();
     const decided = await orch.reconcile(items, probeFor);
@@ -1333,6 +1339,7 @@ const unsettled = () => openRows(state.rows, { webTried, used: usedWeb });
 
 // ---- the batch begins here, and only here: from what was chosen on Plato (start-batch.ts) ----
 async function startBatch(queued: ApiItem[], again: string[] = []) {
+  policyAt = 0; // a new batch reads the allowed sites fresh on its next refresh
   const auto = autoSubmitDefault();
   const label = queued[0]?.batch?.label ? `“${queued[0].batch.label}” search` : 'Picked on Plato';
   const r = await beginBatch({ api, runner, meta: metaOf, autoSubmit: auto, tabs: tabLimit() }, { queued, again, label, open: unsettled() });
@@ -2017,6 +2024,7 @@ window.addEventListener('pagehide', () => void chrome.storage.session.remove('pa
 // The linked panel's sync, started once whichever way it got linked (boot, pairing, linked from the web while open) and
 // stopped on unlink so the old account's stream closes.
 const sync = syncControl(() => {
+  policyAt = 0; // a new link reads the allowed sites fresh
   const poll = setInterval(() => document.visibilityState === 'visible' && void refresh(), 15_000);
   const stopLive = keepLive(api.stream, () => refresh()); // real-time sync: a change on Plato shows here at once; the poll above is the fallback
   const eta = setInterval(() => runner.isActive() && ((state.eta = runner.eta(state.rows, tabLimit())), scheduleDraw()), 5_000); // the estimate counts down between refreshes
@@ -2026,6 +2034,8 @@ const sync = syncControl(() => {
   window.addEventListener('focus', onFocus);
   document.addEventListener('visibilitychange', onVisible);
   return () => {
+    policy = undefined; // unlinked: nothing of the old account's is kept
+    policyAt = 0;
     clearInterval(poll);
     clearInterval(eta);
     stopLive();

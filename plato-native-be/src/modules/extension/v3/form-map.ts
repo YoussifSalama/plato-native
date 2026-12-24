@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHmac } from 'crypto';
 import { norm, type ClaimedField, type Entry } from './review';
 import { isNext, mover, treeLines } from './refill';
 
@@ -23,14 +23,22 @@ const INPUT = new Set([
   'radio',
 ]);
 
-/** A text as the map compares it, without keeping it: `#` + a hash of its normalized form. A marker is its own token. */
+/** The server's secret for the map's hashes (FORM_MAP_SECRET); none in production: the map stays off (fail closed). */
+const secret = () =>
+  process.env.FORM_MAP_SECRET ||
+  (process.env.NODE_ENV === 'production' ? undefined : 'plato-dev-form-map');
+export const mapSecretOk = () => !!secret();
+const hmac = (t: string) => {
+  const k = secret();
+  if (!k) throw new Error('FORM_MAP_SECRET is not set');
+  return createHmac('sha256', k).update(t).digest('hex').slice(0, 16);
+};
+/** A text as the map compares it, without keeping it: `#` + an HMAC of its normalized form. A marker is its own token.
+ * ponytail: a new FORM_MAP_SECRET makes every stored marker unknown (those maps then hand every page to the model). */
 export const tok = (t: string) =>
-  t.startsWith('#')
-    ? t
-    : `#${createHash('sha256')
-        .update(`form-map:${norm(t)}`)
-        .digest('hex')
-        .slice(0, 16)}`;
+  t.startsWith('#') ? t : `#${hmac(`text:${norm(t)}`)}`;
+/** Who wrote a version, without the seeker's id: matchable only with the server's secret. */
+export const seekerTag = (id: string) => hmac(`seeker:${id}`);
 const marker = (t: string) => t.startsWith('#');
 
 /** One input of a page as the map keeps it. label and each option: the text, or its marker (not confirmed by a second
@@ -135,8 +143,22 @@ export function personal(profile: Entry[]) {
   };
 }
 
+// A label that IS a PROFILE key in other words (review 2): only these, never a key found inside a longer label ("Company
+// name", "Manager email", "Phone extension" are not the seeker's name, email or phone)
+const ALIAS: Record<string, string> = {
+  'email address': 'email',
+  'e mail': 'email',
+  'phone number': 'phone',
+  'mobile number': 'phone',
+  'full name': 'name',
+  'linkedin url': 'linkedin',
+  'linkedin profile': 'linkedin',
+};
+/** The PROFILE key a label is: the same words, or a fixed alias of it. */
+export const keyOf = (label: string) => ALIAS[norm(label)] ?? norm(label);
+
 /** Where a later seeker's value for this input comes from, by what this run put there. A PROFILE key only when the
- * value is that line's value exactly, the label names the key, and no other line fits. */
+ * value is that line's value exactly, the label is that key (keyOf), and no other line fits. */
 function fromOf(
   i: PageShape['inputs'][number],
   f: ClaimedField | undefined,
@@ -150,10 +172,7 @@ function fromOf(
   if (!TYPED.has(i.role) || (f.source !== 'cv' && f.source !== 'profile'))
     return { from: 'model' };
   const keys = profile.filter(
-    (e) =>
-      !!e.key &&
-      same(e.value, f.value) &&
-      ` ${norm(i.name)} `.includes(` ${norm(e.key)} `),
+    (e) => !!e.key && same(e.value, f.value) && norm(e.key) === keyOf(i.name),
   );
   return { from: keys.length === 1 ? keys[0].key! : 'model' };
 }
@@ -173,12 +192,14 @@ export function buildMap(
   prev?: { map: FormMapData; promote: boolean },
 ): FormMapData | null {
   const mine = personal(profile);
-  const seen = (prev?.map.pages ?? []).flatMap((p) =>
-    p.fields.flatMap((f) => [
+  const seen = (prev?.map.pages ?? []).flatMap((p) => [
+    p.step,
+    ...(p.next ? [p.next] : []),
+    ...p.fields.flatMap((f) => [
       f.label,
       ...(Array.isArray(f.options) ? f.options : []),
     ]),
-  );
+  ]);
   const texts = new Set(seen.filter((t) => !marker(t)).map(norm));
   const marks = new Set(prev?.promote ? seen.filter(marker) : []);
   const kept = (t: string) =>
@@ -193,12 +214,16 @@ export function buildMap(
     const h = new URL(last.url).hostname;
     if ((host && h !== host) || mine(last.step)) break;
     host = h;
-    if (!shape.headings.some((x) => ` ${norm(x)} `.includes(` ${key} `))) break;
+    // the page's own heading that holds the STEP title: the map's title, matched exactly on the next seeker's page
+    const title = shape.headings.find((x) =>
+      ` ${norm(x)} `.includes(` ${key} `),
+    );
+    if (!title || mine(title)) break;
     if (shape.inputs.some((i) => mine(i.name))) break;
     if (shape.next && mine(shape.next)) break;
     const filled = all.flatMap((p) => p.fields);
     pages.push({
-      step: last.step,
+      step: kept(title),
       fields: shape.inputs.map((i) => ({
         role: i.role,
         label: kept(i.name),
@@ -214,7 +239,7 @@ export function buildMap(
           profile,
         ),
       })),
-      ...(shape.next && isNext(shape.next) && { next: shape.next }),
+      ...(shape.next && isNext(shape.next) && { next: kept(shape.next) }),
     });
     if (!pages.at(-1)!.next) break;
   }
@@ -231,7 +256,9 @@ const sameField = (a: MapField, b: MapField) =>
     JSON.stringify((a.options ?? []).map(tok)) ===
       JSON.stringify((b.options ?? []).map(tok)));
 const samePage = (a: MapPage, b: MapPage) =>
-  norm(a.step) === norm(b.step) && norm(a.next ?? '') === norm(b.next ?? '');
+  tok(a.step) === tok(b.step) &&
+  (a.next ? tok(a.next) : '') === (b.next ? tok(b.next) : '');
+const text = (a: string, b?: string) => (marker(a) && b && !marker(b) ? b : a); // a, or b's text for a's marker
 /** b confirms a: the same pages as far as b goes (a run handed to the model may record fewer), each of b's inputs one
  * of a's (a seeker's branch may show fewer). */
 export const confirms = (a: FormMapData, b: FormMapData) =>
@@ -247,13 +274,15 @@ export const merged = (a: FormMapData, b: FormMapData): FormMapData => ({
   ...a,
   pages: a.pages.map((p, i) => ({
     ...p,
+    step: text(p.step, b.pages[i]?.step),
+    ...(p.next && { next: text(p.next, b.pages[i]?.next) }),
     fields: p.fields.map((f) => {
       const o = b.pages[i]?.fields.find((x) => sameField(x, f));
       if (!o) return f;
       const from = f.from ?? o.from;
       return {
         ...f,
-        label: marker(f.label) && !marker(o.label) ? o.label : f.label,
+        label: text(f.label, o.label),
         ...(Array.isArray(f.options) &&
           Array.isArray(o.options) && {
             options: f.options.map((x, j) =>
@@ -287,11 +316,11 @@ export const nextVersion = (a: FormMapData, b: FormMapData): FormMapData => ({
 
 /** The tree shows the map's first page (its title in a heading). */
 export const onFirstPage = (tree: string, map: FormMapData) =>
-  treeLines(tree).some(
-    (l) =>
-      l.role === 'heading' &&
-      ` ${norm(l.name)} `.includes(` ${norm(map.pages[0].step)} `),
-  );
+  !!titleOn(tree, map.pages[0].step);
+/** The heading of the tree that is a map page's title (the same text, or the text of its marker). */
+export const titleOn = (tree: string, step: string) =>
+  treeLines(tree).find((l) => l.role === 'heading' && tok(l.name) === tok(step))
+    ?.name;
 
 export type MapStep =
   | {
@@ -324,15 +353,11 @@ export function planMap(
   const host = url && URL.canParse(url) ? new URL(url).hostname : undefined;
   if (host !== map.host)
     return mismatch(`the form is on ${host ?? 'an unknown site'}`);
-  const titled = (step: string) =>
-    lines.some(
-      (l) =>
-        l.role === 'heading' && ` ${norm(l.name)} `.includes(` ${norm(step)} `),
-    );
-  if (!titled(page.step))
-    return at && titled(map.pages[at - 1].step)
-      ? model(`the form stayed on "${map.pages[at - 1].step}"`)
-      : mismatch(`the page is not "${page.step}"`);
+  const title = titleOn(tree, page.step);
+  if (!title)
+    return at && titleOn(tree, map.pages[at - 1].step)
+      ? model('the form stayed on the page before')
+      : mismatch(`the page is not page ${at + 1} of the map`);
   const inputs = lines.filter((l) => INPUT.has(l.role));
   // 1. the page is the map's page: every input known, of the same type, with the same options
   const match = new Map<(typeof inputs)[number], MapField>();
@@ -343,7 +368,7 @@ export function planMap(
       return mismatch(
         known.length
           ? `"${l.name}" is a ${l.role}, not a ${known[0].role}`
-          : `"${l.name}" is new on "${page.step}"`,
+          : `"${l.name}" is new on "${title}"`,
       );
     if (
       f.options !== 'seeker-specific' &&
@@ -358,18 +383,7 @@ export function planMap(
     const hits = profile.filter((e) => e.key && same(e.key, key));
     return hits.length === 1 ? hits[0].value : undefined;
   };
-  const keyFor = (label: string) => {
-    const keys = [
-      ...new Set(
-        profile
-          .filter(
-            (e) => e.key && ` ${norm(label)} `.includes(` ${norm(e.key)} `),
-          )
-          .map((e) => norm(e.key!)),
-      ),
-    ];
-    return keys.length === 1 ? keys[0] : undefined;
-  };
+  const keyFor = keyOf; // only a label that IS a key (and valueOf: one such line)
   const items: { ref: string; label: string; value: string }[] = [];
   const uploads: { ref: string; label: string }[] = [];
   for (const [l, f] of match) {
@@ -416,7 +430,7 @@ export function planMap(
   if (!page.next) return { kind: 'done' };
   const b = mover(lines, 'next');
   if (typeof b === 'string') return model(b);
-  if (!same(b.name, page.next) || !isNext(b.name))
+  if (tok(b.name) !== tok(page.next) || !isNext(b.name))
     return mismatch(`the page's Next is "${b.name}"`);
   return { kind: 'move', ref: b.ref, label: b.name };
 }

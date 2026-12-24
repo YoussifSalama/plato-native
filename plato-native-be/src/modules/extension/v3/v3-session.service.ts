@@ -24,9 +24,12 @@ import {
 import {
   buildMap,
   confirms,
+  mapSecretOk,
   merged,
   nextVersion,
   onFirstPage,
+  seekerTag,
+  titleOn,
   planMap,
   shapeOf,
   type FormMapData,
@@ -101,7 +104,7 @@ const IDLE_MS = 2 * 60 * 60_000; // a session nobody has touched for 2 h is drop
 const MODEL = () => process.env.V3_MODEL ?? 'claude-sonnet-5-5';
 // The shared form map's kill switch (form-map.ts): off = no map read, written or walked, exactly the engine without it
 // ponytail: off everywhere until it passes review (owner's reviewer, 24 Dec); FORM_MAP_ENABLED=true turns it on
-const MAP_ON = () => process.env.FORM_MAP_ENABLED === 'true';
+const MAP_ON = () => process.env.FORM_MAP_ENABLED === 'true' && mapSecretOk(); // no FORM_MAP_SECRET in production: off
 const PRICE: Record<
   string,
   { in: number; out: number; cacheRead: number; cacheWrite: number }
@@ -181,6 +184,7 @@ interface Session {
     map?: {
       at: number;
       started?: true;
+      title?: string; // the heading of the page now
       fields: ClaimedField[];
       fills: Session['fills'];
     };
@@ -1409,13 +1413,16 @@ export class V3SessionService {
       s.mapRun = { fills: 0 };
     }
     const page = map.pages[m.at];
+    // the page's own heading (the map may hold only its marker): how this seeker's run records the page
+    const step = titleOn(text, page.step) ?? m.title ?? page.step;
+    m.title = step;
     // what was filled on this page, as a recorded page (the model's own STEP note for it, later, wins)
     const record = (shape?: PageShape) => {
       if (!shape && !m.fields.length) return;
       s.progress.push({
         at: new Date().toISOString(),
         url: s.url,
-        step: page.step,
+        step,
         fields: m.fields,
         fills: m.fills,
         ...(shape && { shape }),
@@ -1441,7 +1448,7 @@ export class V3SessionService {
         return this.handBack(s, null);
       case 'fill':
         sc.filling = {
-          step: page.step,
+          step,
           items: plan.items,
           uploads: plan.uploads,
         };
@@ -1462,7 +1469,8 @@ export class V3SessionService {
       case 'move':
         record(shapeOf(text, page.next));
         m.at++;
-        sc.did.push(`pressed "${plan.label}" on "${page.step}"`);
+        sc.did.push(`pressed "${plan.label}" on "${step}"`);
+        m.title = undefined;
         return this.scriptCalls(s, [
           {
             name: 'left_click',
@@ -1551,10 +1559,7 @@ export class V3SessionService {
       const row = await this.prisma.formMap.findUnique({
         where: { job_id: s.jobId },
       });
-      const me = createHash('sha256')
-        .update(`form-map:${s.jobSeekerId}`)
-        .digest('hex')
-        .slice(0, 16); // who wrote a version: its markers become texts only from another seeker's run
+      const me = seekerTag(s.jobSeekerId); // who wrote a version: its markers become texts only from another seeker's run
       const old = row && {
         host: row.host,
         pages: row.pages as unknown as MapPage[],

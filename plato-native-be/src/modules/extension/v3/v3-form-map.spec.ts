@@ -2,7 +2,7 @@ jest.mock('../apply-tokens', () => ({ requireApplyTokens: jest.fn() }));
 jest.mock('../../usage/usage', () => ({ recordUsage: jest.fn() }));
 import { recordUsage } from '../../usage/usage';
 import { V3SessionService } from './v3-session.service';
-import { buildMap, confirms, planMap, shapeOf, tok, type FormMapData } from './form-map';
+import { buildMap, confirms, planMap, seekerTag, shapeOf, tok, type FormMapData } from './form-map';
 
 // The shared form map (owner 2026-12-24): a confirmed run's form as structure only; another seeker's run on the same job
 // fills it by script from their own profile, the model only where the map cannot settle a page, and at the end.
@@ -189,6 +189,28 @@ describe('v3: a second seeker on a mapped job', () => {
   });
 });
 
+describe('review 2: the hashes need the server secret', () => {
+  afterEach(() => {
+    delete process.env.FORM_MAP_SECRET;
+    (process.env as Record<string, string>).NODE_ENV = 'test';
+  });
+  it('markers and the writer tag are HMACs of FORM_MAP_SECRET: another secret, other values', () => {
+    process.env.FORM_MAP_SECRET = 'one';
+    const a = [tok('Email'), seekerTag('s1')];
+    process.env.FORM_MAP_SECRET = 'two';
+    expect([tok('Email'), seekerTag('s1')]).not.toEqual(a);
+    expect(seekerTag('s1')).not.toContain('s1');
+  });
+  it('production without FORM_MAP_SECRET: the map is off (fail closed)', async () => {
+    const { svc, formMap } = setup();
+    (process.env as Record<string, string>).NODE_ENV = 'production';
+    expect(await svc.loadMap('j1')).toBeUndefined();
+    expect(formMap.findUnique).not.toHaveBeenCalled();
+    process.env.FORM_MAP_SECRET = 'set';
+    expect(await svc.loadMap('j1')).toBeDefined();
+  });
+});
+
 describe('v3: which map a run gets', () => {
   it('only its own job, confirmed and not disabled; FORM_MAP_ENABLED=false reads none and the model starts as today', async () => {
     const { svc, formMap, create, start } = setup();
@@ -251,7 +273,7 @@ describe('form map: what a confirmed run leaves (review 1 privacy)', () => {
     const json = JSON.stringify(map).toLowerCase();
     for (const v of PROBE) expect(json).not.toContain(v);
     expect(map.host).toBe('jobs.x.test');
-    expect(map.pages.map((p) => p.step)).toEqual(['Contact', 'Documents']); // a label "Replace YoussifSalama.pdf" ends it
+    expect(map.pages.map((p) => [p.step, p.next])).toEqual([[tok('Contact'), tok('Next')], [tok('Documents'), tok('Continue')]]); // a label "Replace YoussifSalama.pdf" ends it; titles and Next only as markers
     const [first, email, mobile, resume, address, heard, cairo] = map.pages[0].fields;
     expect(first).toEqual({ role: 'textbox', label: tok('First name'), required: true, from: 'First name' });
     expect(email).toMatchObject({ label: tok('Email'), from: 'Email' });
@@ -275,16 +297,23 @@ describe('form map: what a confirmed run leaves (review 1 privacy)', () => {
     expect(again.pages[0].fields[0].label).toBe(tok('First name'));
     const other = buildMap(A_RUN(), A_PROFILE, { map: first, promote: true })!;
     expect(other.pages[0].fields[0].label).toBe('First name');
+    expect([other.pages[0].step, other.pages[0].next]).toEqual(['Contact', 'Next']); // the title and the Next too
     expect(other.pages[0].fields[4].options).toEqual(['Use address 12 Nile St, Giza', 'Enter a new one']); // in a test both runs show it
     const elsewhere = buildMap([{ ...A_RUN()[0], shape: shapeOf('heading "Contact" [ref_1]\ncombobox "Address" options: Use address 3 Sea Rd, Alex | Enter a new one [ref_6]') }], A_PROFILE, { map: first, promote: true })!;
     expect(elsewhere.pages[0].fields[0].options).toEqual([tok('Use address 3 Sea Rd, Alex'), 'Enter a new one']); // another seeker's own address stays a marker
     expect(confirms(first, other)).toBe(true);
   });
 
+  it('review 2: a value source is a PROFILE key only when the label is that key (A\'s name typed in "Company name" is no source)', () => {
+    const run = [{ ...A_RUN()[0], fields: [{ label: 'Company name', value: 'Youssif Salama', source: 'cv' as const }], shape: shapeOf('heading "Contact" [ref_1]\ntextbox "Company name" [ref_2]\ntextbox "Full name" [ref_3]') }];
+    run[0].fields.push({ label: 'Full name', value: 'Youssif Salama', source: 'cv' as const });
+    expect(buildMap(run, A_PROFILE)!.pages[0].fields.map((f) => f.from)).toEqual(['model', 'Name']);
+  });
+
   it('a title holding the seeker data, a heading without the title, or a send-like press ends the map there', () => {
     const run = A_RUN().slice(0, 2);
     run[1].shape = shapeOf('heading "Documents" [ref_1]\ntextbox "City" required [ref_2]\nbutton "Submit application" [ref_3]', 'Submit application');
-    expect(buildMap(run, A_PROFILE)!.pages.map((p) => [p.step, p.next])).toEqual([['Contact', 'Next'], ['Documents', undefined]]);
+    expect(buildMap(run, A_PROFILE)!.pages.map((p) => [p.step, p.next])).toEqual([[tok('Contact'), tok('Next')], [tok('Documents'), undefined]]);
     run[1].shape = shapeOf('heading "Where you live, Youssif" [ref_1]\ntextbox "City" [ref_2]\nbutton "Next" [ref_3]', 'Next');
     run[1].step = 'Where you live, Youssif';
     expect(buildMap(run, A_PROFILE)!.pages).toHaveLength(1);
@@ -350,6 +379,21 @@ describe('form map: planMap checks the page before any fill', () => {
     expect(plan(CONTACT(true, 'textbox "Phone number" [ref_8]\n'), withField({ role: 'textbox', label: 'Phone number' }))).toEqual({ kind: 'fill', items: [{ ref: 'ref_8', label: 'Phone number', value: '+20 111 222 3333' }], uploads: [] });
     expect(plan(CONTACT(true, 'checkbox "Send me job news" unchecked [ref_8]\n'), withField({ role: 'checkbox', label: 'Send me job news' }))).toMatchObject({ kind: 'model' });
     expect(plan(CONTACT(true, 'textbox "Website" value="x.test" [ref_8]\n'), withField({ role: 'textbox', label: 'Website' }))).toMatchObject({ kind: 'move' }); // filled by the site: left alone
+  });
+  it('review 2: a label that only CONTAINS a PROFILE key is the model; only the key itself or a fixed alias fills', () => {
+    const profile = [...B_PROFILE, { key: 'Name', value: 'Mona Ali' }, { key: 'Location', value: 'Giza, Egypt' }];
+    const one = (label: string) => planMap(CONTACT(true, `textbox "${label}" [ref_8]\n`), 'https://x.test/a', withField({ role: 'textbox', label }), 0, profile);
+    for (const label of ['Middle name', 'Company name', 'Emergency contact name', 'Phone extension', 'Preferred work location', 'Manager email'])
+      expect(one(label)).toMatchObject({ kind: 'model' });
+    for (const [label, value] of [['Phone', '+20 111 222 3333'], ['Phone number', '+20 111 222 3333'], ['Mobile number', '+20 111 222 3333'], ['Email address', 'mona@b.test'], ['Full name', 'Mona Ali'], ['Location', 'Giza, Egypt']])
+      expect(one(label)).toEqual({ kind: 'fill', items: [{ ref: 'ref_8', label, value }], uploads: [] });
+    expect(one('LinkedIn URL')).toMatchObject({ kind: 'model' }); // no LinkedIn line
+    expect(planMap(CONTACT(true, 'textbox "LinkedIn URL" [ref_8]\n'), 'https://x.test/a', withField({ role: 'textbox', label: 'LinkedIn URL' }), 0, [...profile, { key: 'LinkedIn', value: 'https://linkedin.test/in/mona' }])).toMatchObject({ kind: 'fill' });
+  });
+  it('a map page whose title and Next are markers is still found and pressed by their hash', () => {
+    const marked = { ...MAP, pages: [{ ...MAP.pages[0], step: tok('Contact'), next: tok('Next') }, MAP.pages[1]] };
+    expect(planMap(CONTACT(true), 'https://x.test/a', marked, 0, B_PROFILE)).toMatchObject({ kind: 'move', ref: 'ref_5' });
+    expect(planMap(CONTACT(true).replace('heading "Contact"', 'heading "Contact us"'), 'https://x.test/a', marked, 0, B_PROFILE)).toMatchObject({ kind: 'mismatch' });
   });
   it('another site: a mismatch; the map never presses anything but its own Next', () => {
     expect(planMap(CONTACT(), 'https://evil.test/a', MAP, 0, B_PROFILE)).toMatchObject({ kind: 'mismatch' });

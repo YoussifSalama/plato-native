@@ -441,4 +441,17 @@ describe('v3 turn: the no-AI refill', () => {
     expect(s.progress.flatMap((p) => (p as { fields: { label: string; value: string }[] }).fields).filter((f) => f.label === 'Cover letter').every((f) => f.value === letter)).toBe(true);
     expect('outcome' in out && out.outcome).toMatchObject({ kind: 'submit_ready', review: { fields: [{ label: 'Notice period' }, { label: 'Cover letter', value: letter }] } });
   });
+
+  it('Q1: the seeker edits a long answer shorter with the same start: the cut value comes back as the new text, not the old', () => {
+    const { s, svc } = refill(['Screening']);
+    const head = `Dear team, ${'I build reliable systems. '.repeat(3)}`; // over 80 characters
+    const old = `${head}${'And more about me. '.repeat(10)}`;
+    const edited = `${head}Thanks.`;
+    const cut = `${edited.slice(0, 80)}…`;
+    (s.progress[0] as { fields: unknown[] }).fields = [{ label: 'Cover letter', value: old, source: 'rule' }];
+    s.progress.push({ step: 'Screening', fields: [{ label: 'Cover letter', value: edited, source: 'answer' }] });
+    s.progress.push({ step: 'Screening', fields: [{ label: 'Cover letter', value: cut, source: 'answer' }] });
+    const whole = (svc as unknown as { whole: (x: unknown, f: { label: string; value: string; source: string }) => { value: string } }).whole.bind(svc);
+    expect(whole(s, { label: 'Cover letter', value: cut, source: 'answer' }).value).toBe(edited);
+  });
 });

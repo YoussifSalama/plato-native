@@ -1290,14 +1290,13 @@ export class V3SessionService {
     const head = f.value.slice(0, -1);
     const full = s.progress
       .flatMap((p) => p.fields)
-      .filter(
-        (x) => norm(x.label) === norm(f.label) && x.value.startsWith(head),
-      )
-      .reduce<string | undefined>(
-        (a, x) => (x.value.length > (a?.length ?? 0) ? x.value : a),
-        undefined,
-      ); // the longest: a cut copy recorded since never wins
-    return full ? { ...f, value: full } : f;
+      .findLast(
+        (x) =>
+          norm(x.label) === norm(f.label) &&
+          x.value.startsWith(head) &&
+          !x.value.endsWith('…'),
+      ); // the latest whole one: a later, shorter edit wins; a cut copy recorded since never does
+    return full ? { ...f, value: full.value } : f;
   }
 
   /** The model takes over from the refill: the seeker's answers, what the script did, and what is left. */

@@ -2,7 +2,7 @@ import { apiClient } from "@/lib/api-client"
 
 // The Applications page (board 4a), Plato at work (3b) and Check each CV (3a) read the same rows from the server,
 // so the same job always says the same thing on every page.
-export type Group = "progress" | "needs" | "sent" | "failed"
+export type Group = "progress" | "needs" | "sent" | "failed" | "skipped"
 export type Stage = "needs" | "working" | "ready" | "tailoring" | "sent" | "failed" | "skipped" | "cancelled"
 export type AskQuestion = { id: string; label: string; type: "boolean" | "choice" | "multi" | "text" | "textarea"; options?: string[]; other?: boolean; why?: string; required?: boolean; suggested?: string }
 export type Need = { kind: "ask" | "review" | "captcha" | "site" | "stop" | "verify"; text: string; questions?: AskQuestion[] }

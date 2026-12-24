@@ -3,13 +3,12 @@
 import { Suspense, useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { ArrowLeft, ArrowRight, Check, CircleAlert, FileText, PencilLine, RotateCw, Send } from "lucide-react"
+import { ArrowLeft, ArrowRight, Check, CircleAlert, FileText, PencilLine, RotateCw, Send, SkipForward } from "lucide-react"
 import { BoardMark } from "@/components/board-ui"
 import { ApplyChoose } from "../jobs/components/apply-choose"
-import { applicationEventsUrl, getApplyQueue, getApplyReadiness, retryApplication, type ApplyQueue, type ApplyReadiness } from "@/lib/jobs/api"
+import { getApplyQueue, getApplyReadiness, retryApplication, type ApplyQueue, type ApplyReadiness } from "@/lib/jobs/api"
 import { applicationHref, failureLabel } from "@/lib/jobs/application-status"
 import { JOBS_HOME } from "@/lib/jobs/links"
-import { liveSource } from "@/lib/live-source"
 import { detailsHref } from "@/lib/readiness-link"
 import { usePoll } from "@/lib/use-poll"
 import { applicationsChanged, errorText, getBoard, listGroup, type AppRow, type Board, type Group, type Page } from "@/lib/applications/api"
@@ -25,6 +24,7 @@ const TABS: { key: string; group: Group; label: string; sub: string }[] = [
   { key: "needs", group: "needs", label: "Needs you", sub: "One quick step and it's sent" },
   { key: "applied", group: "sent", label: "Sent", sub: "Sent to the company" },
   { key: "problems", group: "failed", label: "Didn't go through", sub: "Nothing was sent for these" },
+  { key: "skipped", group: "skipped", label: "Skipped", sub: "Let go before anything was sent" },
 ]
 // Quick while something moves, quiet when nothing does.
 const pace = (moving: boolean) => (moving ? 5_000 : 30_000)
@@ -43,8 +43,6 @@ function ApplicationsContent() {
   useEffect(() => {
     if (focus) router.replace(applicationHref(focus))
   }, [focus, router])
-  // Plato's own worker pushes its steps; the extension's are read on the timer.
-  useEffect(() => liveSource(applicationEventsUrl(), () => applicationsChanged()), [])
 
   async function retry(row: AppRow) {
     setSel(null)
@@ -94,7 +92,7 @@ const Head = ({ title, sub, children }: { title: string; sub: string; children?:
 function BoardView({ onOpen, onRetry }: { onOpen: (r: AppRow) => void; onRetry: (r: AppRow) => void }) {
   const { data: b, error, reload } = usePoll<Board>("board", () => getBoard(COL), (d) => pace(!d || d.progress.total + d.needs.total > 0))
   const toCheck = b?.cvs_to_check ?? 0
-  const empty = b && !toCheck && !b.progress.total && !b.needs.total && !b.sent.total && !b.failed.total
+  const empty = b && !toCheck && !b.progress.total && !b.needs.total && !b.sent.total && !b.failed.total && !b.skipped.total
   const needs = b ? b.needs.total + (toCheck ? 1 : 0) : 0
   return (
     <div data-tour-state={!b ? undefined : empty ? "applications.empty" : needs ? "applications.needs" : "applications.list"} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -151,32 +149,38 @@ function BoardView({ onOpen, onRetry }: { onOpen: (r: AppRow) => void; onRetry: 
             </Column>
           </div>
           {/* Not on the board: the ones that never reached the company need a place too. */}
-          {b && b.failed.total > 0 && (
-            <div className="list ap-in">
-              <div className="arow">
-                <button type="button" className="hd" onClick={() => onOpen(b.failed.items[0])}>
-                  <span className="logo" style={{ background: "#F1F5FA" }}>
-                    <CircleAlert size={18} aria-hidden />
-                  </span>
-                  <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                    <span className="ttl">{b.failed.total === 1 ? "1 application didn't go through" : `${b.failed.total} applications didn't go through`}</span>
-                    <span className="cmp ell">
-                      Latest: {b.failed.items[0].title}, {b.failed.items[0].company}
-                    </span>
-                  </span>
-                </button>
-                {b.failed.total === 1 ? (
-                  <button type="button" className="lk2" data-ai={`applications.retry:${b.failed.items[0].application_id}`} onClick={() => onRetry(b.failed.items[0])}>
-                    Try again
-                  </button>
-                ) : (
-                  <SeeAll tab="problems" text="See them" />
-                )}
-              </div>
-            </div>
-          )}
+          {b && b.failed.total > 0 && <NotSent page={b.failed} tab="problems" title={b.failed.total === 1 ? "1 application didn't go through" : `${b.failed.total} applications didn't go through`} icon={<CircleAlert size={18} aria-hidden />} onOpen={onOpen} onRetry={onRetry} />}
+          {b && b.skipped.total > 0 && <NotSent page={b.skipped} tab="skipped" title={b.skipped.total === 1 ? "1 job skipped" : `${b.skipped.total} jobs skipped`} icon={<SkipForward size={18} aria-hidden />} onOpen={onOpen} onRetry={onRetry} />}
         </>
       )}
+    </div>
+  )
+}
+
+// One line for a group with no column: the latest job, and the way to all of them.
+function NotSent({ page, tab, title, icon, onOpen, onRetry }: { page: Page; tab: string; title: string; icon: ReactNode; onOpen: (r: AppRow) => void; onRetry: (r: AppRow) => void }) {
+  const last = page.items[0]
+  return (
+    <div className="list ap-in">
+      <div className="arow">
+        <button type="button" className="hd" onClick={() => onOpen(last)}>
+          <span className="logo" style={{ background: "#F1F5FA" }}>
+            {icon}
+          </span>
+          <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+            <span className="ttl">{title}</span>
+            <span className="cmp ell">
+              Latest: {last.title}, {last.company}
+            </span>
+          </span>
+        </button>
+        {page.total === 1 && last.failure_kind !== "closed" && (
+          <button type="button" className="lk2" data-ai={`applications.retry:${last.application_id ?? last.key}`} onClick={() => onRetry(last)}>
+            Try again
+          </button>
+        )}
+        <SeeAll tab={tab} text={page.total === 1 ? "See it" : "See them"} />
+      </div>
     </div>
   )
 }
@@ -367,7 +371,7 @@ function GroupList({ tab, page, onOpen, onRetry }: { tab: (typeof TABS)[number];
         </div>
       ) : !d.total ? (
         <section className="card ap-in" style={{ minHeight: "calc(100dvh - 300px)" }}>
-          {tab.key === "needs" ? <None icon={<Check size={24} strokeWidth={2.6} />} good title="Nothing needs you" text="Plato's got it from here." /> : tab.key === "problems" ? <None icon={<Check size={24} strokeWidth={2.6} />} good title="Nothing went wrong" text="Every application Plato finished was sent." /> : <None icon={<Send size={22} />} title={tab.key === "active" ? "Nothing in progress" : "Nothing sent yet"} text="Pick jobs and Plato starts on them right away." href={JOBS_HOME} cta="Find jobs" />}
+          {tab.key === "needs" ? <None icon={<Check size={24} strokeWidth={2.6} />} good title="Nothing needs you" text="Plato's got it from here." /> : tab.key === "problems" ? <None icon={<Check size={24} strokeWidth={2.6} />} good title="Nothing went wrong" text="Every application Plato finished was sent." /> : tab.key === "skipped" ? <None icon={<SkipForward size={22} />} title="Nothing skipped" text="Jobs you skip show here, and you can apply to them again." /> : <None icon={<Send size={22} />} title={tab.key === "active" ? "Nothing in progress" : "Nothing sent yet"} text="Pick jobs and Plato starts on them right away." href={JOBS_HOME} cta="Find jobs" />}
         </section>
       ) : tab.key === "needs" ? (
         <div className="grid2">
@@ -386,8 +390,8 @@ function GroupList({ tab, page, onOpen, onRetry }: { tab: (typeof TABS)[number];
               <span className={`chip ${TONE[r.stage]}`} title={r.error ?? undefined}>
                 {r.stage === "failed" || r.stage === "skipped" ? (failureLabel(r.failure_kind) ?? r.step) : r.step}
               </span>
-              {tab.key === "problems" && r.failure_kind !== "closed" && (
-                <button type="button" className="lk2" data-ai={`applications.retry:${r.application_id}`} onClick={() => onRetry(r)}>
+              {(tab.key === "problems" || tab.key === "skipped") && r.failure_kind !== "closed" && (
+                <button type="button" className="lk2" data-ai={`applications.retry:${r.application_id ?? r.key}`} onClick={() => onRetry(r)}>
                   {r.stage === "skipped" && r.failure_kind === "ineligible" ? "Apply anyway" : "Try again"}
                 </button>
               )}

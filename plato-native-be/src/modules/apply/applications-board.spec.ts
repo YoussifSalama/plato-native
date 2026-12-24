@@ -147,3 +147,23 @@ it('nothing is asked mid-batch: with the browser working, a question shows only 
     working: 0,
   });
 });
+
+it('a skipped job has its own group: "Skip" leaves only a cancelled item; retried, it leaves; sent, it never shows there', async () => {
+  const { add, app, svc } = await setup();
+  const skip = await add(1, 'CANCELLED', { updated_at: new Date(2) });
+  await add(1, 'CANCELLED', { job_id: skip.job_id, updated_at: new Date(1) }); // skipped twice: one row
+  await app(2, 'SKIPPED', { error: 'Closed', updated_at: new Date(3) });
+  const sent = await app(3, 'SUBMITTED', { submitted_at: new Date() });
+  await add(3, 'CANCELLED', { job_id: sent.job_id });
+  let b = await svc.board(S, 10);
+  expect(b.skipped.total).toBe(2);
+  expect(b.skipped.items.map((i) => [i.title, i.stage, i.error])).toEqual([
+    ['Role 2', 'skipped', 'Closed'],
+    ['Role 1', 'skipped', 'Skipped before Submit. Nothing was sent.'],
+  ]);
+  expect(b.failed.total).toBe(0);
+  expect((await svc.list(S, 'skipped', 1, 1)).items).toHaveLength(1);
+  await add(1, 'PENDING', { job_id: skip.job_id }); // applied again
+  b = await svc.board(S, 10);
+  expect([b.skipped.total, b.progress.total]).toEqual([1, 1]);
+});

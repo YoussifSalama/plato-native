@@ -96,7 +96,8 @@ export type EventKind =
   | 'applying'
   | 'queued'
   | 'needs_you'
-  | 'failed';
+  | 'failed'
+  | 'skipped';
 
 /** One line per application, the way the board reads it ("Mozn invited you to interview"), and its own time. */
 export function applicationEvent(a: AppRow): { kind: EventKind; at: Date } {
@@ -118,6 +119,8 @@ export function applicationEvent(a: AppRow): { kind: EventKind; at: Date } {
   if (a.status === 'IN_PROGRESS' || a.status === 'EXTENSION_ACTIVE')
     return { kind: 'applying', at: a.updated_at };
   if (a.status === 'QUEUED') return { kind: 'queued', at: a.updated_at };
+  // the same word as Applications and the extension: let go before sending, not a failure
+  if (a.status === 'SKIPPED') return { kind: 'skipped', at: a.updated_at };
   return { kind: 'failed', at: a.updated_at };
 }
 

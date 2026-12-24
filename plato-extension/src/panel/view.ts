@@ -174,7 +174,6 @@ function header(doc: Document, s: PanelState, a: Actions) {
 function menu(doc: Document, s: PanelState, a: Actions) {
   const item = (text: string, fn: () => void) => h(doc, 'button', { type: 'button', text, onclick: () => (a.menu(false), fn()), attrs: { role: 'menuitem' } });
   return h(doc, 'div', { class: 'menu', id: 'menu', attrs: { role: 'menu' } },
-    item('Ask Plato', () => a.chat(true)),
     item(s.showLog ? 'Hide activity log' : 'Activity log', a.toggleLog),
     item('Refresh', a.refresh),
     item('Unlink this browser', a.unlink),

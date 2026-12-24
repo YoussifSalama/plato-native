@@ -396,7 +396,6 @@ function row(doc: Document, r: Row, s: PanelState, a: Actions, registry: Registr
             el.append(h(doc, 'div', { class: 'qcard ask' }, h(doc, 'p', { class: 'qt', text: questions.length > 1 ? `Plato needs ${questions.length} answers from you` : 'Plato needs one answer from you' }),
               sess?.ask ? h(doc, 'p', { class: 'q', text: withCount(why, questions.length) }, h(doc, 'small', { text: 'Plato will not guess these. Your answers go into this application and are kept for the next ones.' })) : null,
               renderAskForm(doc, item.id, questions, { busy: s.busy, onSubmit: (text, answers) => a.batch.answerJob(item, text, answers) })));
-            act('Ask Plato', () => a.batch.ticket(item), 'btn ghost sm', 'chat');
             act('Go to that tab', () => a.batch.watch(item), 'btn ghost sm', 'ext');
             act('Skip this job', () => a.batch.skipMany([item]), 'btn ghost sm');
             break;
@@ -423,7 +422,7 @@ function row(doc: Document, r: Row, s: PanelState, a: Actions, registry: Registr
             card('Plato lost the job’s tab', why, 'Nothing was sent. Reopen the tab, then continue.', open(), again());
             break;
           default:
-            card('Plato stopped and needs a decision', why, 'Try again continues from the page as it is now.', again(), open(), btn(doc, 'Ask Plato', () => a.batch.ticket(item), 'btn ghost sm', { icon: 'chat', disabled: s.busy }));
+            card('Plato stopped and needs a decision', why, 'Try again continues from the page as it is now.', again(), open());
         }
       }
       break;

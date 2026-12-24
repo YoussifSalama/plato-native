@@ -7,7 +7,8 @@ import { usePathname } from "next/navigation"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react"
 import { cn } from "cn"
-import { listGroup } from "@/lib/applications/api"
+import { applicationsChanged, listGroup } from "@/lib/applications/api"
+import { applicationEventsUrl } from "@/lib/jobs/api"
 import { listNotifications, notificationEventsUrl, type NotificationTone, type SeekerNotification } from "@/lib/notifications/api"
 import { spring } from "@/lib/motion-system"
 
@@ -86,6 +87,22 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     window.addEventListener("plato:applications-changed", refreshNeeds)
     return () => window.removeEventListener("plato:applications-changed", refreshNeeds)
   }, [refreshNeeds])
+
+  // Real-time sync: one live stream per tab, on every page. Anything that moves an application or the extension's
+  // queue (the panel's Skip / Remove, the server worker, another tab) makes every page on screen read again at once,
+  // through the same "applications changed" signal the pages already listen to. A burst of steps reads once.
+  useEffect(() => {
+    let t = 0
+    const soon = () => {
+      window.clearTimeout(t)
+      t = window.setTimeout(applicationsChanged, 300)
+    }
+    const stop = liveSource(applicationEventsUrl(), soon, soon)
+    return () => {
+      window.clearTimeout(t)
+      stop()
+    }
+  }, [])
 
   useEffect(() => {
     const fetchFeed = () => listNotifications()

@@ -24,11 +24,13 @@ function useProgress(open: boolean) {
     // Linking (here or in the extension's panel) shows at once, not on the next tick: the pill said
     // "not linked" next to a linked sidebar.
     window.addEventListener("plato:extension-linked", load)
+    window.addEventListener("plato:applications-changed", load) // the live stream: a job skipped or removed shows now
     window.addEventListener("focus", load)
     return () => {
       alive = false
       clearInterval(id)
       window.removeEventListener("plato:extension-linked", load)
+      window.removeEventListener("plato:applications-changed", load)
       window.removeEventListener("focus", load)
     }
   }, [open])

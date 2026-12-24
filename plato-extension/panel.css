@@ -1,6 +1,7 @@
 /* Plato Apply side panel, the owner's board "Plato Apply: chat-style panel" (23 Dec): a 360-wide quiet tool. The header,
    one scrolling body, the batch's buttons pinned at the bottom. Colours and sizes from the board. Plus Jakarta Sans
-   when installed, else the system font: the extension CSP allows style-src 'self' only, so no web fonts. Light only. */
+   ships in the package (fonts/PlusJakartaSans.woff2, OFL; CSP font-src 'self'), the same file the web app uses. Light only. */
+@font-face { font-family: "Plus Jakarta Sans"; src: url("PlusJakartaSans.woff2") format("woff2"); font-weight: 200 800; font-style: normal; font-display: swap; }
 :root {
   color-scheme: light;
   --p: #0b5cad; --p-hover: #094c8f; --p-soft: #e8f1fb; --p-tint: #f7fafe; --p-line: #b9d4ef; --azure: #0ea5d9;
@@ -282,7 +283,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .nowc.compact .who strong { font-size: 13.5px; line-height: 18px; }
 .nowc .who .t span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .steps3 { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
-.steps3 li { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.steps3 li { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: normal; font-weight: 500; color: var(--muted); }
 .steps3 li.done { color: var(--fg); }
 .steps3 li.on { color: var(--p); font-weight: 700; }
 .steps3 li > .ico { width: 16px; height: 16px; padding: 3.5px; box-sizing: border-box; border-radius: 50%; background: var(--ok); color: #fff; stroke-width: 4; }
@@ -294,6 +295,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .fqueue > summary::-webkit-details-marker { display: none; }
 .fqueue > summary span:first-child { flex: 1; }
 .fqueue[open] .show, .fqueue:not([open]) .hide { display: none; }
+.fqueue .fl { margin-top: 4px; } /* the board's 4px between rows (one column with the feed there) */
 .fqueue .fl .t { color: var(--fg2); }
 .fqueue .fl .t span { color: var(--fg2); }
 .fqueue .av:not(.img) { background: var(--fill); color: var(--fg2); }
@@ -305,7 +307,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .abar .btn.primary { font-weight: 700; }
 .abar .btn.big { height: 48px; font-size: 15px; font-weight: 700; text-decoration: none; }
 .apply.finished, .apply.end { gap: 16px; padding-top: 12px; }
-.apply.ask { gap: 16px; padding-top: 8px; }
+.apply.ask { gap: 16px; margin-top: 0; padding-top: 8px; } /* 16 + 8 = the board's 24px; .ask's own margin-top is for the inline forms */
 .bigok { flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--ok); color: #fff; display: inline-flex; align-items: center; justify-content: center; animation: pop .5s cubic-bezier(.2, 1.4, .4, 1) both; }
 .bigok .ico { width: 24px; height: 24px; stroke-width: 3; }
 .apply h1 { font-size: 26px; line-height: 32px; font-weight: 700; }
@@ -317,7 +319,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .parked .t strong { font-size: 14px; line-height: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .parked .t span { font-size: 12px; color: var(--muted); }
 .onsite { display: flex; flex-direction: column; gap: 10px; }
-.apply.ask .qcount { font-size: 13px; font-weight: 700; color: var(--p); }
+.apply.ask .qcount { font-size: 13px; line-height: normal; font-weight: 700; color: var(--p); }
 .apply.ask .qtext { font-size: 22px; line-height: 29px; font-weight: 700; }
 .apply.ask .qfor { font-size: 13px; line-height: 19px; color: var(--fg2); }
 .qopts { display: flex; flex-direction: column; gap: 8px; }

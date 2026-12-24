@@ -28,8 +28,9 @@ import type { ApiItem, Decision, Evidence, PolicyMap } from '../core/types';
 import { registry } from '../providers';
 import { tabsOf, render, type Actions, type PanelState } from './view';
 import { beginBatch } from './start-batch';
+import { createLauncher } from './launcher';
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
-import { canStart, groupsOf, nextFromPlato, stepLabel, supported, WAITING } from './batch-view';
+import { canStart, groupsOf, nextFromPlato, sentJustNow, stepLabel, supported, WAITING } from './batch-view';
 import { clearAskDraft } from './ask-form';
 import { jobTab, rerunPlan, type TabDeps } from '../v3/replay';
 import { memoryLow, readMachine, tabCap } from '../core/capacity';
@@ -244,7 +245,7 @@ async function probeFor(item: ApiItem): Promise<Evidence> {
 const tabLimit = () => Math.min(tabsOf(state), MAX_TABS);
 // Jobs Plato is working on now. A job waiting for the seeker (needs you, or "please check") keeps its tab open but
 // not a slot: otherwise N stuck jobs froze the queue for good.
-const busyTabs = () => Object.entries(state.sessions).filter(([id, x]) => x.step !== 'needs-user' && x.step !== 'armed' && state.items.find((i) => i.id === id)?.state !== 'VERIFY').length;
+const busyIds = () => Object.entries(state.sessions).filter(([id, x]) => x.step !== 'needs-user' && x.step !== 'armed' && state.items.find((i) => i.id === id)?.state !== 'VERIFY').map(([id]) => id);
 // This build may press Submit at all: production yes (each job then follows the batch's mode and the backend's review);
 // a --submit=off live-test build never; the test build follows its fixture setting.
 const autoSubmitDefault = () => (__FLAVOR__ === 'fixtures' ? !!state.settings?.autoSubmit : __AUTO_SUBMIT__);
@@ -1210,7 +1211,8 @@ function afterPrepare(item: ApiItem, s: Session, r: 'needs-user' | 'failed' | 's
 }
 
 // One job of the batch: claim, open its tab (grouped), prepare, run.
-async function startItem(item: ApiItem) {
+// Claims the job and opens its tab; returns its run (minutes long), which the launcher does not wait for.
+async function startItem(item: ApiItem): Promise<(() => Promise<unknown>) | void> {
   // The page that holds the form: the posting's own apply link when it is a web page (aggregators like Google Jobs link
   // to the company's real page there; any site, owner 4 Dec), else the listing. Same rule as the backend's applyPageOf.
   const web = (u?: string | null) => !!u && URL.canParse(u) && /^https?:$/.test(new URL(u).protocol);
@@ -1228,8 +1230,9 @@ async function startItem(item: ApiItem) {
   const r = await orch.prepare(s, job);
   if (r === 'review') {
     setStep(item, 'review');
-    await runAi(item); // every site: the AI fills and drives the page
-  } else afterPrepare(item, s, r);
+    return () => runAi(item); // every site: the AI fills and drives the page
+  }
+  afterPrepare(item, s, r);
 }
 
 // How the panel opens and keeps a job's tab, for v3/replay.ts jobTab.
@@ -1270,33 +1273,32 @@ async function groupTabNow(tabId: number) {
 
 // ponytail: sliding window, not strict rounds: a slot frees as soon as a job leaves the panel's
 // sessions, so "N at a time" holds without waiting for the slowest job in a round.
-let launching = false;
 const tried = new Set<string>(); // a job that failed to start is not retried in a loop
-async function runQueue() {
-  if (launching) return;
+const launcher = createLauncher({
   // a finished batch starts only the jobs answered on Plato after it (back in the queue once their lease ran out)
-  const waiting = startable(runner.current(), state.items, { tried, webTried, used: usedWeb, ok: (i) => canStart(i, state, registry), busy: (id) => !!state.sessions[id] });
-  if (!waiting.length) return;
-  runner.add(waiting.filter((i) => !runner.current()?.itemIds.includes(i.id)).map((i) => ({ itemId: i.id, meta: metaOf(i) })), true); // answered on Plato, outside this batch: one line, one batch (finished or not)
-  let slots = tabLimit() - busyTabs();
-  if (slots <= 0) return;
-  launching = true; // before any await: two refreshes arriving together must not both start jobs
-  try {
-    // memory running low: no new tab while another job is still running (one always goes); the next refresh tries again
-    if (await memoryLow()) {
-      if (busyTabs() > 0) return void log('info', 'Memory is low on this computer: the next job waits for a running one to finish.');
-      slots = 1;
-    }
-    const batch = waiting.slice(0, slots);
-    batch.forEach((i) => (tried.add(i.id), i.web_answer && webTried.add(`${i.id}:${i.web_answer.at}`))); // one try per set of answers
-    const res = await Promise.allSettled(batch.map(startItem));
-    for (const r of res) if (r.status === 'rejected') log('error', `A job could not start: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
-    const bad = res.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-    if (bad) toast(bad.reason instanceof OrchestratorError ? bad.reason.message : 'One job could not be started. Nothing was submitted.', 'err');
-  } finally {
-    launching = false;
-  }
-  await refresh();
+  waiting: (isStarting) => {
+    const waiting = startable(runner.current(), state.items, { tried, webTried, used: usedWeb, ok: (i) => canStart(i, state, registry), busy: (id) => !!state.sessions[id] || isStarting(id) });
+    runner.add(waiting.filter((i) => !runner.current()?.itemIds.includes(i.id)).map((i) => ({ itemId: i.id, meta: metaOf(i) })), true); // answered on Plato, outside this batch: one line, one batch (finished or not)
+    return waiting;
+  },
+  limit: () => tabLimit(),
+  busyIds,
+  memoryLow: () => memoryLow(),
+  setup: startItem,
+  tried: (i) => {
+    tried.add(i.id);
+    if (i.web_answer) webTried.add(`${i.id}:${i.web_answer.at}`); // one try per set of answers
+  },
+  failed: (_i, e, starting) => {
+    log('error', `${starting ? 'A job could not start' : 'A job stopped with an error'}: ${e instanceof Error ? e.message : String(e)}`);
+    if (starting) toast(e instanceof OrchestratorError ? e.message : 'One job could not be started. Nothing was submitted.', 'err');
+  },
+  ended: () => void refresh(), // its slot is free: the next job in line starts (refresh runs the line)
+  log: (text) => log('info', text),
+});
+async function runQueue() {
+  const started = await launcher.run();
+  if (started.length) await refresh();
 }
 
 // Jobs of the current batch that still wait for the seeker or are being sent (answered after the batch finished).
@@ -1323,16 +1325,32 @@ async function startBatch(queued: ApiItem[], again: string[] = []) {
   void runQueue();
 }
 
-// Every open application sent from Plato runs, with nothing asked here (owner, 24 Dec): while a batch runs, new ones
-// join its line; when none runs, they start the next batch. Jobs of a finished batch that still wait for the seeker
-// come first (a new batch would drop them from this panel). Chrome's any-site access is the one thing that may hold
-// them: it is asked inside the pairing click, else by the one button in the header ("Allow Plato on job sites").
+// Every application the seeker just sent from Plato runs, with nothing asked here (owner, 24 Dec): while a batch runs,
+// new ones join its line; when none runs, they start the next batch. Jobs of a finished batch that still wait for the
+// seeker come first (a new batch would drop them from this panel). Chrome's any-site access is the one thing that may
+// hold them: it is asked inside the pairing click, else by the one button in the header ("Allow Plato on job sites").
+// Only what was sent just now starts by itself (an Apply on Plato, or a batch made in the last minutes): jobs queued
+// long ago would otherwise be sent the moment the panel opens. Those are listed with one Start and a Remove.
 let starting = false;
 const failedStart = new Set<string>(); // the set of jobs a start was refused for: not tried again in a loop
+const freshJobs = new Map<string, number>(); // job id -> when the seeker sent it (Apply on Plato, or Start here)
+const isFresh = (i: ApiItem) => sentJustNow(i, freshJobs);
 async function fromPlato() {
   if (!leader || starting || state.status !== 'ready') return;
-  const next = nextFromPlato(state, registry);
-  if (!next.length) return void (state.access !== undefined && ((state.access = undefined), scheduleDraw()));
+  const all = nextFromPlato(state, registry);
+  const next = all.filter(isFresh);
+  const old = all.filter((i) => !isFresh(i)).map((i) => i.id);
+  if (old.join() !== (state.waitingOld ?? []).join()) {
+    state.waitingOld = old;
+    scheduleDraw();
+  }
+  if (!next.length) {
+    if (state.access !== undefined) {
+      state.access = undefined;
+      scheduleDraw();
+    }
+    return;
+  }
   if (runner.isActive()) {
     const n = runner.add(next.map((i) => ({ itemId: i.id, meta: metaOf(i) })));
     if (n) {
@@ -1590,6 +1608,28 @@ const actions: Actions = {
       await fromPlato();
     });
   },
+  // jobs sent from Plato long ago: the seeker's own Start (any-site access asked inside this click), or Remove
+  startOld: () => {
+    const ask = __FLAVOR__ === 'fixtures' ? Promise.resolve(true) : chrome.permissions.request(ANY_SITE).catch(() => false);
+    void guard(async () => {
+      if (!(await ask)) return void toast('Plato cannot open job sites without your OK. Press Start when you are ready.');
+      state.access = undefined;
+      const ids = new Set(state.waitingOld ?? []);
+      for (const i of state.items) if (ids.has(i.id)) freshJobs.set(i.job_id, Date.now());
+      failedStart.clear();
+      log('info', `Start pressed for ${ids.size} job(s) sent from Plato earlier.`);
+      await fromPlato();
+    });
+  },
+  dropOld: () =>
+    void guard(async () => {
+      const ids = state.waitingOld ?? [];
+      if (!ids.length) return;
+      const r = await api.dropFromQueue(ids);
+      log('info', `Removed ${r.dropped} job(s) sent from Plato earlier. Nothing was sent.`);
+      state.waitingOld = [];
+      await refresh();
+    }),
   menu: (open) => ((state.menuOpen = open), draw()),
   toggleLog: () => ((state.showLog = !state.showLog), draw()),
   chat: (open) => ((state.chatOpen = open), draw()),
@@ -1903,6 +1943,8 @@ async function applyNow() {
   if (!req) return;
   await chrome.storage.session.remove('applyNow').catch(() => undefined);
   if (Date.now() - req.at > APPLY_NOW_MS) return;
+  for (const id of req.jobIds) freshJobs.set(id, req.at); // sent just now: they start by themselves
+  failedStart.clear(); // a second Apply on Plato tries a refused set again (and says why if it fails again)
   state.settings = (await api.settings().catch(() => null)) ?? state.settings; // the CV choice and the submit mode, as just set on Plato
   await refresh(); // the web just queued them: make sure this panel has them (refresh starts them)
   const ids = new Set(req.jobIds);

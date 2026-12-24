@@ -75,12 +75,17 @@ await T('the built manifest is the same approved one (engine is a build define, 
 let panel = await openPanel();
 globalThis.__panel = panel;
 let tab;
-await T('pairing stores the token; the jobs sent from Plato start by themselves (no Jobs tab, no sheet); the blocked provider is never claimed', async () => {
+await T('pairing stores the token; jobs queued on Plato earlier wait for one Start (no Jobs tab, no sheet); the blocked provider is never claimed', async () => {
   // the code screen is eight boxes since 2026-11-09: typing moves box to box. The Connect click also asks Chrome for
-  // any-site access (the fixtures build counts it as granted)
+  // any-site access (the fixtures build counts it as granted). The stub's items carry no batch date: queued long ago,
+  // so they never start by themselves; a fresh Apply on Plato would start them at once
   await panel.locator('#code-0').click();
   await panel.keyboard.type('ABCDEFGH');
   await btn(panel, 'Connect').click();
+  await panel.locator('#batch-old').waitFor({ timeout: 15000 });
+  eq(await panel.locator('#batch-old .fl').count(), 5, 'the five fillable jobs are listed, the blocked one is not');
+  eq(api.log.filter((l) => l.path.endsWith('/claim') && l.method === 'POST').length, 0, 'nothing starts before Start');
+  await panel.locator('#start-old').click();
   tab = await tabOf(1);
   await panel.locator('#batch-run').waitFor({ timeout: 15000 });
   ok(/Applying to 5 jobs/.test(await panel.locator('#batch-run').textContent()), 'the five fillable jobs are one batch');

@@ -90,13 +90,18 @@ export const queuedItems = (s: Pick<PanelState, 'items' | 'run'>) => s.items.fil
 /** What starts next by itself: queued from Plato on a site Plato can fill; a CV the seeker still has to OK on Plato waits there (its Apply sends it again). */
 export const nextFromPlato = (s: Pick<PanelState, 'items' | 'run' | 'policy'>, registry: Registry) => queuedItems(s).filter((i) => i.held !== 'review' && supported(i, s, registry));
 
+/** How long "just sent from Plato" lasts: an Apply on Plato, or a batch the web made, in the last 15 minutes. */
+export const FRESH_MS = 15 * 60_000;
+/** Sent just now (it starts by itself), or queued long ago (it waits for the seeker's Start). `sent`: job id -> when Apply was pressed. */
+export const sentJustNow = (i: ApiItem, sent: Map<string, number>, now = Date.now()) => now - (sent.get(i.job_id) ?? 0) < FRESH_MS || now - Date.parse(i.batch?.created_at ?? '') < FRESH_MS;
+
 /** The words on the right of the header: "3 sent · 7 left", "3 sent · 2 waiting", "Finished"; nothing before a batch. */
 export const headerSummary = (s: PanelState) => (s.run ? summaryOf(s, phaseOf(s)) : '');
 
 /** The panel's body and its pinned footer. Only what is happening: jobs are picked and Apply is pressed on Plato. */
 export function renderBatch(doc: Document, s: PanelState, a: Actions, registry: Registry): { body: Node[]; foot: Node | null } {
   const run = s.run;
-  if (!run) return idleView(doc, s, registry);
+  if (!run) return idleView(doc, s, a, registry);
   const phase = phaseOf(s);
   const v = phase === 'run' ? runView(doc, s, a) : phase === 'finished' ? finishedView(doc, s, a, registry) : phase === 'ask' ? askView(doc, s, a) : endView(doc, s, a);
   return { body: [h(doc, 'section', { class: `apply ${phase}`, id: `batch-${phase}` }, ...v.body)], foot: v.foot };
@@ -105,13 +110,28 @@ type View = { body: Node[]; foot: Node | null };
 const foot = (doc: Document, col: boolean, ...kids: (Node | null)[]) => (kids.some(Boolean) ? h(doc, 'div', { class: `abar${col ? ' col' : ''}`, id: 'foot' }, ...kids) : null);
 
 // Nothing runs and nothing waits: one quiet line and the way to Plato. Jobs sent from Plato show here while they start.
-function idleView(doc: Document, s: PanelState, registry: Registry): View {
-  const next = nextFromPlato(s, registry);
+const qline = (doc: Document, i: ApiItem) => h(doc, 'div', { class: 'fl', attrs: { 'data-item': i.id } }, avatar(doc, i.job?.company ?? '', 'av', i.job), h(doc, 'span', { class: 't' }, h(doc, 'b', { text: i.job?.title ?? 'Job' }), h(doc, 'span', { text: ` · ${short(i.job?.company ?? '')}` })));
+/** Queued from Plato long ago: they never start by themselves (they could be weeks old); the seeker starts or removes them. */
+const oldOf = (s: PanelState) => s.items.filter((i) => s.waitingOld?.includes(i.id));
+const oldButtons = (doc: Document, s: PanelState, a: Actions, n: number) => [
+  btn(doc, `Start ${plural(n, 'job')}`, a.startOld, 'btn primary big', { id: 'start-old', disabled: s.busy }),
+  btn(doc, n === 1 ? 'Remove it' : 'Remove them', a.dropOld, 'btn', { id: 'drop-old', disabled: s.busy }),
+];
+function idleView(doc: Document, s: PanelState, a: Actions, registry: Registry): View {
+  const old = oldOf(s);
+  const next = nextFromPlato(s, registry).filter((i) => !s.waitingOld?.includes(i.id));
+  if (!next.length && old.length)
+    return {
+      body: [h(doc, 'section', { class: 'apply idle', id: 'batch-old' },
+        h(doc, 'p', { class: 'intro', text: `${plural(old.length, 'job')} you sent from Plato earlier ${old.length === 1 ? 'is' : 'are'} still waiting. ${old.length === 1 ? 'It starts' : 'They start'} only when you say so.` }),
+        ...old.map((i) => qline(doc, i)))],
+      foot: foot(doc, true, ...oldButtons(doc, s, a, old.length)),
+    };
   if (next.length)
     return {
       body: [h(doc, 'section', { class: 'apply idle', id: 'batch-idle' },
         h(doc, 'p', { class: 'intro', text: s.access === false ? `${plural(next.length, 'job')} from Plato ${next.length === 1 ? 'is' : 'are'} ready. They start once Plato may open job sites.` : `Starting ${plural(next.length, 'job')} from Plato…` }),
-        ...next.map((i) => h(doc, 'div', { class: 'fl', attrs: { 'data-item': i.id } }, avatar(doc, i.job?.company ?? '', 'av', i.job), h(doc, 'span', { class: 't' }, h(doc, 'b', { text: i.job?.title ?? 'Job' }), h(doc, 'span', { text: ` · ${short(i.job?.company ?? '')}` })))))],
+        ...next.map((i) => qline(doc, i)))],
       foot: null,
     };
   return {
@@ -215,7 +235,7 @@ function finishedView(doc: Document, s: PanelState, a: Actions, registry: Regist
   const other = rows.filter((r) => WAITING.includes(r.status) && !asking.has(r.itemId));
   const sent = rows.filter((r) => r.status === 'submitted').length;
   const failed = rows.filter((r) => r.status === 'failed');
-  const next = nextFromPlato(s, registry).filter((i) => !s.run!.itemIds.includes(i.id)).length; // sent from Plato meanwhile: the next batch
+  const next = nextFromPlato(s, registry).filter((i) => !s.run!.itemIds.includes(i.id) && !s.waitingOld?.includes(i.id)).length; // sent from Plato meanwhile: the next batch
   const text = [
     askRows.length ? `${plural(askRows.length, 'form')} asked something Plato did not know. Answer ${plural(groups.length, 'quick question')} and ${askRows.length === 1 ? 'it goes' : 'they go'} too.` : null,
     other.length ? `${plural(other.length, 'job needs', 'jobs need')} you: each card below says what to do.` : null,
@@ -276,6 +296,11 @@ function endView(doc: Document, s: PanelState, a: Actions): View {
   const failed = rows.some((r) => r.status === 'failed');
   const again = rows.filter((r) => RETRY.includes(r.status) || backInLine(r, s.run)).length;
   const cv = cvCard(doc, rows);
+  const old = oldOf(s).filter((i) => !s.run!.itemIds.includes(i.id));
+  const oldCard = old.length
+    ? h(doc, 'section', { class: 'platocard', id: 'old-jobs' }, h(doc, 'strong', { text: `${plural(old.length, 'job')} sent from Plato earlier ${old.length === 1 ? 'is' : 'are'} still waiting` }), h(doc, 'p', { text: `${old.length === 1 ? 'It starts' : 'They start'} only when you say so.` }),
+      h(doc, 'div', { class: 'rowacts' }, ...oldButtons(doc, s, a, old.length).map((b) => ((b.className = b.className.replace(' big', ' sm')), b))))
+    : null;
   return {
     body: [
     h(doc, 'span', { class: 'bigok', attrs: { 'aria-hidden': 'true' } }, icon(doc, 'check')),
@@ -283,6 +308,7 @@ function endView(doc: Document, s: PanelState, a: Actions): View {
     h(doc, 'p', { class: 'ftext', text: notSent ? `${notSent} ${failed ? 'not sent' : 'skipped'}. The rest are in Applications on Plato.` : 'They are all in Applications on Plato.' }),
     h(doc, 'div', { class: 'fall', id: 'end-list' }, ...rows.map((r) => line(doc, r, backInLine(r, s.run) ? tagEl(doc, 'Not finished', 'warn') : endTag(doc, r)))),
     ...(cv ? [cv] : []),
+    ...(oldCard ? [oldCard] : []),
     ],
     // "Run it again": what did not go through, as a new batch at once (nothing to pick); hidden when everything went
     foot: foot(doc, true,

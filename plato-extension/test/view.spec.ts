@@ -2,8 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiItem, ItemState } from '../src/core/types';
 import { createBatchRunner, type BatchRun, type Row } from '../src/core/batch-runner';
-import { render, type Actions, type PanelState } from '../src/panel/view';
-import { groupsOf, questionKey } from '../src/panel/batch-view';
+import { avatar, render, type Actions, type PanelState } from '../src/panel/view';
+import { groupsOf, questionKey, sentJustNow } from '../src/panel/batch-view';
 import { createRegistry } from '../src/providers/registry';
 import { DEFINITIONS } from '../src/providers/definitions';
 import type { ProviderDefinition } from '../src/providers/types';
@@ -17,7 +17,7 @@ const item = (state: ItemState, over: Partial<ApiItem> = {}): ApiItem => ({ id: 
 type Mocked = Actions & { batch: Record<string, ReturnType<typeof vi.fn>> } & Record<string, unknown>;
 const actions = (): Mocked => {
   const fns = (keys: string[]) => Object.fromEntries(keys.map((k) => [k, vi.fn()]));
-  return { ...fns(['pair', 'unlink', 'refresh', 'allow', 'menu', 'toggleLog', 'chat', 'answer']), batch: fns(['pause', 'cancelJob', 'release', 'resume', 'answerJob', 'retry', 'submitNow', 'fixReview', 'checkPage', 'attest', 'notSure', 'notSubmitted', 'resumeChoice', 'watch', 'ticket', 'retryFailed', 'ask', 'answerGroup', 'skipMany']) } as unknown as Mocked;
+  return { ...fns(['pair', 'unlink', 'refresh', 'allow', 'startOld', 'dropOld', 'menu', 'toggleLog', 'chat', 'answer']), batch: fns(['pause', 'cancelJob', 'release', 'resume', 'answerJob', 'retry', 'submitNow', 'fixReview', 'checkPage', 'attest', 'notSure', 'notSubmitted', 'resumeChoice', 'watch', 'ticket', 'retryFailed', 'ask', 'answerGroup', 'skipMany']) } as unknown as Mocked;
 };
 const base = (): PanelState => ({ status: 'ready', toasts: [], items: [], sessions: {}, progress: {}, cards: {}, pendingOutbox: 0, policy: { fx: 'FILL_ONLY' }, run: null, rows: [] });
 const draw = (s: Partial<PanelState>, a = actions()) => {
@@ -98,6 +98,32 @@ describe('panel view', () => {
     expect(run.root.querySelector('#access')).toBeNull();
   });
 
+  it('only what was just sent from Plato starts by itself; jobs queued weeks ago wait for the seeker', () => {
+    const now = Date.parse('2026-12-24T12:00:00Z');
+    const at = (iso: string) => item('PENDING', { batch: { label: 'x', created_at: iso } } as Partial<ApiItem>);
+    expect(sentJustNow(at('2026-12-24T11:58:00Z'), new Map(), now)).toBe(true); // the batch the web made a minute ago
+    expect(sentJustNow(at('2026-12-01T09:00:00Z'), new Map(), now)).toBe(false); // weeks old: never sent on panel open
+    const old = at('2026-12-01T09:00:00Z');
+    expect(sentJustNow(old, new Map([[old.job_id, now - 60_000]]), now)).toBe(true); // Apply pressed on Plato again just now
+    expect(sentJustNow(item('PENDING'), new Map(), now)).toBe(false); // no date at all: not fresh
+  });
+
+  it('jobs sent from Plato earlier are listed with one Start and a Remove; nothing else to choose', () => {
+    const items = [item('PENDING', { id: 'o1' }), item('PENDING', { id: 'o2' })];
+    const { root, a, buttons } = draw({ items, waitingOld: ['o1', 'o2'] });
+    expect(root.querySelector('#batch-old .intro')!.textContent).toBe('2 jobs you sent from Plato earlier are still waiting. They start only when you say so.');
+    expect([...root.querySelectorAll('#batch-old .fl')].map((x) => x.getAttribute('data-item'))).toEqual(['o1', 'o2']);
+    expect(buttons).toEqual(['Start 2 jobs', 'Remove them']);
+    (root.querySelector('#start-old') as HTMLButtonElement).click();
+    expect(a.startOld).toHaveBeenCalled();
+    (root.querySelector('#drop-old') as HTMLButtonElement).click();
+    expect(a.dropOld).toHaveBeenCalled();
+    // after a batch: the same two buttons on a card under the end list
+    const b = batch([item('FILLING', { id: 's' })], {}, { outcomes: [['s', 'submitted', 'Sent.']], finish: true });
+    const end = draw({ ...b, items, waitingOld: ['o1', 'o2'] });
+    expect([...end.root.querySelectorAll('#old-jobs button')].map((x) => x.textContent)).toEqual(['Start 2 jobs', 'Remove them']);
+  });
+
   it('no Find jobs tab, no tab switcher, no job picking, no start sheet and no CV or submit choice, in any state', () => {
     const items = [item('PENDING', { id: 'p1' })];
     const states: Partial<PanelState>[] = [{}, { items }, { items, access: false }, { ...batch([item('FILLING', { id: 'r' })], { r: { step: 'review' } }), items: [item('FILLING', { id: 'r' })] }];
@@ -108,13 +134,13 @@ describe('panel view', () => {
     }
   });
 
-  it('the run, finished and end lists show the company logo, else its icon, else initials (the board’s letter tile)', () => {
+  it('the run, finished and end lists show the company logo, else its icon, else initials (the board’s letter tile: one letter for a one-word name, two for two words)', () => {
     const logo = { title: 'A', company: 'Logo Co', url: 'https://fx.test/1', logo: 'https://cdn.test/logo.png' };
     const ico = { title: 'B', company: 'Icon Co', url: 'https://fx.test/2', icon: 'https://cdn.test/icon.png' };
     const plain = { title: 'C', company: 'Acme', url: 'https://fx.test/3' };
     const items = [item('FILLING', { id: 'a', job: logo }), item('FILLING', { id: 'b', job: ico }), item('FILLING', { id: 'c', job: plain })];
     const tiles = (root: HTMLElement, sel: string) => [...root.querySelectorAll(sel)].map((e) => e.querySelector('img')?.getAttribute('src') ?? e.textContent);
-    const want = ['https://cdn.test/logo.png', 'https://cdn.test/icon.png', 'AC'];
+    const want = ['https://cdn.test/logo.png', 'https://cdn.test/icon.png', 'A'];
     // run: the feed of what went
     const run = batch(items, {}, { outcomes: [['a', 'submitted', 'Sent'], ['b', 'submitted', 'Sent'], ['c', 'skipped', 'Closed']] });
     expect(tiles(draw({ ...run, items: [] }).root, '.fl .av')).toEqual(want);
@@ -127,6 +153,8 @@ describe('panel view', () => {
     const endRoot = draw({ ...end, items: [] }).root;
     expect(tiles(endRoot, '#end-list .av')).toEqual(want);
     expect(endRoot.querySelector('#end-list .av:not(.img)')!.className).toMatch(/\bt[0-7]\b/); // a tint, not a blank tile
+    expect(avatar(document, 'Altura Systems · Dubai').textContent).toBe('AS');
+    expect(avatar(document, 'Sahl').textContent).toBe('S');
   });
 
   it('batch view: the inline answer goes to that job; VERIFY offers only the person’s answers; Release for an interrupted job', () => {

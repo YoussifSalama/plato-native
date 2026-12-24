@@ -44,6 +44,7 @@ export interface PanelState {
   autoSubmit?: boolean; // this run: Plato presses Submit
   settings?: RunSettings | null;
   access?: boolean; // false: jobs from Plato wait because Chrome has not let Plato open job sites yet (the one button)
+  waitingOld?: string[]; // queued from Plato long ago (not just sent): they wait for the seeker's Start here, or Remove
   menuOpen?: boolean;
   asking?: { run: string; done: number; total: number }; // the finished batch's questions, one at a time: how many answered of how many
   given?: Record<string, SeekerAnswer[]>; // item id -> the answers given so far, while it still waits for the rest of its questions
@@ -82,6 +83,8 @@ export interface Actions {
   unlink(): void;
   refresh(): void;
   allow(): void; // Chrome's prompt to let Plato open job sites, then the jobs from Plato start
+  startOld(): void; // the jobs sent from Plato long ago start now
+  dropOld(): void; // ... or leave the queue (nothing was sent)
   menu(open: boolean): void;
   toggleLog(): void;
   chat(open: boolean): void;
@@ -117,7 +120,7 @@ export const btn = (doc: Document, text: string, onclick: () => void, cls = 'btn
 export function avatar(doc: Document, company: string, cls = 'av', job?: { logo?: string | null; icon?: string | null } | null) {
   const name = company.split(' · ')[0]!.trim(); // "Altura · Dubai": the company, not its city
   const words = name.split(/\s+/).filter(Boolean);
-  const mark = ((words.length > 1 ? words[0]!.charAt(0) + words[1]!.charAt(0) : name.slice(0, 2)) || '?').toUpperCase();
+  const mark = ((words.length > 1 ? words[0]!.charAt(0) + words[1]!.charAt(0) : name.charAt(0)) || '?').toUpperCase();
   // the board's letter tile: one of eight tints, the same for a company every time
   const tint = `t${[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 8}`;
   const el = h(doc, 'span', { class: `${cls} ${tint}`, text: mark, attrs: { 'aria-hidden': 'true' } });

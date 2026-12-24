@@ -41,6 +41,7 @@ export function buildManifest(o: { flavor: Flavor; apiOrigin: string; webOrigin?
         `connect-src ${o.apiOrigin}`,
         "img-src 'self' data: https:", // company logos: they come from the employers' own hosts
         "style-src 'self'",
+        "font-src 'self'", // Plus Jakarta Sans, shipped in the package (PlusJakartaSans.woff2)
         "frame-src 'none'",
         "form-action 'none'",
         "base-uri 'none'",

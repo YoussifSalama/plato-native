@@ -378,15 +378,11 @@ function directFile(el: Element): Ctl | null {
   return isFile(byFor) ? byFor : null;
 }
 const pickFile = (all: Ctl[]) => all.find((i) => /resume|cv/i.test(`${i.name} ${i.id} ${i.accept} ${i.getAttribute('aria-label') ?? ''}`)) ?? all[0] ?? null;
-const UPLOAD_TEXT = /\b(upload|attach|browse|replace|choose (a )?files?|select (a )?files?|add (a )?(file|resume|cv))\b|رفع|ارفع|إرفاق|ارفاق|تحميل/i;
-/**
- * The file input whose picker a press on `el` would open, or null (the executor sends file_upload there instead of the
- * press): the input itself, the label for it, or an Upload / Attach / Browse button with one a few levels around it.
- * A plain button (Next, Submit) is never one, even next to a file input.
- */
-export function pickerFor(el: Element): Ctl | null {
-  const direct = directFile(el);
-  if (direct) return direct;
+// "تحميل" is left out: it also means download. "Browse" alone is a file button only as the whole label ("Browse…") or
+// with a file word ("Browse files"): a "Browse jobs" link is not one.
+const UPLOAD_TEXT = /\b(upload|attach|replace|choose (a )?files?|select (a )?files?|add (a )?(file|resume|cv)|browse (for )?(a |your )?(files?|documents?|resume|cv|computer|device))\b|^\W*browse\W*$|رفع|ارفع|إرفاق|ارفاق/i;
+/** The file input an Upload / Attach / Browse button `el` has a few levels around it, or null (a plain button: none). */
+function uploadNear(el: Element): Ctl | null {
   const btn = el.closest('button, a, [role=button], input[type=button]') ?? el;
   if (!UPLOAD_TEXT.test(txt(inner(btn) || btn.getAttribute('aria-label') || (btn as Ctl).value || ''))) return null;
   for (let p = btn.parentElement, i = 0; p && i < 4; p = p.parentElement, i++) {
@@ -396,14 +392,27 @@ export function pickerFor(el: Element): Ctl | null {
   return null;
 }
 /**
- * The file input behind what the model pointed at. Sites hide it behind a styled "Upload" button or label, often in a
- * dialog inside a shadow root (LinkedIn Easy Apply): the input itself, the label's control, the nearest ancestor that
- * holds one (resume before cover letter), then any on the page including open shadow roots.
+ * The file input whose picker a press on `el` would open, or null (the executor sends file_upload there instead of the
+ * press): the input itself, the label for it, or an Upload / Attach / Browse button with one a few levels around it.
+ * A plain button (Next, Submit) is never one, even next to a file input. Nor is an Upload button whose input already
+ * holds a file: on many forms that button sends the chosen file, and it must be pressed.
  */
-export function fileInputFor(el: Element, doc: Document): Ctl | null {
+export function pickerFor(el: Element): Ctl | null {
   const direct = directFile(el);
   if (direct) return direct;
-  // the page itself asked for this input (its picker was canceled: content/file-guard.ts): the surest guess
+  const near = uploadNear(el);
+  return near && !near.files?.length ? near : null;
+}
+/**
+ * The file input behind what the model pointed at. Sites hide it behind a styled "Upload" button or label, often in a
+ * dialog inside a shadow root (LinkedIn Easy Apply): the input itself, the label's control, the input by an Upload
+ * button, the input the page asked for, the nearest ancestor that holds one (resume before cover letter), then any on
+ * the page including open shadow roots.
+ */
+export function fileInputFor(el: Element, doc: Document): Ctl | null {
+  const named = directFile(el) ?? uploadNear(el); // what the model pointed at comes before an older ask
+  if (named) return named;
+  // the page itself asked for this input (its picker was canceled: content/file-guard.ts)
   const asked = askedInput();
   if (asked) return asked;
   const pick = pickFile;

@@ -39,8 +39,8 @@ export function sameTab(win: Window & typeof globalThis) {
 
 // The file picker's page-world half (the content script's half is content/file-guard.ts, which cancels the click a
 // picker needs). showPicker() opens it with no click, and a page may click a file input it never put on the page
-// (document.createElement('input').click()): no click reaches the content script then. Both do nothing while the
-// content script marks the page as the run's (PICKER_ATTR on <html>, set and removed with the page lock).
+// (document.createElement('input').click()): no click reaches the content script then; window.showOpenFilePicker()
+// needs no input at all. All three do nothing while the content script marks the page as the run's (PICKER_ATTR on <html>, set and removed with the page lock).
 export function noPicker(win: Window & typeof globalThis) {
   const w = win as Window & typeof globalThis & { __platoNoPicker?: boolean };
   if (w.__platoNoPicker || !w.HTMLInputElement) return;
@@ -54,6 +54,13 @@ export function noPicker(win: Window & typeof globalThis) {
   const click = proto.click;
   proto.click = function (this: HTMLInputElement) {
     if (!(held(this) && !this.isConnected)) return click.call(this); // on the page: the content script cancels it
+  };
+  // the File System Access picker: no input at all. Rejected as if the seeker closed the dialog (AbortError).
+  const fsa = w as unknown as { showOpenFilePicker?: (...a: unknown[]) => Promise<unknown> };
+  const open = fsa.showOpenFilePicker;
+  if (open) fsa.showOpenFilePicker = function (this: unknown, ...a: unknown[]) {
+    if (w.document.documentElement.hasAttribute('data-plato-no-picker')) return Promise.reject(new w.DOMException('', 'AbortError'));
+    return open.apply(this, a);
   };
 }
 

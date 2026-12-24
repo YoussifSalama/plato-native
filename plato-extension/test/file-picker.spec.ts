@@ -26,6 +26,18 @@ const canceled = (input: HTMLElement, press: () => void) => {
   return seen;
 };
 
+// jsdom has no DataTransfer and takes only its own FileList: a stand-in for both
+const stubFiles = (...ids: string[]) => {
+  (window as unknown as { DataTransfer: unknown }).DataTransfer = class { list: File[] = []; items = { add: (f: File) => void this.list.push(f) }; get files() { return this.list; } };
+  for (const id of ids) {
+    let v: unknown = null;
+    Object.defineProperty($(id), 'files', { get: () => v, set: (x) => void (v = x), configurable: true });
+  }
+};
+const fileOf = (id: string) => (($(id) as HTMLInputElement).files ?? [])[0]?.name;
+const upload = (ref: string) => handle(document, { op: 'set_file', ref, name: 'cv.pdf', mime: 'application/pdf', data: 'JVBERi0=' }) as { ok: boolean };
+const refFor = (tree: string, text: string) => new RegExp(`"${text}" \\[(ref_\\d+)\\]`).exec(tree)![1]!;
+
 beforeEach(() => {
   document.body.innerHTML = STEP;
   clearAsked();
@@ -92,13 +104,51 @@ describe('no file picker during a run (owner 24 Dec: LinkedIn "Upload resume" op
     loose.click();
     expect([shown, clicked]).toEqual([1, 1]);
   });
+  it('page world: showOpenFilePicker() rejects as a closed dialog (AbortError) during a run, opens outside it', async () => {
+    let opened = 0;
+    const win = { HTMLInputElement: function () {}, document, DOMException, showOpenFilePicker: async () => void opened++ } as unknown as Window & typeof globalThis;
+    noPicker(win);
+    const open = (win as unknown as { showOpenFilePicker: () => Promise<unknown> }).showOpenFilePicker;
+    document.documentElement.setAttribute(PICKER_ATTR, '');
+    await expect(open()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(opened).toBe(0);
+    document.documentElement.removeAttribute(PICKER_ATTR);
+    await open();
+    expect(opened).toBe(1);
+  });
+  it('an Upload button whose input already holds the file is pressed (on many forms it sends the chosen file)', async () => {
+    stubFiles('cv', 'cover');
+    const tree = readPage(document, 'interactive');
+    const js = refFor(tree, 'Attach a file');
+    const t = tab((ref) => handle(document, { op: 'describe', ref }));
+    expect(await t.run(js)).toMatchObject({ ok: true, text: expect.stringMatching(/^Not clicked/) }); // no file yet: file_upload
+    expect(upload(js).ok).toBe(true);
+    expect(fileOf('cover')).toBe('cv.pdf');
+    expect(await t.run(js)).toMatchObject({ ok: true, text: 'Clicked "Attach a file"' });
+    expect(t.presses.length).toBe(1);
+  });
+  it('file_upload at an Upload button goes into the input by it, not into an older ask for another input', () => {
+    $('lab').outerHTML = '<button type="button" id="up">Upload</button>'; // the resume's button names no input by itself
+    stubFiles('cv', 'cover');
+    const g = createFileGuard(document);
+    g.set(true);
+    $('cover').click(); // the page asked for the cover letter
+    g.set(false);
+    expect(upload(refFor(readPage(document, 'interactive'), 'Upload')).ok).toBe(true);
+    expect([fileOf('cv'), fileOf('cover')]).toEqual(['cv.pdf', undefined]);
+  });
+  it('"Browse" is a file button only with a file word or as the whole label; "تحميل" (also download) is not one', () => {
+    document.body.innerHTML = `<div><input type="file" id="f">
+      <button id="b1">Browse files</button><button id="b2">Browse…</button><a id="b3" href="/jobs">Browse jobs</a><button id="b4">تحميل</button><button id="b5">ارفع السيرة الذاتية</button></div>`;
+    readPage(document, 'interactive');
+    const opens = (id: string) => {
+      document.elementFromPoint = () => $(id);
+      return !!describeAt(document, { x: 1, y: 1 })?.opensFile;
+    };
+    expect(['b1', 'b2', 'b3', 'b4', 'b5'].map(opens)).toEqual([true, true, false, false, true]);
+  });
   it('file_upload still sets the file (into the input the page asked for, when the button names none)', () => {
-    // jsdom has no DataTransfer and takes only its own FileList: a stand-in for both
-    (window as unknown as { DataTransfer: unknown }).DataTransfer = class { list: File[] = []; items = { add: (f: File) => void this.list.push(f) }; get files() { return this.list; } };
-    for (const id of ['cv', 'cover']) {
-      let v: unknown = null;
-      Object.defineProperty($(id), 'files', { get: () => v, set: (x) => void (v = x) });
-    }
+    stubFiles('cv', 'cover');
     const g = createFileGuard(document);
     g.set(true);
     $('cover').click(); // the page's own script opened the cover-letter input
@@ -117,13 +167,13 @@ describe('no file picker during a run (owner 24 Dec: LinkedIn "Upload resume" op
 });
 
 // The executor never sends a press that opens the picker; it tells the model to use file_upload there.
-function tab(els: Record<string, Record<string, unknown>>, asked: string | null = null) {
+function tab(els: Record<string, Record<string, unknown>> | ((ref: string) => unknown), asked: string | null = null) {
   const ops: V3Op[] = [];
   const presses: unknown[] = [];
   const deps: ExecDeps = {
     send: async <T,>(msg: V3Op): Promise<T> => {
       ops.push(msg);
-      if (msg.op === 'describe') return (els[msg.ref ?? ''] ?? null) as T;
+      if (msg.op === 'describe') return (typeof els === 'function' ? els(msg.ref ?? '') : els[msg.ref ?? ''] ?? null) as T;
       if (msg.op === 'ready') return { ok: true, point: { x: 5, y: 5 } } as T;
       if (msg.op === 'asked') return asked as T;
       if (msg.op === 'info') return { url: 'https://jobs.example/apply', title: 'Apply', width: 1280, height: 900 } as T;

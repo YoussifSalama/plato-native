@@ -18,7 +18,7 @@ const SUGGEST: Record<'ready' | 'running' | 'idle', string[]> = {
 const GREET = {
   ready: "I'm ready to start applying! You can also tell me if you want to make any changes, for example:",
   running: "I'm applying now. Ask me anything about it, for example:",
-  idle: 'Nothing is being applied to right now. Pick jobs above, or ask me, for example:',
+  idle: 'Nothing is being applied to right now. Pick jobs on Plato and press Apply, or ask me, for example:',
 };
 const HINTS = ['Start applying', 'Only remote jobs', 'Skip Google'];
 

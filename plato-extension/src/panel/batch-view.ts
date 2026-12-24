@@ -4,6 +4,7 @@ import type { Registry } from '../providers/registry';
 import type { AskQuestion } from '../v3/contract';
 import { icon } from './icons';
 import { avatar, btn, h, tabsOf, type Actions, type PanelState } from './view';
+
 import { renderAskForm } from './ask-form';
 import { renderReviewCard } from './review-card';
 import { ALREADY_APPLIED, askFallback, type StopKind } from '../v3/run';
@@ -80,14 +81,43 @@ export function phaseOf(s: PanelState): Phase {
   return s.asking?.run === s.run!.id && groupsOf(s).length ? 'ask' : 'finished';
 }
 
-export function renderBatch(doc: Document, s: PanelState, a: Actions, registry: Registry): Node[] {
+/** Plato can apply on this job's site at all. */
+export const supported = (i: ApiItem, s: Pick<PanelState, 'policy'>, registry: Registry) => !!i.provider && registry.policyOf(i.provider, s.policy) === 'FILL_ONLY' && !!registry.get(i.provider)?.adapter;
+/** It may open now: a job whose CV is being made, or waits for the seeker's OK, keeps its place in the line. */
+export const canStart = (i: ApiItem, s: Pick<PanelState, 'policy'>, registry: Registry) => !i.held && supported(i, s, registry);
+/** Sent from Plato and not in the batch running now: the next batch, started by itself. */
+export const queuedItems = (s: Pick<PanelState, 'items' | 'run'>) => s.items.filter((i) => i.state === 'PENDING' && !(s.run && s.run.status === 'running' && s.run.itemIds.includes(i.id)));
+/** What starts next by itself: queued from Plato on a site Plato can fill; a CV the seeker still has to OK on Plato waits there (its Apply sends it again). */
+export const nextFromPlato = (s: Pick<PanelState, 'items' | 'run' | 'policy'>, registry: Registry) => queuedItems(s).filter((i) => i.held !== 'review' && supported(i, s, registry));
+
+/** The words on the right of the header: "3 sent · 7 left", "3 sent · 2 waiting", "Finished"; nothing before a batch. */
+export const headerSummary = (s: PanelState) => (s.run ? summaryOf(s, phaseOf(s)) : '');
+
+/** The panel's body and its pinned footer. Only what is happening: jobs are picked and Apply is pressed on Plato. */
+export function renderBatch(doc: Document, s: PanelState, a: Actions, registry: Registry): { body: Node[]; foot: Node | null } {
   const run = s.run;
-  if (!run)
-    return [h(doc, 'div', { class: 'empty card' }, h(doc, 'span', { class: 'eico' }, icon(doc, 'inbox')), h(doc, 'h3', { text: 'Not applying to anything yet' }), h(doc, 'p', { text: 'Pick jobs here or on Plato, and Plato fills and sends the applications for you.' }), btn(doc, 'Find jobs', () => a.view('jobs'), 'btn primary'))];
+  if (!run) return idleView(doc, s, registry);
   const phase = phaseOf(s);
-  const head = h(doc, 'div', { class: 'ahead', id: 'batch-head' }, h(doc, 'b', { text: run.label }), h(doc, 'span', { class: 'num', text: summaryOf(s, phase), attrs: { role: 'status' } }));
-  const body = phase === 'run' ? runView(doc, s, a) : phase === 'finished' ? finishedView(doc, s, a, registry) : phase === 'ask' ? askView(doc, s, a) : endView(doc, s, a);
-  return [h(doc, 'section', { class: `apply ${phase}`, id: `batch-${phase}` }, head, ...body)];
+  const v = phase === 'run' ? runView(doc, s, a) : phase === 'finished' ? finishedView(doc, s, a, registry) : phase === 'ask' ? askView(doc, s, a) : endView(doc, s, a);
+  return { body: [h(doc, 'section', { class: `apply ${phase}`, id: `batch-${phase}` }, ...v.body)], foot: v.foot };
+}
+type View = { body: Node[]; foot: Node | null };
+const foot = (doc: Document, col: boolean, ...kids: (Node | null)[]) => (kids.some(Boolean) ? h(doc, 'div', { class: `abar${col ? ' col' : ''}`, id: 'foot' }, ...kids) : null);
+
+// Nothing runs and nothing waits: one quiet line and the way to Plato. Jobs sent from Plato show here while they start.
+function idleView(doc: Document, s: PanelState, registry: Registry): View {
+  const next = nextFromPlato(s, registry);
+  if (next.length)
+    return {
+      body: [h(doc, 'section', { class: 'apply idle', id: 'batch-idle' },
+        h(doc, 'p', { class: 'intro', text: s.access === false ? `${plural(next.length, 'job')} from Plato ${next.length === 1 ? 'is' : 'are'} ready. They start once Plato may open job sites.` : `Starting ${plural(next.length, 'job')} from Plato…` }),
+        ...next.map((i) => h(doc, 'div', { class: 'fl', attrs: { 'data-item': i.id } }, avatar(doc, i.job?.company ?? '', 'av', i.job), h(doc, 'span', { class: 't' }, h(doc, 'b', { text: i.job?.title ?? 'Job' }), h(doc, 'span', { text: ` · ${short(i.job?.company ?? '')}` })))))],
+      foot: null,
+    };
+  return {
+    body: [h(doc, 'section', { class: 'apply idle', id: 'batch-idle' }, h(doc, 'p', { class: 'intro', text: 'Pick jobs on Plato and press Apply. They run here.' }))],
+    foot: foot(doc, true, h(doc, 'a', { class: 'btn primary big', id: 'open-jobs', href: `${__WEB_ORIGIN__}/jobs`, attrs: { target: '_blank', rel: 'noreferrer' } }, 'Open my jobs on Plato')),
+  };
 }
 
 /** The line at the top: "3 sent · 7 left", "3 sent · 2 waiting", "Finished". */
@@ -135,12 +165,12 @@ function cvCard(doc: Document, rows: Row[]) {
 }
 
 let queueOpen = false; // "N more in line": kept open across redraws
-function runView(doc: Document, s: PanelState, a: Actions): Node[] {
+function runView(doc: Document, s: PanelState, a: Actions): View {
   const run = s.run!;
   const rows = s.rows;
   const total = run.itemIds.length;
   const atOnce = Math.min(total, tabsOf(s));
-  const out: Node[] = [h(doc, 'p', { class: 'intro', text: `Applying to ${plural(total, 'job')}${atOnce > 1 ? `, ${atOnce} at a time` : ''}. Nothing is needed from you until the end.` })];
+  const out: Node[] = [h(doc, 'p', { class: 'intro', text: `Applying to ${plural(total, 'job')}, ${atOnce > 1 ? `${atOnce} at a time` : 'one at a time'}. Nothing is needed from you until the end.` })];
   const past = rows.filter((r) => r.outcome && r.status !== 'running').sort((x, y) => x.outcome!.at - y.outcome!.at);
   out.push(...past.map((r) => line(doc, r, r.status === 'submitted' ? sentMark(doc) : endTag(doc, r))));
   const now = rows.filter((r) => r.status === 'running');
@@ -157,10 +187,12 @@ function runView(doc: Document, s: PanelState, a: Actions): Node[] {
     out.push(fold);
   }
   const one = now.length === 1 ? now[0]!.item : undefined;
-  out.push(h(doc, 'div', { class: 'abar' },
-    btn(doc, run.paused ? 'Resume' : 'Pause', () => a.batch.pause(!run.paused), 'btn primary', { id: 'pause-batch', disabled: s.busy }),
-    one ? btn(doc, 'Skip this job', () => a.batch.cancelJob(one), 'btn', { id: 'skip-now', disabled: s.busy }) : null));
-  return out;
+  return {
+    body: out,
+    foot: foot(doc, false,
+      btn(doc, run.paused ? 'Resume' : 'Pause', () => a.batch.pause(!run.paused), 'btn primary', { id: 'pause-batch', disabled: s.busy }),
+      one ? btn(doc, 'Skip this job', () => a.batch.cancelJob(one), 'btn', { id: 'skip-now', disabled: s.busy }) : null),
+  };
 }
 
 // One job Plato is on. Alone: the board's card with its three steps. Several at once: compact, the step it is on.
@@ -175,7 +207,7 @@ function nowCard(doc: Document, r: Row, s: PanelState, a: Actions, compact: bool
 }
 
 // ---- finished: what waits for the seeker ----
-function finishedView(doc: Document, s: PanelState, a: Actions, registry: Registry): Node[] {
+function finishedView(doc: Document, s: PanelState, a: Actions, registry: Registry): View {
   const rows = s.rows;
   const groups = groupsOf(s);
   const asking = new Set(groups.flatMap((g) => g.asked.map((x) => x.item.id)));
@@ -183,10 +215,12 @@ function finishedView(doc: Document, s: PanelState, a: Actions, registry: Regist
   const other = rows.filter((r) => WAITING.includes(r.status) && !asking.has(r.itemId));
   const sent = rows.filter((r) => r.status === 'submitted').length;
   const failed = rows.filter((r) => r.status === 'failed');
+  const next = nextFromPlato(s, registry).filter((i) => !s.run!.itemIds.includes(i.id)).length; // sent from Plato meanwhile: the next batch
   const text = [
     askRows.length ? `${plural(askRows.length, 'form')} asked something Plato did not know. Answer ${plural(groups.length, 'quick question')} and ${askRows.length === 1 ? 'it goes' : 'they go'} too.` : null,
     other.length ? `${plural(other.length, 'job needs', 'jobs need')} you: each card below says what to do.` : null,
     failed.length ? `${plural(failed.length, 'job')} didn’t go through.` : null,
+    next ? `${plural(next, 'more job')} from Plato ${next === 1 ? 'starts' : 'start'} once these are answered or skipped.` : null,
   ].filter(Boolean).join(' ');
   const out: Node[] = [
     h(doc, 'span', { class: 'bigok', attrs: { 'aria-hidden': 'true' } }, icon(doc, 'check')),
@@ -198,15 +232,18 @@ function finishedView(doc: Document, s: PanelState, a: Actions, registry: Regist
   if (failed.length) out.push(h(doc, 'div', { class: 'fall', id: 'failed-list' }, ...failed.map((r) => line(doc, r, endTag(doc, r)))));
   const cv = cvCard(doc, rows);
   if (cv) out.push(cv);
-  if (groups.length)
-    out.push(h(doc, 'div', { class: 'abar col' },
-      btn(doc, `Answer ${plural(groups.length, 'question')}`, () => a.batch.ask(true), 'btn primary big', { id: 'answer-questions', disabled: s.busy }),
-      btn(doc, askRows.length === 1 ? 'Skip this job' : `Skip these ${askRows.length} jobs`, () => a.batch.skipMany(askRows.map((r) => r.item!)), 'btn', { id: 'skip-parked', disabled: s.busy })));
-  return out;
+  return {
+    body: out,
+    foot: groups.length
+      ? foot(doc, true,
+        btn(doc, `Answer ${plural(groups.length, 'question')}`, () => a.batch.ask(true), 'btn primary big', { id: 'answer-questions', disabled: s.busy }),
+        btn(doc, askRows.length === 1 ? 'Skip this job' : `Skip these ${askRows.length} jobs`, () => a.batch.skipMany(askRows.map((r) => r.item!)), 'btn', { id: 'skip-parked', disabled: s.busy }))
+      : null,
+  };
 }
 
 // ---- ask: one question at a time, one answer for every form that asked it ----
-function askView(doc: Document, s: PanelState, a: Actions): Node[] {
+function askView(doc: Document, s: PanelState, a: Actions): View {
   const groups = groupsOf(s);
   const g = groups[0]!;
   const q = g.question;
@@ -216,7 +253,8 @@ function askView(doc: Document, s: PanelState, a: Actions): Node[] {
   const options = q.type === 'boolean' && !q.options?.length ? ['Yes', 'No'] : (q.options ?? []);
   // a pick answers at once (the board); a free answer, several picks or a long list: the question form
   const quick = (q.type === 'choice' || q.type === 'boolean') && options.length > 0 && options.length <= 6 && !q.other;
-  return [
+  return {
+    body: [
     h(doc, 'p', { class: 'qcount num', text: `Question ${done + 1} of ${Math.max(s.asking!.total, done + groups.length)}` }),
     h(doc, 'h1', { class: 'qtext', text: q.label }),
     h(doc, 'p', { class: 'qfor', text: `Asked by ${names(by)}` }),
@@ -224,29 +262,33 @@ function askView(doc: Document, s: PanelState, a: Actions): Node[] {
       ? h(doc, 'div', { class: 'qopts', attrs: { role: 'group', 'aria-label': q.label } }, ...options.map((o) => btn(doc, o, () => a.batch.answerGroup(g, o), 'qopt', { disabled: s.busy })))
       : renderAskForm(doc, `q-${g.asked[0]!.item.id}-${g.asked[0]!.id}`, [q], { busy: s.busy, submitLabel: 'Answer', onSubmit: (_t, answers) => answers[0] && a.batch.answerGroup(g, answers[0].value) }),
     h(doc, 'p', { class: 'qsave', text: 'Plato saves your answer, so no form asks you this again.' }),
-    h(doc, 'div', { class: 'abar' }, btn(doc, items.length === 1 ? 'Skip this job' : `Skip these ${items.length} jobs`, () => a.batch.skipMany(items), 'btn', { id: 'skip-question', disabled: s.busy })),
-  ];
+    ],
+    foot: foot(doc, false, btn(doc, items.length === 1 ? 'Skip this job' : `Skip these ${items.length} jobs`, () => a.batch.skipMany(items), 'btn', { id: 'skip-question', disabled: s.busy })),
+  };
 }
 
 // ---- end: every job and how it ended ----
 const RETRY: RowStatus[] = ['failed', 'cancelled'];
-function endView(doc: Document, s: PanelState, a: Actions): Node[] {
+function endView(doc: Document, s: PanelState, a: Actions): View {
   const rows = s.rows;
   const sent = rows.filter((r) => r.status === 'submitted').length;
   const notSent = rows.filter((r) => r.outcome && r.status !== 'submitted').length;
   const failed = rows.some((r) => r.status === 'failed');
   const again = rows.filter((r) => RETRY.includes(r.status) || backInLine(r, s.run)).length;
   const cv = cvCard(doc, rows);
-  return [
+  return {
+    body: [
     h(doc, 'span', { class: 'bigok', attrs: { 'aria-hidden': 'true' } }, icon(doc, 'check')),
     h(doc, 'h1', { class: 'num', text: `${sent} of ${s.run!.itemIds.length} sent` }),
     h(doc, 'p', { class: 'ftext', text: notSent ? `${notSent} ${failed ? 'not sent' : 'skipped'}. The rest are in Applications on Plato.` : 'They are all in Applications on Plato.' }),
     h(doc, 'div', { class: 'fall', id: 'end-list' }, ...rows.map((r) => line(doc, r, backInLine(r, s.run) ? tagEl(doc, 'Not finished', 'warn') : endTag(doc, r)))),
     ...(cv ? [cv] : []),
-    h(doc, 'div', { class: 'abar col' },
+    ],
+    // "Run it again": what did not go through, as a new batch at once (nothing to pick); hidden when everything went
+    foot: foot(doc, true,
       h(doc, 'a', { class: 'btn primary big', id: 'see-applications', href: `${__WEB_ORIGIN__}/applications`, attrs: { target: '_blank', rel: 'noreferrer' } }, 'See my applications'),
-      again ? btn(doc, again === 1 ? 'Try the one that didn’t go again' : `Try the ${again} that didn’t go again`, a.batch.retryFailed, 'btn', { id: 'retry-failed', disabled: s.busy }) : null),
-  ];
+      again ? btn(doc, 'Run it again', a.batch.retryFailed, 'btn', { id: 'retry-failed', disabled: s.busy, label: `Run the ${plural(again, 'job')} that did not go through again` }) : null),
+  };
 }
 
 function row(doc: Document, r: Row, s: PanelState, a: Actions, registry: Registry) {

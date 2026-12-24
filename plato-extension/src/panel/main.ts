@@ -3,7 +3,7 @@ import { skippedText } from './skipped';
 import { createOrchestrator, OrchestratorError, type Session } from '../core/orchestrator';
 import { createOutbox } from '../core/outbox';
 import { captureProof, type ProofShot } from '../core/proof';
-import { backInLine, BatchError, createBatchRunner, openRows, startable, webAnswersOf, type BatchRun, type JobMeta, type Live } from '../core/batch-runner';
+import { BatchError, createBatchRunner, openRows, startable, webAnswersOf, type BatchRun, type JobMeta, type Live } from '../core/batch-runner';
 import { blockingError, type FormReview } from '../core/form-review';
 import { NEEDS_YOU, PAGE_LOCK, PING, V3, type PageLockMessage } from '../core/messages';
 import type { PageInfo, V3Op } from '../content/v3-reader';
@@ -30,7 +30,7 @@ import { tabsOf, render, type Actions, type PanelState } from './view';
 import { beginBatch } from './start-batch';
 import { createLauncher } from './launcher';
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
-import { canStart, groupsOf, nextFromPlato, oldFromPlato, sentJustNow, stepLabel, supported, WAITING } from './batch-view';
+import { canStart, groupsOf, nextFromPlato, oldFromPlato, runAgainPlan, sentJustNow, stepLabel, supported, WAITING } from './batch-view';
 import { clearAskDraft } from './ask-form';
 import { jobTab, rerunPlan, type TabDeps } from '../v3/replay';
 import { memoryLow, readMachine, tabCap } from '../core/capacity';
@@ -1868,11 +1868,8 @@ const actions: Actions = {
         if (!run) return;
         const open = unsettled();
         if (open) return void toast(`Wait for the ${plural(open, 'job')} still going in this batch first.`, 'err');
-        const failed = state.rows.filter((r) => r.status === 'failed' || r.status === 'cancelled');
-        const stillQueued = failed.flatMap((r) => state.items.filter((i) => i.id === r.itemId && i.state === 'PENDING')); // could not start: the same item goes again (a new batch would refuse it as queued)
-        const again = [...state.rows.filter((r) => backInLine(r, run) && r.item).map((r) => r.item!), ...stillQueued]; // started, back in the queue: they go again as they are
+        const { items: next, again, jobIds, failed } = runAgainPlan(state, registry, isFresh); // never the jobs queued long ago: they keep their own Start
         for (const r of failed) known.set(r.meta.jobId, r.meta);
-        const jobIds = [...new Set(failed.map((r) => r.meta.jobId))].filter((id) => !again.some((i) => i.job_id === id));
         if (!again.length && !jobIds.length) return;
         const keep = { rows: state.rows, asking: state.asking };
         runner.clear();
@@ -1880,7 +1877,7 @@ const actions: Actions = {
         state.rows = [];
         state.asking = undefined;
         try {
-          await startBatch([...again, ...nextFromPlato(state, registry).filter((i) => !again.includes(i))], jobIds);
+          await startBatch(next, jobIds);
         } catch (e) {
           Object.assign(state, keep); // nothing started: the end list stays (the runner adopts the open items again on refresh)
           throw e;

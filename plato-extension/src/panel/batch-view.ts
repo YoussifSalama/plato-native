@@ -96,6 +96,20 @@ export const nextFromPlato = (s: Pick<PanelState, 'items' | 'run' | 'policy'>, r
 export const oldFromPlato = (s: Pick<PanelState, 'items' | 'run' | 'policy'>, registry: Registry, fresh: (i: ApiItem) => boolean) =>
   nextFromPlato(s, registry).filter((i) => !fresh(i) && !s.run?.itemIds.includes(i.id)).map((i) => i.id);
 
+/**
+ * "Run it again" at the end of a batch: the jobs that did not go through (failed, cancelled, back in line) plus jobs sent
+ * from Plato just now. Jobs queued long ago stay listed for their own Start. `items` go as they are (still queued on the
+ * server); `jobIds` get a new queue entry.
+ */
+export function runAgainPlan(s: Pick<PanelState, 'items' | 'run' | 'policy' | 'rows'>, registry: Registry, fresh: (i: ApiItem) => boolean) {
+  const failed = s.rows.filter((r) => r.status === 'failed' || r.status === 'cancelled');
+  const stillQueued = failed.flatMap((r) => s.items.filter((i) => i.id === r.itemId && i.state === 'PENDING')); // could not start: the same item goes again (a new batch would refuse it as queued)
+  const again = [...s.rows.filter((r) => backInLine(r, s.run) && r.item).map((r) => r.item!), ...stillQueued];
+  const jobIds = [...new Set(failed.map((r) => r.meta.jobId))].filter((id) => !again.some((i) => i.job_id === id));
+  const sentNow = nextFromPlato({ ...s, run: null }, registry).filter((i) => fresh(i) && !again.some((x) => x.id === i.id));
+  return { items: [...again, ...sentNow], again, jobIds, failed };
+}
+
 /** How long "just sent from Plato" lasts: an Apply on Plato, or a batch the web made, in the last 15 minutes. */
 export const FRESH_MS = 15 * 60_000;
 /** Sent just now (it starts by itself), or queued long ago (it waits for the seeker's Start). `sent`: job id -> when Apply was pressed. */

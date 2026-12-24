@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiItem, ItemState } from '../src/core/types';
-import { createBatchRunner, type BatchRun, type Row } from '../src/core/batch-runner';
+import { backInLine, createBatchRunner, type BatchRun, type Row } from '../src/core/batch-runner';
 import { avatar, render, type Actions, type PanelState } from '../src/panel/view';
-import { groupsOf, nextFromPlato, oldFromPlato, questionKey, sentJustNow } from '../src/panel/batch-view';
+import { groupsOf, nextFromPlato, oldFromPlato, questionKey, runAgainPlan, sentJustNow } from '../src/panel/batch-view';
 import { createRegistry } from '../src/providers/registry';
 import { DEFINITIONS } from '../src/providers/definitions';
 import type { ProviderDefinition } from '../src/providers/types';
@@ -144,6 +144,30 @@ describe('panel view', () => {
     const end = draw({ ...st, waitingOld: old });
     expect(end.root.querySelector('#old-jobs strong')!.textContent).toBe('1 job sent from Plato earlier is still waiting');
     expect([...end.root.querySelectorAll('#old-jobs button')].map((x) => x.textContent)).toEqual(['Start 1 job', 'Remove it']);
+  });
+
+  it('Run it again: the job that did not go through plus one sent from Plato just now; a job queued long ago stays listed', () => {
+    const f = item('FILLING', { id: 'f' }), fresh = item('PENDING', { id: 'n' }), old = item('PENDING', { id: 'o' });
+    const b = batch([f], {}, { outcomes: [['f', 'failed', 'The site refused it.']], finish: true });
+    const st = { ...base(), ...b, items: [fresh, old] };
+    const plan = runAgainPlan(st, registry, (i) => i.id === 'n');
+    expect(plan.jobIds).toEqual([f.job_id]); // the failed job: a new queue entry
+    expect(plan.items.map((i) => i.id)).toEqual(['n']); // the fresh one goes with it
+    expect(oldFromPlato(st, registry, (i) => i.id === 'n')).toEqual(['o']); // the old one keeps its own Start
+  });
+
+  it('a job still queued when the batch finished (claim taken, reply lost: never marked started) counts as not finished and runs again', () => {
+    const lost = item('PENDING', { id: 'l' }), cv = item('PENDING', { id: 'c', held: 'review' });
+    const r = createBatchRunner({ get: async () => null, set: async () => undefined });
+    r.start([lost, cv].map((i) => ({ itemId: i.id, meta: { jobId: i.job_id, title: 'Engineer', company: 'Acme', provider: 'fx' } })), 'Frontend', true);
+    const run = r.current() as BatchRun;
+    expect(backInLine(r.rows([lost], { sessions: {}, tabsAlive: new Set() })[0]!, run)).toBe(false); // while the batch runs it is simply queued
+    run.status = 'finished';
+    const rows = r.rows([lost, cv], { sessions: {}, tabsAlive: new Set() });
+    expect(rows.map((x) => backInLine(x, run))).toEqual([true, false]); // a CV the seeker still has to OK on Plato waits there
+    const end = draw({ ...base(), run, rows, items: [lost, cv] });
+    expect(end.root.querySelector('#end-list')!.textContent).toContain('Not finished');
+    expect(runAgainPlan({ ...base(), run, rows, items: [lost, cv] }, registry, () => false).items.map((i) => i.id)).toEqual(['l']);
   });
 
   it('no Find jobs tab, no tab switcher, no job picking, no start sheet and no CV or submit choice, in any state', () => {

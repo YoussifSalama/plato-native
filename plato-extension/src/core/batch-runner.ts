@@ -86,8 +86,13 @@ export const WAITING_ROWS: RowStatus[] = ['needs', 'verify', 'interrupted'];
  * the panel was closed) does not count: it may be picked again in a new batch.
  */
 export const openRows = (rows: Row[], o: WebTries) => rows.filter((r) => WAITING_ROWS.includes(r.status) || r.status === 'running' || (r.status === 'queued' && !!r.item && webStartable(r.item, o))).length;
-/** A job of this batch that started, then went back to the queue (lease ran out): picked again, it starts over. */
-export const backInLine = (r: Row, run: BatchRun | null) => r.status === 'queued' && !!run?.started[r.itemId] && !r.item?.web_answer?.answers?.length;
+/**
+ * A job of this batch that started, then went back to the queue (lease ran out): picked again, it starts over. Also any
+ * job still queued once the batch finished (a claim the server took but whose reply was lost never reached markStarted),
+ * except a CV the seeker still has to OK on Plato.
+ */
+export const backInLine = (r: Row, run: BatchRun | null) =>
+  r.status === 'queued' && (!!run?.started[r.itemId] || (run?.status === 'finished' && r.item?.held !== 'review')) && !r.item?.web_answer?.answers?.length;
 
 type WebTries = { webTried: Set<string>; used: Map<string, string> };
 /** Queued with answers from Plato that no run used and no start tried yet (one try per set of answers). */

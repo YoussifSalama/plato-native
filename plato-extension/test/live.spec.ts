@@ -92,3 +92,24 @@ describe('real-time sync: the panel wakes on a live event', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer t0k');
   });
 });
+
+describe('the panel sync starts once, from any way of linking, and stops on unlink', () => {
+  it('start is idempotent; stop closes it; linking again starts it again', async () => {
+    const { syncControl } = await import('../src/core/live');
+    const stops: number[] = [];
+    let started = 0;
+    const sync = syncControl(() => {
+      const n = ++started;
+      return () => stops.push(n);
+    });
+    sync.start(); // boot
+    sync.start(); // plato:linked arrives too
+    expect(started).toBe(1);
+    sync.stop(); // unlink
+    expect(stops).toEqual([1]);
+    expect(sync.on).toBe(false);
+    sync.start(); // paired again while the panel is open
+    expect(started).toBe(2);
+    expect(sync.on).toBe(true);
+  });
+});

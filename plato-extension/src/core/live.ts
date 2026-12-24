@@ -90,3 +90,23 @@ export function keepLive(
     if (timer !== null) cancel(timer);
   };
 }
+
+/**
+ * Start the panel's sync (poll, live stream, focus re-reads) once, from wherever the panel becomes linked: at boot, after
+ * pairing, or linked from the web while open. stop() on unlink closes it, so the old account's stream never stays.
+ */
+export function syncControl(start: () => () => void) {
+  let stop: (() => void) | null = null;
+  return {
+    start() {
+      stop ??= start();
+    },
+    stop() {
+      stop?.();
+      stop = null;
+    },
+    get on() {
+      return stop !== null;
+    },
+  };
+}

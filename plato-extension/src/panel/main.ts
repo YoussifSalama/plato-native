@@ -1,5 +1,5 @@
 import { ApiError, createApi } from '../core/api';
-import { keepLive } from '../core/live';
+import { keepLive, syncControl } from '../core/live';
 import { dropOne } from './drop';
 import { skippedText } from './skipped';
 import { createOrchestrator, OrchestratorError, type Session } from '../core/orchestrator';
@@ -208,6 +208,7 @@ const fail = (e: unknown) => {
   // The server logs its own HTTP errors and a BatchError is a rule the seeker hit: report only the unexpected.
   if (!(e instanceof ApiError) && !(e instanceof BatchError)) reportError({ ...describeError(e), code: e instanceof OrchestratorError ? `orchestrator_${e.code}` : 'panel_error', page: 'panel' });
   if (e instanceof ApiError && e.status === 401) {
+    sync.stop();
     void tokens.clear();
     state.status = 'unpaired';
     state.error = 'This browser is no longer linked. Link it again.';
@@ -1900,6 +1901,7 @@ const actions: Actions = {
       await access;
       state.status = 'loading';
       await refresh();
+      sync.start();
       toast('Linked. Jobs you apply to on Plato run here.', 'ok');
       void applyNow();
     });
@@ -1909,6 +1911,7 @@ const actions: Actions = {
       log('info', 'Unlink pressed: stopping, revoking this browser, clearing the token.');
       orch.stopAll();
       await api.unpair().catch(() => undefined); // best effort; the device list on the web can also remove it
+      sync.stop(); // the old account's stream closes
       await tokens.clear();
       state.status = 'unpaired';
       state.items = [];
@@ -1923,6 +1926,7 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender) => {
   void guard(async () => {
     state.status = 'loading';
     await refresh();
+    sync.start();
     toast('Linked from your Plato account.', 'ok');
     void applyNow();
   });
@@ -2010,6 +2014,26 @@ async function holdsPanelLock(): Promise<boolean> {
 // A reload or a closed panel hands the lock over at once instead of after the 8 s lease.
 window.addEventListener('pagehide', () => void chrome.storage.session.remove('panelLock').catch(() => undefined));
 
+// The linked panel's sync, started once whichever way it got linked (boot, pairing, linked from the web while open) and
+// stopped on unlink so the old account's stream closes.
+const sync = syncControl(() => {
+  const poll = setInterval(() => document.visibilityState === 'visible' && void refresh(), 15_000);
+  const stopLive = keepLive(api.stream, () => refresh()); // real-time sync: a change on Plato shows here at once; the poll above is the fallback
+  const eta = setInterval(() => runner.isActive() && ((state.eta = runner.eta(state.rows, tabLimit())), scheduleDraw()), 5_000); // the estimate counts down between refreshes
+  // jobs queued from the website show up as soon as the seeker comes back to the panel
+  const onFocus = () => void refresh();
+  const onVisible = () => document.visibilityState === 'visible' && void refresh();
+  window.addEventListener('focus', onFocus);
+  document.addEventListener('visibilitychange', onVisible);
+  return () => {
+    clearInterval(poll);
+    clearInterval(eta);
+    stopLive();
+    window.removeEventListener('focus', onFocus);
+    document.removeEventListener('visibilitychange', onVisible);
+  };
+});
+
 async function boot() {
   draw();
   // the previous panel's release (pagehide) may still be landing: look twice before refusing
@@ -2040,11 +2064,6 @@ async function boot() {
   await refresh();
   void applyNow();
   void showItem();
-  setInterval(() => document.visibilityState === 'visible' && void refresh(), 15_000);
-  keepLive(api.stream, () => refresh()); // real-time sync: a change on Plato shows here at once; the poll above is the fallback
-  setInterval(() => runner.isActive() && ((state.eta = runner.eta(state.rows, tabLimit())), scheduleDraw()), 5_000); // the estimate counts down between refreshes
-  // jobs queued from the website show up as soon as the seeker comes back to the panel
-  window.addEventListener('focus', () => void refresh());
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void refresh());
+  sync.start();
 }
 void boot();

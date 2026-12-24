@@ -38,7 +38,7 @@ describe('a batch from Plato: the web’s choices win, the panel asks and saves 
   it('"Run it again": the jobs that did not go are queued anew with the saved mode and start with the rest at once', async () => {
     const { d, api, runner } = setup(settings({ submitMode: 'review' }));
     await beginBatch(d, { queued: [item('back')], again: ['jx', 'jy'], label: 'x', open: 0 });
-    expect(api.createBatch).toHaveBeenCalledWith(['jx', 'jy'], undefined, false, 'review');
+    expect(api.createBatch).toHaveBeenCalledWith(['jx', 'jy'], undefined, false, 'review', undefined);
     expect(runner.current()!.itemIds).toEqual(['new-jx', 'new-jy', 'back']);
     expect(api.saveSettings).not.toHaveBeenCalled();
   });

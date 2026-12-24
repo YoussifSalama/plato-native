@@ -1182,7 +1182,8 @@ async function resumeOrphans(): Promise<number> {
           const r = await orch.prepare(s, url); // CLAIMED / NEEDS_USER: carry on from the start of the page
           if (r !== 'review') return void afterPrepare(item, s, r);
         }
-        withWebAnswers(item);
+        const w = item.web_answer;
+        if (withWebAnswers(item) && w?.go) void api.usedWebAnswer(item.id, w.at).catch(() => undefined); // no new claim clears it here: said once, not run again on the next open
         await runAi(item);
       } catch {
         delete state.sessions[item.id]; // lost the attempt: the next refresh shows the truth
@@ -1204,6 +1205,7 @@ function withWebAnswers(item: ApiItem) {
   const w = item.web_answer;
   if (!w || !webReady(item)) return false;
   usedWeb.set(item.id, w.at);
+  if (w.go) return true; // Try again on Plato: a start like any other, nothing to hand over (never a Submit from here)
   webPending.set(item.id, w.at);
   note(item.id, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n').slice(0, 4000));
   v3Answers.set(item.id, w.answers);
@@ -1344,11 +1346,12 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const unsettled = () => openRows(state.rows, { webTried, used: usedWeb });
 
 // ---- the batch begins here, and only here: from what was chosen on Plato (start-batch.ts) ----
-async function startBatch(queued: ApiItem[], again: string[] = []) {
+let toldShort = ''; // "Run it again" for these jobs was refused once: the tokens cover only part of them, and the seeker was told
+async function startBatch(queued: ApiItem[], again: string[] = [], covered = false) {
   policyAt = 0; // a new batch reads the allowed sites fresh on its next refresh
   const auto = autoSubmitDefault();
   const label = queued[0]?.batch?.label ? `“${queued[0].batch.label}” search` : 'Picked on Plato';
-  const r = await beginBatch({ api, runner, meta: metaOf, autoSubmit: auto, tabs: tabLimit() }, { queued, again, label, open: unsettled() });
+  const r = await beginBatch({ api, runner, meta: metaOf, autoSubmit: auto, tabs: tabLimit() }, { queued, again, covered, label, open: unsettled() });
   state.settings = r.settings ?? state.settings;
   state.autoSubmit = auto;
   log('info', `Batch started: ${r.all.length} job(s), ${tabLimit()} at a time, ${r.mode === 'auto' ? 'Apply for me' : 'check before each Submit'} (saved on Plato).`);
@@ -1604,11 +1607,20 @@ function carryOnFromWeb() {
   for (const item of state.items) {
     const w = item.web_answer;
     const sess = state.sessions[item.id];
-    if (!w || (!w.answers?.length && !w.skip) || usedWeb.get(item.id) === w.at || sess?.step !== 'needs-user' || !orch.session(item.id)) continue;
+    if (!w || (!w.answers?.length && !w.skip && !w.go) || usedWeb.get(item.id) === w.at || !(sess?.step === 'needs-user' || (w.submit && sess?.step === 'armed')) || !orch.session(item.id)) continue;
     if (w.skip) {
       // "Skip these jobs" on Plato: let them go here, before Submit; nothing was sent
       usedWeb.set(item.id, w.at);
       void cancelSession(orch.session(item.id)!, 'Skipped by you on Plato. Nothing was sent.').then(() => refresh());
+      continue;
+    }
+    if (w.go) {
+      // "Try again", "I did it, continue" or "Send it" on Plato: the same as the button on this job's card here
+      usedWeb.set(item.id, w.at);
+      void api.usedWebAnswer(item.id, w.at).catch(() => undefined);
+      log('info', `${w.submit ? 'Send it' : 'Try again'} pressed on Plato for “${item.job?.title ?? item.id}”.`);
+      if (w.submit) submitForMe(item);
+      else void rerun(item).catch(fail);
       continue;
     }
     if (!sess.ask) continue;
@@ -1618,6 +1630,13 @@ function carryOnFromWeb() {
     webPending.set(item.id, w.at); // told to the server once the seeker_answer turn went through (runAi)
     void carryOn(item, w.answers.map((x) => `${x.label} → ${x.value}`).join('\n'), w.answers).catch(fail);
   }
+}
+
+/** The seeker's explicit go-ahead for this job (here or on Plato): the loop presses Submit and confirms from the page. */
+function submitForMe(item: ApiItem) {
+  submitOverride.add(item.id);
+  setStep(item, 'preparing');
+  void runAi(item).then(() => refresh());
 }
 
 async function rerun(item: ApiItem) {
@@ -1730,10 +1749,8 @@ const actions: Actions = {
     submitNow: (item) =>
       void guard(async () => {
         if (!orch.session(item.id)) return void toast('This job is not open in this panel. Release it and start it again.', 'err');
-        submitOverride.add(item.id);
         log('info', `Submit for me pressed for “${item.job?.title ?? item.id}”.`);
-        setStep(item, 'preparing');
-        void runAi(item).then(() => refresh());
+        submitForMe(item);
       }),
     // values changed on the review list: Plato puts them on the form, then lists again (the next SUBMIT_READY)
     fixReview: (item, changes) =>
@@ -1891,9 +1908,13 @@ const actions: Actions = {
         state.rows = [];
         state.asking = undefined;
         try {
-          await startBatch(next, jobIds);
+          await startBatch(next, jobIds, toldShort === jobIds.join());
+          toldShort = '';
         } catch (e) {
+          const short = e instanceof ApiError && e.status === 409 && /tokens cover/.test(e.message);
+          toldShort = short ? jobIds.join() : '';
           Object.assign(state, keep); // nothing started: the end list stays (the runner adopts the open items again on refresh)
+          if (short) return void toast(`${e.message} Get more tokens on Plato, or press Run it again once more to start only the jobs they cover.`, 'err', 12_000);
           throw e;
         }
       });

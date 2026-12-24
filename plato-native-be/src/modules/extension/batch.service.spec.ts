@@ -12,6 +12,10 @@ jest.mock('../discovery/job-freshness.service', () => ({
   probeListing: jest.fn(async () => null),
 }));
 
+// No credits system in tests, unless one sets the balance.
+let tokens: { balance: number; each: number } | null = null;
+jest.mock('./apply-tokens', () => ({ requireApplyTokens: jest.fn(), applyTokens: jest.fn(async () => tokens) }));
+
 const A = { deviceId: 'dev-A', jobSeekerId: 'seeker1', scopes: [] };
 const B = { deviceId: 'dev-B', jobSeekerId: 'seeker1', scopes: [] };
 const OTHER = { deviceId: 'dev-C', jobSeekerId: 'seeker2', scopes: [] };
@@ -699,6 +703,53 @@ describe('questions answered on the web', () => {
   });
 });
 
+describe('a stopped job, acted on from Plato (owner, 24 Dec)', () => {
+  const stoppedOn = async (reason = 'server-error', message = 'Plato could not start on this page.') => {
+    const t = setup();
+    const it = await item(t.prisma, t.svc);
+    await drive(t.svc, A, await t.svc.claim(A, it.id), upToReview);
+    await t.svc.setWaiting(it.id, null); // a run started
+    await t.svc.recordStop(A, it.id, { reason, message });
+    const row = () => t.prisma.applyBatchItem.rows[0] as any;
+    return { ...t, it, row };
+  };
+  it('a cleared stop is really empty, so the next stop writes its reason (Prisma stores { unset: true } as a value)', async () => {
+    const { svc, it: i, row } = await stoppedOn();
+    expect(row().waiting).toMatchObject({ kind: 'stop', text: 'Plato could not start on this page.' });
+    await svc.setWaiting(i.id, null);
+    expect([row().waiting, row().web_answer]).toEqual([null, null]);
+    // a row written before the fix reads as empty too, and gets its last stop's words once the batch looped
+    row().waiting = { unset: true };
+    row().web_answer = { unset: true };
+    expect((await svc.list(A))[0].web_answer).toBeNull();
+    expect(await svc.markLooped(A, [i.id])).toEqual({ looped: 1 });
+    expect(row().waiting).toMatchObject({ kind: 'stop', text: 'Plato could not start on this page.', looped: true });
+  });
+  it('"Try again" goes to the browser once; the next run clears it', async () => {
+    const { svc, it: i, row } = await stoppedOn('captcha', 'The site asks for a human check.');
+    await expect(svc.continueFromWeb('seeker2', i.id)).rejects.toThrow('not found');
+    await expect(svc.continueFromWeb('seeker1', i.id, true)).rejects.toThrow('not waiting'); // nothing was checked: never a Submit
+    await svc.continueFromWeb('seeker1', i.id);
+    const wa = (await svc.list(A))[0].web_answer!;
+    expect(wa).toMatchObject({ answers: [], go: true });
+    expect(wa.submit).toBeUndefined();
+    await svc.usedWebAnswer(A, i.id, wa.at);
+    expect([row().waiting, row().web_answer]).toEqual([null, null]);
+    await expect(svc.continueFromWeb('seeker1', i.id)).rejects.toThrow('not waiting');
+  });
+  it('"Send it" only for a form whose answers wait to be checked; questions and VERIFY have their own way', async () => {
+    const { svc, it: i, row } = await stoppedOn();
+    await svc.setWaiting(i.id, { kind: 'review', text: 'Look at the answers.' });
+    await expect(svc.continueFromWeb('seeker1', i.id)).rejects.toThrow('not waiting');
+    await svc.continueFromWeb('seeker1', i.id, true);
+    expect(row().web_answer).toMatchObject({ go: true, submit: true });
+    for (const w of [{ kind: 'ask' as const, text: 'Notice?' }]) {
+      await svc.setWaiting(i.id, w);
+      await expect(svc.continueFromWeb('seeker1', i.id)).rejects.toThrow('not waiting');
+    }
+  });
+});
+
 describe('the finished batch: each question once, one answer for every form that asked it', () => {
   const two = async () => {
     const t = setup();
@@ -773,5 +824,30 @@ describe('the finished batch: each question once, one answer for every form that
     await t.svc.recordStop(A, a.id, { reason: 'captcha', message: 'The site asks for a human check.' });
     await t.svc.markLooped(A, [a.id]);
     expect((await t.svc.roundQuestions('seeker1', 0, 5)).site).toMatchObject({ total: 1, items: [{ item_id: a.id, kind: 'captcha', text: 'The site asks for a human check.' }] });
+  });
+});
+
+describe('tokens that cover only part of a batch', () => {
+  afterEach(() => (tokens = null));
+  it('starts nothing until the seeker was told; then only the jobs covered, after the ones already in line', async () => {
+    const { prisma, svc } = setup();
+    for (const n of [1, 2, 3, 4]) await addJob(prisma, n);
+    const ids = [1, 2, 3].map(jobId);
+    tokens = { balance: 1300, each: 600 };
+    const e: any = await svc.createBatch('seeker1', ids).catch((x: unknown) => x);
+    expect(e.getResponse()).toMatchObject({ code: 'tokens_cover_part', jobs: 3, covers: 2, inLine: 0, needed: 1800, balance: 1300 });
+    expect([prisma.applyBatch.rows.length, prisma.applyBatchItem.rows.length]).toEqual([0, 0]);
+
+    const go = (list: string[], covered?: boolean) => svc.createBatch('seeker1', list, undefined, undefined, undefined, undefined, undefined, covered);
+    const r = await go(ids, true);
+    expect(r.items.map((i: any) => i.job_id)).toEqual(ids.slice(0, 2));
+    expect(r.rejected).toEqual([{ job_id: ids[2], reason: 'tokens' }]);
+
+    // the two in line spend the rest first
+    const e2: any = await go([jobId(4)]).catch((x: unknown) => x);
+    expect(e2.getResponse()).toMatchObject({ covers: 0, inLine: 2 });
+    expect((await go([jobId(4)], true)).items).toEqual([]);
+    tokens = { balance: 1800, each: 600 };
+    expect((await go([jobId(4)])).items).toHaveLength(1); // enough: no question
   });
 });

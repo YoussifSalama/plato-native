@@ -354,6 +354,7 @@ function GroupList({ tab, page, onOpen, onRetry }: { tab: (typeof TABS)[number];
           </Link>
         ))}
       </nav>
+      {tab.key === "needs" && <RoundBox />}
       {!d && error ? (
         <Problem text={error} onRetry={() => void reload()} />
       ) : !d ? (

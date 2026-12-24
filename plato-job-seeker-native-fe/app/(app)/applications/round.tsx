@@ -2,23 +2,13 @@
 
 import { useState } from "react"
 import { Check, LoaderCircle } from "lucide-react"
-import { CompanyTile } from "@/components/board-ui"
-import { askExtension } from "@/components/extension-auto-link"
 import { usePoll } from "@/lib/use-poll"
 import { answerRound, applicationsChanged, errorText, getRound, skipRound, type Round, type RoundJob } from "@/lib/applications/api"
 import { Field } from "./parts"
 
-// The extension's batch is over: what it sent, each question once for every form that asked it, and the jobs that wait
-// on the job site. Shows nothing while a batch still runs (the server holds its questions back until then).
+// The extension's batch is over: what it sent, and each question once for every form that asked it.
+// The jobs stopped for anything else are the Needs you cards. Shows nothing while a batch still runs (the server holds its questions back until then).
 const TAKE = 5
-// What each kind of stop asks of the seeker, in their words (only captcha and site are on the job site itself).
-const KIND: Record<string, string> = {
-  captcha: "A human check on the job site",
-  site: "A step on the job site (sign-in or account)",
-  review: "Check the answers before Submit",
-  verify: "Was it sent? Check the site",
-  stop: "Plato stopped on this one",
-}
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const names = (jobs: RoundJob[]) => {
   const n = [...new Set(jobs.map((j) => j.company || j.title))]
@@ -42,7 +32,7 @@ export function RoundBox() {
             Your batch finished: {r.counts.sent} sent, {r.counts.waiting} waiting
             {left > 0 && ` — answer ${plural(left, "question")}`}
           </b>
-          <span>{left ? "One answer goes to every form that asked it. Keep the Plato extension open in Chrome and it sends them." : "These wait for you in the Plato extension."}</span>
+          <span>{left ? "One answer goes to every form that asked it. Keep the Plato extension open in Chrome and it sends them." : "What is left is under Needs you: finish it here or in the Plato extension."}</span>
         </div>
       </section>
       {done > 0 && (
@@ -52,19 +42,6 @@ export function RoundBox() {
         </p>
       )}
       {q && <Ask key={q.key} q={q} k={done + 1} n={done + left} onDone={() => setDone((d) => d + 1)} />}
-      {r.site.total > 0 && (
-        <section aria-label="Waiting for you in the extension" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <h2 style={{ fontSize: 15, fontWeight: 800 }}>
-            {r.site.total === 1 ? "1 job needs" : `${r.site.total} jobs need`} you in the extension
-          </h2>
-          <ul className="list">
-            {r.site.items.map((j) => (
-              <SiteRow key={j.item_id} job={j} />
-            ))}
-          </ul>
-          {r.site.total > r.site.items.length && <span className="ap-sub">and {r.site.total - r.site.items.length} more in the extension</span>}
-        </section>
-      )}
     </>
   )
 }
@@ -112,33 +89,5 @@ function Ask({ q, k, n, onDone }: { q: Round["questions"]["items"][number]; k: n
         </p>
       )}
     </form>
-  )
-}
-
-function SiteRow({ job }: { job: Round["site"]["items"][number] }) {
-  const [note, setNote] = useState<string | null>(null)
-  const open = async () => {
-    const r = await askExtension({ type: "plato:show-item", itemId: job.item_id })
-    setNote(r?.installed && !r.error ? null : "Open the Plato extension in the Chrome where this batch ran.")
-  }
-  return (
-    <li className="arow" style={{ flexWrap: "wrap" }}>
-      <CompanyTile name={job.company} logo={job.logo} domain={job.domain} />
-      <span style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-        <span className="ttl ell">{job.title}</span>
-        <span className="cmp">
-          <b>{KIND[job.kind] ?? "One step needs you"}</b>
-          {job.text && job.text !== KIND[job.kind] ? ` · ${job.text}` : ""}
-        </span>
-      </span>
-      <button type="button" className="btn btn-s sm" onClick={() => void open()}>
-        Open in the extension
-      </button>
-      {note && (
-        <span role="status" className="ap-sub" style={{ flexBasis: "100%" }}>
-          {note}
-        </span>
-      )}
-    </li>
   )
 }

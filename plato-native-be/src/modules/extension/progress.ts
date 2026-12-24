@@ -1,7 +1,7 @@
 // Read-only picture of what the browser extension is doing for a seeker, from the state it already
 // records on the server. Used by the web app's progress sidebar and by the Plato AI assistant.
 import { companyMark, jobCompany } from '../discovery/company';
-import { quiet, stageOf } from './stage';
+import { quiet, stageOf, waitingOf } from './stage';
 const GROUPS = {
   waiting: ['PENDING'],
   working: ['CLAIMED', 'PREPARING', 'FILLING', 'REVIEW', 'AWAITING_SUBMIT'],
@@ -118,7 +118,7 @@ export async function extensionProgress(
         resume_choice: (i.resume_choice as string | null) ?? null,
         state: i.state as string,
         note:
-          (stage(i).stage === 'needs' ? i.waiting?.text : null) ??
+          (stage(i).stage === 'needs' ? waitingOf(i)?.text : null) ??
           d.message ??
           d.reason ??
           (i.state === 'VERIFY' ? i.detail?.verify_reason : null) ??

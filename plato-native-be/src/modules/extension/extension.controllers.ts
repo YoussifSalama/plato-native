@@ -16,7 +16,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
-import { concatMap, filter, interval, map, merge, share, takeUntil } from 'rxjs';
+import {
+  concatMap,
+  filter,
+  interval,
+  map,
+  merge,
+  share,
+  takeUntil,
+} from 'rxjs';
 import { ApplyEventsBus } from '../apply/apply-events.bus';
 import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -170,6 +178,7 @@ export class ExtensionWebController {
       parsed.data.reapply,
       parsed.data.submitMode,
       parsed.data.hold,
+      parsed.data.covered,
     );
     void this.ahead.kick(seekerId); // its tailored CVs, in the background
     return made;
@@ -263,6 +272,24 @@ export class ExtensionWebController {
     return { saved: answers.length };
   }
 
+  // Applications > Needs you: "Try again" / "I did it, continue", or "Send it" once the filled answers were checked.
+  @Post('items/:id/continue')
+  async continueItem(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const p = z
+      .object({ submit: z.boolean().optional() })
+      .safeParse(body ?? {});
+    if (!p.success) throw new BadRequestException('Invalid request');
+    return this.batches.continueFromWeb(
+      await this.seekerId(req),
+      id,
+      p.data.submit,
+    );
+  }
+
   // Applications > Needs you: "Was it sent?" for one the site never confirmed.
   @Post('items/:id/settle')
   async settleItem(
@@ -351,6 +378,8 @@ const batchSchema = z.object({
   resumes: z.record(z.string(), z.enum(['profile', 'tailored'])).optional(),
   // The seeker confirmed "apply again" for jobs Plato already marked as sent.
   reapply: z.boolean().optional(),
+  // The seeker was told their tokens cover only part of these jobs, and wants that part.
+  covered: z.boolean().optional(),
   // "Apply for me" (auto) or "Check with me before each Submit" (review); unset = the seeker's setting decides
   submitMode: z.enum(['auto', 'review']).optional(),
   // "Let me check each CV first": tailored jobs wait for the OK on their CV; unset = the seeker's setting decides
@@ -470,6 +499,8 @@ export class ExtensionApiController {
       undefined,
       p.data.reapply,
       p.data.submitMode,
+      undefined,
+      p.data.covered,
     );
     void this.ahead.kick(req.extension.jobSeekerId);
     return made;
@@ -707,7 +738,10 @@ export class ExtensionApiController {
   events(@Req() req: ExtensionRequest) {
     const token = (req.headers.authorization ?? '').slice(7);
     const beats = interval(EVENTS_HEARTBEAT_MS).pipe(
-      concatMap(async () => !!(await this.service.authenticate(token).catch(() => null))),
+      concatMap(
+        async () =>
+          !!(await this.service.authenticate(token).catch(() => null)),
+      ),
       share(),
     );
     return merge(

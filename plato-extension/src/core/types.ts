@@ -34,7 +34,7 @@ export interface ApiItem {
   resume_choice?: 'profile' | 'tailored' | null; // which resume this application uploads (asked once)
   held?: 'tailoring' | 'review' | null; // not its turn yet: its CV is being made, or waits for the seeker's OK on Plato. The server refuses a claim
   given?: { id: string; value: string }[] | null; // its questions answered on Plato so far, one at a time: not asked again here
-  web_answer?: { answers: { id: string; label: string; value: string }[]; skip?: boolean; at: string } | null; // the seeker answered this job's questions on Plato: carry on with these (skip: they let the job go)
+  web_answer?: { answers: { id: string; label: string; value: string }[]; skip?: boolean; go?: boolean; submit?: boolean; at: string } | null; // the seeker answered this job's questions on Plato: carry on with these (skip: they let the job go; go: Try again / I did it, continue; submit: they checked the filled answers, send it)
 }
 
 export type ProviderPolicy = 'FILL_ONLY' | 'BLOCKED';

@@ -12,7 +12,7 @@ import { InfoTip } from "@/components/info-tip"
 import { getExtensionProgress, getExtensionSettings, saveResumeMode, startPairing, type PairingCode, type ResumeMode } from "@/lib/extension/api"
 import { cn } from "cn"
 import { getIntake, queueForExtension, saveIntake, type IntakeItem } from "@/lib/jobs/api"
-import { createApplyBatch } from "@/lib/extension/api"
+import { createApplyBatch, NotStarted } from "@/lib/extension/api"
 import { askExtension } from "@/components/extension-auto-link"
 import { reportStrengthChanged } from "@/lib/profile-strength"
 
@@ -215,6 +215,10 @@ function Choose({ count, reapply, askResume, onPick, onClose }: { count: number;
 
 // `linkOnly`: no jobs, just link this browser (Connect Chrome).
 function Connect({ count, req, mode, onClose, linkOnly }: { count: number; req: Req; mode: Mode; onClose: () => void; linkOnly?: boolean }) {
+  const close = useRef(onClose)
+  useEffect(() => {
+    close.current = onClose
+  }, [onClose])
   const [jobIds, setJobIds] = useState<string[]>([]) // queued for the extension: what "Apply now" hands it
   const [started, setStarted] = useState(false) // the extension took the "Apply now"
   const [sentBefore, setSentBefore] = useState<string[]>([]) // refused as already sent: the seeker decides
@@ -227,8 +231,8 @@ function Connect({ count, req, mode, onClose, linkOnly }: { count: number; req: 
       setQueued((q) => (q ?? 0) + b.items.length)
       setJobIds((ids) => [...ids, ...b.items.map((i) => i.job_id)])
       setSentBefore([])
-    } catch {
-      setError("Could not add those jobs. Try again.")
+    } catch (e) {
+      setError(e instanceof NotStarted ? e.message : "Could not add those jobs. Try again.")
     } finally {
       setAgainBusy(false)
     }
@@ -288,13 +292,14 @@ function Connect({ count, req, mode, onClose, linkOnly }: { count: number; req: 
         // the modal's "Resume to send" for every job (top N is known only now)
         const resumes = chosen ?? (resume && Object.fromEntries((r.jobIds ?? []).map((id) => [id, resume])))
         // straight into the extension's queue: they show up in the panel as waiting jobs
-        const b = r.jobIds?.length ? await createApplyBatch(r.jobIds, resumes || undefined, !!reapply).catch(() => null) : null
+        const b = r.jobIds?.length ? await createApplyBatch(r.jobIds, resumes || undefined, !!reapply).catch((e) => { if (e instanceof NotStarted) throw e; return null }) : null
         if (!alive) return
         const sent = b?.rejected.filter((x) => x.reason === "applied").map((x) => x.job_id) ?? []
         setSentBefore(sent)
         const gone = b?.rejected.filter((x) => x.reason === "closed").map((x) => x.job_id) ?? []
+        const short = b?.rejected.filter((x) => x.reason === "tokens").map((x) => x.job_id) ?? []
         setClosed(gone.length)
-        setJobIds((r.jobIds ?? []).filter((id) => !sent.includes(id) && !gone.includes(id)))
+        setJobIds((r.jobIds ?? []).filter((id) => !sent.includes(id) && !gone.includes(id) && !short.includes(id)))
         const already = b?.rejected.filter((x) => x.reason === "duplicate").length ?? 0
         setQueued((b?.items.length ?? 0) + already)
         setUnsupported(b ? b.rejected.filter((x) => x.reason === "no_provider" || x.reason === "provider_blocked").length : 0)
@@ -303,7 +308,8 @@ function Connect({ count, req, mode, onClose, linkOnly }: { count: number; req: 
         if (!alive) return
         setConnected(linked)
         if (!linked) await newCode()
-      } catch {
+      } catch (e) {
+        if (alive && e instanceof NotStarted) return close.current()
         if (alive) setError(linkOnly ? "Could not reach Plato. Try again in a moment." : "Could not add the jobs to your extension queue. Try again.")
       }
     })()

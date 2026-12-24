@@ -155,6 +155,7 @@ describe('rows and settle: the batch seen through the server list and what this 
     expect(webAnswersOf(answered, o.used)?.answers).toEqual([{ id: 'n1', label: 'Notice period?', value: '1 month' }]); // the first turn is seeker_answer with these
     expect(startable(r.current(), [answered], { ...o, webTried: new Set(['2:t1']) })).toEqual([]); // one try per set of answers
     expect(webAnswersOf(answered, new Map([['2', 't1']]))).toBeNull(); // used already
+    expect(webAnswersOf({ ...answered, web_answer: { answers: [], go: true, at: 't3' } }, o.used)).toMatchObject({ go: true }); // Try again on Plato starts it too
     expect(webAnswersOf({ ...answered, web_answer: { answers: [], skip: true, at: 't2' } }, o.used)).toBeNull(); // a skip is no answer
   });
   it('a finished batch takes in a job answered on Plato from another batch: in the batch, with its own row', () => {

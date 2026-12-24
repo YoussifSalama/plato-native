@@ -7,6 +7,7 @@ import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { apiClient } from "@/lib/api-client"
 import { resendVerification } from "@/lib/auth/api"
+import { TOKENS_COVER_EVENT, type TokensCover, type TokensCoverAsk } from "@/lib/extension/api"
 import { formatTokens, getTokenEstimates, getTokens, isOutOfTokens, OUT_OF_TOKENS_EVENT, reportOutOfTokens, TOKENS_CHANGED_EVENT, type EstimateAction, type OutOfTokens, type TokenAccount, type TokenEstimate } from "@/lib/credits/api"
 
 // One shared copy of the balance for the sidebar, the tokens page and anything
@@ -163,6 +164,61 @@ export function OutOfTokensDialog() {
           <Button variant="outline" onClick={close} className="relative" autoFocus>
             Not now
           </Button>
+        </div>
+      )}
+    </dialog>
+  )
+}
+
+// Before a batch starts: the balance covers only some of the picked jobs. Start those, get more, or start nothing.
+export function TokensCoverDialog() {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [info, setInfo] = useState<TokensCover | null>(null)
+  const waiting = useRef<((go: boolean) => void)[]>([])
+  useEffect(() => {
+    const on = (e: Event) => {
+      e.preventDefault()
+      const ask = (e as CustomEvent<TokensCoverAsk>).detail
+      waiting.current.push(ask.answer) // the same request sent twice gets one question
+      setInfo(ask.info)
+    }
+    window.addEventListener(TOKENS_COVER_EVENT, on)
+    return () => window.removeEventListener(TOKENS_COVER_EVENT, on)
+  }, [])
+  useEffect(() => {
+    const el = ref.current
+    if (info && el && !el.open) el.showModal()
+    if (!info && el?.open) el.close()
+  }, [info])
+  const answer = (go: boolean) => {
+    waiting.current.splice(0).forEach((f) => f(go))
+    setInfo(null)
+  }
+  const jobs = (n: number) => `${n} job${n === 1 ? "" : "s"}`
+  return (
+    <dialog ref={ref} data-ai-skip aria-labelledby="tokens-cover-h" onKeyDown={(e) => e.key === "Escape" && e.stopPropagation()} onCancel={(e) => (e.preventDefault(), answer(false))} className="m-auto w-[min(460px,calc(100vw-2rem))] rounded-xl border bg-card p-0 text-foreground shadow-[0_28px_70px_-28px_rgba(0,91,167,0.45)] backdrop:bg-foreground/30 backdrop:backdrop-blur-sm">
+      {info && (
+        <div className="flex flex-col gap-5 p-6">
+          <div className="flex items-start gap-4">
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-warning-soft text-warning">
+              <Coins className="size-6" />
+            </span>
+            <div className="flex flex-col gap-1">
+              <h2 id="tokens-cover-h" className="text-lg font-bold">
+                {info.covers ? `Your tokens cover about ${info.covers} of these ${jobs(info.jobs)}` : "Your tokens don't cover these jobs"}
+              </h2>
+              <p className="text-sm leading-relaxed text-text-secondary">
+                {info.inLine ? `With the ${jobs(info.inLine)} already in line, this` : "This"} needs about {formatTokens(info.needed)} tokens and you have {formatTokens(info.balance)}. Nothing has started yet.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-col gap-2">
+            {info.covers > 0 && <Button size="lg" autoFocus onClick={() => answer(true)}>Apply to {jobs(info.covers)} now</Button>}
+            <Link href="/plans#top-ups" onClick={() => answer(false)} className="flex h-10 items-center justify-center rounded-lg border text-sm font-medium hover:bg-muted">
+              Get more tokens
+            </Link>
+            <Button variant="ghost" onClick={() => answer(false)}>Not now</Button>
+          </div>
         </div>
       )}
     </dialog>

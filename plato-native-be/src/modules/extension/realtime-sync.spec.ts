@@ -142,6 +142,7 @@ describe('queue changes are published to the seeker', () => {
           state: 'NEEDS_USER',
           waiting: {
             kind: 'ask',
+ text: 'One question',
             questions: [{ id: 'q1', label: 'Notice period' }],
           },
         }),

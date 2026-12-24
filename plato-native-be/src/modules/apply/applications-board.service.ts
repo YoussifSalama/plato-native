@@ -8,6 +8,7 @@ import {
   stageOf,
   type Waiting,
   waitingOf,
+  webAnswer,
 } from '../extension/stage';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -84,7 +85,7 @@ type Entry = {
   stage: Stage;
   percent: number;
   step: string;
-  need: Waiting | null;
+  need: (Waiting & { review?: unknown }) | null;
   at: Date;
 };
 
@@ -159,7 +160,7 @@ const RANK: Record<Stage, number> = {
 
 const grouped = (item?: ApplyBatchItem | null) => {
   const w = item ? waitingOf(item) : null;
-  return w?.kind === 'ask' && !!w.looped && !item!.web_answer;
+  return w?.kind === 'ask' && !!w.looped && !webAnswer(item!);
 };
 
 @Injectable()
@@ -188,6 +189,7 @@ export class ApplicationsBoardService {
     skip: number,
     take: number,
     known?: Awaited<ReturnType<ApplicationsBoardService['open']>>,
+    each = false, // every job with its own questions (the activity panel, which has no question box on top)
   ) {
     const open = known ?? (await this.open(jobSeekerId));
     if (group === 'progress' || group === 'needs') {
@@ -195,7 +197,7 @@ export class ApplicationsBoardService {
       const all = open.entries.filter(
         (e) =>
           (e.stage === 'needs') === (group === 'needs') &&
-          !(e.stage === 'needs' && grouped(e.item)),
+          !(e.stage === 'needs' && !each && grouped(e.item)),
       );
       return {
         items: await this.hydrate(jobSeekerId, all.slice(skip, skip + take)),
@@ -389,11 +391,14 @@ export class ApplicationsBoardService {
     online = false,
   ): Entry {
     const s = quiet(stageOf(item, held ?? null), item, online);
+    const need = s.stage === 'needs' ? waitingOf(item) : null;
+    // "Check the answers, then Plato sends it": what it filled, so they can be checked here
+    const review = (item.detail as { review?: unknown } | null)?.review;
     return {
       job_id: item.job_id,
       item,
       ...s,
-      need: s.stage === 'needs' ? waitingOf(item) : null,
+      need: need?.kind === 'review' && review ? { ...need, review } : need,
       at: item.updated_at,
     };
   }
@@ -481,8 +486,7 @@ export class ApplicationsBoardService {
         step: e.step,
         need: e.need,
         // The answers were given here; the browser has not carried on yet.
-        answered: !!(e.item?.web_answer as { answers?: unknown[] } | null)
-          ?.answers?.length,
+        answered: !!e.item && !!webAnswer(e.item),
         // The tailored CV made for this job, to look at; whether a file already went up, and which kind.
         resume: cv ? { id: cv.id, approved: cv.approved } : null,
         resume_choice: e.item?.resume_choice ?? null,

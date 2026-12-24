@@ -1,11 +1,12 @@
 import { apiClient } from "@/lib/api-client"
+import type { FieldReview } from "@/lib/jobs/api"
 
 // The Applications page (board 4a), Plato at work (3b) and Check each CV (3a) read the same rows from the server,
 // so the same job always says the same thing on every page.
 export type Group = "progress" | "needs" | "sent" | "failed" | "skipped"
 export type Stage = "needs" | "working" | "ready" | "tailoring" | "sent" | "failed" | "skipped" | "cancelled"
 export type AskQuestion = { id: string; label: string; type: "boolean" | "choice" | "multi" | "text" | "textarea"; options?: string[]; other?: boolean; why?: string; required?: boolean; suggested?: string }
-export type Need = { kind: "ask" | "review" | "captcha" | "site" | "stop" | "verify"; text: string; questions?: AskQuestion[] }
+export type Need = { kind: "ask" | "review" | "captcha" | "site" | "stop" | "verify"; text: string; questions?: AskQuestion[]; review?: FieldReview }
 export type AppRow = {
   key: string
   item_id: string | null // the extension's job; null = Plato's own worker applies
@@ -21,7 +22,7 @@ export type AppRow = {
   percent: number
   step: string
   need: Need | null
-  answered: boolean // answered on the web; the browser has not carried on yet
+  answered: boolean // answered (or told to go on) on the web; the browser has not carried on yet
   resume: { id: string; approved: boolean } | null
   resume_choice: "tailored" | "profile" | null
   cv_sent: "tailored" | "profile" | null
@@ -47,6 +48,8 @@ export type Live = Page & {
 const get = async <T>(path: string, params: Record<string, unknown>) => (await apiClient.get<T>(`/job-seeker/applications/${path}`, { params })).data
 export const getBoard = (take: number) => get<Board>("board", { take })
 export const listGroup = (group: Group, skip: number, take: number) => get<Page>("list", { group, skip, take })
+// Every job with its own questions: the activity panel has no question box on top.
+export const listNeeds = (take: number) => get<Page>("list", { group: "needs", skip: 0, take, each: 1 })
 export const getLive = (skip: number, take: number, only?: "cvs", job?: string) => get<Live>("live", { skip, take, only, job })
 export const getRow = (applicationId: string) => get<AppRow>(`${applicationId}/row`, {})
 
@@ -54,6 +57,9 @@ export const setRoundHold = async (hold: boolean) => (await apiClient.post<{ hol
 export const chooseItemResume = async (itemId: string, choice: "profile" | "tailored") => (await apiClient.post(`/extension/items/${itemId}/resume`, { choice })).data
 export const answerItem = async (itemId: string, answers: { id: string; value: string }[]) => (await apiClient.post<{ saved: number }>(`/extension/items/${itemId}/answers`, { answers })).data
 export const settleItem = async (itemId: string, sent: boolean) => (await apiClient.post(`/extension/items/${itemId}/settle`, { sent })).data
+// "Try again" / "I did it, continue"; `submit`: the filled answers were checked, send it.
+export const continueItem = async (itemId: string, submit?: boolean) => (await apiClient.post(`/extension/items/${itemId}/continue`, { submit })).data
+export const skipItem = async (itemId: string) => (await apiClient.post(`/extension/items/${itemId}/release`)).data
 
 // The server's own sentence when it wrote one ("Still unanswered: …"), else what the page says.
 export const errorText = (e: unknown, fallback: string) => {

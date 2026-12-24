@@ -92,13 +92,13 @@ export const openRows = (rows: Row[], o: WebTries) => rows.filter((r) => WAITING
  * except a CV the seeker still has to OK on Plato.
  */
 export const backInLine = (r: Row, run: BatchRun | null) =>
-  r.status === 'queued' && (!!run?.started[r.itemId] || (run?.status === 'finished' && r.item?.held !== 'review')) && !r.item?.web_answer?.answers?.length;
+  r.status === 'queued' && (!!run?.started[r.itemId] || (run?.status === 'finished' && r.item?.held !== 'review')) && !r.item?.web_answer?.answers?.length && !r.item?.web_answer?.go;
 
 type WebTries = { webTried: Set<string>; used: Map<string, string> };
 /** Queued with answers from Plato that no run used and no start tried yet (one try per set of answers). */
 const webStartable = (i: ApiItem, o: WebTries) => !!webAnswersOf(i, o.used) && !o.webTried.has(`${i.id}:${i.web_answer!.at}`);
-/** Answers given on Plato that no run here used yet (not a skip): the job goes on with them as seeker_answer. */
-export const webAnswersOf = (i: ApiItem, used: Map<string, string>) => (i.web_answer?.answers?.length && !i.web_answer.skip && used.get(i.id) !== i.web_answer.at ? i.web_answer : null);
+/** Answers (or a Try again) given on Plato that no run here used yet, not a skip: the job goes on. */
+export const webAnswersOf = (i: ApiItem, used: Map<string, string>) => ((i.web_answer?.answers?.length || i.web_answer?.go) && !i.web_answer.skip && used.get(i.id) !== i.web_answer.at ? i.web_answer : null);
 
 /**
  * The queued jobs that may start now: the running batch's jobs not tried yet, and any job answered on Plato that no

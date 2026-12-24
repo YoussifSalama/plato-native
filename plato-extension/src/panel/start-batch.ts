@@ -8,7 +8,7 @@ import type { SubmitMode } from '../v3/contract';
 export interface StartDeps {
   api: {
     settings(): Promise<RunSettings>;
-    createBatch(jobIds: string[], searchId?: string, reapply?: boolean, submitMode?: SubmitMode): Promise<{ items: ApiItem[]; rejected: { job_id: string; reason: string }[] }>;
+    createBatch(jobIds: string[], searchId?: string, reapply?: boolean, submitMode?: SubmitMode, covered?: boolean): Promise<{ items: ApiItem[]; rejected: { job_id: string; reason: string }[] }>;
     consent(body: ConsentBody): Promise<unknown>;
   };
   runner: { isActive(): boolean; start(items: { itemId: string; meta: JobMeta }[], label: string, autoSubmit: boolean, max?: number): BatchRun };
@@ -19,6 +19,7 @@ export interface StartDeps {
 export interface StartPlan {
   queued: ApiItem[]; // PENDING items from Plato
   again?: string[]; // job ids to queue anew ("Run it again")
+  covered?: boolean; // told that the tokens cover only part of them, and pressed again
   label: string;
   open: number; // jobs of the last batch still waiting for the seeker or being sent
 }
@@ -28,7 +29,7 @@ export async function beginBatch(d: StartDeps, p: StartPlan) {
   if (p.open) throw new BatchError('active', `Answer or skip the ${p.open} job${p.open === 1 ? '' : 's'} from your last batch first.`);
   const settings = await d.api.settings().catch(() => null); // read now: the seeker may have changed it on Plato
   const mode: SubmitMode = settings?.submitMode ?? 'review';
-  const created = p.again?.length ? await d.api.createBatch(p.again, undefined, false, mode) : null;
+  const created = p.again?.length ? await d.api.createBatch(p.again, undefined, false, mode, p.covered) : null;
   const all = [...(created?.items ?? []), ...p.queued];
   if (!all.length) throw new BatchError('empty', created?.rejected.length ? 'None of these jobs can be queued again (already queued, applied, or not available).' : 'Nothing to apply to.');
   const run = d.runner.start(all.map((i) => ({ itemId: i.id, meta: d.meta(i) })), p.label, d.autoSubmit, Math.max(MAX_BATCH_JOBS, all.length)); // everything sent from Plato goes in one batch

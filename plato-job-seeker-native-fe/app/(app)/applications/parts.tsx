@@ -8,7 +8,7 @@ import { askExtension } from "@/components/extension-auto-link"
 import { getApplicationResume } from "@/lib/jobs/api"
 import { applicationHref } from "@/lib/jobs/application-status"
 import { getCareerResume } from "@/lib/career/api"
-import { answerItem, applicationsChanged, errorText, settleItem, type AppRow, type AskQuestion, type Stage } from "@/lib/applications/api"
+import { answerItem, applicationsChanged, continueItem, errorText, settleItem, skipItem, type AppRow, type AskQuestion, type Need, type Stage } from "@/lib/applications/api"
 import "./applications.css"
 
 // The pieces Applications (4a), Plato at work (3b) and the pages around them share: a job's head, its one question, and
@@ -226,24 +226,93 @@ export function NeedStep({ row, onOpen, onDone, small }: { row: AppRow; onOpen?:
       </>
     )
   }
-  const finish = async () => {
+  return <GoOn row={row} need={need} onOpen={onOpen} onDone={onDone} small={small} />
+}
+
+// Stopped for anything but a question: go on from here (the browser that holds the job does it), look at its page, or
+// let it go. A human check and a sign-in are done on the job's own page first.
+function GoOn({ row, need, onOpen, onDone, small }: { row: AppRow; need: Need; onOpen?: () => void; onDone: () => void; small?: boolean }) {
+  const [busy, setBusy] = useState<"go" | "skip" | "chrome" | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const act = async (kind: "go" | "skip") => {
+    setBusy(kind)
+    setError(null)
+    try {
+      await (kind === "skip" ? skipItem(row.item_id!) : continueItem(row.item_id!, need.kind === "review" || undefined))
+      applicationsChanged()
+      onDone()
+    } catch (e) {
+      setError(errorText(e, "Could not save that. Try again."))
+    }
+    setBusy(null)
+  }
+  const show = async () => {
     setBusy("chrome")
     const r = await askExtension({ type: "plato:show-item", itemId: row.item_id! })
     setBusy(null)
-    setNote(r?.installed && !r.error ? null : "Open the Plato extension in the Chrome where this application is running, and finish it there.")
+    setNote(r?.installed && !r.error ? null : "Open the Plato extension in the Chrome where this application is running. Its tab is there.")
   }
+  const review = need.kind === "review"
+  if (review && small)
+    return (
+      <>
+        <span className="asks">{need.text}</span>
+        <button type="button" className="btn btn-p sm" style={{ width: "100%" }} onClick={onOpen}>
+          Check and send
+        </button>
+      </>
+    )
+  const onSite = need.kind === "captcha" || need.kind === "site"
+  const go = (
+    <button key="go" type="button" className={`btn sm ${onSite ? "btn-s" : "btn-p"}`} style={{ flex: "1 1 auto" }} disabled={!!busy} onClick={() => void act("go")}>
+      {busy === "go" && <LoaderCircle size={15} className="spin" aria-hidden />}
+      {review ? "Send it" : onSite ? "I did it, continue" : "Try again"}
+    </button>
+  )
+  const page = (
+    <button key="page" type="button" className={`btn sm ${onSite ? "btn-p" : "btn-s"}`} style={{ flex: "1 1 auto" }} disabled={!!busy} onClick={() => void show()}>
+      {review ? "Change something" : "Open its page"}
+    </button>
+  )
   return (
     <>
       <span className="asks">{need.text}</span>
-      <button type="button" className="btn btn-p sm" style={{ width: "100%" }} disabled={!!busy} onClick={() => void finish()}>
-        {need.kind === "review" ? "Check the answers in Chrome" : "Finish in Chrome"}
-      </button>
+      {review && (need.review?.fields.length ? <Filled fields={need.review.fields} /> : <span className="asks">Plato has no list of what it filled. Open its page and check the form before you send it.</span>)}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{onSite ? [page, go] : [go, page]}</div>
+      {!small && (
+        <button type="button" className="lk2 quiet" style={{ alignSelf: "flex-start" }} disabled={!!busy} onClick={() => void act("skip")}>
+          Skip this job
+        </button>
+      )}
       {note && (
         <span role="status" className="asks" style={{ color: "#4A5B73" }}>
           {note}
         </span>
       )}
+      {error && (
+        <p role="alert" className="ap-err">
+          {error}
+        </p>
+      )}
     </>
+  )
+}
+
+// What Plato put on the form, to check before it is sent. Amber = guessed, or not found in the seeker's own details.
+function Filled({ fields }: { fields: NonNullable<Need["review"]>["fields"] }) {
+  return (
+    <dl style={{ margin: 0, display: "flex", flexDirection: "column", gap: 10, maxHeight: 360, overflowY: "auto", overscrollBehavior: "contain" }}>
+      {fields.map((f, i) => (
+        <div key={`${f.label}-${i}`} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          <dt style={{ fontSize: 12.5, color: "#4A5B73" }}>
+            {f.label}
+            {f.status !== "ok" && <b style={{ color: "#8A5200" }}> · {f.status === "guess" ? "Guessed" : "Not verified"}</b>}
+          </dt>
+          <dd style={{ margin: 0, fontSize: 14, fontWeight: 600, whiteSpace: "pre-line" }}>{f.value || "Left empty"}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 

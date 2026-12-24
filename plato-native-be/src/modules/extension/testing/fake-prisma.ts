@@ -27,11 +27,9 @@ export const matches = (row: Row, where: Row = {}, uniques: string[][] = []): bo
     return matchOne(row[k], cond);
   });
 
-// `{ unset: true }` removes the field, like Prisma on Mongo.
+// `{ unset: true }` is stored as it is: that is what Prisma does with it on a Json field (it only clears other types).
 const write = (row: Row, data: Row) => {
-  for (const [k, v] of Object.entries(data))
-    if (v && typeof v === 'object' && (v as Row).unset === true) delete row[k];
-    else row[k] = v;
+  for (const [k, v] of Object.entries(data)) row[k] = v;
   return row;
 };
 

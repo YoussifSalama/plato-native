@@ -13,6 +13,8 @@ export interface TreeLine {
   error?: string;
   options?: string[];
   file?: string; // a file input's chosen file
+  required?: true;
+  checked?: true; // a checkbox or radio that is checked
 }
 /** The read_page tree (`role "name" … [ref_N]`, plato-extension src/content/v3-reader.ts describe()) as lines. */
 export const treeLines = (tree: string): TreeLine[] =>
@@ -28,6 +30,8 @@ export const treeLines = (tree: string): TreeLine[] =>
         value: /value="([^"]*)"/.exec(rest)?.[1],
         error: /error="([^"]*)"/.exec(rest)?.[1],
         file: /file="([^"]*)"/.exec(rest)?.[1],
+        ...(/^\s+required\b/.test(rest) && { required: true as const }),
+        ...(/(^|\s)checked(\s|$)/.test(rest) && { checked: true as const }),
         options: /options: (.*?)(?:\s+(?:value=|error=|disabled|required)|$)/
           .exec(rest)?.[1]
           .split(' | ')
@@ -44,8 +48,11 @@ const NEXT =
   /^\W*(next|continue|proceed|save (and|&) (continue|next)|weiter|suivant|continuer|siguiente|continuar|avanti|continua|volgende|verder|ileri|devam|التالي|التالى|متابعة|استمرار|متابعه)(?![\p{L}])/iu;
 const BACK = /^(back|previous|prev|السابق|رجوع)\b/i;
 const SENDS = /\b(submit|send|apply|finish)\b|إرسال|ارسال|تقديم/i; // "Continue & submit" is no Next
+/** A label that moves to the next page and never sends: the only press a script makes. */
+export const isNext = (label: string) =>
+  NEXT.test(label.trim()) && !SENDS.test(label);
 /** The one button or link that moves the given way, or why there is none. */
-function mover(lines: TreeLine[], dir: 'back' | 'next') {
+export function mover(lines: TreeLine[], dir: 'back' | 'next') {
   const hits = lines.filter(
     (l) =>
       (l.role === 'button' || l.role === 'link') &&

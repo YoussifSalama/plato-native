@@ -22,6 +22,18 @@ import {
   type ReplayPage,
 } from './refill';
 import {
+  buildMap,
+  confirms,
+  merged,
+  nextVersion,
+  onFirstPage,
+  planMap,
+  shapeOf,
+  type FormMapData,
+  type MapPage,
+  type PageShape,
+} from './form-map';
+import {
   ConflictException,
   Inject,
   Injectable,
@@ -87,6 +99,11 @@ import {
 const WINDOW_MS = 5 * 60_000;
 const IDLE_MS = 2 * 60 * 60_000; // a session nobody has touched for 2 h is dropped (its screenshots stay in memory until then)
 const MODEL = () => process.env.V3_MODEL ?? 'claude-sonnet-5-5';
+// The shared form map's kill switch (form-map.ts): off = no map read, written or walked, exactly the engine without it
+const MAP_ON = () =>
+  process.env.FORM_MAP_ENABLED
+    ? process.env.FORM_MAP_ENABLED === 'true'
+    : process.env.NODE_ENV !== 'production';
 const PRICE: Record<
   string,
   { in: number; out: number; cacheRead: number; cacheWrite: number }
@@ -98,6 +115,10 @@ const PRICE: Record<
 
 interface Session {
   itemId: string;
+  jobId?: string;
+  map?: FormMapData & { version: number }; // the job's shared form map, when trusted (confirmed, not disabled)
+  mapRun?: { fills: number; missed?: true }; // this run walked the map: what it filled, whether the form differed
+  tree?: string; // the last page tree read (only with the map on): the page's shape at its STEP note
   jobSeekerId: string;
   model: string;
   system: string;
@@ -142,6 +163,8 @@ interface Session {
     fields: ClaimedField[];
     fills?: Session['fills'];
     scripted?: true;
+    shape?: PageShape; // the page's structure, for the shared form map (form-map.ts)
+    map?: true; // filled from the shared form map
   }[];
   // The no-AI refill (refill.ts) while it runs: the seeker's answer message (sent to the model only if it takes over),
   // what the script did, the fills it waits to see on the page, and its last press.
@@ -155,6 +178,14 @@ interface Session {
       uploads?: { ref: string; label: string }[];
     };
     lastMove?: string;
+    // the shared form map's walk: the map page the form should be on, whether its first page was reached, and what
+    // was filled on the page now (recorded when the walk leaves it)
+    map?: {
+      at: number;
+      started?: true;
+      fields: ClaimedField[];
+      fills: Session['fills'];
+    };
     tree?: string; // the last page tree the script read
     // the closed-tab replay: the recorded pages, the one the form is on (null: just opened a saved link), the link tried
     replay?: {
@@ -598,6 +629,26 @@ export class V3SessionService {
       await this.save(s);
       return out;
     }
+    if (
+      req.event === 'start' &&
+      s.map &&
+      !s.messages.length &&
+      !s.progress.length &&
+      !s.placeholders.length
+    ) {
+      // A form another seeker's confirmed run mapped (form-map.ts): read the page; if it is the form's first page,
+      // fill it by script from this seeker's own data, else the model starts from it as it would
+      s.script = {
+        base: `Apply to this job: ${(await this.jobUrl(item.job_id)) ?? ''}`,
+        did: [],
+        turns: 0,
+        map: { at: 0, fields: [], fills: [] },
+      };
+      await this.batches.setWaiting(itemId, null);
+      const out = this.scriptCalls(s, [{ name: 'read_page', input: {} }]);
+      await this.save(s);
+      return out;
+    }
     if (req.event !== 'results') s.window = Date.now(); // the seeker acted: their time is not the model's
     if (s.script && req.event === 'results') {
       const out = await this.scriptStep(s, req.results ?? []);
@@ -615,6 +666,14 @@ export class V3SessionService {
       s.script = undefined;
       s.pending = new Map();
     }
+    // the page the model's own calls just read, for the map: the form's first page and nothing filled yet
+    const read =
+      req.event === 'results' && s.map && !s.mapRun && !s.progress.length
+        ? [...s.pending.values()]
+            .filter((c) => c.name === 'read_page')
+            .map((c) => req.results?.find((x) => x.call_id === c.call_id))
+            .findLast((x) => x?.ok && x.text)?.text
+        : undefined;
     if (req.event === 'results')
       user.push(...this.resultsToBlocks(s, req.results ?? []));
     else if (req.event === 'seeker_answer') {
@@ -695,6 +754,21 @@ export class V3SessionService {
           ? 'Start again from the page as it is now: read it, keep what is filled, fill the rest.'
           : `Apply to this job: ${(await this.jobUrl(item.job_id)) ?? ''}${s.placeholders.length ? `\n${this.carried(s)}` : ''}`,
       });
+    if (read && s.map && !s.placeholders.length && onFirstPage(read, s.map)) {
+      s.messages.push({ role: 'user', content: user });
+      s.script = {
+        base: `Apply to this job: ${(await this.jobUrl(item.job_id)) ?? ''}`,
+        did: [],
+        turns: 0,
+        tree: read,
+        map: { at: 0, fields: [], fills: [] },
+      };
+      const out = await this.mapStep(s, read);
+      const asked = 'outcome' in out ? waitingFor(out.outcome) : null;
+      if (asked) await this.batches.setWaiting(itemId, asked);
+      await this.save(s);
+      return out;
+    }
     if (req.event === 'results' && Date.now() - s.window >= WINDOW_MS) {
       s.timeAsked = true;
       user.push({ type: 'text', text: TIME_CHECK });
@@ -718,6 +792,8 @@ export class V3SessionService {
     const ended =
       'outcome' in out &&
       (out.outcome.kind === 'confirmed' || out.outcome.kind === 'closed');
+    if ('outcome' in out && out.outcome.kind === 'confirmed')
+      await this.mapConfirmed(s); // only a confirmed run writes the shared form map
     await (ended ? this.forget(itemId) : this.save(s));
     return out;
   }
@@ -818,6 +894,11 @@ export class V3SessionService {
           step: step.step,
           fields: fields.map((f) => ({ ...f, evidence: undefined })),
           fills: s.fills,
+          // the page's structure and the press leaving it, for the shared form map (kept in this session only)
+          ...(MAP_ON() &&
+            s.tree && {
+              shape: shapeOf(s.tree, this.pressed(s, uses)),
+            }),
         });
         s.fills = [];
         s.placeholders = trackPlaceholders(
@@ -1064,7 +1145,12 @@ export class V3SessionService {
       input_tokens: 0,
       output_tokens: 0,
       cost_usd: 0,
-      meta: { item: s.itemId, turn: s.turns, scripted: true },
+      meta: {
+        item: s.itemId,
+        turn: s.turns,
+        scripted: true,
+        ...(s.script?.map && { map: true }),
+      },
     });
     const open = openPlaceholders(s);
     return {
@@ -1100,7 +1186,7 @@ export class V3SessionService {
         s,
         `${failed.name} failed (${res(failed)?.error ?? 'no result'})`,
       );
-    if (++sc.turns > (sc.replay ? 60 : 25))
+    if (++sc.turns > (sc.replay || sc.map ? 60 : 25))
       return this.handBack(s, 'it took too many steps');
     const tree = calls.findLast((c) => c.name === 'read_page');
     if (!tree) return this.scriptCalls(s, [{ name: 'read_page', input: {} }]); // after a press: read the page it led to
@@ -1120,6 +1206,33 @@ export class V3SessionService {
           (u) => `uploaded the resume to "${u.label}" on "${step}"`,
         ),
       );
+      if (uploads.length) s.resumeUploaded = true;
+      if (sc.map) {
+        // from the seeker's own PROFILE lines and the staged resume; recorded when the walk leaves the page
+        const file = (ref: string) =>
+          treeLines(text).find((l) => l.ref === ref)?.file ?? '';
+        sc.map.fields.push(
+          ...items.map((i) => ({
+            label: i.label,
+            value: i.value,
+            source: 'profile' as const,
+          })),
+          ...uploads.map((u) => ({
+            label: u.label,
+            value: file(u.ref),
+            source: 'cv' as const,
+          })),
+        );
+        sc.map.fills.push(...items.map((i) => ({ ...i, url: s.url })));
+        s.mapRun!.fills += items.length + uploads.length;
+        sc.did.push(
+          ...items.map(
+            (i) => `put "${i.value}" into "${i.label}" on "${step}"`,
+          ),
+        );
+        sc.filling = undefined;
+        return this.mapStep(s, text);
+      }
       // recorded like the model's own STEP note: the lock clears through the same rule (the seeker's answer, on its page)
       // the seeker's answer is "answer"; a replay's retyped value keeps the source recorded for it (a dummy stays a
       // placeholder); a value with no recorded source is left out of the list (the fill is still recorded)
@@ -1154,6 +1267,7 @@ export class V3SessionService {
       );
       sc.filling = undefined;
     }
+    if (sc.map) return this.mapStep(s, text);
     if (sc.replay) return this.replayStep(s, text);
     const steps = s.progress.filter(
       (p, i, all) =>
@@ -1284,6 +1398,222 @@ export class V3SessionService {
     }
   }
 
+  /** One step of the shared form map's walk on the page `text` shows (form-map.ts planMap). */
+  private async mapStep(s: Session, text: string): Promise<TurnResponse> {
+    const sc = s.script!;
+    const m = sc.map!;
+    const map = s.map!;
+    if (!m.started) {
+      if (!onFirstPage(text, map)) return this.handBack(s, null); // not on the form yet: the model's Apply path
+      m.started = true;
+      s.mapRun = { fills: 0 };
+    }
+    const page = map.pages[m.at];
+    // what was filled on this page, as a recorded page (the model's own STEP note for it, later, wins)
+    const record = (shape?: PageShape) => {
+      if (!shape && !m.fields.length) return;
+      s.progress.push({
+        at: new Date().toISOString(),
+        url: s.url,
+        step: page.step,
+        fields: m.fields,
+        fills: m.fills,
+        ...(shape && { shape }),
+        map: true,
+      });
+      m.fields = [];
+      m.fills = [];
+    };
+    const plan = planMap(text, s.url, map, m.at, (k) =>
+      this.profileValue(s, k),
+    );
+    switch (plan.kind) {
+      case 'mismatch':
+        record();
+        await this.mapMiss(s, plan.why);
+        return this.handBack(
+          s,
+          `the form differs from what Plato knew of it (${plan.why})`,
+        );
+      case 'model':
+        record();
+        return this.handBack(s, plan.why);
+      case 'done':
+        record(shapeOf(text));
+        return this.handBack(s, null);
+      case 'fill':
+        sc.filling = {
+          step: page.step,
+          items: plan.items,
+          uploads: plan.uploads,
+        };
+        return this.scriptCalls(s, [
+          ...plan.items.map((i) => ({
+            name: 'form_input',
+            input: { target: { type: 'ref', ref: i.ref }, value: i.value },
+          })),
+          ...plan.uploads.map((u) => ({
+            name: 'file_upload',
+            input: {
+              target: { type: 'ref', ref: u.ref },
+              document_ids: ['resume'],
+            },
+          })),
+          { name: 'read_page', input: {} },
+        ]);
+      case 'move':
+        record(shapeOf(text, page.next));
+        m.at++;
+        sc.did.push(`pressed "${plan.label}" on "${page.step}"`);
+        return this.scriptCalls(s, [
+          {
+            name: 'left_click',
+            input: { target: { type: 'ref', ref: plan.ref } },
+          },
+        ]);
+    }
+  }
+
+  /** This seeker's PROFILE line of that key (one only). */
+  private profileValue(s: Session, key: string) {
+    const hits = s.sources.profile.filter(
+      (e) => e.key && norm(e.key) === norm(key),
+    );
+    return hits.length === 1 ? hits[0].value : undefined;
+  }
+
+  /** The name of the element the model's click in this reply pressed (the press leaving a page with a STEP note). */
+  private pressed(s: Session, uses: Anthropic.Beta.BetaToolUseBlock[]) {
+    const ref = uses
+      .filter((u) => u.name === 'left_click')
+      .map(
+        (u) =>
+          (u.input as { target?: { ref?: string } } | null)?.target?.ref ?? '',
+      )
+      .at(-1);
+    return ref ? s.refs[ref] : undefined;
+  }
+
+  /** The job's shared form map, when trusted: confirmed at least once and not disabled (form-map.ts). */
+  async loadMap(jobId: string): Promise<Session['map']> {
+    if (!MAP_ON()) return undefined;
+    try {
+      const row = await this.prisma.formMap.findUnique({
+        where: { job_id: jobId },
+      });
+      return row && row.confirmed_count >= 1 && !row.disabled
+        ? {
+            host: row.host,
+            pages: row.pages as unknown as MapPage[],
+            version: row.version,
+          }
+        : undefined;
+    } catch (e) {
+      this.log.warn(
+        `job ${jobId}: form map not read (${(e as Error).message})`,
+      );
+      return undefined;
+    }
+  }
+
+  /** The form was not what the map said: a miss (2 in a row disable the map), and the model takes over. */
+  private async mapMiss(s: Session, why: string) {
+    s.mapRun = { ...s.mapRun!, missed: true };
+    this.log.warn(`item ${s.itemId}: form map mismatch (${why})`);
+    try {
+      const row = await this.prisma.formMap.update({
+        where: { job_id: s.jobId },
+        data: { mismatches: { increment: 1 }, misses: { increment: 1 } },
+      });
+      if (row.misses >= 2 && !row.disabled) {
+        await this.prisma.formMap.update({
+          where: { job_id: s.jobId },
+          data: { disabled: true },
+        });
+        this.log.warn(`job ${s.jobId}: form map disabled after 2 mismatches`);
+      }
+    } catch (e) {
+      this.log.warn(
+        `item ${s.itemId}: form map miss not saved (${(e as Error).message})`,
+      );
+    }
+  }
+
+  /** A confirmed run writes the shared form map: the same form confirms the map, a different one becomes the new
+   * version (the old one served until now); with the metrics. Nothing of the seeker's goes in (form-map.ts buildMap). */
+  private async mapConfirmed(s: Session) {
+    if (!MAP_ON() || !s.jobId) return;
+    try {
+      const values = [...s.sources.profile, ...s.sources.saved, ...s.said].map(
+        (e) => e.value,
+      );
+      for (const p of s.progress)
+        values.push(
+          ...p.fields.map((f) => f.value),
+          ...(p.fills ?? []).map((f) => f.value),
+        );
+      const built = buildMap(s.progress, s.sources.profile, values);
+      const byModel = new Set(
+        s.progress
+          .filter((p) => !p.map && !p.scripted)
+          .flatMap((p) =>
+            p.fields.map((f) => `${norm(p.step)}>${norm(f.label)}`),
+          ),
+      ).size;
+      const counts = {
+        confirmations: { increment: 1 },
+        map_fills: { increment: s.mapRun?.fills ?? 0 },
+        model_fills: { increment: byModel },
+      };
+      const row = await this.prisma.formMap.findUnique({
+        where: { job_id: s.jobId },
+      });
+      if (!row) {
+        if (built)
+          await this.prisma.formMap.create({
+            data: {
+              job_id: s.jobId,
+              host: built.host,
+              pages: built.pages as unknown as Prisma.InputJsonValue,
+              confirmed_count: 1,
+              confirmations: 1,
+              map_fills: s.mapRun?.fills ?? 0,
+              model_fills: byModel,
+            },
+          });
+        return;
+      }
+      const old = { host: row.host, pages: row.pages as unknown as MapPage[] };
+      const next = !built
+        ? {}
+        : confirms(old, built)
+          ? {
+              confirmed_count: { increment: 1 },
+              pages: merged(old, built)
+                .pages as unknown as Prisma.InputJsonValue,
+            }
+          : {
+              host: built.host,
+              pages: nextVersion(old, built)
+                .pages as unknown as Prisma.InputJsonValue,
+              version: { increment: 1 },
+              confirmed_count: 1,
+            };
+      await this.prisma.formMap.update({
+        where: { job_id: s.jobId },
+        data: {
+          ...counts,
+          ...next,
+          ...(s.mapRun && !s.mapRun.missed && { misses: 0 }), // a clean walk ends a run of misses
+        },
+      });
+    } catch (e) {
+      this.log.warn(
+        `item ${s.itemId}: form map not saved (${(e as Error).message})`,
+      );
+    }
+  }
+
   /** A value the summary showed cut ("…") and the model listed so: the full value recorded for that field. */
   private whole(s: Session, f: ClaimedField): ClaimedField {
     if (!f.value.endsWith('…')) return f;
@@ -1310,11 +1640,13 @@ export class V3SessionService {
     const did = sc.did.length
       ? `\nPlato already did this itself, on the form: ${sc.did.join('; ')}.`
       : '';
-    const left = sc.replay
-      ? `\n${why ? `It stopped because ${why}.` : 'It reached the last page it had recorded.'} Read the page and carry on from where it is${s.placeholders.length ? `.\n${this.carried(s)}` : '.'}`
-      : s.placeholders.length
-        ? `\nIt stopped because ${why ?? 'it could go no further'}. These fields still hold a placeholder; replace each with the seeker's answer:\n${placeholderLines(s)}\nThey may be on earlier pages: go Back to them (allowed, you have not answered SUBMIT_READY). Read the page first. ${REUSE}`
-        : "\nEvery placeholder now holds the seeker's answer. Read the page; if it is not the page with the final Submit, go forward to it; then write its STEP note and answer SUBMIT_READY with the whole list.";
+    const left = sc.map
+      ? `\n${sc.did.length ? 'Plato filled these pages from what it knows of this form. ' : ''}${why ? `It stopped because ${why}.` : ''} Read the page and carry on from where it is: fill what is still empty, and on the page with the final Submit write its STEP note and answer as the rules say.`
+      : sc.replay
+        ? `\n${why ? `It stopped because ${why}.` : 'It reached the last page it had recorded.'} Read the page and carry on from where it is${s.placeholders.length ? `.\n${this.carried(s)}` : '.'}`
+        : s.placeholders.length
+          ? `\nIt stopped because ${why ?? 'it could go no further'}. These fields still hold a placeholder; replace each with the seeker's answer:\n${placeholderLines(s)}\nThey may be on earlier pages: go Back to them (allowed, you have not answered SUBMIT_READY). Read the page first. ${REUSE}`
+          : "\nEvery placeholder now holds the seeker's answer. Read the page; if it is not the page with the final Submit, go forward to it; then write its STEP note and answer SUBMIT_READY with the whole list.";
     // The model starts over from a summary, not the whole old conversation (owner 2026-12-23): the job, the pages as
     // recorded, what the script did, what is open, and the page now. System prompt and tools are the same (cached).
     const pages = replayPages(s)
@@ -1566,6 +1898,8 @@ export class V3SessionService {
    * record, checked against the model's STEP notes (suspectFills) and kept for a later refill. */
   private noteFill(s: Session, call: BrowserCall, r?: CallResult) {
     if (!r?.ok) return;
+    if (call.name === 'read_page' && r.text && MAP_ON())
+      s.tree = r.text.slice(0, 20000);
     if (call.name === 'read_page' && r.text)
       for (const m of r.text.matchAll(
         /^\s*(\S+) "([^"\n]*)"[^\n]*\[(ref_\d+)\]/gm,
@@ -1826,8 +2160,11 @@ ${profile}`;
         })),
       ],
     };
+    const map = await this.loadMap(jobId);
     const s: Session = {
       itemId,
+      jobId,
+      ...(map && { map }),
       jobSeekerId: p.jobSeekerId,
       model: MODEL(),
       system,

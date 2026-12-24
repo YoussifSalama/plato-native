@@ -70,6 +70,8 @@ export const SHARED_MODELS = [
   // A job title's occupation, and a job description's review: by job, no seeker in them.
   'jobTitle',
   'resumeV2JdCache',
+  // A job's application form as structure only (extension/v3/form-map.ts): no seeker value is kept in it.
+  'formMap',
   // The job-ingestion engine's own bookkeeping (Fantastic pulls), no seeker in them.
   'ingestRun',
   'ingestLock',

@@ -51,8 +51,9 @@ it('every job is in one column only, queued web jobs included, and a retried one
   expect([b.progress, b.needs, b.sent, b.failed].map((g) => g.total)).toEqual([
     1, 2, 1, 1,
   ]);
+  // the seeker's words, never the run's own (need-text.ts)
   expect(b.needs.items.map((i) => i.need?.text).sort()).toEqual([
-    'Notice period?',
+    'The form asks something Plato can’t answer from your profile. Answer it on Plato and Plato finishes the form.',
     'Your phone?',
   ]);
   expect(b.failed.items[0]).toMatchObject({ title: 'Role 4', error: 'Closed' });
@@ -118,7 +119,7 @@ it('row: one application as the list shows it, with its open run; another seeker
   expect(await svc.row(S, open.id)).toMatchObject({
     stage: 'needs',
     item_id: run.id,
-    need: { text: 'Notice period?' },
+    need: { kind: 'ask', text: 'The form asks something Plato can’t answer from your profile. Answer it on Plato and Plato finishes the form.' },
   });
   expect(await svc.row('someone-else', sent.id)).toBeNull();
 });
@@ -177,9 +178,17 @@ it('a stopped job always says why; its browser gone, it still needs the seeker; 
   await add(3, 'AWAITING_SUBMIT', { waiting: { kind: 'review', text: 'Look at the answers.', looped: true }, detail: { review } });
   await add(4, 'REVIEW', { waiting: { kind: 'ask', text: 'Notice?', looped: true, questions: [{ id: 'n', label: 'Notice?', type: 'text' }] } });
   let b = await svc.board(S, 10);
-  expect(b.needs.items.map((i) => i.need?.text).sort()).toEqual(['Look at the answers.', 'The page never loaded.']);
+  expect(b.needs.items.map((i) => i.need?.text).sort()).toEqual([
+    'Plato stopped on a step it can’t do alone. Nothing was sent. Look at the job’s tab, then press Try again on Plato, or skip the job.',
+    'The form is filled. Check Plato’s answers on Plato, then Plato sends it.',
+  ]);
   expect(b.needs.items.find((i) => i.need?.kind === 'review')?.need).toMatchObject({ review });
   expect((await svc.list(S, 'needs', 0, 10, undefined, true)).total).toBe(3); // the activity panel: the question too
+  // the counts are every job that needs the seeker, whichever way the needs group lists them (web: 2 cards + the
+  // question box on top; the extension panel, each: all 3), so both say "Needs you 3"
+  expect(b.counts.needs).toBe(3);
+  const each = await svc.board(S, 10, true);
+  expect([each.needs.total, each.counts]).toEqual([3, b.counts]);
   await prisma.applyBatchItem.update({ where: { id: a.id }, data: { web_answer: { answers: [], go: true, at: 't' } } });
   b = await svc.board(S, 10);
   expect(b.needs.items.map((i) => i.need?.kind)).toEqual(['review']);

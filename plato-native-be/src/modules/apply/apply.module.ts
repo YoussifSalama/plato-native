@@ -23,7 +23,7 @@ import { AdapterHelper } from './adapters/helpers/adapters.helper';
     ResumeV2Module,
   ],
   controllers: [ApplyController],
-  exports: [ApplyService, ApplyEventsBus],
+  exports: [ApplyService, ApplyEventsBus, ApplicationsBoardService],
   providers: [
     ApplyService,
     ApplicationsBoardService,

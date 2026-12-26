@@ -38,6 +38,7 @@ import type { StoredReview } from './v3/v3-contract';
 import { applyTokens, requireApplyTokens } from './apply-tokens';
 import { readSettings } from './settings';
 import { currentRound, holds } from './round';
+import { plainNeed, stopOf } from './need-text';
 import {
   asked,
   type Waiting,
@@ -452,6 +453,8 @@ export class ExtensionBatchService {
         web_answer: webAnswer(r),
         // Its questions answered on the web so far, one at a time: the panel does not ask them again.
         given: wOf(r)?.given ?? null,
+        // Back in the queue while it waits for the seeker (Needs you on Plato): no browser starts it until they answer.
+        waits: r.state === 'PENDING' && !!wOf(r)?.looped && !webAnswer(r),
         // false = another linked browser is working on it right now (holds a live lease): never take
         // it over from here. No lease (VERIFY, or the sweep released it) = any linked browser may settle it.
         mine:
@@ -744,7 +747,7 @@ export class ExtensionBatchService {
         items: site.slice(0, take).map((i) => ({
           ...job(i),
           kind: wOf(i)!.kind,
-          text: wOf(i)!.text,
+          text: plainNeed(wOf(i)!, stopOf(i.detail, wOf(i))).text,
         })),
         total: site.length,
       },

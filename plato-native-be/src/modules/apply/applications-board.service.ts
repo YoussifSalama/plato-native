@@ -10,6 +10,7 @@ import {
   waitingOf,
   webAnswer,
 } from '../extension/stage';
+import { plainNeed, stopOf } from '../extension/need-text';
 import { PrismaService } from '../prisma/prisma.service';
 
 // What the Applications page (board 4a) and "Plato at work" (board 3b) show. A job sent to the extension has no
@@ -124,14 +125,23 @@ function fromApp(app: AppLite): Entry {
           text: "The site wants to check that you're a person.",
         }
       : app.status === 'NEEDS_INPUT'
-        ? {
-            kind: asks?.questions?.length ? 'ask' : 'stop',
-            text:
-              asks?.message ?? 'The form asks something Plato cannot answer.',
-            questions: asks?.questions,
-          }
+        ? asks?.questions?.length
+          ? {
+              kind: 'ask',
+              ...plainNeed({
+                kind: 'ask',
+                text: '',
+                questions: asks.questions,
+              }),
+              questions: asks.questions,
+            }
+          : {
+              kind: 'stop',
+              text:
+                asks?.message ?? 'The form asks something Plato cannot answer.',
+            }
         : app.status === 'EXTENSION_ACTIVE' && app.verify_attempt
-          ? waitingOf({ state: 'VERIFY' })
+          ? plainOf(waitingOf({ state: 'VERIFY' }))
           : null;
   if (need)
     return { ...base, stage: 'needs', percent: 80, step: 'Needs you', need };
@@ -144,6 +154,15 @@ function fromApp(app: AppLite): Entry {
         step: 'Filling the form',
         need: null,
       };
+}
+
+/** What the job waits for with the seeker's words in place of the run's own (need-text.ts), the same on every page. */
+export function plainOf<W extends Waiting>(
+  w: W | null,
+  item?: { detail?: unknown },
+): (W & { code?: string }) | null {
+  if (!w) return null;
+  return { ...w, ...plainNeed(w, item ? stopOf(item.detail, w) : null) };
 }
 
 // "Plato at work" reads top down: what needs the seeker, what is happening now, what is next, what is done.
@@ -167,12 +186,20 @@ const grouped = (item?: ApplyBatchItem | null) => {
 export class ApplicationsBoardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** The first page of every group in one read, and how many tailored CVs wait for the seeker's OK. */
-  async board(jobSeekerId: string, take: number) {
+  /**
+   * The first page of every group in one read, how many tailored CVs wait for the seeker's OK, and the counts. The
+   * Applications page and the extension panel both read this (owner, 26 Dec: the same jobs, counts and words on both).
+   * `each`: the needs group lists every job with its own questions (the panel has no question box on top); the counts
+   * are the same either way: every job that needs the seeker, plus one for the CVs to check.
+   */
+  async board(jobSeekerId: string, take: number, each = false) {
     const open = await this.open(jobSeekerId);
     const [progress, needs, sent, failed, skipped] = await Promise.all(
-      GROUPS.map((g) => this.list(jobSeekerId, g, 0, take, open)),
+      GROUPS.map((g) =>
+        this.list(jobSeekerId, g, 0, take, open, g === 'needs' && each),
+      ),
     );
+    const waiting = open.entries.filter((e) => e.stage === 'needs').length;
     return {
       progress,
       needs,
@@ -180,6 +207,13 @@ export class ApplicationsBoardService {
       failed,
       skipped,
       cvs_to_check: open.toCheck,
+      counts: {
+        progress: progress.total,
+        needs: waiting + (open.toCheck ? 1 : 0),
+        sent: sent.total,
+        failed: failed.total,
+        skipped: skipped.total,
+      },
     };
   }
 
@@ -391,7 +425,7 @@ export class ApplicationsBoardService {
     online = false,
   ): Entry {
     const s = quiet(stageOf(item, held ?? null), item, online);
-    const need = s.stage === 'needs' ? waitingOf(item) : null;
+    const need = s.stage === 'needs' ? plainOf(waitingOf(item), item) : null;
     // "Check the answers, then Plato sends it": what it filled, so they can be checked here
     const review = (item.detail as { review?: unknown } | null)?.review;
     return {

@@ -26,6 +26,7 @@ import {
   takeUntil,
 } from 'rxjs';
 import { ApplyEventsBus } from '../apply/apply-events.bus';
+import { ApplicationsBoardService } from '../apply/applications-board.service';
 import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JobSeekerService } from '../user/job-seeker.service';
@@ -760,6 +761,18 @@ export class ExtensionApiController {
     );
   }
 
+  // The Applications page in short (owner, 26 Dec): the web's own board read, so the panel shows exactly the jobs,
+  // counts and words Plato shows. Every job that needs the seeker is listed on its own (no question box on top).
+  @Get('applications')
+  @ExtensionScopes('apply:read')
+  applications(@Req() req: ExtensionRequest, @Query() query: unknown) {
+    const p = z
+      .object({ take: z.coerce.number().int().min(1).max(20).default(6) })
+      .safeParse(query);
+    if (!p.success) throw new BadRequestException('Invalid page');
+    return this.boards.board(req.extension.jobSeekerId, p.data.take, true);
+  }
+
   // Work waiting for this seeker (also sweeps expired leases).
   @Get('batches')
   @ExtensionScopes('apply:read')
@@ -862,5 +875,6 @@ export class ExtensionApiController {
     private readonly errorLog: ErrorLogService,
     private readonly ahead: ResumeAheadService,
     private readonly applyEvents: ApplyEventsBus,
+    private readonly boards: ApplicationsBoardService,
   ) {}
 }

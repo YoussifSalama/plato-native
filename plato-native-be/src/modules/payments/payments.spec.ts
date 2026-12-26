@@ -19,6 +19,7 @@ const env = { ...process.env };
 beforeEach(() => {
   process.env.PAYMENTS_PROVIDER = 'stripe';
   process.env.STRIPE_SECRET_KEY = 'sk_test_unit';
+  process.env.PAYMENTS_TEST_EMAILS = 'owner@test.dev, Second@test.dev';
   process.env.STRIPE_WEBHOOK_SECRET = 'whsec_unit';
   process.env.FRONTEND_URL = 'https://app.test';
 });
@@ -26,7 +27,20 @@ afterAll(() => {
   process.env = env;
 });
 
+it('with a test key only the listed emails can pay; with a live key everyone can', () => {
+  expect(paymentsOpen('Owner@test.dev')).toBe(true);
+  expect(paymentsOpen('second@test.dev')).toBe(true);
+  for (const e of ['x@test.dev', 'wner@test.dev', '', null, undefined])
+    expect(paymentsOpen(e)).toBe(false);
+  process.env.PAYMENTS_TEST_EMAILS = '';
+  expect(paymentsOpen('owner@test.dev')).toBe(false);
+  expect(paymentsOpen('')).toBe(false);
+  process.env.STRIPE_SECRET_KEY = 'sk_live_unit';
+  expect(paymentsOpen('x@test.dev')).toBe(true);
+});
+
 it('payment is open only with the switch and both keys', () => {
+  process.env.STRIPE_SECRET_KEY = 'sk_live_unit';
   expect(paymentsOpen()).toBe(true);
   process.env.PAYMENTS_PROVIDER = '';
   expect(paymentsOpen()).toBe(false);

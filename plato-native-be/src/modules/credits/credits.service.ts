@@ -999,6 +999,16 @@ export class CreditsService implements OnModuleInit {
     };
   }
 
+  /** Upgrade and Buy open the payment page for this seeker; otherwise they send a request to the team. */
+  async canPay(userId: string): Promise<boolean> {
+    if (!this.stripe || !process.env.PAYMENTS_PROVIDER) return false;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+    return paymentsOpen(user?.email);
+  }
+
   /**
    * Start paying for a plan or a top-up: Stripe's page, or a plan change booked for the next renewal.
    * Tokens and plans are given only when Stripe reports the payment (paid()). While payment is closed
@@ -1006,7 +1016,7 @@ export class CreditsService implements OnModuleInit {
    * per seeker and item, the super admins get an email) and answers 503 payments_unavailable with it.
    */
   async checkout(userId: string, item: CheckoutItem): Promise<CheckoutResult> {
-    const online = paymentsOpen() && !!this.stripe;
+    const online = await this.canPay(userId);
     if ('plan' in item) {
       // a switched-off plan is not on sale (accounts already on it keep it)
       const plan = allPlans()[item.plan];
@@ -1023,7 +1033,7 @@ export class CreditsService implements OnModuleInit {
         throw new BadRequestException('Unknown top-up.');
       if (online) await this.account(userId); // the Stripe customer hangs off it
     }
-    if (online) return this.stripe.checkout(userId, item);
+    if (online) return this.stripe!.checkout(userId, item);
     // the admin sets it up by hand (POST admin/credits/:user/plan or /topup), which closes the request
     const asked = this.requests ? await this.requests.open(userId, item) : null;
     throw new ServiceUnavailableException({

@@ -659,6 +659,36 @@ describe('CreditsService.checkout', () => {
     expect(requests.open).not.toHaveBeenCalled();
   });
 
+  it('in Stripe test mode a listed email gets the payment page, anyone else sends a request', async () => {
+    const env = { ...process.env };
+    Object.assign(process.env, {
+      PAYMENTS_PROVIDER: 'stripe',
+      STRIPE_SECRET_KEY: 'sk_test_unit',
+      STRIPE_WEBHOOK_SECRET: 'whsec_unit',
+      PAYMENTS_TEST_EMAILS: 'owner@test.dev',
+    });
+    const { users } = fakeDb();
+    const pay = jest.fn().mockResolvedValue({ url: 'https://pay.test' });
+    const s = new CreditsService(
+      svc['prisma'],
+      requests as never,
+      {
+        checkout: pay,
+      } as never,
+    );
+    users.u1 = { id: 'u1', email: 'Owner@test.dev' };
+    users.u2 = { id: 'u2', email: 'someone@test.dev' };
+    expect(await s.checkout('u1', { plan: 'pro' })).toEqual({
+      url: 'https://pay.test',
+    });
+    await expect(s.checkout('u2', { plan: 'pro' })).rejects.toThrow(
+      'not open yet',
+    );
+    expect([await s.canPay('u1'), await s.canPay('u2')]).toEqual([true, false]);
+    expect(pay).toHaveBeenCalledTimes(1);
+    process.env = env;
+  });
+
   it('never upgrades or tops up without a payment: 503 payments_unavailable with the recorded request', async () => {
     for (const item of [{ plan: 'max' as const }, { pack: 'medium' }]) {
       const err = (await service()

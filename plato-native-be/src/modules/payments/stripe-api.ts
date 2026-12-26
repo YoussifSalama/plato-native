@@ -34,10 +34,22 @@ const webUrl = () =>
 /** Both keys are set: Stripe can be called and its webhooks can be checked. */
 export const stripeReady = () =>
   !!process.env.STRIPE_SECRET_KEY && !!process.env.STRIPE_WEBHOOK_SECRET;
-/** Seekers can pay. PAYMENTS_PROVIDER is the switch: emptied, nothing new is sold, but renewals still arrive. */
-export const paymentsOpen = () =>
+// Anything but a live key: Stripe's public test cards pay with no real money.
+const testMode = () => !/^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY!);
+/**
+ * This seeker can pay. PAYMENTS_PROVIDER is the switch: emptied, nothing new is sold, but renewals
+ * still arrive. With a test key only PAYMENTS_TEST_EMAILS can (nobody when it is empty): anyone else
+ * would get a plan, and the AI it buys, for free.
+ */
+export const paymentsOpen = (email?: string | null) =>
   process.env.PAYMENTS_PROVIDER?.trim().toLowerCase() === 'stripe' &&
-  stripeReady();
+  stripeReady() &&
+  (!testMode() ||
+    (!!email &&
+      (process.env.PAYMENTS_TEST_EMAILS ?? '')
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .includes(email.trim().toLowerCase())));
 
 // A subscription that still bills, or could again without a new checkout.
 const LIVE = new Set(['active', 'trialing', 'past_due', 'unpaid', 'paused']);

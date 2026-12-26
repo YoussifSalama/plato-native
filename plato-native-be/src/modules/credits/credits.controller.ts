@@ -12,7 +12,6 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { paymentsOpen } from '../payments/stripe-api';
 import { activePlans, activeTopups } from './credit-prices';
 import { CreditsService } from './credits.service';
 import { CreditsEstimatesService } from './estimates.service';
@@ -57,10 +56,14 @@ export class CreditsController {
     );
   }
 
-  /** The plans and top-up packs on offer (public). */
+  /** The plans and top-up packs on offer, and whether this seeker can pay for them online. */
   @Get('prices')
-  prices() {
-    return prices();
+  async prices(@Req() req: AuthenticatedRequest) {
+    return {
+      ...prices(),
+      // true: Upgrade and Buy open the payment page; false: they send a request to the team
+      onlinePayment: await this.credits.canPay(req.userId),
+    };
   }
 
   /** What things are likely to cost, in rounded figures: the same answer the assistants get. */
@@ -93,8 +96,6 @@ export class CreditsController {
 const prices = () => ({
   plans: publicList(activePlans()),
   topups: publicList(activeTopups()),
-  // true: Upgrade and Buy open the payment page; false: they send a request to the team
-  onlinePayment: paymentsOpen(),
 });
 
 /** The same prices with no sign-in: the public landing page shows what the admin set. */

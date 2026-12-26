@@ -47,6 +47,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { searchCvOfBatch } from '../../discovery/search-cv-of-batch';
+import { claudeCost, priceOf } from '../../usage/pricing';
 import { recordUsage } from '../../usage/usage';
 import { requireApplyTokens } from '../apply-tokens';
 import type { Waiting } from '../stage';
@@ -118,14 +119,7 @@ const MODEL = () => process.env.V3_MODEL ?? 'claude-sonnet-5-5';
 // The shared form map's kill switch (form-map.ts): off = no map read, written or walked, exactly the engine without it
 // ponytail: off everywhere until it passes review (owner's reviewer, 24 Dec); FORM_MAP_ENABLED=true turns it on
 const MAP_ON = () => process.env.FORM_MAP_ENABLED === 'true' && mapSecretOk(); // no FORM_MAP_SECRET in production: off
-const PRICE: Record<
-  string,
-  { in: number; out: number; cacheRead: number; cacheWrite: number }
-> = {
-  'claude-sonnet-5-5': { in: 2, out: 10, cacheRead: 0.1, cacheWrite: 2.5 }, // cache reads $0.10 since Sonnet 5.5 (Anthropic models page)
-  'claude-opus-5-5': { in: 4, out: 20, cacheRead: 0.2, cacheWrite: 5 },
-  'claude-haiku-5-5': { in: 0.1, out: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
-};
+// Prices: the one AI price table (usage/pricing.ts). A model it does not price is recorded with cost null, never at Sonnet's rate.
 
 interface Session {
   itemId: string;
@@ -2184,14 +2178,12 @@ export class V3SessionService {
       },
       messages: [{ role: 'user', content: text.slice(0, 30_000) }],
     });
-    const p = PRICE[model] ?? PRICE['claude-sonnet-5-5'];
     recordUsage({
       feature: 'extension.v3.cv',
       model,
       input_tokens: r.usage.input_tokens,
       output_tokens: r.usage.output_tokens,
-      cost_usd:
-        (r.usage.input_tokens * p.in + r.usage.output_tokens * p.out) / 1e6,
+      cost_usd: claudeCost(model, r.usage),
       meta: { document: doc.id },
     });
     const out = r.content.find(
@@ -2404,13 +2396,7 @@ ${profile}`;
 
   private bill(s: Session, r: Anthropic.Beta.BetaMessage) {
     const u = r.usage;
-    const p = PRICE[s.model] ?? PRICE['claude-sonnet-5-5'];
-    const cost =
-      ((u.input_tokens ?? 0) * p.in +
-        (u.output_tokens ?? 0) * p.out +
-        (u.cache_read_input_tokens ?? 0) * p.cacheRead +
-        (u.cache_creation_input_tokens ?? 0) * p.cacheWrite) /
-      1e6;
+    const cost = claudeCost(s.model, u);
     recordUsage({
       feature: 'extension.v3.turn',
       model: s.model,
@@ -2426,7 +2412,7 @@ ${profile}`;
         cache_read: u.cache_read_input_tokens ?? 0,
         cache_write: u.cache_creation_input_tokens ?? 0,
         // the cache-read price this cost used: rows without it were priced at $0.20 (AI bill check fixes them)
-        cache_read_price: p.cacheRead,
+        cache_read_price: priceOf(s.model)?.cacheRead ?? null, // null: unpriced model
       },
     });
   }

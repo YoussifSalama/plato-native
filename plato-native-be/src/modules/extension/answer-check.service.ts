@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { claudeCost } from '../usage/pricing';
 import { recordUsage } from '../usage/usage';
 
 // The AI check of the answers the seeker typed on Plato (owner 26 Dec): ONE request for every answer of a submit, not
@@ -11,11 +12,7 @@ import { recordUsage } from '../usage/usage';
 
 export const ANSWER_CHECK_CLIENT = 'ANSWER_CHECK_CLIENT';
 const MODEL = () => process.env.ANSWER_CHECK_MODEL ?? 'claude-haiku-5-5';
-// USD per 1M tokens (the same as the v3 engine's table for this model)
-const PRICE: Record<string, { in: number; out: number }> = {
-  'claude-haiku-5-5': { in: 0.1, out: 0.5 },
-  'claude-sonnet-5-5': { in: 2, out: 10 },
-};
+// Prices: the one AI price table (usage/pricing.ts); an unpriced model is recorded with cost null.
 const CACHE_MAX = 2000;
 
 export interface CheckItem {
@@ -170,14 +167,12 @@ export class AnswerCheckService {
       output_config: { format: { type: 'json_schema', schema: SCHEMA } },
       messages: [{ role: 'user', content: JSON.stringify({ answers }) }],
     } as Anthropic.MessageCreateParamsNonStreaming);
-    const p = PRICE[model] ?? PRICE['claude-sonnet-5-5'];
     recordUsage({
       feature: 'extension.answer-check',
       model,
       input_tokens: r.usage.input_tokens,
       output_tokens: r.usage.output_tokens,
-      cost_usd:
-        (r.usage.input_tokens * p.in + r.usage.output_tokens * p.out) / 1e6,
+      cost_usd: claudeCost(model, r.usage),
       meta: { answers: items.length, job_seeker_id: who.jobSeekerId },
     });
     const text = r.content.find(

@@ -1,11 +1,10 @@
+import { llmCost } from '../usage/pricing';
 import { recordUsage } from '../usage/usage';
 
 // One vector per text, from OpenAI's small embedding model, cut to 512 dimensions
 // (the model is trained so a shorter prefix keeps its meaning; a third of the storage).
 export const EMBED_MODEL = 'text-embedding-3-small';
 export const EMBED_DIMS = 512;
-// $0.02 per 1M input tokens (OpenAI list price, Dec 2026).
-const USD_PER_TOKEN = 0.02 / 1_000_000;
 const BATCH = 96;
 
 /** Embeds texts in batches; the i-th vector belongs to the i-th text. Throws on an API error. */
@@ -46,7 +45,7 @@ export async function embed(
       feature,
       model: EMBED_MODEL,
       input_tokens: tokens,
-      cost_usd: tokens * USD_PER_TOKEN,
+      cost_usd: llmCost(EMBED_MODEL, tokens), // the one AI price table
       meta: { texts: input.length },
     });
   }

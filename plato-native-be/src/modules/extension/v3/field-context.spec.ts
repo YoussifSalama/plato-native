@@ -3,6 +3,7 @@ import {
   fieldQuestion,
   humanize,
   labelOf,
+  rulesFor,
   treeContext,
 } from './field-context';
 import { placeholderQuestions, suspectFills } from './review';
@@ -193,5 +194,19 @@ describe('grouping across jobs', () => {
     expect(questionKey({ label: 'Notice period?', type: 'text' })).toBe(
       groups[0].key,
     );
+  });
+});
+
+describe('what a field accepts', () => {
+  it('read from the page tree, else from its name', () => {
+    const c = treeContext(
+      'spinbutton "Years" required min="0" max="50" [ref_1]\ntextbox "Start" input=date min="2026-12-26" [ref_2]\ntextbox "Bio" maxlength=200 [ref_3]',
+    );
+    expect(c.ref_1.rules).toEqual({ input: 'number', min: '0', max: '50' });
+    expect(c.ref_2.rules).toEqual({ input: 'date', min: '2026-12-26' });
+    expect(c.ref_3.rules).toEqual({ maxLength: 200 });
+    expect(rulesFor('Work email', {})).toEqual({ input: 'email' });
+    expect(rulesFor('Bio', c.ref_3)).toEqual({ maxLength: 200 });
+    expect(rulesFor('Bio')).toBeUndefined();
   });
 });

@@ -35,6 +35,7 @@ import { V3Controller } from './v3/v3.controller';
 import { COVER_LETTERS, V3SessionService } from './v3/v3-session.service';
 import { ProofService } from './proof.service';
 import { FieldShotsService } from './field-shots.service';
+import { AnswerCheckService } from './answer-check.service';
 
 @Module({
   imports: [
@@ -72,6 +73,7 @@ import { FieldShotsService } from './field-shots.service';
     V3SessionService,
     ProofService,
     FieldShotsService,
+    AnswerCheckService,
   ],
 })
 export class ExtensionModule {}

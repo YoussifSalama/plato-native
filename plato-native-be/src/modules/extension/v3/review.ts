@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fieldQuestion, labelOf, type FieldCtx } from './field-context';
+import { fieldQuestion, labelOf, rulesFor, type FieldCtx } from './field-context';
 import { askQuestionSchema, REVIEW_SOURCES, type AskQuestion, type Review, type ReviewField, type ReviewSource, type SensitiveCategory } from './v3-contract';
 
 // Review before Submit: the field list the model sends with SUBMIT_READY, checked against the sources the backend
@@ -211,6 +211,7 @@ export function placeholderQuestions(open: string[], asked: AskedQuestion[], not
       : { id: `field${i + 1}`, label: made.label, type: 'text', why: made.why, fields: [label] };
     q.place = made.place;
     if (made.solo) q.solo = true;
+    Object.assign(q, rulesFor(label, at?.ctx));
     if (at?.shot) q.shot = at.shot;
     // answered, but the form shows it another way ("1 month" → "30"): never the same question again; the form's value to confirm
     const answer = asked.find((x) => x.fields?.some((f) => same(f, label)))?.answer;

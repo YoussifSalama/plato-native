@@ -147,6 +147,12 @@ export const askQuestionSchema = z.object({
     .regex(/^[a-f0-9]{24}$/)
     .optional(),
   solo: z.boolean().optional(),
+  // What the field accepts (field-context.ts FieldRules): the answer is checked against it before it is sent
+  input: z.enum(['number', 'date', 'email', 'url', 'phone']).optional(),
+  min: z.string().max(40).optional(),
+  max: z.string().max(40).optional(),
+  maxLength: z.number().int().positive().max(100_000).optional(),
+  pattern: z.string().max(80).optional(),
 });
 export type AskQuestion = z.infer<typeof askQuestionSchema>;
 export const askSchema = z.object({

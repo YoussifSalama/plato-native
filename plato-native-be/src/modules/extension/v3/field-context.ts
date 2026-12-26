@@ -10,6 +10,62 @@ export interface FieldCtx {
   before?: string; // the nearest named line right before it (a label, a question, another field)
   options?: string[];
   name?: string; // a field with no usable name: the name Plato gives it ("unnamed box after "Notice period"")
+  rules?: FieldRules; // what the field accepts, as the page reader saw it (input=, min=, max=, maxlength=, pattern=)
+}
+
+/** What a field accepts: the kind of value and its limits. The seeker's answer is checked against them before it is
+ * sent anywhere (answer-rules.ts), and the platform's question card draws the matching input. */
+export interface FieldRules {
+  input?: 'number' | 'date' | 'email' | 'url' | 'phone';
+  min?: string;
+  max?: string;
+  maxLength?: number;
+  pattern?: string;
+}
+const INPUT: Record<string, FieldRules['input']> = {
+  number: 'number',
+  date: 'date',
+  email: 'email',
+  url: 'url',
+  tel: 'phone',
+};
+/** The limits a read_page line states (the reader writes `input=date min="2026-01-01" maxlength=200 pattern="…"`). */
+export function rulesOf(role: string, rest: string): FieldRules | undefined {
+  const input =
+    role === 'spinbutton'
+      ? 'number'
+      : INPUT[/\binput=(\w+)/.exec(rest)?.[1] ?? ''];
+  const min = /\bmin="([^"]{1,40})"/.exec(rest)?.[1];
+  const max = /\bmax="([^"]{1,40})"/.exec(rest)?.[1];
+  const maxLength =
+    Number(/\bmaxlength=(\d{1,6})\b/.exec(rest)?.[1]) || undefined;
+  const pattern = /\bpattern="([^"]{1,80})"/.exec(rest)?.[1];
+  const r: FieldRules = {
+    ...(input && { input }),
+    ...(min && { min }),
+    ...(max && { max }),
+    ...(maxLength && { maxLength }),
+    ...(pattern && { pattern }),
+  };
+  return Object.keys(r).length ? r : undefined;
+}
+/** The field's rules for the question: what the page said, else what its name says (an email, a phone, a link). */
+export function rulesFor(
+  label: string,
+  ctx?: FieldCtx,
+): FieldRules | undefined {
+  if (ctx?.rules?.input) return ctx.rules;
+  const t = labelOf(label).toLowerCase();
+  const input: FieldRules['input'] = /\be-?mail\b/.test(t)
+    ? 'email'
+    : /\b(phone|mobile|whats ?app)\b/.test(t)
+      ? 'phone'
+      : /\b(url|link|linkedin|website|portfolio|github)\b/.test(t)
+        ? 'url'
+        : undefined;
+  return input || ctx?.rules
+    ? { ...ctx?.rules, ...(input && { input }) }
+    : undefined;
 }
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -105,6 +161,8 @@ export function treeContext(tree: string): Record<string, FieldCtx> {
           .slice(0, 12),
       }),
     };
+    const rules = rulesOf(l.role, l.rest);
+    if (rules) ctx.rules = rules;
     if (!labelOf(l.name)) {
       const base = `unnamed ${kindOf(l.role)}${ctx.before ? ` after "${ctx.before}"` : ctx.section ? ` under "${ctx.section}"` : ''}`;
       const n = (names.get(base) ?? 0) + 1;

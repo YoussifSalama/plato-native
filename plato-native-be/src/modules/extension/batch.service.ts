@@ -10,6 +10,12 @@ import {
   Optional,
 } from '@nestjs/common';
 import { FieldShotsService, shotKeysOf } from './field-shots.service';
+import {
+  AnswerCheckService,
+  type CheckItem,
+  type Verdict,
+} from './answer-check.service';
+import { checkLocal } from './answer-rules';
 import { randomUUID } from 'crypto';
 import { applicationNotification } from '../notifications/notification-factory';
 import { NotificationsBus } from '../notifications/notifications.bus';
@@ -176,6 +182,7 @@ export class ExtensionBatchService {
     private readonly notifications: NotificationsBus,
     private readonly events: ApplyEventsBus,
     @Optional() private readonly shots?: FieldShotsService,
+    @Optional() private readonly checker?: AnswerCheckService,
   ) {}
 
   /** The seeker's queue changed: the web pages and the extension panel read again now (ApplyEventsBus.queueChanged). */
@@ -613,9 +620,79 @@ export class ExtensionBatchService {
       throw new BadRequestException(
         `Still unanswered: ${missing.map((q) => q.label).join('; ')}`,
       );
+    // the free checks, then one AI check for this form's answers (as answerGroups)
+    const qOf = (id: string) => w.questions!.find((q) => q.id === id)!;
+    const bad = answers.flatMap((a) => {
+      const c = checkLocal(qOf(a.id), a.value);
+      return c.ok ? ((a.value = c.value), []) : [`“${a.label}”: ${c.error}`];
+    });
+    if (bad.length) throw new BadRequestException(bad.join(' '));
+    const rounds = (id: string) => w.checks?.[id]?.rounds ?? 0;
+    const job = await this.prisma.job.findUnique({
+      where: { id: item.job_id },
+      select: { title: true, company: true, org_domain: true, raw: true },
+    });
+    const list: CheckItem[] = answers
+      .filter((a) => rounds(a.id) < 2)
+      .map((a) => {
+        const q = qOf(a.id);
+        return {
+          id: a.id,
+          question: q.label,
+          why: q.why,
+          place: q.place,
+          type: q.type,
+          options: q.options,
+          input: q.input,
+          min: q.min,
+          max: q.max,
+          maxLength: q.maxLength,
+          job: job ? `${job.title} at ${jobCompany(job)}` : undefined,
+          answer: a.value,
+        };
+      });
+    const verdicts =
+      list.length && this.checker
+        ? await this.checker.check(list, { jobSeekerId })
+        : new Map<string, Verdict>();
+    const checks = { ...(w.checks ?? {}) };
+    const wrong: string[] = [];
+    for (const a of answers) {
+      const v = verdicts.get(a.id);
+      if (v?.verdict === 'wrong') {
+        checks[a.id] = {
+          rounds: rounds(a.id) + 1,
+          answer: a.value,
+          reason: v.reason,
+          ...(v.suggestion && { suggestion: v.suggestion }),
+        };
+        wrong.push(
+          `“${a.label}”: ${v.reason}${v.suggestion ? ` Suggestion: ${v.suggestion}` : ''}`,
+        );
+        continue;
+      }
+      if (v?.verdict === 'fixed') {
+        const c = checkLocal(qOf(a.id), v.value);
+        if (c.ok) a.value = c.value;
+      }
+      delete checks[a.id];
+    }
+    if (wrong.length) {
+      await this.prisma.applyBatchItem.update({
+        where: { id: item.id },
+        data: { waiting: { ...w, checks } },
+      });
+      this.changed(jobSeekerId, item.id, item.state);
+      throw new BadRequestException(
+        `Your answer didn't fit. ${wrong.join(' ')}`,
+      );
+    }
     await this.prisma.applyBatchItem.update({
       where: { id: item.id },
-      data: { web_answer: { answers, at: new Date().toISOString() } },
+      data: {
+        web_answer: { answers, at: new Date().toISOString() },
+        ...(w.checks && { waiting: { ...w, checks } }),
+      },
     });
     // answered: the pictures of those fields are not needed any more
     await this.shots?.drop(
@@ -751,9 +828,20 @@ export class ExtensionBatchService {
         items: page.map((g) => {
           const q: Partial<typeof g.question> = { ...g.question };
           delete q.id; // one form's id; the answer goes by key to every form
+          // the last answer did not fit (the AI check): why, and what to write instead; `last` = past the 2 rounds,
+          // the next answer that passes the free checks is taken as typed
+          const c = wOf(g.asked[0].item)?.checks?.[g.asked[0].id];
           return {
             key: g.key,
             ...q,
+            ...(c?.reason && {
+              alert: {
+                reason: c.reason,
+                suggestion: c.suggestion,
+                answer: c.answer,
+                last: c.rounds >= 2,
+              },
+            }),
             asked_by: g.asked.map((a) => job(a.item)),
           };
         }),
@@ -814,6 +902,176 @@ export class ExtensionBatchService {
     await this.shots?.drop(jobSeekerId, answered);
     this.changed(jobSeekerId);
     return { label, done, ...(solo && { solo }) };
+  }
+
+  /**
+   * Every answer of the finished batch at once (owner 26 Dec): the free checks first (a bad one stops the whole submit,
+   * no model call, nothing saved), then ONE AI check for all of them (answer-check.service.ts). A passed or fixed
+   * answer goes to its forms (the fixed value, per form); a wrong one stays asked with the reason and a suggestion.
+   * After 2 AI rounds on a question, an answer that passes the free checks is taken as typed.
+   */
+  async answerGroups(
+    jobSeekerId: string,
+    answers: { key: string; value: string }[],
+    carry: boolean,
+  ) {
+    const { items } = await currentRound(this.prisma, jobSeekerId);
+    const where = await this.wheres(items);
+    const open = items.filter(
+      (i) =>
+        !(TERMINAL as string[]).includes(i.state) &&
+        wOf(i)?.kind === 'ask' &&
+        !webAnswer(i),
+    );
+    type Q = NonNullable<Waiting['questions']>[number];
+    const hits = answers.map((a) => ({
+      ...a,
+      at: open.flatMap((i) => {
+        const q = wOf(i)!.questions?.find(
+          (x) => questionKey(x, where.get(i.job_id), i.id) === a.key,
+        );
+        return q ? [{ item: i, q }] : [];
+      }),
+    }));
+    // the free checks: the same rules the question card ran
+    const bad = hits.flatMap((h) => {
+      const q = h.at[0]?.q;
+      if (!q)
+        return [
+          { key: h.key, error: 'No form is waiting for this answer any more.' },
+        ];
+      const c = checkLocal(q, h.value);
+      return c.ok ? [] : [{ key: h.key, error: c.error }];
+    });
+    if (bad.length) return { checked: false as const, invalid: bad };
+
+    const jobs = await this.prisma.job.findMany({
+      where: { id: { in: [...new Set(open.map((i) => i.job_id))] } },
+      select: {
+        id: true,
+        title: true,
+        company: true,
+        org_domain: true,
+        raw: true,
+      },
+    });
+    const jobOf = (jobId: string) => {
+      const j = jobs.find((x) => x.id === jobId);
+      return j
+        ? `${j.title}${jobCompany(j) ? ` at ${jobCompany(j)}` : ''}`
+        : undefined;
+    };
+    const typed = (h: (typeof hits)[number], q: Q) => {
+      const c = checkLocal(q, h.value);
+      return c.ok ? c.value : h.value.trim();
+    };
+    const rounds = (i: (typeof open)[number], q: Q) =>
+      wOf(i)!.checks?.[q.id]?.rounds ?? 0;
+    const list: CheckItem[] = hits.flatMap((h) =>
+      h.at
+        .filter(({ item, q }) => rounds(item, q) < 2) // past 2 rounds: taken as typed
+        .map(({ item, q }) => ({
+          id: `${item.id}:${q.id}`,
+          question: q.label,
+          why: q.why,
+          place: q.place,
+          type: q.type,
+          options: q.options,
+          input: q.input,
+          min: q.min,
+          max: q.max,
+          maxLength: q.maxLength,
+          job: jobOf(item.job_id),
+          answer: typed(h, q),
+        })),
+    );
+    const verdicts: Map<string, Verdict> =
+      list.length && this.checker
+        ? await this.checker.check(list, { jobSeekerId })
+        : new Map();
+
+    // what each form ends up with, written once per form
+    const state = new Map<string, Waiting>();
+    const now = new Date().toISOString();
+    const results: {
+      key: string;
+      verdict: 'ok' | 'fixed' | 'wrong';
+      label: string;
+      value: string;
+      solo: boolean;
+      fixed: { item_id: string; job?: string; value: string }[];
+      reason?: string;
+      suggestion?: string;
+      done: string[];
+    }[] = [];
+    const dropped: (string | undefined)[] = [];
+    for (const h of hits) {
+      const r: (typeof results)[number] = {
+        key: h.key,
+        verdict: 'ok',
+        label: h.at[0].q.label,
+        value: h.value.trim(),
+        solo: !!h.at[0].q.solo,
+        fixed: [],
+        done: [],
+      };
+      for (const { item, q } of h.at) {
+        const w = state.get(item.id) ?? { ...wOf(item)! };
+        const asTyped = typed(h, q);
+        const v = verdicts.get(`${item.id}:${q.id}`) ?? {
+          verdict: 'ok' as const,
+        };
+        const checks = { ...(w.checks ?? {}) };
+        if (v.verdict === 'wrong') {
+          checks[q.id] = {
+            rounds: rounds(item, q) + 1,
+            answer: asTyped,
+            reason: v.reason,
+            ...(v.suggestion && { suggestion: v.suggestion }),
+          };
+          state.set(item.id, { ...w, checks });
+          if (r.verdict !== 'fixed')
+            Object.assign(r, {
+              verdict: 'wrong',
+              reason: v.reason,
+              suggestion: v.suggestion,
+            });
+          continue;
+        }
+        // a fixed value must still fit the field; else the seeker's own (it passed the free checks)
+        const fixed =
+          v.verdict === 'fixed' && checkLocal(q, v.value).ok
+            ? checkLocal(q, v.value)
+            : null;
+        const value = fixed?.ok ? fixed.value : asTyped;
+        if (fixed?.ok && value !== asTyped) {
+          r.fixed.push({ item_id: item.id, job: jobOf(item.job_id), value });
+          if (r.verdict === 'ok') r.verdict = 'fixed';
+        }
+        delete checks[q.id];
+        const g = give(w, h.key, value, where.get(item.job_id), item.id)!;
+        const next: Waiting & { web?: object } = {
+          ...w,
+          given: g.given,
+          checks,
+        };
+        if (g.answers && carry) next.web = { answers: g.answers, at: now };
+        if (g.answers) r.done.push(item.id);
+        dropped.push(g.shot);
+        state.set(item.id, next);
+      }
+      results.push(r);
+    }
+    for (const [id, w] of state) {
+      const { web, ...waiting } = w as Waiting & { web?: object };
+      await this.prisma.applyBatchItem.update({
+        where: { id },
+        data: { waiting, ...(web && { web_answer: web }) },
+      });
+    }
+    await this.shots?.drop(jobSeekerId, dropped);
+    this.changed(jobSeekerId);
+    return { checked: true as const, results };
   }
 
   /**

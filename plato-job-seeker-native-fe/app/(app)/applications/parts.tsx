@@ -9,6 +9,7 @@ import { getApplicationResume } from "@/lib/jobs/api"
 import { applicationHref } from "@/lib/jobs/application-status"
 import { getCareerResume } from "@/lib/career/api"
 import { answerItem, applicationsChanged, continueItem, errorText, getFieldShot, settleItem, skipItem, type AppRow, type AskQuestion, type Need, type Stage } from "@/lib/applications/api"
+import { checkLocal } from "@/lib/applications/answer-rules"
 import "./applications.css"
 
 // The pieces Applications (4a), Plato at work (3b) and the pages around them share: a job's head, its one question, and
@@ -86,7 +87,11 @@ export function FieldWhere({ q }: { q: Pick<AskQuestion, "place" | "shot" | "lab
   )
 }
 
-export function Field({ q, value, onChange }: { q: AskQuestion; value: string | string[]; onChange: (v: string | string[]) => void }) {
+// The input the form's field wants: a number box, a date picker, an email/web/phone box.
+const INPUT = { number: { type: "text", inputMode: "decimal" }, date: { type: "date" }, email: { type: "email" }, url: { type: "url" }, phone: { type: "tel" } } as const
+
+/** One question: the right input for what the field accepts, and why the answer did not fit (`error`). */
+export function Field({ q, value, onChange, error }: { q: AskQuestion; value: string | string[]; onChange: (v: string | string[]) => void; error?: string | null }) {
   const picked = Array.isArray(value) ? value : value ? [value] : []
   const [other, setOther] = useState(false)
   const id = `q-${q.id}`
@@ -103,7 +108,16 @@ export function Field({ q, value, onChange }: { q: AskQuestion; value: string | 
         <label htmlFor={id}>{label}</label>
         <FieldWhere q={q} />
         {q.why && <small>{q.why}</small>}
-        {q.type === "text" ? <input id={id} className="inp" maxLength={1000} value={picked[0] ?? ""} onChange={(e) => onChange(e.target.value)} /> : <textarea id={id} className="inp" maxLength={1000} value={picked[0] ?? ""} onChange={(e) => onChange(e.target.value)} />}
+        {q.type === "text" ? (
+          <input id={id} className="inp" {...(q.input && INPUT[q.input])} {...(q.input === "date" && { min: q.min, max: q.max })} maxLength={q.maxLength ?? 1000} aria-invalid={!!error} aria-describedby={error ? `${id}-err` : undefined} value={picked[0] ?? ""} onChange={(e) => onChange(e.target.value)} />
+        ) : (
+          <textarea id={id} className="inp" maxLength={q.maxLength ?? 1000} aria-invalid={!!error} aria-describedby={error ? `${id}-err` : undefined} value={picked[0] ?? ""} onChange={(e) => onChange(e.target.value)} />
+        )}
+        {error && (
+          <p id={`${id}-err`} role="alert" className="ap-err">
+            {error}
+          </p>
+        )}
       </div>
     )
   const multi = q.type === "multi"
@@ -129,7 +143,12 @@ export function Field({ q, value, onChange }: { q: AskQuestion; value: string | 
           </button>
         )}
       </div>
-      {other && <input className="inp" aria-label={`${q.label}: your answer`} maxLength={1000} value={picked[0] ?? ""} onChange={(e) => onChange(e.target.value)} autoFocus />}
+      {other && <input className="inp" aria-label={`${q.label}: your answer`} maxLength={q.maxLength ?? 1000} value={picked[0] ?? ""} onChange={(e) => onChange(e.target.value)} autoFocus />}
+      {error && (
+        <p role="alert" className="ap-err">
+          {error}
+        </p>
+      )}
     </div>
   )
 }
@@ -144,12 +163,18 @@ function AskForm({ row, onDone, small }: { row: AppRow; onDone: () => void; smal
     const v = vals[q.id]
     return (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim()
   }
+  const [bad, setBad] = useState<Record<string, string>>({})
   const missing = qs.some((q) => q.required !== false && !text(q)) || !qs.some(text)
   async function save() {
+    // the free checks first: a wrong kind of answer never leaves the page
+    const checked = qs.map((q) => [q, checkLocal(q, text(q))] as const)
+    const wrong = Object.fromEntries(checked.flatMap(([q, c]) => (c.ok ? [] : [[q.id, c.error]])))
+    setBad(wrong)
+    if (Object.keys(wrong).length) return
     setBusy(true)
     setError(null)
     try {
-      await answerItem(row.item_id!, qs.flatMap((q) => (text(q) ? [{ id: q.id, value: text(q) }] : [])))
+      await answerItem(row.item_id!, checked.flatMap(([q, c]) => (c.ok && c.value ? [{ id: q.id, value: c.value }] : [])))
       applicationsChanged()
       onDone()
     } catch (e) {
@@ -174,14 +199,19 @@ function AskForm({ row, onDone, small }: { row: AppRow; onDone: () => void; smal
           </label>
           <FieldWhere q={one} />
           <div style={{ display: "flex", gap: 8 }}>
-            <input id={`one-${row.key}`} className="inp" style={{ flex: 1, height: 38 }} maxLength={1000} value={text(one) && !Array.isArray(vals[one.id]) ? (vals[one.id] as string) : ""} onChange={(e) => setVals({ [one.id]: e.target.value })} placeholder="Type your answer" />
+            <input id={`one-${row.key}`} className="inp" style={{ flex: 1, height: 38 }} {...(one.input && INPUT[one.input])} {...(one.input === "date" && { min: one.min, max: one.max })} maxLength={one.maxLength ?? 1000} aria-invalid={!!bad[one.id]} value={text(one) && !Array.isArray(vals[one.id]) ? (vals[one.id] as string) : ""} onChange={(e) => setVals({ [one.id]: e.target.value })} placeholder="Type your answer" />
             {button}
           </div>
+          {bad[one.id] && (
+            <p role="alert" className="ap-err">
+              {bad[one.id]}
+            </p>
+          )}
         </>
       ) : (
         <>
           {qs.map((q) => (
-            <Field key={q.id} q={q} value={vals[q.id] ?? ""} onChange={(v) => setVals((s) => ({ ...s, [q.id]: v }))} />
+            <Field key={q.id} q={q} value={vals[q.id] ?? ""} error={bad[q.id]} onChange={(v) => setVals((s) => ({ ...s, [q.id]: v }))} />
           ))}
           {button}
         </>

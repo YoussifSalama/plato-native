@@ -83,6 +83,7 @@ import type { Prisma } from '@prisma/client';
 import {
   describeField,
   labelOf,
+  rulesFor,
   treeContext,
   type FieldCtx,
 } from './field-context';
@@ -1806,6 +1807,7 @@ export class V3SessionService {
         ...(info && { place: describeField(label, info.ctx, info) }),
         ...(info?.shot && { shot: info.shot }),
         ...(unnamed && { solo: true }),
+        ...rulesFor(label, info?.ctx),
         ...(unnamed &&
           /""/.test(q.label) && {
             label: 'What should Plato enter in this field?',

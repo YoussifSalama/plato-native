@@ -180,6 +180,17 @@ export function describe(el: Element, doc: Document): string {
     parts.push(`error="${(e || 'invalid').slice(0, 100)}"`);
   } else if (typeof c.checkValidity === 'function' && !c.checkValidity() && c.validationMessage && !c.validity?.valueMissing) parts.push(`error="${txt(c.validationMessage).slice(0, 100)}"`); // a native constraint (pattern, type) on a value: the browser shows it only as a tooltip; an empty required field already says `required`
   if (c.disabled) parts.push('disabled');
+  // what the field accepts, for the seeker's question about it (the backend's field-context.ts reads these)
+  if (el.tagName === 'INPUT' && FIELD_ROLES.has(role)) {
+    const ty = (c.type || '').toLowerCase();
+    if (/^(date|email|url|tel)$/.test(ty)) parts.push(`input=${ty}`);
+    const lim = (a: string) => txt(el.getAttribute(a)).slice(0, 40);
+    if (lim('min')) parts.push(`min="${lim('min')}"`);
+    if (lim('max')) parts.push(`max="${lim('max')}"`);
+  }
+  if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && c.maxLength > 0 && c.maxLength < 100_000) parts.push(`maxlength=${c.maxLength}`);
+  const pattern = el.tagName === 'INPUT' ? txt(el.getAttribute('pattern')) : '';
+  if (pattern && pattern.length <= 80 && !pattern.includes('"')) parts.push(`pattern="${pattern}"`);
   return `${parts.join(' ')} [${refOf(el)}]`;
 }
 

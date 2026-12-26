@@ -243,6 +243,45 @@ export class ExtensionWebController {
     sendShot(res, await this.shots.get(await this.seekerId(req), key));
   }
 
+  // Every answer of the finished batch at once: checked (free checks, then one AI check for all), the ones that fit go
+  // to their forms (fixed to fit where needed), the wrong ones come back with why and a suggestion.
+  @Post('round/questions/answers')
+  async answerRoundAll(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    const p = groupAnswersSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    await hitOrThrow(`answers:${req.userId}`, 20, MINUTE, req.res);
+    const jobSeekerId = await this.seekerId(req);
+    const r = await this.batches.answerGroups(
+      jobSeekerId,
+      p.data.answers,
+      true,
+    );
+    if (!r.checked) return r;
+    // kept for later forms in the seeker's own words, as before; a form's own unnamed field is not
+    const keep = r.results.filter((x) => x.verdict !== 'wrong' && !x.solo);
+    if (keep.length)
+      await this.answersSvc.remember(
+        { jobSeekerId, deviceId: 'web', scopes: [] },
+        keep.map((x) => ({ question: x.label.slice(0, 300), value: x.value })),
+      );
+    return {
+      checked: true,
+      results: r.results.map(
+        ({ key, verdict, fixed, reason, suggestion, done }) => ({
+          key,
+          verdict,
+          fixed,
+          reason,
+          suggestion,
+          sent: done.length,
+        }),
+      ),
+    };
+  }
+
   // "Skip these jobs": the browser holding them cancels them before Submit.
   @Post('round/questions/skip')
   async skipRound(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
@@ -340,6 +379,9 @@ const holdSchema = z.object({ hold: z.boolean() });
 const groupAnswerSchema = z.object({
   key: z.string().min(1).max(2000),
   value: z.string().trim().min(1).max(1000),
+});
+const groupAnswersSchema = z.object({
+  answers: z.array(groupAnswerSchema).min(1).max(100),
 });
 const pageSchema = z.object({
   skip: z.coerce.number().int().min(0).default(0),

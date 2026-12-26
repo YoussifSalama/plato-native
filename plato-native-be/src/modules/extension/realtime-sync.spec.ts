@@ -148,6 +148,7 @@ describe('queue changes are published to the seeker', () => {
         }),
         update: async () => ({}),
       },
+      job: { findUnique: async () => ({ title: 'Engineer', company: 'Acme', org_domain: null, raw: null }) },
     };
     await new ExtensionBatchService(
       prisma,

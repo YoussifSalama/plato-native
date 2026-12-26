@@ -507,8 +507,8 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
     if (!pk || busy) return
     setBusy("buy")
     try {
-      const { url } = await startCheckout({ pack: pk.key })
-      window.location.assign(url)
+      const r = await startCheckout({ pack: pk.key })
+      if ("url" in r) window.location.assign(r.url)
     } catch (e) {
       const code = e instanceof AxiosError ? (e.response?.data as { code?: string } | undefined)?.code : undefined
       setModal("")
@@ -1146,7 +1146,7 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                     <div className="box" style={{ padding: "14px 18px", gap: 4 }}>
                       <span className="cl">Your plan</span>
                       <span style={{ fontSize: 21, fontWeight: 800 }}>{planLabel}</span>
-                      <span style={{ fontSize: 13, color: "#4A5B73" }}>{`${formatTokens(acc.monthly)} tokens a month · refills ${mon(acc.resetsAt)}`}</span>
+                      <span style={{ fontSize: 13, color: "#4A5B73" }}>{`${formatTokens(acc.monthly)} tokens a month · ${acc.subscription?.endsAt ? `ends ${mon(acc.subscription.endsAt)}` : `refills ${mon(acc.resetsAt)}`}`}</span>
                     </div>
                     <div className="box" style={{ padding: "14px 18px", gap: 4 }}>
                       <span className="cl">Tokens left</span>

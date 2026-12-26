@@ -21,6 +21,7 @@ const PAIRS: [string, string, string][] = [
   ['SENDGRID_API_KEY', 'MAIL_FROM', 'email'],
   ['ADZUNA_APP_ID', 'ADZUNA_APP_KEY', 'the Adzuna feed'],
   ['SUPER_ADMIN_EMAIL', 'SUPER_ADMIN_KEY', 'the admin panel super admin'],
+  ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'Stripe payments'],
 ];
 
 const URLS = [
@@ -82,6 +83,14 @@ export function envProblems(env: Env): string[] {
   for (const [a, b, what] of PAIRS)
     if (set(env, a) !== set(env, b))
       out.push(`${a} and ${b} go together (${what}): set both or neither`);
+
+  // Half set up, Upgrade would quietly go on sending requests instead of taking payments.
+  if (set(env, 'PAYMENTS_PROVIDER')) {
+    if ((env.PAYMENTS_PROVIDER as string).trim().toLowerCase() !== 'stripe')
+      out.push('PAYMENTS_PROVIDER can only be stripe (or empty)');
+    else if (!set(env, 'STRIPE_SECRET_KEY'))
+      out.push('PAYMENTS_PROVIDER=stripe needs STRIPE_SECRET_KEY');
+  }
 
   // Comma lists, paired by position: one key per super admin email.
   if (

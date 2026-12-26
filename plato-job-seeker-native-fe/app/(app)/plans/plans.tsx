@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import {
   formatTokens,
   type PlanRequest,
+  type Subscription,
   type TokenEstimate,
   type TokenPrices,
 } from "@/lib/credits/api";
@@ -66,7 +67,8 @@ function fitLine(
 const isFor = (r: PlanRequest, kind: PlanRequest["kind"], key: string) =>
   r.kind === kind && r.key === key;
 
-// The plans the admin has on sale, cheapest first. Your plan is marked; Upgrade sends a request (no payment yet).
+// The plans the admin has on sale, cheapest first. Your plan is marked. Upgrade opens the payment page (or sends a
+// request while online payment is closed); someone who pays by card can also move to a cheaper plan at the next renewal.
 export function Plans({
   plans,
   current,
@@ -74,6 +76,8 @@ export function Plans({
   estimates,
   requests,
   busy,
+  online,
+  subscription,
   onAsk,
 }: {
   plans: TokenPrices["plans"];
@@ -82,6 +86,8 @@ export function Plans({
   estimates: TokenEstimate[] | null;
   requests: PlanRequest[] | null;
   busy: string | null;
+  online: boolean;
+  subscription: Subscription | null;
   onAsk: Ask;
 }) {
   const reduced = !!useReducedMotion();
@@ -110,7 +116,9 @@ export function Plans({
       {order.map((k) => {
         const p = plans[k];
         const mine = current === k;
-        const asked = requests?.some((r) => isFor(r, "plan", k)) ?? false;
+        const asked = !online && (requests?.some((r) => isFor(r, "plan", k)) ?? false);
+        const canSwitch =
+          online && !!subscription && !subscription.pastDue && p.priceUsd > 0;
         const fit = used === null ? null : fitLine(p.monthly, used);
         return (
           <motion.article
@@ -203,11 +211,27 @@ export function Plans({
                   <Check size={16} strokeWidth={2.4} aria-hidden="true" />
                   Your current plan
                 </button>
+              ) : !above(k) && canSwitch ? (
+                <button
+                  type="button"
+                  className="btn btn-s"
+                  disabled={!!busy || subscription.nextPlan === k}
+                  aria-busy={busy === k || undefined}
+                  onClick={() => onAsk(k, { plan: k })}
+                  style={fit ? undefined : { marginTop: "auto" }}
+                >
+                  {busy === k && <span className="spin" aria-hidden="true" />}
+                  {subscription.nextPlan === k
+                    ? "Starts at your next refill"
+                    : `Switch to ${p.label} at next refill`}
+                </button>
               ) : !above(k) ? (
                 <span className="muted">
                   {p.priceUsd
                     ? "Your plan already includes more"
-                    : "Always available"}
+                    : subscription && !subscription.endsAt
+                      ? "To go back to Free, cancel in Manage billing"
+                      : "Always available"}
                 </span>
               ) : asked ? (
                 <button
@@ -240,16 +264,18 @@ export function Plans({
   );
 }
 
-// One-time packs, smallest first; "Save 20%" against the dearest per 1,000 tokens. Buy sends a request too.
+// One-time packs, smallest first; "Save 20%" against the dearest per 1,000 tokens. Buy works like Upgrade.
 export function TopUps({
   packs,
   requests,
   busy,
+  online,
   onAsk,
 }: {
   packs: TokenPrices["topups"];
   requests: PlanRequest[] | null;
   busy: string | null;
+  online: boolean;
   onAsk: Ask;
 }) {
   const entries = Object.entries(packs).sort(
@@ -286,7 +312,7 @@ export function TopUps({
       </div>
       {entries.map(([key, p]) => {
         const save = Math.round((1 - per1k(p) / base) * 100);
-        const asked = requests?.some((r) => isFor(r, "topup", key)) ?? false;
+        const asked = !online && (requests?.some((r) => isFor(r, "topup", key)) ?? false);
         const id = `pack:${key}`;
         return (
           <button

@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { tokensFor, toTokens } from './credit-prices';
-import { CreditsService } from './credits.service';
+import { CreditsService, type PaymentIn } from './credits.service';
 import { InsufficientTokensException } from './insufficient-tokens.exception';
 
 describe('tokensFor (1,000 Plato tokens = $1 of cost)', () => {
@@ -62,6 +62,7 @@ function fakeDb(verified = true) {
   const accounts: Record<string, Row & { balance: number }> = {};
   const ledger: Row[] = [];
   const users: Record<string, Row> = {};
+  const payments: Record<string, Row> = {};
   const userOf = (id: string) =>
     (users[id] ??= { id, email_verified_at: verified ? new Date() : null });
   let t = 0;
@@ -107,6 +108,27 @@ function fakeDb(verified = true) {
           apply(a, data);
           return Promise.resolve({ ...a });
         },
+      ),
+    },
+    payment: {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve<Row | null>(
+          payments[where.id] ? { ...payments[where.id] } : null,
+        ),
+      ),
+      create: jest.fn(({ data }: { data: Row & { id: string } }) => {
+        if (payments[data.id])
+          return Promise.reject(
+            new Prisma.PrismaClientKnownRequestError('dup', {
+              code: 'P2002',
+              clientVersion: 'x',
+            }),
+          );
+        payments[data.id] = { refunded: 0, ...data };
+        return Promise.resolve(payments[data.id]);
+      }),
+      update: jest.fn(({ where, data }: { where: { id: string }; data: Row }) =>
+        Promise.resolve(Object.assign(payments[where.id], data)),
       ),
     },
     creditLedger: {
@@ -158,7 +180,7 @@ function fakeDb(verified = true) {
     fn(db),
   );
   svc = new CreditsService(db as never);
-  return { accounts, ledger, db, users };
+  return { accounts, ledger, db, users, payments };
 }
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
@@ -692,6 +714,161 @@ describe('CreditsService.resolveUser', () => {
     });
     await expect(svc.resolveUser('nobody@example.com')).rejects.toBeInstanceOf(
       NotFoundException,
+    );
+  });
+});
+
+describe('payments reported by Stripe', () => {
+  const month = (id: string, over: Partial<PaymentIn> = {}): PaymentIn => ({
+    id,
+    kind: 'plan',
+    key: 'pro',
+    tokens: 10_000,
+    amount: 1500,
+    currency: 'usd',
+    subscriptionId: 'sub_1',
+    periodEnd: day('2026-12-01'),
+    ...over,
+  });
+  const pack = (id: string): PaymentIn => ({
+    id,
+    kind: 'topup',
+    key: 'small',
+    tokens: 5000,
+    amount: 600,
+    currency: 'usd',
+    paymentIntent: 'pi_1',
+  });
+  const start = day('2026-11-01');
+
+  it('a paid month sets the plan and its tokens once, however often it is reported', async () => {
+    const { accounts, ledger, payments } = fakeDb();
+    await svc.account('u1', start);
+    expect(await svc.paid('u1', month('in_1'), start)).toBe('applied');
+    expect(await svc.paid('u1', month('in_1'), start)).toBe('duplicate');
+    expect(accounts.u1).toMatchObject({
+      plan: 'pro',
+      balance: 10_000,
+      paid_until: day('2026-12-01'),
+      stripe_subscription_id: 'sub_1',
+    });
+    expect(ledger).toHaveLength(2);
+    expect(payments.in_1).toMatchObject({ status: 'applied', amount: 1500 });
+  });
+
+  it('reported twice in the same moment (webhook and return page): the second changes nothing', async () => {
+    const { accounts, db } = fakeDb();
+    await svc.account('u1', start);
+    await svc.paid('u1', pack('cs_1'), start);
+    db.payment.findUnique.mockResolvedValueOnce(null); // read before the other one wrote
+    expect(await svc.paid('u1', pack('cs_1'), start)).toBe('duplicate');
+    expect(accounts.u1).toMatchObject({ balance: 6000, topup: 5000 });
+  });
+
+  it('a renewal is a fresh month: unused monthly tokens go, bought ones stay', async () => {
+    const { accounts } = fakeDb();
+    await svc.paid('u1', month('in_1'), start);
+    await svc.paid('u1', pack('cs_1'), start);
+    await svc.paid(
+      'u1',
+      month('in_2', { periodEnd: day('2027-01-01') }),
+      day('2026-12-01'),
+    );
+    expect(accounts.u1).toMatchObject({
+      balance: 15_000,
+      topup: 5000,
+      period_end: day('2027-01-01'),
+    });
+  });
+
+  it('moving to another plan mid-month adds what is left of the paid month, and open reservations stay taken off', async () => {
+    const { accounts } = fakeDb();
+    // hold() reads the clock itself, so this one runs on today's date
+    const now = new Date();
+    const end = new Date(now.getTime() + 30 * 86_400_000);
+    await svc.paid('u1', month('in_1', { periodEnd: end }), now);
+    accounts.u1.balance = 4000;
+    await svc.hold('u1', 1000, 'chat.voice', {}, 3_600_000);
+    await svc.paid(
+      'u1',
+      month('in_2', {
+        key: 'max',
+        tokens: 30_000,
+        subscriptionId: 'sub_2',
+        periodEnd: end,
+      }),
+      now,
+    );
+    expect(accounts.u1).toMatchObject({
+      plan: 'max',
+      balance: 33_000,
+      stripe_subscription_id: 'sub_2',
+    });
+  });
+
+  it('waits three days for a renewal with no new tokens, then Free; a late payment brings the plan back', async () => {
+    const { accounts } = fakeDb();
+    await svc.paid('u1', month('in_1'), start);
+    accounts.u1.balance = 700;
+    expect(await svc.account('u1', day('2026-12-03'))).toMatchObject({
+      plan: 'pro',
+      balance: 700,
+    });
+    expect(await svc.account('u1', day('2026-12-05'))).toMatchObject({
+      plan: 'free',
+      balance: 1000,
+    });
+    await svc.paid(
+      'u1',
+      month('in_2', { periodEnd: day('2027-01-01') }),
+      day('2026-12-06'),
+    );
+    expect(accounts.u1).toMatchObject({ plan: 'pro', balance: 10_000 });
+  });
+
+  it('a month already covered gives nothing and is kept for the team', async () => {
+    const { accounts, payments } = fakeDb();
+    await svc.paid('u1', month('in_2'), start);
+    accounts.u1.balance = 50;
+    expect(
+      await svc.paid('u1', month('in_1', { periodEnd: start }), start),
+    ).toBe('review');
+    expect(accounts.u1.balance).toBe(50);
+    expect(payments.in_1.status).toBe('review');
+  });
+
+  it('a refunded pack takes back only what is unspent of it, once; a partial refund takes nothing', async () => {
+    const { accounts, payments } = fakeDb();
+    await svc.paid('u1', pack('cs_1'), start);
+    accounts.u1.balance = 3000; // 3,000 of the 5,000 bought are left
+    await svc.refunded('cs_1', 100, false, start);
+    expect(accounts.u1.balance).toBe(3000);
+    expect(payments.cs_1).toMatchObject({ refunded: 100, status: 'applied' });
+    await svc.refunded('cs_1', 600, true, start);
+    await svc.refunded('cs_1', 600, true, start);
+    expect(accounts.u1).toMatchObject({ balance: 0, topup: 0 });
+  });
+
+  it('refunding the running month moves to Free and names the subscription to stop, again on a retry', async () => {
+    const { accounts } = fakeDb();
+    await svc.paid('u1', month('in_1'), start);
+    await svc.paid('u1', pack('cs_1'), start);
+    expect(await svc.refunded('in_1', 1500, true, start)).toBe('sub_1');
+    expect(await svc.refunded('in_1', 1500, true, start)).toBe('sub_1');
+    expect(accounts.u1).toMatchObject({
+      plan: 'free',
+      balance: 6000,
+      topup: 5000,
+      stripe_subscription_id: null,
+    });
+    expect(await svc.refunded('in_unknown', 1, true, start)).toBeNull();
+  });
+
+  it('the admin cannot set a plan by hand over a live subscription', async () => {
+    fakeDb();
+    await svc.paid('u1', month('in_1'), start);
+    await expect(svc.setPlan('u1', 'free', start)).rejects.toThrow(
+      'pays through Stripe',
     );
   });
 });

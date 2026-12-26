@@ -516,8 +516,8 @@ const TOURS: { match: (path: string, state: string | null) => boolean; tour: Tou
       steps: [
         { target: '[data-tour="page-header"]', title: "One balance", body: "Searches, tailored CVs and interview practice use tokens. Every plan refills each month." },
         { target: '[aria-label="Your tokens"]', title: "Where you stand", body: "What you can use now, this month's tokens, the tokens you bought (they never expire) and what this month went on." },
-        { target: "#plans", title: "Plans", body: "Upgrade sends a request. Until online payment opens, the Plato team sets it up with you by email." },
-        { target: "#top-ups", title: "Top-ups", body: "One-time packs that never expire. Buy sends a request too." },
+        { target: "#plans", title: "Plans", body: "Your plan is marked. Pick another one any time." },
+        { target: "#top-ups", title: "Top-ups", body: "One-time packs that never expire." },
         { target: '[data-tour="tokens-history"]', title: "History", body: "Every refill, top-up and charge. Show more loads older ones." },
         ...SHELL.slice(2, 3),
       ],

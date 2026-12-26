@@ -10,15 +10,19 @@ net.setDefaultAutoSelectFamily(false);
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import { raw } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { corsFor } from './modules/extension/cors';
+import { STRIPE_WEBHOOK_PATH } from './modules/payments/payments.controller';
 import { ErrorLogService } from './modules/error-log/error-log.service';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   // First in the chain: every response >= 400 (even a body-parser 413 or a CORS refusal) is logged.
   app.use(app.get(ErrorLogService).middleware);
+  // Stripe signs the exact bytes it sends, so this one route is read raw, before the JSON parser.
+  app.use(STRIPE_WEBHOOK_PATH, raw({ type: () => true, limit: '1mb' }));
   // Engine v3 turn results carry screenshots (base64 PNG, up to a few MB); the default 100kb json limit refused them (413).
   app.useBodyParser('json', { limit: '12mb' });
   // No public file serving: CVs live in private storage and are read through the API.

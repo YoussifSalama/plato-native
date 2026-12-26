@@ -283,6 +283,14 @@ model CreditAccount {
   // Opened before the email was confirmed: no monthly grant until it is (the
   // grant lands on the first read after). Unset on every other account.
   unverified   Boolean?
+  // Stripe (src/modules/payments): the seeker's customer, and the subscription that pays for `plan`
+  // (null on Free and on a plan set by hand). status, cancel_at and next_plan are copies of what
+  // Stripe says, kept by its webhooks: next_plan = the cheaper plan the next renewal moves to.
+  stripe_customer_id     String?
+  stripe_subscription_id String?
+  stripe_status          String?
+  stripe_cancel_at       DateTime?
+  stripe_next_plan       String?
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
 
@@ -313,6 +321,34 @@ model CreditLedger {
   // the admin panel prices a search from its usage events' ledger rows
   @@index([usage_event_id])
   @@map("credit_ledger")
+}
+
+// Money received through Stripe, one row per paid invoice (a plan's month) or paid top-up. The id is
+// Stripe's own (in_... / cs_...): Mongo keeps _id unique, so a payment reported twice is applied once.
+// Written in the same transaction as the tokens it buys. Kept without the user when an account is deleted.
+model Payment {
+  id              String    @id @map("_id")
+  user_id         String?   @db.ObjectId
+  // "plan" | "topup", and the plan or pack key
+  kind            String
+  key             String
+  tokens          Float
+  // in the currency's smallest unit (cents)
+  amount          Int
+  refunded        Int       @default(0)
+  currency        String
+  // "applied" | "review" (paid, but nothing was given: the team decides) | "refunded"
+  status          String
+  payment_intent  String?
+  subscription_id String?
+  // the end of the month a plan payment covers
+  period_end      DateTime?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@index([user_id, created_at])
+  @@index([payment_intent])
+  @@map("payments")
 }
 
 // ========== enum.prisma ==========

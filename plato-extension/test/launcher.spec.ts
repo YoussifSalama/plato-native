@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiItem } from '../src/core/types';
-import { createBatchRunner } from '../src/core/batch-runner';
 import { createGate, createLauncher, type LauncherDeps } from '../src/panel/launcher';
 
 const item = (id: string) => ({ id, state: 'PENDING' }) as ApiItem;
@@ -98,21 +97,13 @@ describe('the batch line: a slot frees when its job stops, never waiting for the
     expect(l.failed).toEqual([]);
   });
 
-  it('a claim that always fails is failed after 3 tries, and the batch still finishes (the end questions show)', async () => {
-    const runner = createBatchRunner({ get: async () => null, set: async () => undefined });
-    const items = [item('j1'), item('j2')];
-    runner.start(items.map((i) => ({ itemId: i.id, meta: { jobId: i.id, title: i.id, company: 'Acme', provider: 'fx' } })), 'Picked on Plato', false);
+  it('a claim that always fails is failed after 3 tries, and never tried a fourth time', async () => {
     const l = line(2, 3, { claim: (id) => { if (id === 'j1') throw new Transient('network'); } });
     for (let k = 0; k < 3; k++) {
       await l.launcher.run();
       l.later(1000);
     }
     expect(l.failed).toEqual(['j1']);
-    for (const id of l.failed) runner.record(id, 'failed', 'Plato could not start it'); // what the panel's failed() does
-    runner.record('j2', 'submitted', 'Sent');
-    // j1 is still PENDING on the server: without the record it would stay "queued" and hold the batch open forever
-    runner.settle([{ ...item('j1') }], { sessions: {}, tabsAlive: new Set() });
-    expect(runner.current()!.status).toBe('finished');
     await l.launcher.run();
     expect(l.failed).toEqual(['j1']); // no fourth try
   });

@@ -2,7 +2,7 @@ import type { Decision } from './types';
 import type { ClientError } from './error-report';
 import type { SubmitMode, TurnRequest, TurnResponse } from '../v3/contract';
 import { firstTurn } from '../v3/replay';
-import type { AnswerQuestion, ApiItem, Candidate, ConsentBody, JobFilters, JobsPage, OrchestratorEvent, OrchestratorRequest, PolicyMap, RunSettings, SearchCard, TransitionBody } from './types';
+import type { AnswerQuestion, ApiItem, Board, Candidate, ConsentBody, JobFilters, JobsPage, OrchestratorEvent, OrchestratorRequest, PolicyMap, RunSettings, SearchCard, TransitionBody } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -169,6 +169,7 @@ export function createApi(cfg: ApiConfig) {
     clearQueue: () => call<{ cleared: number }>('POST', '/extension/v1/queue/clear', {}),
     consent: (body: ConsentBody) => call<{ ok: true }>('POST', '/extension/v1/consent', body),
     batches: () => call<ApiItem[]>('GET', '/extension/v1/batches'),
+    applications: (take = 6) => call<Board>('GET', `/extension/v1/applications?take=${take}`),
     claim: (id: string) => call<ApiItem>('POST', `/extension/v1/items/${id}/claim`, {}),
     heartbeat: (id: string, attempt_id: string) =>
       call<{ ok: true }>('POST', `/extension/v1/items/${id}/heartbeat`, { attempt_id }),

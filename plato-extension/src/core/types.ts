@@ -34,7 +34,45 @@ export interface ApiItem {
   resume_choice?: 'profile' | 'tailored' | null; // which resume this application uploads (asked once)
   held?: 'tailoring' | 'review' | null; // not its turn yet: its CV is being made, or waits for the seeker's OK on Plato. The server refuses a claim
   given?: { id: string; value: string }[] | null; // its questions answered on Plato so far, one at a time: not asked again here
+  waits?: boolean; // back in the queue while it waits for the seeker (Needs you on Plato): nothing starts it until they answer there
   web_answer?: { answers: { id: string; label: string; value: string }[]; skip?: boolean; go?: boolean; submit?: boolean; at: string } | null; // the seeker answered this job's questions on Plato: carry on with these (skip: they let the job go; go: Try again / I did it, continue; submit: they checked the filled answers, send it)
+}
+
+// The Applications page in short: the same read the Plato web app's Applications page makes (backend
+// applications-board.service.ts board(), GET /extension/v1/applications), so the panel shows exactly what Plato shows.
+export type BoardStage = 'needs' | 'working' | 'ready' | 'tailoring' | 'sent' | 'failed' | 'skipped' | 'cancelled';
+export interface BoardRow {
+  key: string;
+  item_id: string | null;
+  application_id: string | null;
+  job_id: string;
+  title: string;
+  company: string;
+  logo: string | null;
+  icon: string | null; // the company website's icon, when there is no logo
+  domain: string | null;
+  stage: BoardStage;
+  percent: number;
+  step: string; // Plato's own words: "Filling the form", "CV ready, next in line", "Sent"
+  need: { kind: string; text: string; code?: string } | null; // what the job waits for, in the seeker's words (and the error code of a server problem)
+  label: string; // the chip Plato shows: the step, or what kind of problem stopped a job that did not go
+  code: string | null; // the error code of a server problem
+  failure_kind: string | null;
+  error: string | null;
+  at: string;
+}
+export interface BoardPage {
+  items: BoardRow[];
+  total: number;
+}
+export interface Board {
+  progress: BoardPage;
+  needs: BoardPage;
+  sent: BoardPage;
+  failed: BoardPage;
+  skipped: BoardPage;
+  cvs_to_check: number;
+  counts: { progress: number; needs: number; sent: number; failed: number; skipped: number };
 }
 
 export type ProviderPolicy = 'FILL_ONLY' | 'BLOCKED';

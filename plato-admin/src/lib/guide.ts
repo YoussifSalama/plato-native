@@ -83,7 +83,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         {
           target: 'costliest',
           title: 'Costliest seekers',
-          text: 'The people who cost us most. “Loss” means they cost more than their plan pays.',
+          text: 'The people who cost us most. “Loss” means their last 30 days cost more than their plan pays a month.',
         },
         {
           target: 'retention',

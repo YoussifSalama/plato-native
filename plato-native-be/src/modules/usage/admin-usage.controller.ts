@@ -18,12 +18,14 @@ import {
   PROVIDERS,
   Provider,
   round,
+  fantasticSplit,
   sumBy,
   tokensSpentBy,
   usageGroups,
   usageOverview,
 } from './usage-stats';
 import { memo } from '../admin-users/memo';
+import { costSettings } from '../costs/cost-settings';
 import { searchItems, summarize, type SearchItem } from './search-stats';
 
 // Admin panel, Usage page: what we paid, by provider, feature, day and seeker.
@@ -36,8 +38,11 @@ export class AdminUsageController {
   @Get('overview')
   async overview(@Query('from') from?: string, @Query('to') to?: string) {
     const range = parseRange(from, to);
-    const groups = await usageGroups(this.prisma, range, ['day', 'feature']);
-    return usageOverview(groups, range);
+    const [groups, settings] = await Promise.all([
+      usageGroups(this.prisma, range, ['day', 'feature']),
+      costSettings(this.prisma),
+    ]);
+    return usageOverview(groups, range, settings);
   }
 
   @Get('providers/:provider')
@@ -51,11 +56,32 @@ export class AdminUsageController {
         `provider is one of ${PROVIDERS.join(', ')}`,
       );
     const range = parseRange(from, to);
-    const [rows, perUser] = await Promise.all([
+    const [rows, perUser, settings] = await Promise.all([
       usageGroups(this.prisma, range, ['day', 'feature']),
       usageGroups(this.prisma, range, ['user']),
+      costSettings(this.prisma),
     ]);
     const mine = rows.filter((r) => r.provider === provider);
+    if (provider === 'fantastic') {
+      // counted once: the total is the subscription's share of the range; the days and features
+      // are the value of the jobs pulled (fetched x per-job price), how fast the plan is used
+      const pulled = usageOverview(
+        mine.map((r) => ({ ...r, provider: 'other' as const })),
+        range,
+      );
+      const split = fantasticSplit(mine, range, settings);
+      return {
+        provider,
+        totalCostUsd: split.fantastic!.inRangeUsd,
+        events: pulled.events,
+        byModel: [],
+        byFeature: pulled.byFeature,
+        byDay: pulled.byDay.map(({ day, costUsd }) => ({ day, costUsd })),
+        topUsers: [],
+        fantastic: split.fantastic,
+        byDayIs: 'jobsPulledValue',
+      };
+    }
     const models = new Map<
       string,
       {

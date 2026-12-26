@@ -1,18 +1,33 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PrismaService } from '../prisma/prisma.service';
+import { fantasticShareUsd } from '../costs/cost-settings';
 import { ADMIN_TZ, dayStart, nextDay, tzDay } from './tz';
 
 // Shared by the admin panel's Dashboard, Usage, Plans calculator and user views:
 // who we paid (provider), and one grouped pass over usage_events.
 
-export const PROVIDERS = ['anthropic', 'openai', 'other'] as const;
+export const PROVIDERS = ['anthropic', 'openai', 'fantastic', 'other'] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 const OPENAI =
   /^(gpt|o\d|text-embedding|whisper|tts|dall-e|chatgpt|omni|web_search)|realtime/i;
 
+/**
+ * Fantastic Jobs rows: the nightly job ingest (and, in older ranges, the per-search feed). They
+ * have no model, so the feature says who billed them. Their cost_usd is the value of the jobs
+ * pulled (fetched x $0.0025); what we really pay is the fixed monthly subscription
+ * (costs/cost-settings.ts), so totals count the subscription and never these rows on top of it.
+ */
+export const FANTASTIC_FEATURES = ['discovery.ingest', 'discovery.fantastic'];
+/** Rows no admin view shows (filtered when read, never deleted): Apify is gone, its old searches stay in the data. */
+export const HIDDEN_FEATURES = ['discovery.apify'];
+
 /** Which provider billed one usage event. */
-export function providerOf(r: { model?: string | null }): Provider {
+export function providerOf(r: {
+  model?: string | null;
+  feature?: string | null;
+}): Provider {
+  if (r.feature && FANTASTIC_FEATURES.includes(r.feature)) return 'fantastic';
   const model = r.model ?? '';
   if (/^claude/i.test(model)) return 'anthropic';
   if (OPENAI.test(model)) return 'openai';
@@ -114,7 +129,8 @@ type Who = { userId?: string; userIds?: string[] };
 
 /**
  * usage_events in `range`, summed per model and the extra `keys`.
- * The provider is worked out here from the model, so its rule lives in one place.
+ * The provider is worked out here from the model and the feature (always grouped on, then
+ * dropped when not asked for), so its rule lives in one place. Apify rows are left out.
  * Finished days come from the daily rollup (usage_daily, usage-rollup.ts); today and any part
  * of a day at the range's edges come from the events themselves. Same answer either way.
  */
@@ -126,7 +142,8 @@ export async function usageGroups(
 ): Promise<UsageGroup[]> {
   const through = await rolledThrough(prisma);
   const split = splitForRollup(range, through);
-  if (!split.rolled) return rawGroups(prisma, range, keys, where);
+  if (!split.rolled)
+    return mergeGroups(await rawGroups(prisma, range, keys, where), keys);
   const parts = await Promise.all([
     rolledGroups(prisma, split.rolled.first, split.rolled.last, keys, where),
     ...split.raw.map((r) => rawGroups(prisma, r, keys, where)),
@@ -207,12 +224,15 @@ async function rolledGroups(
   keys: Keys,
   where: Who,
 ): Promise<UsageGroup[]> {
-  const match: Ej = { day: { $gte: first, $lte: last } };
+  const match: Ej = {
+    day: { $gte: first, $lte: last },
+    feature: { $nin: HIDDEN_FEATURES },
+  };
   if (where.userId) match.user_id = ejId(where.userId);
   if (where.userIds) match.user_id = { $in: where.userIds.map(ejId) };
-  const id: Ej = { model: '$model' };
+  // usage_daily keeps the feature on every row, so the provider works the same for rolled days
+  const id: Ej = { model: '$model', feature: '$feature' };
   if (keys.includes('day')) id.day = '$day';
-  if (keys.includes('feature')) id.feature = '$feature';
   if (keys.includes('user')) id.user = '$user_id';
   const rows = (await prisma.usageDaily.aggregateRaw({
     pipeline: [
@@ -248,12 +268,13 @@ function toGroup(
   keys: Keys,
 ): UsageGroup {
   const model = str(r._id.model);
+  const feature = str(r._id.feature) ?? '';
   return {
     ...(keys.includes('day') && { day: str(r._id.day) ?? '' }),
-    ...(keys.includes('feature') && { feature: str(r._id.feature) ?? '' }),
+    ...(keys.includes('feature') && { feature }),
     ...(keys.includes('user') && { userId: str(r._id.user) }),
     model,
-    provider: providerOf({ model }),
+    provider: providerOf({ model, feature }),
     costUsd: num(r.cost),
     events: num(r.events),
     inputTokens: num(r.input),
@@ -270,10 +291,11 @@ async function rawGroups(
 ): Promise<UsageGroup[]> {
   const match: Ej = {
     created_at: { $gte: ejDate(range.from), $lt: ejDate(range.to) },
+    feature: { $nin: HIDDEN_FEATURES },
   };
   if (where.userId) match.user_id = ejId(where.userId);
   if (where.userIds) match.user_id = { $in: where.userIds.map(ejId) };
-  const id: Ej = { model: '$model' };
+  const id: Ej = { model: '$model', feature: '$feature' };
   if (keys.includes('day'))
     id.day = {
       $dateToString: {
@@ -282,7 +304,6 @@ async function rawGroups(
         timezone: ADMIN_TZ,
       },
     };
-  if (keys.includes('feature')) id.feature = '$feature';
   if (keys.includes('user')) id.user = '$user_id';
   const rows = (await prisma.usageEvent.aggregateRaw({
     pipeline: [
@@ -343,24 +364,81 @@ export function daysOf(range: Range): string[] {
   return out;
 }
 
-/** The Usage overview shape, for all users or one. */
-export function usageOverview(rows: UsageGroup[], range: Range) {
+export type FantasticFixed = { fantasticSubscriptionUsd: number };
+
+/**
+ * Fantastic counted once. `rows` with provider fantastic are the value of the jobs pulled; the
+ * money is the subscription's share of the range (fixed: subscription x days / 30). The total
+ * and the provider split carry the share, never the jobs value. Without `fixed` (one seeker's
+ * views: Fantastic rows have no seeker) the jobs value is simply left out.
+ */
+export function fantasticSplit(
+  rows: UsageGroup[],
+  range: Range,
+  fixed?: FantasticFixed,
+) {
+  const fan = rows.filter((r) => r.provider === 'fantastic');
+  const rest = rows.filter((r) => r.provider !== 'fantastic');
+  const shareUsd = fixed ? fantasticShareUsd(fixed, range) : 0;
+  const restUsd = rest.reduce((s, r) => s + r.costUsd, 0);
+  return {
+    rest,
+    fan,
+    shareUsd,
+    totalCostUsd: restUsd + shareUsd,
+    byProvider: [
+      ...sumBy(rest, 'provider', (r) => r.provider),
+      ...(fixed
+        ? [
+            {
+              provider: 'fantastic',
+              costUsd: round(shareUsd),
+              events: fan.reduce((s, r) => s + r.events, 0),
+            },
+          ]
+        : []),
+    ].sort((a, b) => b.costUsd - a.costUsd),
+    fantastic: fixed
+      ? {
+          subscriptionUsd: fixed.fantasticSubscriptionUsd,
+          inRangeUsd: round(shareUsd),
+          jobsPulledValueUsd: round(fan.reduce((s, r) => s + r.costUsd, 0)),
+          pulls: fan.reduce((s, r) => s + r.events, 0),
+        }
+      : null,
+  };
+}
+
+/** The Usage overview shape, for all users or one. Pass `fixed` for platform-wide views (Fantastic subscription). */
+export function usageOverview(
+  rows: UsageGroup[],
+  range: Range,
+  fixed?: FantasticFixed,
+) {
+  const split = fantasticSplit(rows, range, fixed);
+  const days = daysOf(range);
+  const perDay = days.length ? split.shareUsd / days.length : 0;
   const byDay = new Map<
     string,
     { costUsd: number; byProvider: Record<string, number> }
   >();
-  for (const d of daysOf(range)) byDay.set(d, { costUsd: 0, byProvider: {} });
-  for (const r of rows) {
+  for (const d of days)
+    byDay.set(d, {
+      costUsd: perDay,
+      byProvider: fixed ? { fantastic: perDay } : {},
+    });
+  for (const r of split.rest) {
     const g = byDay.get(r.day!) ?? { costUsd: 0, byProvider: {} };
     g.costUsd += r.costUsd;
     g.byProvider[r.provider] = (g.byProvider[r.provider] ?? 0) + r.costUsd;
     byDay.set(r.day!, g);
   }
   return {
-    totalCostUsd: round(rows.reduce((s, r) => s + r.costUsd, 0)),
+    totalCostUsd: round(split.totalCostUsd),
     events: rows.reduce((s, r) => s + r.events, 0),
-    byProvider: sumBy(rows, 'provider', (r) => r.provider),
-    byFeature: sumBy(rows, 'feature', (r) => r.feature ?? ''),
+    byProvider: split.byProvider,
+    // AI and other metered work; the jobs Fantastic pulled are in `fantastic`, not here
+    byFeature: sumBy(split.rest, 'feature', (r) => r.feature ?? ''),
     byDay: [...byDay]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([day, g]) => ({
@@ -370,7 +448,47 @@ export function usageOverview(rows: UsageGroup[], range: Range) {
           Object.entries(g.byProvider).map(([p, v]) => [p, round(v)]),
         ),
       })),
+    fantastic: split.fantastic,
   };
+}
+
+/**
+ * Models that ran with no price in the AI price table (usage/pricing.ts): their rows carry cost
+ * null, so every total misses them. The admin overview and System cost list them with counts so a
+ * missing price is seen, never silently $0. Read from the events (the daily rollup has no nulls).
+ */
+export async function unpricedModels(
+  prisma: PrismaService,
+  range: Range,
+): Promise<{ model: string; events: number; features: string[] }[]> {
+  const rows = (await prisma.usageEvent.aggregateRaw({
+    pipeline: [
+      {
+        $match: {
+          created_at: { $gte: ejDate(range.from), $lt: ejDate(range.to) },
+          cost_usd: null,
+          model: { $nin: [null, ''] },
+          feature: { $nin: HIDDEN_FEATURES },
+        },
+      },
+      {
+        $group: {
+          _id: '$model',
+          events: { $sum: 1 },
+          features: { $addToSet: '$feature' },
+        },
+      },
+      { $sort: { events: -1 } },
+      { $limit: 50 },
+    ],
+  })) as unknown as { _id: unknown; events: unknown; features: unknown }[];
+  return rows.map((r) => ({
+    model: str(r._id) ?? '',
+    events: num(r.events),
+    features: Array.isArray(r.features)
+      ? (r.features as unknown[]).map((f) => String(f)).sort()
+      : [],
+  }));
 }
 
 /** Plato tokens each user spent in `range` (credit_ledger consume rows). */

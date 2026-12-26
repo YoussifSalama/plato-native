@@ -23,6 +23,7 @@ import { clearRateLimitsFor } from '../extension/extension-token';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ejDate,
+  HIDDEN_FEATURES,
   ejId,
   num,
   OBJECT_ID,
@@ -93,14 +94,9 @@ export class AdminUsersService {
       const top = await this.insights.topUsers(
         { from: new Date(now - 30 * 86_400_000), to: new Date(now) },
         100_000,
+        new Date(now),
       );
-      out.push({
-        id: {
-          in: top
-            .filter((u) => u.costUsd > Math.max(u.priceUsd, 1))
-            .map((u) => u.userId),
-        },
-      });
+      out.push({ id: { in: top.filter((u) => u.loss).map((u) => u.userId) } });
     }
     return out;
   }
@@ -150,7 +146,12 @@ export class AdminUsersService {
   private async costAllTime(userIds: string[]) {
     const rows = (await this.prisma.usageEvent.aggregateRaw({
       pipeline: [
-        { $match: { user_id: { $in: userIds.map(ejId) } } },
+        {
+          $match: {
+            user_id: { $in: userIds.map(ejId) },
+            feature: { $nin: HIDDEN_FEATURES },
+          },
+        },
         {
           $group: {
             _id: '$user_id',

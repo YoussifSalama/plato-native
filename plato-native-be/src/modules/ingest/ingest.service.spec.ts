@@ -407,6 +407,9 @@ describe('backfill', () => {
     const st = await service.status();
     expect(st.budget.fetchedThisCycle).toBe(2900);
     expect(st.budget.left).toBe(100);
+    // the plan's fixed monthly price (no setting stored: the $250 default)
+    expect(st.subscriptionUsd).toBe(250);
+    expect(st.subscriptionIsDefault).toBe(true);
 
     // read once: not again
     await service.runBackfill();

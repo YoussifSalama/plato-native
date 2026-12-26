@@ -1,0 +1,11 @@
+// Numbers the admin panel's cost math uses that no bill or usage row gives: the Fantastic Jobs
+// subscription and the payment fee. One row per key (costs/cost-settings.ts lists the keys and
+// their defaults); a key with no row uses its default. Edited on the System cost page.
+model CostSetting {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  key        String   @unique
+  value      Float
+  updated_at DateTime @updatedAt
+
+  @@map("cost_settings")
+}

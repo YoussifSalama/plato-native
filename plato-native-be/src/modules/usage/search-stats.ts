@@ -1,6 +1,7 @@
 import type { PrismaService } from '../prisma/prisma.service';
 import {
   ejDate,
+  HIDDEN_FEATURES,
   ejId,
   num,
   OBJECT_ID,
@@ -178,7 +179,12 @@ export async function costRuns(
   if (!runs.length) return out;
   const tagged = (await prisma.usageEvent.aggregateRaw({
     pipeline: [
-      { $match: { discovery_run_id: { $in: runs.map((r) => ejId(r.id)) } } },
+      {
+        $match: {
+          discovery_run_id: { $in: runs.map((r) => ejId(r.id)) },
+          feature: { $nin: HIDDEN_FEATURES },
+        },
+      },
       {
         $project: {
           discovery_run_id: 1,
@@ -210,7 +216,7 @@ export async function costRuns(
               user_id: {
                 $in: [...new Set(untagged.map((r) => r.userId!))].map(ejId),
               },
-              feature: { $regex: '^discovery\\.' },
+              feature: { $regex: '^discovery\\.', $nin: HIDDEN_FEATURES },
               discovery_run_id: null,
               created_at: {
                 $gte: ejDate(new Date(from)),
@@ -257,7 +263,7 @@ export async function costRuns(
     c.costUsd += e.cost;
     c.tokens += tokensByEvent.get(e.id) ?? 0;
     c.events++;
-    const p = providerOf({ model: e.model });
+    const p = providerOf({ model: e.model, feature: e.feature });
     c.byProvider[p] = (c.byProvider[p] ?? 0) + e.cost;
     if (c.attribution !== 'exact')
       c.attribution = taggedRuns.has(e.runId) ? 'exact' : 'estimated';

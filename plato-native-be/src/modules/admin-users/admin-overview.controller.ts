@@ -2,7 +2,7 @@ import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { AdminGuard, AdminPage } from '../admin/admin-auth.guard';
 import { planOf } from '../credits/credit-prices';
 import { PrismaService } from '../prisma/prisma.service';
-import { parseRange, round } from '../usage/usage-stats';
+import { parseRange, round, unpricedModels } from '../usage/usage-stats';
 import {
   AdminInsightsService,
   change,
@@ -37,6 +37,7 @@ export class AdminOverviewController {
       byDay,
       funnel,
       topUsers,
+      unpriced,
     ] = await Promise.all([
       this.insights.period(range),
       this.insights.period(prev),
@@ -53,7 +54,8 @@ export class AdminOverviewController {
       }),
       this.insights.byDay(range),
       this.insights.funnel(range),
-      this.insights.topUsers(range),
+      this.insights.topUsers(range, 5, now),
+      unpricedModels(this.prisma, range).catch(() => []),
     ]);
     const days = Math.max(1, (range.to.getTime() - range.from.getTime()) / DAY);
     return {
@@ -77,10 +79,15 @@ export class AdminOverviewController {
         paidUsers: paid.reduce((s, p) => s + p._count._all, 0),
         paymentsConnected: !!process.env.PAYMENTS_PROVIDER,
       },
+      // AI and other metered work + the Fantastic subscription's share of the range (counted once)
       costUsd: cur.costUsd,
       // the range's cost scaled to 30 days, comparable with a monthly price
       costMonthlyRunRateUsd: round((cur.costUsd / days) * 30, 2),
       byProvider: cur.byProvider,
+      // { subscriptionUsd, inRangeUsd, jobsPulledValueUsd, pulls }: jobsPulledValueUsd is not in costUsd
+      fantastic: cur.fantastic,
+      // models with no price: their steps are missing from every cost above
+      unpricedModels: unpriced,
       applications: cur.applications,
       errors: cur.errors,
       perActiveUser: cur.perActiveUser,

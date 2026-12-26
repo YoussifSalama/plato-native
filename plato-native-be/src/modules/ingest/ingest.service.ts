@@ -1,3 +1,4 @@
+import { costSettings } from '../costs/cost-settings';
 import {
   Injectable,
   Logger,
@@ -1115,10 +1116,18 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
         };
       }),
     );
+    const settings = await costSettings(this.prisma);
     return {
       mode: ingestMode(),
       running: this.running,
       locked: !!lock && lock.expires_at > now,
+      // the plan's fixed monthly price (System cost page setting, default $250): the real cost,
+      // counted once; jobUsd x fetched is the value of what was pulled, inside that price
+      subscriptionUsd: settings.fantasticSubscriptionUsd,
+      subscriptionIsDefault: settings.defaults.includes(
+        'fantasticSubscriptionUsd',
+      ),
+      jobUsd: JOB_USD,
       usage,
       budget: {
         left: budgetLeft({

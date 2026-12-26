@@ -68,11 +68,11 @@ export default function Fantastic() {
           <StatGrid guide="fantastic-stats">
             <Stat
               guide="fantastic-subscription"
-              label="Subscription this month"
+              label="Subscription"
               value={typeof data.subscriptionUsd === 'number' ? money(data.subscriptionUsd) : '—'}
-              hint="The fixed monthly plan"
+              hint="Fixed, this month"
             />
-            <Stat label="Jobs left this cycle" value={num(b.left)} tone={leftTone} hint={`Cap ${num(b.monthlyCap)}, ${num(b.safetyMargin)} kept back`} />
+            <Stat label="Jobs left this cycle" value={num(b.left)} tone={leftTone} hint={`Of a ${num(b.monthlyCap)} cap`} />
             <Stat label="Pulled this cycle" value={num(b.fetchedThisCycle)} hint={`${date(data.cycle.start)} – ${date(data.cycle.end)}`} />
             <Stat
               guide="fantastic-value"
@@ -100,6 +100,8 @@ export default function Fantastic() {
               <KeyValues
                 rows={[
                   ['Cycle', `${date(data.cycle.start)} – ${date(data.cycle.end)}`],
+                  ['Monthly cap', `${num(b.monthlyCap)} jobs`],
+                  ['Safety margin', `${num(b.safetyMargin)} jobs kept back`],
                   ['Engine', MODE[data.mode] ?? data.mode],
                   ['Now', data.running || data.locked ? <StatusChip tone="primary">Pulling</StatusChip> : 'Idle'],
                 ]}

@@ -32,14 +32,14 @@ export default function UsageProvider() {
         <Stat
           label={fantastic ? 'Value of jobs pulled' : `${providerLabel(provider)} cost`}
           value={money(data.totalCostUsd)}
-          hint={fantastic ? 'Part of the monthly plan, not extra' : undefined}
+          hint={fantastic ? 'Inside the plan, not extra' : undefined}
         />
         <Stat label="Events" value={num(data.events)} />
         <Stat label="Cost per event" value={money(data.events ? data.totalCostUsd / data.events : 0)} />
         <Stat guide="provider-tokens" label="Tokens" value={fantastic ? '—' : num(tokens)} hint={fantastic ? 'Billed per job, not tokens' : 'Input + output'} />
       </StatGrid>
       <Grid2>
-        <Section title="Cost per day" guide="cost-per-day" wide>
+        <Section title={fantastic ? 'Value of jobs pulled, per day' : 'Cost per day'} guide="cost-per-day" wide>
           <DayChart data={data.byDay} x="day" y="costUsd" name="Cost" />
         </Section>
         {!fantastic && (

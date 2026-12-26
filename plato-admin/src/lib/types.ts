@@ -206,8 +206,15 @@ export type Plan = {
 export type PlansResponse = { items: Plan[]; usdPerToken: number };
 export type CalculatorData = {
   usdPerToken: number;
-  /** Monthly services' total (System cost page): where the fixed monthly cost starts. */
+  /** Fixed monthly cost: monthly services + Fantastic subscription + free users + no-seeker work (30 days). */
   fixedMonthlyUsd?: number;
+  fixed?: { servicesUsd: number; fantasticSubscriptionUsd: number; freeUsersUsd: number; platformUsd: number };
+  /** A monthly service named Fantastic exists: left out, the subscription setting counts instead. */
+  fantasticListedAsService?: boolean;
+  /** Payment provider fee per payment; `assumed` = still the default, not set by the owner. */
+  paymentFee?: { pct: number; fixedUsd: number; assumed: boolean };
+  /** Length of the range in days (usage is scaled to 30). */
+  rangeDays?: number;
   plans: {
     key: string;
     users: number;
@@ -215,7 +222,12 @@ export type CalculatorData = {
     p50TokensUsed: number;
     p90TokensUsed: number;
     avgCostUsd: number;
+    avgCostUsdMonthly?: number;
+    p90CostUsdMonthly?: number;
+    usdPerTokenSpent?: number | null;
   }[];
+  /** Whole applications (failed attempts spread over the sent ones) and whole searches. */
+  bundles?: { key: string; label: string; n: number; tokensEach: number | null; costUsdEach: number | null }[];
   perFeature: { feature: string; avgTokensPerEvent: number; avgCostUsdPerEvent: number }[];
   providerCostShare: { provider: string; share: number }[];
 };

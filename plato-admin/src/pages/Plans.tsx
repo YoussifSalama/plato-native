@@ -314,7 +314,7 @@ function MarginRow({ label, m, hint }: { label: string; m: Margin | null; hint?:
         {hint && <p className="text-xs text-text-tertiary">{hint}</p>}
       </div>
       <div className="shrink-0 text-right tabular-nums">
-        <p>{m ? money(m.costUsd) : '—'} cost</p>
+        <p>{m ? money(m.costUsd) : '—'} cost{m && m.feeUsd ? ` + ${money(m.feeUsd)} fee` : ''}</p>
         <p className={`text-xs font-semibold ${tone}`}>{m ? `${money(m.marginUsd)} margin${m.marginPct !== null ? ` · ${pct(m.marginPct)}` : ''}` : 'no usage data'}</p>
       </div>
     </div>
@@ -338,7 +338,7 @@ function Calculator({
 }) {
   const withUsers = calc?.plans.filter((p) => p.users > 0).map((p) => p.key) ?? [];
   const [compare, setCompare] = useState<string>(withUsers.includes(planKey) ? planKey : '');
-  // starts from the System cost page's monthly services total; can be overridden here
+  // starts from the server's fixed monthly cost (services + Fantastic + free users + no-seeker work); can be overridden here
   const [fixed, setFixed] = useState(calc?.fixedMonthlyUsd ? String(calc.fixedMonthlyUsd) : '');
   const monthlyTotal = calc?.fixedMonthlyUsd;
   useEffect(() => {
@@ -350,12 +350,21 @@ function Calculator({
   );
   if (!calc) return <div className="rounded-xl bg-primary-tint p-4">{loading ? <Spinner /> : <p className="text-sm text-text-tertiary">No usage data.</p>}</div>;
 
-  const r = calculate(calc, grants, { priceUsd: price, tokens, compareKeys: compare ? [compare] : [], fixedMonthlyUsd: Number(fixed) || 0 });
+  const r = calculate(calc, grants, {
+    priceUsd: price,
+    tokens,
+    compareKeys: compare ? [compare] : [],
+    fixedMonthlyUsd: fixed.trim() === '' ? undefined : Number(fixed) || 0,
+  });
+  const fx = calc.fixed;
   return (
     <div className="flex min-w-0 flex-col gap-4 rounded-xl bg-primary-tint p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <h3 className="text-sm font-bold">Live calculator</h3>
-        <span className="text-xs text-text-tertiary">1 token = {money(calc.usdPerToken)}</span>
+        <span className="text-xs text-text-tertiary">
+          1 token = {money(calc.usdPerToken)} · costs from recorded spend
+          {r.rateFromUsage ? ` (${money(r.usdPerTokenUsed * 1000)} per 1,000 tokens used)` : ' (no usage yet: at token price)'}
+        </span>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label>
@@ -373,10 +382,21 @@ function Calculator({
         <label>
           <span className="label">Fixed monthly cost to cover, USD</span>
           <Input type="number" min={0} value={fixed} onChange={(e) => setFixed(e.target.value)} placeholder="e.g. 200" />
+          {fx && (
+            <span className="mt-1 block text-xs text-text-tertiary">
+              Services {money(fx.servicesUsd)} + Fantastic Jobs {money(fx.fantasticSubscriptionUsd)} + free users {money(fx.freeUsersUsd)} + no-account work {money(fx.platformUsd)}
+            </span>
+          )}
         </label>
       </div>
+      {calc.paymentFee && (
+        <p className="text-xs text-text-tertiary">
+          Margins take off the payment fee: {calc.paymentFee.pct}% + {money(calc.paymentFee.fixedUsd)} a payment
+          {calc.paymentFee.assumed ? ' (assumed, set the real fee on System cost)' : ''}.
+        </p>
+      )}
       <div className="rounded-lg bg-card px-3">
-        <MarginRow label="Fully used" hint={`${num(tokens)} × ${money(calc.usdPerToken)}`} m={r.fullCost} />
+        <MarginRow label="Fully used" hint={`${num(tokens)} tokens of recorded spend`} m={r.fullCost} />
         <MarginRow label="At average usage" hint={r.avgShare !== null ? `${pct(r.avgShare)} of the grant used` : undefined} m={r.avgCost} />
         <MarginRow label="At p90 usage" hint={r.p90Share !== null ? `${pct(r.p90Share)} of the grant used` : undefined} m={r.p90Cost} />
       </div>
@@ -392,16 +412,16 @@ function Calculator({
         {r.buys.length ? (
           <ul className="rounded-lg bg-card px-3 text-sm">
             {r.buys.map((b) => (
-              <li key={b.feature} className="flex justify-between gap-3 border-b border-divider py-2 last:border-0">
-                <span className="min-w-0 truncate">{b.feature}</span>
+              <li key={b.key} className="flex justify-between gap-3 border-b border-divider py-2 last:border-0">
+                <span className="min-w-0 truncate">{b.label}</span>
                 <span className="shrink-0 tabular-nums">
-                  <b>{num(b.count)}</b> <span className="text-xs text-text-tertiary">× {num1(b.avgTokensPerEvent)} tok</span>
+                  <b>{num(b.count)}</b> <span className="text-xs text-text-tertiary">× {num1(b.tokensEach)} tok</span>
                 </span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-text-tertiary">No feature usage in this range.</p>
+          <p className="text-sm text-text-tertiary">No applications or searches in this range.</p>
         )}
       </div>
     </div>

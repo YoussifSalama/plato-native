@@ -18,8 +18,17 @@ import {
   str,
   sumBy,
   tokensSpentBy,
+  FANTASTIC_FEATURES,
   usageGroups,
 } from '../usage/usage-stats';
+import { searchItems, summarize } from '../usage/search-stats';
+import { costSettings, isFantasticService } from '../costs/cost-settings';
+import {
+  APPLY_PARTS,
+  applicationCost,
+  featureSums,
+  v3Rows,
+} from '../costs/system-cost.service';
 import {
   allPlans,
   allTopups,
@@ -296,9 +305,28 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
     await this.load();
   }
 
-  /** Real usage per plan and feature in the range: what the panel's price calculator works from. */
+  /**
+   * Real usage per plan and feature in the range: what the panel's price calculator works from.
+   * Costs are recorded USD (usage_events), never tokens x usdPerToken: free features, exempt steps
+   * and unpriced gaps are in them. Monthly figures are the range scaled to 30 days.
+   */
   async calculator(range: Range) {
-    const [accounts, spent, perUser, all, ledgerByFeature] = await Promise.all([
+    const days = Math.max(
+      1 / 24,
+      (range.to.getTime() - range.from.getTime()) / 86_400_000,
+    );
+    const monthly = (usd: number) => (usd / days) * 30;
+    const [
+      accounts,
+      spent,
+      perUser,
+      all,
+      ledgerByFeature,
+      settings,
+      services,
+      v3,
+      searches,
+    ] = await Promise.all([
       // ponytail: every account in memory; fine to ~100k seekers, then aggregate per plan in Mongo
       this.prisma.creditAccount.findMany({
         select: { user_id: true, plan: true },
@@ -323,11 +351,22 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
           },
         ],
       }) as unknown as Promise<{ _id: unknown; tokens: unknown; n: unknown }[]>,
+      costSettings(this.prisma),
+      // the System cost page's monthly services
+      this.prisma.monthlyService
+        .findMany({ select: { name: true, usd_per_month: true } })
+        .catch(() => [] as { name: string; usd_per_month: number }[]),
+      v3Rows(this.prisma, range),
+      searchItems(this.prisma, range).then(summarize),
     ]);
     const costOf = new Map<string, number>();
-    for (const r of perUser)
+    let platformUsd = 0; // no seeker: guests, background work (embeddings, the old apply worker)
+    for (const r of perUser) {
+      if (r.provider === 'fantastic') continue; // in the subscription
       if (r.userId)
         costOf.set(r.userId, (costOf.get(r.userId) ?? 0) + r.costUsd);
+      else platformUsd += r.costUsd;
+    }
     const byPlan = new Map<string, string[]>();
     for (const a of accounts)
       byPlan.set(a.plan, [...(byPlan.get(a.plan) ?? []), a.user_id]);
@@ -335,18 +374,32 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
     const plans = [...keys].map((key) => {
       const users = byPlan.get(key) ?? [];
       const used = users.map((u) => spent.get(u) ?? 0).sort((a, b) => a - b);
-      const cost = users.reduce((s, u) => s + (costOf.get(u) ?? 0), 0);
+      const costs = users.map((u) => costOf.get(u) ?? 0).sort((a, b) => a - b);
+      const cost = costs.reduce((s, c) => s + c, 0);
+      const tokens = used.reduce((s, n) => s + n, 0);
       return {
         key,
         users: users.length,
-        avgTokensUsed: users.length
-          ? round(used.reduce((s, n) => s + n, 0) / users.length, 1)
-          : 0,
+        avgTokensUsed: users.length ? round(tokens / users.length, 1) : 0,
         p50TokensUsed: round(percentile(used, 0.5), 1),
         p90TokensUsed: round(percentile(used, 0.9), 1),
         avgCostUsd: users.length ? round(cost / users.length) : 0,
+        // the same, per 30 days, so it compares with a monthly price
+        avgCostUsdMonthly: users.length
+          ? round(monthly(cost) / users.length)
+          : 0,
+        p90CostUsdMonthly: round(monthly(percentile(costs, 0.9))),
+        // recorded USD per token charged: above usdPerToken when free or exempt work is in the cost
+        usdPerTokenSpent: tokens > 0 ? round(cost / tokens, 8) : null,
       };
     });
+    // free users: free accounts and seekers with no account yet (they are on free)
+    const paidUsers = new Set(
+      accounts.filter((a) => a.plan !== 'free').map((a) => a.user_id),
+    );
+    let freeUsd = 0;
+    for (const [u, c] of costOf) if (!paidUsers.has(u)) freeUsd += c;
+
     const charged = new Map(
       ledgerByFeature.map((r) => [
         str(r._id) ?? '',
@@ -357,7 +410,7 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
       sumBy(all, 'feature', (r) => r.feature ?? '').map((f) => [f.feature, f]),
     );
     const perFeature = [...new Set([...charged.keys(), ...usage.keys()])]
-      .filter(Boolean)
+      .filter((f) => f && !FANTASTIC_FEATURES.includes(f))
       .map((feature) => {
         const c = charged.get(feature);
         const u = usage.get(feature);
@@ -368,19 +421,72 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
         };
       })
       .sort((a, b) => b.avgCostUsdPerEvent - a.avgCostUsdPerEvent);
-    const providers = sumBy(all, 'provider', (r) => r.provider);
+
+    // what tokens buy: whole applications (every part, failed attempts carried by the sent ones)
+    // and whole searches, not single steps
+    const sums = featureSums(all);
+    const { full } = await applicationCost(this.prisma, v3, sums);
+    const applyTokens = APPLY_PARTS.reduce(
+      (s, f) => s + (charged.get(f)?.tokens ?? 0),
+      0,
+    );
+    const bundles = [
+      {
+        key: 'application',
+        label: 'Applications sent',
+        n: full.sent,
+        tokensEach: full.sent ? round(applyTokens / full.sent, 1) : null,
+        costUsdEach: full.perSentUsd,
+      },
+      {
+        key: 'search',
+        label: 'Job searches',
+        n: searches.searches,
+        tokensEach: searches.searches ? searches.avgTokens : null,
+        costUsdEach: searches.searches ? searches.avgCostUsd : null,
+      },
+    ];
+
+    const servicesUsd = services
+      .filter((f) => !isFantasticService(f.name))
+      .reduce((s, f) => s + f.usd_per_month, 0);
+    const fixed = {
+      servicesUsd: round(servicesUsd, 2),
+      fantasticSubscriptionUsd: settings.fantasticSubscriptionUsd,
+      freeUsersUsd: round(monthly(freeUsd), 2),
+      platformUsd: round(monthly(platformUsd), 2),
+    };
+    const providers = sumBy(
+      all.filter((r) => r.provider !== 'fantastic'),
+      'provider',
+      (r) => r.provider,
+    );
     const total = providers.reduce((s, p) => s + p.costUsd, 0);
-    // the System cost page's monthly services: where the calculator's fixed monthly cost starts
-    const fixed = await this.prisma.monthlyService
-      .findMany({ select: { usd_per_month: true } })
-      .catch(() => [] as { usd_per_month: number }[]);
     return {
       usdPerToken: USD_PER_TOKEN,
+      // monthly: services + Fantastic subscription + what free users and no-seeker work cost (30 days)
       fixedMonthlyUsd: round(
-        fixed.reduce((s, f) => s + f.usd_per_month, 0),
+        fixed.servicesUsd +
+          fixed.fantasticSubscriptionUsd +
+          fixed.freeUsersUsd +
+          fixed.platformUsd,
         2,
       ),
+      fixed,
+      fantasticListedAsService: services.some((f) =>
+        isFantasticService(f.name),
+      ),
+      // ponytail: an assumption (Stripe's card price) until the owner sets the real one on System cost
+      paymentFee: {
+        pct: settings.paymentFeePct,
+        fixedUsd: settings.paymentFeeFixedUsd,
+        assumed:
+          settings.defaults.includes('paymentFeePct') ||
+          settings.defaults.includes('paymentFeeFixedUsd'),
+      },
+      rangeDays: round(days, 2),
       plans,
+      bundles,
       perFeature,
       providerCostShare: providers.map((p) => ({
         provider: p.provider,

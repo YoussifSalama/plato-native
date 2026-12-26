@@ -10,7 +10,7 @@ const summary = {
   avgFetched: 100, avgShortlisted: 10, costPerShortlistedUsd: 0.02, estimated: 0,
 };
 const user = { id: ID, name: 'Mona Test', email: 'mona@example.com', createdAt: iso, verified: true, blocked: false, plan: 'pro', balance: 1200, lastActiveAt: iso, costUsd: 3.2 };
-const search = { id: 'r1', userId: ID, email: user.email, name: user.name, plan: 'pro', startedAt: iso, finishedAt: iso, durationSec: 90, status: 'DONE', fetched: 100, shortlisted: 10, costUsd: 0.2, tokens: 300, events: 4, byProvider: { apify: 0.15, openai: 0.05 }, attribution: 'exact' };
+const search = { id: 'r1', userId: ID, email: user.email, name: user.name, plan: 'pro', startedAt: iso, finishedAt: iso, durationSec: 90, status: 'DONE', fetched: 100, shortlisted: 10, costUsd: 0.2, tokens: 300, events: 4, byProvider: { openai: 0.05, anthropic: 0.15 }, attribution: 'exact' };
 const log = { id: 'l1', platform: 'web', module: 'chat', page: '/chat', method: 'POST', path: '/chat/x', status: 502, code: null, message: 'Upstream failed', explanation: 'An upstream provider failed.', data: { body: {} }, userId: ID, userEmail: user.email, ip: '1.2.3.4', userAgent: 'x', createdAt: iso };
 const period = { signups: 1, active: 1, costUsd: 3, applications: { total: 1, submitted: 1, failed: 0 }, errors: { server: 1, outOfTokens: 0, client: 2, extension: 0 }, searches: { total: 1, avgCostUsd: 0.2, avgTokens: 300, avgDurationSec: 90 }, perActiveUser: { costUsd: 3, tokens: 400 } };
 
@@ -19,18 +19,30 @@ export const fixtures: [RegExp, unknown][] = [
   [/^\/admin\/overview$/, {
     users: { total: 5, new: 1, verified: 4, blocked: 0, activeInRange: 1 },
     revenue: { plansMonthlyUsd: 19, paidUsers: 1, paymentsConnected: false },
-    costUsd: 3, costMonthlyRunRateUsd: 3, byProvider: [{ provider: 'apify', costUsd: 2 }],
+    costUsd: 3, costMonthlyRunRateUsd: 3, byProvider: [{ provider: 'fantastic', costUsd: 2 }],
     applications: period.applications, errors: period.errors, perActiveUser: period.perActiveUser, searches: period.searches,
     previous: { from: iso, to: iso, ...period },
     changes: { signups: 0.1, active: null, costUsd: -0.2, searches: 0, avgSearchCostUsd: null, avgSearchSec: null, costPerActiveUser: null, applications: null, serverErrors: 1 },
     byDay: [{ day, signups: 1, active: 1, costUsd: 3, searches: 1 }],
     funnel: [{ key: 'signup', label: 'Signed up', count: 1, ofSignups: 1, ofPrevious: null }],
-    topUsers: [{ userId: ID, email: user.email, name: user.name, plan: 'pro', costUsd: 3, priceUsd: 19 }],
+    topUsers: [{ userId: ID, email: user.email, name: user.name, plan: 'pro', costUsd: 3, priceUsd: 19, cost30dUsd: 21, loss: true }],
   }],
   [/^\/admin\/attention$/, [{ kind: 'stuck', severity: 'high', title: '1 search stuck', detail: 'x', link: '/usage/searches' }]],
   [/^\/admin\/retention$/, [{ week: day, users: 1, weeks: [1] }]],
-  [/^\/admin\/usage\/overview$/, { totalCostUsd: 3, events: 4, byProvider: [{ provider: 'apify', costUsd: 2, events: 2 }], byFeature: [{ feature: 'discovery.apify', costUsd: 2, events: 2 }], byDay: [{ day, costUsd: 3, byProvider: { apify: 2 } }] }],
-  [/^\/admin\/usage\/providers\/\w+$/, { provider: 'apify', totalCostUsd: 2, events: 2, byModel: [], byFeature: [], byDay: [{ day, costUsd: 2 }], topUsers: [] }],
+  [/^\/admin\/usage\/overview$/, { totalCostUsd: 3, events: 4, byProvider: [{ provider: 'fantastic', costUsd: 2, events: 2 }], byFeature: [{ feature: 'discovery.ingest', costUsd: 2, events: 2 }, { feature: 'discovery.apify', costUsd: 1, events: 1 }], byDay: [{ day, costUsd: 3, byProvider: { fantastic: 2 } }] }],
+  [/^\/admin\/usage\/providers\/\w+$/, { provider: 'fantastic', totalCostUsd: 2, events: 2, byModel: [], byFeature: [{ feature: 'discovery.ingest', costUsd: 2, events: 2 }], byDay: [{ day, costUsd: 2 }], topUsers: [] }],
+  [/^\/admin\/ingest\/status$/, {
+    mode: 'manual', running: false, locked: false, subscriptionUsd: 250,
+    usage: { jobsThisRequest: 1000, jobsRemaining: 40_073, jobsLimit: 100_000, requestsRemaining: 9_800, requestsLimit: 10_000, nextBillingDate: '2026-12-31T00:00:00.000Z', at: iso },
+    budget: { left: 37_073, monthlyCap: 100_000, safetyMargin: 3_000, fetchedThisCycle: 59_927 },
+    cycle: { start: '2026-12-01T00:00:00.000Z', end: '2026-12-31T00:00:00.000Z' },
+    backfills: [{ pull: 'egypt', feed: 'JB', state: 'DONE', cursor: null, lastRunAt: iso, watermark: iso }, { pull: 'saudi-arabia', feed: 'ATS', state: 'NOT_STARTED', cursor: null, lastRunAt: null, watermark: null }],
+    jobs: [{ feed: 'ATS', open: 12_000, expired: 800 }, { feed: 'JB', open: 41_000, expired: 5_200 }],
+    runs: [
+      { id: 'ir1', kind: 'NIGHTLY', pull: 'egypt', feed: 'JB', status: 'DONE', requests: 2, fetched: 1200, created: 900, updated: 300, skipped: 0, expired: 0, error: null, started_at: iso, finished_at: iso },
+      { id: 'ir2', kind: 'NIGHTLY', pull: 'united-arab-emirates', feed: 'JB', status: 'FAILED', requests: 1, fetched: 0, created: 0, updated: 0, skipped: 0, expired: 0, error: 'Fantastic answered 503 after 3 attempts', started_at: iso, finished_at: iso },
+    ],
+  }],
   [/^\/admin\/usage\/searches$/, { summary, items: [search], total: 1 }],
   [/^\/admin\/plans\/calculator$/, {
     usdPerToken: 0.001,

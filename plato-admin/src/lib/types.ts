@@ -69,7 +69,18 @@ export type Overview = {
   >;
   byDay: { day: string; signups: number; active: number; costUsd: number; searches: number }[];
   funnel: { key: string; label: string; count: number; ofSignups: number | null; ofPrevious: number | null }[];
-  topUsers: { userId: string; email: string | null; name: string | null; plan: string; costUsd: number; priceUsd: number }[];
+  topUsers: {
+    userId: string;
+    email: string | null;
+    name: string | null;
+    plan: string;
+    costUsd: number;
+    priceUsd: number;
+    /** Last 30 days' cost, whatever the range (sent by newer backends). */
+    cost30dUsd?: number;
+    /** 30-day cost above max(priceUsd, 1) (sent by newer backends). */
+    loss?: boolean;
+  }[];
 };
 export type AttentionItem = { kind: string; severity: 'high' | 'medium'; title: string; detail: string; link: string };
 export type RetentionRow = { week: string; users: number; weeks: (number | null)[] };
@@ -159,8 +170,8 @@ export type Engagement = {
 };
 
 // ---------- Usage ----------
-export type Provider = 'anthropic' | 'openai' | 'other';
-export const PROVIDERS: Provider[] = ['anthropic', 'openai', 'other'];
+export type Provider = 'anthropic' | 'openai' | 'fantastic' | 'other';
+export const PROVIDERS: Provider[] = ['anthropic', 'openai', 'fantastic', 'other'];
 
 export type FeatureCost = { feature: string; costUsd: number; events: number };
 export type UsageOverview = {
@@ -351,32 +362,48 @@ export type ExtensionUserLogs = {
   total: number;
 };
 
-// ---------- Platforms (search platforms: switches) ----------
-export type PlatformChange = {
+// ---------- Fantastic Jobs (GET /admin/ingest/status, super admin) ----------
+export type IngestRunKind = 'BACKFILL' | 'NIGHTLY' | 'EXPIRED' | 'MODIFIED';
+export type IngestRunStatus = 'RUNNING' | 'DONE' | 'FAILED' | 'CAPPED';
+export type IngestFeed = 'ATS' | 'JB';
+export type IngestRun = {
+  id: string;
+  kind: IngestRunKind;
+  pull: string; // the country pull's key: egypt | saudi-arabia | united-arab-emirates
+  feed: IngestFeed;
+  status: IngestRunStatus;
+  requests: number;
+  fetched: number; // jobs Fantastic returned (billed on BACKFILL and NIGHTLY only)
+  created: number;
+  updated: number;
+  skipped: number;
+  expired: number;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+};
+/** Fantastic's own counters, from the headers of its last answer; null = header missing. */
+export type FantasticUsage = {
+  jobsThisRequest: number | null;
+  jobsRemaining: number | null;
+  jobsLimit: number | null;
+  requestsRemaining: number | null;
+  requestsLimit: number | null;
+  nextBillingDate: string | null;
   at: string;
-  by: string;
-  reason: string;
-  before: { enabled: boolean; offCountries: string[] };
-  after: { enabled: boolean; offCountries: string[] };
 };
-export type SearchPlatform = {
-  key: string;
-  label: string;
-  enabled: boolean;
-  offCountries: string[];
-  found30d: { searches: number; jobs: number } | null;
-  fit30d: { matched: number; shortlisted: number } | null;
-  reason: string | null;
-  updatedBy: string | null;
-  updatedAt: string | null;
-  history: PlatformChange[];
-};
-export type PlatformsResponse = {
-  // Off by default: searches read only the job index, and none of the platforms below runs (SEARCH_OUTSIDE_SOURCES).
-  outsideSourcesOn?: boolean;
-  // Open jobs per feed (ATS = company career sites, JB = LinkedIn) and what the index gave searches in 30 days.
-  index?: { open: { ATS: number; JB: number }; found30d: { searches: number; jobs: number } | null };
-  items: SearchPlatform[];
+export type IngestStatus = {
+  mode: 'off' | 'manual' | 'on';
+  running: boolean;
+  locked: boolean;
+  usage: FantasticUsage | null;
+  /** The plan's price for the month; absent until the backend sends it. */
+  subscriptionUsd?: number | null;
+  budget: { left: number; monthlyCap: number; safetyMargin: number; fetchedThisCycle: number };
+  cycle: { start: string; end: string };
+  backfills: { pull: string; feed: IngestFeed; state: IngestRunStatus | 'NOT_STARTED'; cursor: string | null; lastRunAt: string | null; watermark: string | null }[];
+  jobs: { feed: IngestFeed; open: number; expired: number }[];
+  runs: IngestRun[];
 };
 
 // ---------- System cost ----------

@@ -15,7 +15,7 @@ const FILES: Record<string, string[]> = {
   '/usage/searches': ['pages/usage/UsageLayout.tsx', 'pages/usage/UsageSearches.tsx', 'components/SearchesTable.tsx', 'components/ExportButton.tsx', 'components/DateRange.tsx'],
   '/usage/:provider': ['pages/usage/UsageLayout.tsx', 'pages/usage/UsageProvider.tsx', 'components/DateRange.tsx'],
   '/plans': ['pages/Plans.tsx', 'components/DateRange.tsx'],
-  '/platforms': ['pages/Platforms.tsx'],
+  '/fantastic': ['pages/Fantastic.tsx', 'components/UpdatedAgo.tsx'],
   '/costs': ['pages/SystemCost.tsx', 'components/DateRange.tsx'],
   '/ai-bills': ['pages/AiBills.tsx', 'components/DateRange.tsx'],
   '/credits': ['pages/Credits.tsx', 'components/DateRange.tsx'],

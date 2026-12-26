@@ -29,7 +29,7 @@ const EXPORT: TourStep = {
 const USAGE_TABS: TourStep = {
   target: 'usage-tabs',
   title: 'Tabs',
-  text: 'Overview is the whole picture. Anthropic, OpenAI and Other show one provider each. Searches lists every job search and its cost.',
+  text: 'Overview is the whole picture. Anthropic, OpenAI and Fantastic Jobs show one provider each. Searches lists every job search and its cost.',
 };
 
 export const TOURS: { pattern: string; tour: Tour }[] = [
@@ -83,7 +83,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         {
           target: 'costliest',
           title: 'Costliest seekers',
-          text: 'The people who cost us most. “Loss” means they cost more than their plan pays.',
+          text: 'The people who cost us most. “Loss” means their last 30 days cost more than their plan pays a month.',
         },
         {
           target: 'retention',
@@ -165,7 +165,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
     pattern: '/usage/:provider',
     tour: {
       title: 'One provider',
-      intro: 'Everything we paid one provider: Anthropic (Claude, who fills the application forms in the extension), OpenAI (search AI and resumes) or Other.',
+      intro: 'Everything we paid one provider: Anthropic (Claude, who fills the application forms in the extension), OpenAI (search AI and resumes), Fantastic Jobs (the jobs we pull; its plan is a fixed monthly price, so the daily figure is the value of the jobs pulled, not an extra bill) or Other.',
       steps: [
         RANGE,
         USAGE_TABS,
@@ -226,30 +226,55 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
     },
   },
   {
-    pattern: '/platforms',
+    pattern: '/fantastic',
     tour: {
-      title: 'Platforms',
-      intro: 'Searches read Plato\'s own job index (company career sites and LinkedIn). The outside sites listed here run only when outside sources are on (SEARCH_OUTSIDE_SOURCES).',
+      title: 'Fantastic Jobs',
+      intro: 'Fantastic Jobs is where Plato\'s jobs come from: company career sites and LinkedIn, for Egypt, Saudi Arabia and the UAE. We pay one fixed price a month for up to a set number of jobs. This page only reads what we stored; it never calls Fantastic.',
       steps: [
         {
-          target: 'platforms-table',
-          title: 'The platforms',
-          text: 'One row per outside platform. None of them is called while outside sources are off.',
+          target: 'fantastic-subscription',
+          title: 'Subscription',
+          text: 'What the plan costs this month. This is the bill; nothing below is added to it.',
         },
         {
-          target: 'col-on',
-          title: 'On / off',
-          text: 'Off means no search calls it from the next search on, with no restart. Only a super admin can switch, and every switch asks for a reason.',
+          target: 'fantastic-stats',
+          title: 'Budget',
+          text: 'Jobs we can still pull this billing cycle (the cap minus a safety margin we keep back), and how many we pulled so far.',
         },
         {
-          target: 'col-fit',
-          title: 'Jobs found → kept → shortlisted',
-          text: 'Jobs it brought, jobs we kept, and jobs that made the shortlist. A platform that finds nothing useful stands out here.',
+          target: 'fantastic-value',
+          title: 'Value of jobs pulled',
+          text: 'The jobs pulled since the cycle began, priced at the plan\'s price per job. It shows how much of the plan was used, not an extra cost.',
         },
         {
-          target: 'price-history',
-          title: 'History',
-          text: 'Every change to this platform: who, when, why, and the before and after.',
+          target: 'fantastic-counter',
+          title: 'Their counter',
+          text: 'Fantastic\'s own count of jobs and requests left, from their last answer. If it differs a lot from ours, tell the developer.',
+        },
+        {
+          target: 'fantastic-cycle',
+          title: 'Cycle and engine',
+          text: 'The billing cycle\'s dates, and whether pulls run every night, only by hand, or not at all.',
+        },
+        {
+          target: 'fantastic-per-day',
+          title: 'Per day',
+          text: 'The value of the jobs pulled each day of this cycle.',
+        },
+        {
+          target: 'fantastic-jobs',
+          title: 'Open jobs',
+          text: 'Jobs searches can show today, per feed, and jobs that have closed.',
+        },
+        {
+          target: 'fantastic-backfills',
+          title: 'Backfills',
+          text: 'The one-time pull of older jobs, per country and feed, and where it stands.',
+        },
+        {
+          target: 'fantastic-runs',
+          title: 'Last 30 pulls',
+          text: 'Each pull: what kind, which country, how it ended, how many jobs were new or updated, and the error if it failed.',
         },
       ],
     },

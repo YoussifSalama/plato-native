@@ -25,7 +25,7 @@ for (const [msgs, threads] of [['chat_messages', 'chat_threads'], ['career_messa
 }
 if (seekerIds.length) for (const c of bySeeker) { const r = db.getCollection(c).deleteMany({ job_seeker_id: { $in: seekerIds } }); if (r.deletedCount) print(`  ${c}: ${r.deletedCount}`); }
 for (const c of byUser) { const r = db.getCollection(c).deleteMany({ user_id: { $in: userIds } }); if (r.deletedCount) print(`  ${c}: ${r.deletedCount}`); }
-// AI and Apify spend stays, without the person: it is Plato's own cost record.
+// AI spend stays, without the person: it is Plato's own cost record.
 const ue = db.usage_events.updateMany({ user_id: { $in: userIds } }, { $set: { user_id: null } }); if (ue.modifiedCount) print(`  usage_events anonymized: ${ue.modifiedCount}`);
 const s = db.job_seekers.deleteMany({ _id: { $in: seekers.map((x) => x._id) } });
 const u = db.users.deleteOne({ _id: user._id });

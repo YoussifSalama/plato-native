@@ -4,6 +4,7 @@ import { money, num } from '../../lib/format';
 import { useRange } from '../../lib/searchState';
 import type { UsageOverview as T } from '../../lib/types';
 import { useApi } from '../../lib/useApi';
+import { shownFeatures } from '../../lib/features';
 
 export default function UsageOverview() {
   const { from, to } = useRange();
@@ -34,7 +35,7 @@ export default function UsageOverview() {
         </Section>
         <Section title="By feature" guide="by-feature">
           <BarList
-            items={[...data.byFeature]
+            items={shownFeatures(data.byFeature)
               .sort((a, b) => b.costUsd - a.costUsd)
               .slice(0, 12)
               .map((f) => ({ key: f.feature, label: f.feature, value: f.costUsd, sub: `${num(f.events)} ev.` }))}

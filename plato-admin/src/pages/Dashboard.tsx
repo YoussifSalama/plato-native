@@ -273,10 +273,12 @@ export default function Dashboard() {
                         <span className="block truncate font-medium text-primary hover:underline">{u.email ?? u.userId}</span>
                         <span className="text-xs text-text-tertiary">
                           {u.plan} · {money(u.priceUsd)} / month
+                          {u.cost30dUsd !== undefined && ` · ${money(u.cost30dUsd)} in 30 days`}
                         </span>
                       </Link>
                       <span className="flex shrink-0 items-center gap-2">
-                        {u.costUsd > Math.max(u.priceUsd, 1) && <StatusChip tone="danger">Loss</StatusChip>}
+                        {/* the server's flag compares 30 days with the monthly price; older servers: the range's cost */}
+                        {(u.loss ?? u.costUsd > Math.max(u.priceUsd, 1)) && <StatusChip tone="danger">Loss</StatusChip>}
                         <b className="tabular-nums">{money(u.costUsd)}</b>
                       </span>
                     </li>

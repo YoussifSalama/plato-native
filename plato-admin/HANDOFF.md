@@ -9,7 +9,7 @@ The API is fixed in [`API_CONTRACT.md`](API_CONTRACT.md). Read it first; both si
 
 Owner priorities, in order:
 1. **Credits / Plans / Usage** — the business owner needs pricing now. Usage per user, for the whole
-   platform, and per provider (Apify, Anthropic/Claude, OpenAI); plans editable from the panel with a live
+   platform, and per provider (Anthropic/Claude, OpenAI, Fantastic Jobs); plans editable from the panel with a live
    calculator (revenue, cost, margin, what the tokens buy).
 2. **Users** — table + per-user *analytics* (searches, top search titles, active days, features used,
    spend). Not the full personal profile. Block/unblock (never delete), verify email, logout all,

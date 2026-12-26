@@ -9,6 +9,7 @@ import type { ProviderUsage } from '../../lib/types';
 import { useApi } from '../../lib/useApi';
 import { NotFoundState } from '../../components/RouteError';
 import { PROVIDERS, type Provider } from '../../lib/types';
+import { shownFeatures } from '../../lib/features';
 
 type ModelRow = ProviderUsage['byModel'][number];
 
@@ -19,22 +20,29 @@ export default function UsageProvider() {
   const { data, error, loading, reload } = useApi<ProviderUsage>(valid ? `/admin/usage/providers/${provider}` : null, { from, to });
   const [sort, setSort] = useState('-costUsd');
 
-  if (!valid) return <NotFoundState title="No such provider" body="Usage is split by Anthropic, OpenAI and Other." back={{ to: '/usage', label: 'Back to usage' }} />;
+  if (!valid) return <NotFoundState title="No such provider" body="Usage is split by Anthropic, OpenAI, Fantastic Jobs and Other." back={{ to: '/usage', label: 'Back to usage' }} />;
   if (!data) return loading ? <PageSkeleton /> : <ErrorNote error={error} onRetry={reload} />;
   const tokens = data.byModel.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0);
+  // Fantastic Jobs bills a monthly plan, not tokens: what is logged per day is the value of the jobs pulled
+  const fantastic = provider === 'fantastic';
   return (
     <>
       <ErrorNote error={error} onRetry={reload} />
       <StatGrid guide="provider-stats">
-        <Stat label={`${providerLabel(provider)} cost`} value={money(data.totalCostUsd)} />
+        <Stat
+          label={fantastic ? 'Value of jobs pulled' : `${providerLabel(provider)} cost`}
+          value={money(data.totalCostUsd)}
+          hint={fantastic ? 'Inside the plan, not extra' : undefined}
+        />
         <Stat label="Events" value={num(data.events)} />
         <Stat label="Cost per event" value={money(data.events ? data.totalCostUsd / data.events : 0)} />
-        <Stat guide="provider-tokens" label="Tokens" value={num(tokens)} hint="Input + output" />
+        <Stat guide="provider-tokens" label="Tokens" value={fantastic ? '—' : num(tokens)} hint={fantastic ? 'Billed per job, not tokens' : 'Input + output'} />
       </StatGrid>
       <Grid2>
-        <Section title="Cost per day" guide="cost-per-day" wide>
+        <Section title={fantastic ? 'Value of jobs pulled, per day' : 'Cost per day'} guide="cost-per-day" wide>
           <DayChart data={data.byDay} x="day" y="costUsd" name="Cost" />
         </Section>
+        {!fantastic && (
         <Section title="By model" guide="by-model" wide>
           <DataTable<ModelRow>
             rows={sortRows(data.byModel, sort, (r, f) => r[f as keyof ModelRow])}
@@ -51,9 +59,10 @@ export default function UsageProvider() {
             ]}
           />
         </Section>
+        )}
         <Section title="By feature" guide="by-feature">
           <BarList
-            items={[...data.byFeature]
+            items={shownFeatures(data.byFeature)
               .sort((a, b) => b.costUsd - a.costUsd)
               .slice(0, 12)
               .map((f) => ({ key: f.feature, label: f.feature, value: f.costUsd, sub: `${num(f.events)} ev.` }))}

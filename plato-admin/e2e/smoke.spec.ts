@@ -6,9 +6,10 @@ import { fixtures, USER_ID } from './fixtures';
 const PAGES: [path: string, heading: RegExp][] = [
   ['/', /Dashboard/],
   ['/usage', /Usage & cost/],
-  ['/usage/apify', /Usage & cost/],
+  ['/usage/fantastic', /Usage & cost/],
   ['/usage/searches', /Usage & cost/],
   ['/plans', /Plans/],
+  ['/fantastic', /Fantastic Jobs/],
   ['/credits', /Credits/],
   ['/users', /Users/],
   [`/users/${USER_ID}`, /Mona Test/],
@@ -48,6 +49,26 @@ for (const [path, heading] of PAGES) {
     expect(scroll).toBeLessThanOrEqual(width);
   });
 }
+
+test('Fantastic Jobs: shows the plan and the pulls, and never opens the paid preview', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+  await mockApi(page);
+  await page.goto('/fantastic');
+  await expect(page.getByText('$250.00')).toBeVisible();
+  await expect(page.getByText('Fantastic answered 503 after 3 attempts').first()).toBeAttached();
+  await page.waitForLoadState('networkidle');
+  expect(asked).toContain('/admin/ingest/status');
+  expect(asked.some((p) => p.startsWith('/admin/ingest/preview'))).toBe(false);
+});
+
+test('Usage lists Fantastic Jobs and leaves the old Apify row out of By feature', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/usage');
+  await expect(page.getByText('discovery.ingest')).toBeVisible();
+  await expect(page.getByText('discovery.apify')).toHaveCount(0);
+  await expect(page.locator('[data-guide="usage-tabs"]').getByRole('link', { name: 'Fantastic Jobs' })).toBeVisible();
+});
 
 test('Ctrl+K finds a seeker and opens their page', async ({ page, isMobile }) => {
   test.skip(!!isMobile, 'keyboard shortcut');

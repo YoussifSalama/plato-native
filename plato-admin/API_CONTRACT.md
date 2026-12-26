@@ -247,3 +247,33 @@ Pagination everywhere: `page` 1-based, 50 per page.
 `/admin/users` → `createdAt` (default `-createdAt`), `email`, `name`, `balance`, `costUsd`, `lastActiveAt`;
 `/admin/usage/users` → `costUsd` (default `-costUsd`), `events`, `tokensSpent`, `email`.
 `/admin/logs` keeps `sort=newest|oldest`.
+
+## Cost math 26 Dec
+
+Backend branch `admin-cost-be`. Only fields added or whose meaning changed. All USD.
+
+**Fantastic counted once.** The Fantastic Jobs plan is a fixed monthly price (`fantasticSubscriptionUsd`, default 250).
+Its share of a range = subscription × days / 30. `discovery.ingest` usage rows are the *value of the jobs pulled*
+(fetched × $0.0025): shown apart, never added to a total that already has the subscription.
+Apify rows (`discovery.apify`) are filtered out of every admin view (kept in the data).
+
+Shared object `fantastic` = `{ subscriptionUsd, inRangeUsd, jobsPulledValueUsd, pulls }` (`inRangeUsd` is in the
+total; `jobsPulledValueUsd` is not).
+
+| Route | Change |
+|---|---|
+| `GET /admin/overview` | `costUsd` = AI/metered cost + Fantastic `inRangeUsd` (so `costMonthlyRunRateUsd` carries the full subscription, and `perActiveUser.costUsd` includes it). `byProvider` has a `fantastic` row (= `inRangeUsd`). New `fantastic`, `unpricedModels: [{ model, events, features[] }]`. `byDay[].costUsd` includes an even daily part of the subscription. `previous` has the same fields. |
+| `GET /admin/overview` → `topUsers[]` | + `cost30dUsd` (last 30 days to now, whatever the range), `loss` = `cost30dUsd > max(priceUsd, 1)` (same rule as the Users `loss` filter and the attention item). `costUsd` stays the range's cost. |
+| `GET /admin/attention` | spend item for provider `fantastic` reads "Fantastic Jobs pulled $X of jobs…" with link `/usage/fantastic`. Loss item uses the rule above. |
+| `GET /admin/usage/overview` | `byProvider` + `byDay[].byProvider` carry `fantastic` (the subscription share); `byFeature` no longer lists `discovery.ingest`; new `fantastic`. |
+| `GET /admin/usage/providers/:provider` | `provider` may be `fantastic` (`anthropic`, `openai`, `fantastic`, `other`). For `fantastic`: `totalCostUsd` = subscription share of the range, `byDay` / `byFeature` = value of jobs pulled per day / feature, `byModel: []`, `topUsers: []`, plus `fantastic` and `byDayIs: 'jobsPulledValue'`. |
+| `GET /admin/ingest/status` | + `subscriptionUsd`, `subscriptionIsDefault` (true = nobody set it yet), `jobUsd` (0.0025, value per job pulled). |
+| `GET /admin/costs/settings` | `{ fantasticSubscriptionUsd, paymentFeePct, paymentFeeFixedUsd, defaults: [keys still on default] }`. Page `costs`. |
+| `PATCH /admin/costs/settings` | body: any of the three keys (numbers) → same shape. Page `admin` (super). Defaults: 250, 2.9, 0.30 (fee = assumption until the owner sets the real one). |
+| `GET /admin/costs` | `signup.missing: string[]` (steps with no rows; `perAccountUsd` is the sum of the others, null only when none has data). `search.ai` adds `semantic.query`. `apply.stepsPerApplication` = Claude steps only; + `apply.scriptedStepsPerApplication { avg, max }`; + `apply.full { sent, perSentUsd, parts: [{ feature, n, totalUsd, perSentUsd }] }` (v3 steps + v3 CV + answer check + tailored CV + cover letter, over the applications sent). `apply.olderEngine` adds `apply.doctor`. `resume` = resume-v2: `features`, `made` (tailored CVs built), `perResumeUsd` (total ÷ made), `coverLetter { feature, n, avgUsd, totalUsd }`, `older` (resume.analyze/write). New `features: [{ key, label, totalUsd, features: [{ feature, n, avgUsd, totalUsd }] }]` for voice, career, interview, quiz, chat, guest, semantic, other. New `fantastic`, `settings`, `unpricedModels`. `monthly` + `fixedMonthlyUsd` (services + subscription; a service named like "Fantastic" is left out) + `fantasticListedAsService`. |
+| `GET /admin/plans/calculator` | `fixedMonthlyUsd` = services + Fantastic subscription + free users' cost + no-seeker work (range scaled to 30 days); + `fixed { servicesUsd, fantasticSubscriptionUsd, freeUsersUsd, platformUsd }`, `fantasticListedAsService`, `paymentFee { pct, fixedUsd, assumed }`, `rangeDays`. `plans[]` + `avgCostUsdMonthly`, `p90CostUsdMonthly`, `usdPerTokenSpent` (recorded USD ÷ tokens charged). + `bundles: [{ key: 'application' | 'search', label, n, tokensEach, costUsdEach }]` (what tokens buy: whole sent applications incl. failed attempts, whole searches). `perFeature` no longer lists Fantastic rows. |
+| `GET /admin/credits/report` | no 50,000-row cap: summed and ordered in Mongo. `features` leave out Apify and Fantastic rows; + `fantastic { subscriptionUsd, jobsPulledValueUsd, pulls }`. `users` = top 50 by cost. |
+
+**Unpriced models.** One AI price table (`plato-native-be/src/modules/usage/pricing.ts`, OpenAI + Claude). A model not
+in it is recorded with `cost_usd: null` (never another model's price, never a silent $0) and appears in
+`unpricedModels` until a price row is added.

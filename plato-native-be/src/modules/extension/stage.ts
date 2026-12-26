@@ -31,7 +31,22 @@ export interface Waiting {
     why?: string;
     required?: boolean;
     suggested?: string;
+    fields?: string[];
+    place?: string; // which form field it is, in words (v3/field-context.ts)
+    shot?: string; // the key of that field's picture (field-shots.service.ts)
+    solo?: boolean; // about this form's own unnamed field: never grouped with another form's question
+    input?: 'number' | 'date' | 'email' | 'url' | 'phone'; // what the field accepts (answer-rules.ts)
+    min?: string;
+    max?: string;
+    maxLength?: number;
+    pattern?: string;
   }[];
+  // The AI check of the seeker's answers on Plato (answer-check.service.ts), per question id: how many rounds it had,
+  // and why the last answer did not fit (shown with the question again)
+  checks?: Record<
+    string,
+    { rounds: number; answer?: string; reason?: string; suggestion?: string }
+  >;
   at?: string;
   given?: { id: string; value: string }[]; // answers given so far, one question at a time (round-questions.ts)
   looped?: boolean; // the extension's batch looped every job: the platform may ask now (owner, 23 Dec)

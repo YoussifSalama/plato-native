@@ -45,6 +45,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { IEnvParams } from '../../types/config/env.types';
 import { htmlPdf } from '../resume/resume-render';
+import { FieldShotsService } from './field-shots.service';
+import { AnswerCheckService } from './answer-check.service';
 
 @Module({
   imports: [
@@ -89,6 +91,8 @@ import { htmlPdf } from '../resume/resume-render';
       useFactory: (config: ConfigService) => (html: string) =>
         htmlPdf(html, config.get<IEnvParams>('env')!.applyBrowserChannel),
     },
+    FieldShotsService,
+    AnswerCheckService,
   ],
 })
 export class ExtensionModule {}

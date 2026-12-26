@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REFUSE_PASSWORD, type Changed, type FocusInfo, type V3Op } from '../src/content/v3-reader';
-import { createExecutor, REFUSE_LOCKED, REFUSE_REVIEW, NEW_PASSWORD, REFUSE_PLACEHOLDER, SAVED_PASSWORD, REFUSE_AGAIN, REFUSE_ARMED, REFUSE_ENTER, REFUSE_FILLED, REFUSE_ONE_KEY, REFUSE_SUBMIT, MAX_SIDE, type ExecDeps } from '../src/v3/executor';
+import { createExecutor, FIELD_SHOT, REFUSE_LOCKED, REFUSE_REVIEW, NEW_PASSWORD, REFUSE_PLACEHOLDER, SAVED_PASSWORD, REFUSE_AGAIN, REFUSE_ARMED, REFUSE_ENTER, REFUSE_FILLED, REFUSE_ONE_KEY, REFUSE_SUBMIT, MAX_SIDE, type ExecDeps } from '../src/v3/executor';
 
 // A fake tab: the content script answers refs by a small table; chrome.debugger calls are recorded.
 function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; letter?: string | null; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string; state?: Record<string, unknown>; els?: Record<string, Record<string, unknown>> } = {}) {
@@ -26,6 +26,8 @@ function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean;
         case 'state': return (o.state ?? { captcha: false }) as T;
         case 'focus': return (o.focus ?? null) as T;
         case 'asked': return null as T; // no file picker the page tried to open
+        case 'rect': return (msg.ref === 'ref_gone' ? null : { x: 300, y: 400, width: 200, height: 30, sx: 0, sy: 50 }) as T;
+        case 'scroll_back': return undefined as T;
       }
     },
     cdp: async (method, params = {}) => {
@@ -413,5 +415,26 @@ describe('executor: review 3, the lock leaves the way to the form and the form c
     expect((await tab({ state: { captcha: false, kind: 'UNKNOWN', fields: 0 } }).run('left_click', careful)).error).toBe(REFUSE_REVIEW);
     expect((await tab({ state: { captcha: false, kind: 'APPLICATION_FORM', fields: 4 } }).run('left_click', careful)).ok).toBe(true);
     expect((await tab({ state: { captcha: false, kind: 'UNKNOWN', fields: 0 } }).run('left_click', ref('ref_step'))).ok).toBe(true); // not marked: as before
+  });
+});
+
+describe('executor: the picture of a field for the seeker’s question (26 Dec)', () => {
+  it('a small JPEG around the field, at most 800 px wide, quality 60; the page scroll is put back', async () => {
+    const t = tab({ viewport: [0, 1000, 1280, 900, 2] });
+    const r = await t.run(FIELD_SHOT, { ref: 'ref_4' });
+    expect(r).toMatchObject({ ok: true, image: { media_type: 'image/jpeg', data: '/9j/4AAQ' } });
+    const shot = t.cdp.find((c) => c.method === 'Page.captureScreenshot')!.params as { format: string; quality: number; clip: { x: number; y: number; width: number; height: number; scale: number } };
+    expect(shot).toMatchObject({ format: 'jpeg', quality: 60 });
+    // the field (300,400 200x30) with room for its label above and the form around it, in page coordinates
+    expect(shot.clip).toMatchObject({ x: 160, y: 1310, width: 480, height: 170 });
+    expect(shot.clip.width * shot.clip.scale * 2).toBeLessThanOrEqual(800);
+    expect(t.ops.at(-1)).toEqual({ op: 'scroll_back', x: 0, y: 50 });
+    expect(t.clicks()).toHaveLength(0); // nothing pressed
+  });
+  it('a field that is gone: no picture, no failure beyond the result', async () => {
+    const t = tab();
+    const r = await t.run(FIELD_SHOT, { ref: 'ref_gone' });
+    expect(r.ok).toBe(false);
+    expect(t.counts().shots).toBe(0);
   });
 });

@@ -293,7 +293,8 @@ describe('v3 turn: placeholders, round 2', () => {
         { call_id: 'c3', ok: true, text: 'Typed' },
       ],
     });
-    expect(s.placeholders).toEqual([{ step: 'Personal', label: 'Middle name', value: 'Pending' }]);
+    expect(s.placeholders).toHaveLength(1);
+    expect(s.placeholders).toMatchObject([{ step: 'Personal', label: 'Middle name', value: 'Pending', ref: 'ref_5' }]); // ref: where its picture is taken
     expect(s.progress).toMatchObject([{ step: 'Personal', fills: [{ ref: 'ref_5', label: 'Middle name', value: 'Pending', url: 'https://x.test/apply/1' }] }]);
   });
 });

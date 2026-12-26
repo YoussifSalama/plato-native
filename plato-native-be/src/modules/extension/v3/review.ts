@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fieldQuestion, labelOf, rulesFor, type FieldCtx } from './field-context';
 import { askQuestionSchema, REVIEW_SOURCES, type AskQuestion, type Review, type ReviewField, type ReviewSource, type SensitiveCategory } from './v3-contract';
 
 // Review before Submit: the field list the model sends with SUBMIT_READY, checked against the sources the backend
@@ -34,7 +35,8 @@ const claimedSchema = z.object({
   evidence: z.string().max(2000).optional().nullable().transform((v) => v?.trim().slice(0, 300) || undefined),
   ask: askQuestionSchema.optional().catch(undefined), // a STEP note's placeholder field: the question it will need
 });
-export type ClaimedField = { label: string; value: string; source: ReviewSource | 'placeholder'; evidence?: string; ask?: AskQuestion };
+// ref / ctx: set by the server, never the model: the element it typed into and what the page tree says around it
+export type ClaimedField = { label: string; value: string; source: ReviewSource | 'placeholder'; evidence?: string; ask?: AskQuestion; ref?: string; ctx?: FieldCtx };
 const listSchema = z.object({ fields: z.array(claimedSchema).max(150) });
 
 /** The ```json {"fields":[…]} block after the last SUBMIT_READY (or a bare object). null = missing or invalid. */
@@ -76,6 +78,9 @@ export interface Placeholder {
   step: string;
   label: string;
   value: string;
+  ref?: string; // the element, while its page is open: where the field's picture is taken
+  ctx?: FieldCtx; // what is around it on the page, to explain which field it is
+  shot?: string; // the key of its picture (field-shots.service.ts), once asked for
 }
 // Field kinds that never get a dummy (owner 2026-12-23): a required one with no source parks the job there with an ASK.
 // One typed anyway is a hard stop: only the seeker's own answer clears it. Edit here; the prompt lists the names.
@@ -149,8 +154,11 @@ export function trackPlaceholders(open: Placeholder[], fields: ClaimedField[], s
   for (const f of fields) {
     if (f.source === 'placeholder') {
       if (step === null && out.some((p) => same(p.label, f.label))) continue;
-      const p = { step: step ?? FINAL_PAGE, label: f.label, value: f.value };
-      out = [...out.filter((x) => !(same(x.step, p.step) && same(x.label, p.label))), p];
+      const p: Placeholder = { step: step ?? FINAL_PAGE, label: f.label, value: f.value, ...(f.ref && { ref: f.ref }), ...(f.ctx && { ctx: f.ctx }) };
+      const old = out.find((x) => same(x.step, p.step) && same(x.label, p.label));
+      if (old?.shot) p.shot = old.shot;
+      if (old?.ctx && !p.ctx) p.ctx = old.ctx;
+      out = [...out.filter((x) => x !== old), p];
       continue;
     }
     if (step === null || f.source === 'guess') continue;
@@ -171,7 +179,7 @@ export function trackPlaceholders(open: Placeholder[], fields: ClaimedField[], s
 /** What the server saw typed on a page that the model's own list does not account for: a field holding exactly the
  * placeholder text, or a labelled field it filled and never listed. A value the list or the seeker's data holds (any
  * way it is written) is accounted for. Conservative: a false alarm only asks one more question. */
-export function suspectFills(fills: { ref: string; label?: string; value: string }[], fields: ClaimedField[], known: (v: string) => boolean = () => false): ClaimedField[] {
+export function suspectFills(fills: { ref: string; label?: string; value: string; ctx?: FieldCtx }[], fields: ClaimedField[], known: (v: string) => boolean = () => false): ClaimedField[] {
   const last = new Map(fills.map((f) => [f.ref, f])); // the last value typed into each element
   return [...last.values()]
     .filter((f) => {
@@ -179,24 +187,38 @@ export function suspectFills(fills: { ref: string; label?: string; value: string
       if (!f.label || !norm(f.value) || known(f.value)) return false;
       return !fields.some((x) => same(x.label, f.label!) || norm(x.value).startsWith(norm(f.value)) || looseSame(x.value, f.value, phoneLabel(f.label!)));
     })
-    .map((f) => ({ label: f.label ?? `the field ${f.ref}`, value: f.value, source: 'placeholder' as const }));
+    // a field with no name of its own is called by what is around it (field-context.ts), never ""
+    .map((f) => ({ label: (labelOf(f.label) && f.label) || f.ctx?.name || `unnamed field ${f.ref}`, value: f.value, source: 'placeholder' as const, ref: f.ref, ...(f.ctx && { ctx: f.ctx }) }));
 }
 
+/** What the server knows of a field: what is around it, its page, its picture. */
+export interface FieldInfo {
+  ctx?: FieldCtx;
+  step?: string;
+  page?: number;
+  shot?: string;
+}
 /** The questions for the labels still holding a placeholder: the model's own (from its ASK or STEP notes), else one made
- * from the label. Never empty when `open` is not. */
-export function placeholderQuestions(open: string[], asked: AskedQuestion[], noted: ClaimedField[]): AskQuestion[] {
+ * from the label and what is around the field (field-context.ts). Never empty when `open` is not; never a "" name. */
+export function placeholderQuestions(open: string[], asked: AskedQuestion[], noted: ClaimedField[], info: (label: string) => FieldInfo | undefined = () => undefined): AskQuestion[] {
   const out: AskQuestion[] = [];
   open.forEach((label, i) => {
     if (out.some((q) => q.fields?.some((f) => same(f, label)))) return;
     const own = asked.find((q) => q.fields?.some((f) => same(f, label))) ?? noted.find((n) => n.ask && same(n.label, label))?.ask;
+    const at = info(label);
+    const made = fieldQuestion(label, at?.ctx, at ?? {});
     const q: AskedQuestion = own
-      ? { ...own, fields: own.fields?.length ? own.fields : [label] }
-      : { id: `field${i + 1}`, label: `What should Plato enter for "${label}"?`, type: 'text', why: `The form requires "${label}" and nothing Plato has states it.`, fields: [label] };
+      ? { ...own, fields: own.fields?.length ? own.fields : [label], ...(/""/.test(own.label) && { label: made.label }) }
+      : { id: `field${i + 1}`, label: made.label, type: 'text', why: made.why, fields: [label] };
+    q.place = made.place;
+    if (made.solo) q.solo = true;
+    Object.assign(q, rulesFor(label, at?.ctx));
+    if (at?.shot) q.shot = at.shot;
     // answered, but the form shows it another way ("1 month" → "30"): never the same question again; the form's value to confirm
     const answer = asked.find((x) => x.fields?.some((f) => same(f, label)))?.answer;
     const shown = answer ? noted.findLast((n) => same(n.label, label) && n.source !== 'placeholder' && !same(n.value, PLACEHOLDER_TEXT))?.value : undefined;
     if (shown && answer)
-      Object.assign(q, { label: `The form shows "${shown}" for "${label}" (you answered "${answer}"). Is that right?`, type: 'text', options: undefined, suggested: shown, why: 'The site wrote your answer its own way. Keep it, or type what it should say.' });
+      Object.assign(q, { label: `The form shows "${shown}" for ${labelOf(label) ? `"${labelOf(label)}"` : 'this field'} (you answered "${answer}"). Is that right?`, type: 'text', options: undefined, suggested: shown, why: 'The site wrote your answer its own way. Keep it, or type what it should say.' });
     delete q.answer;
     out.push({ ...q, id: out.some((x) => x.id === q.id) ? `${q.id}-${i}`.slice(0, 40) : q.id, required: true });
   });

@@ -8,14 +8,17 @@ import {
   Logger,
   HttpException,
   NotFoundException,
+  Optional,
   Param,
   Post,
   Query,
   Req,
+  Res,
   Sse,
   UseGuards,
 } from '@nestjs/common';
-import { Request } from 'express';
+import { Request, Response } from 'express';
+import { FieldShotsService, sendShot } from './field-shots.service';
 import {
   concatMap,
   filter,
@@ -89,6 +92,7 @@ export class ExtensionWebController {
     private readonly settings: ExtensionSettingsService,
     private readonly ahead: ResumeAheadService,
     private readonly answersSvc: AnswersService,
+    @Optional() private readonly shots?: FieldShotsService,
   ) {}
 
   private async seekerId(req: AuthenticatedRequest) {
@@ -224,11 +228,63 @@ export class ExtensionWebController {
       p.data.value,
       true,
     );
-    await this.answersSvc.remember(
-      { jobSeekerId, deviceId: 'web', scopes: [] },
-      [{ question: r.label.slice(0, 300), value: p.data.value.trim() }],
-    );
+    // a form's own unnamed field is no question another form asks: not remembered
+    if (!r.solo)
+      await this.answersSvc.remember(
+        { jobSeekerId, deviceId: 'web', scopes: [] },
+        [{ question: r.label.slice(0, 300), value: p.data.value.trim() }],
+      );
     return { sent: r.done.length };
+  }
+
+  // The picture of a form field a question is about: the seeker's own only (looked up under their id), never public.
+  @Get('field-shots/:key')
+  async fieldShot(
+    @Req() req: AuthenticatedRequest,
+    @Param('key') key: string,
+    @Res() res: Response,
+  ) {
+    if (!this.shots) throw new NotFoundException('No picture');
+    sendShot(res, await this.shots.get(await this.seekerId(req), key));
+  }
+
+  // Every answer of the finished batch at once: checked (free checks, then one AI check for all), the ones that fit go
+  // to their forms (fixed to fit where needed), the wrong ones come back with why and a suggestion.
+  @Post('round/questions/answers')
+  async answerRoundAll(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    const p = groupAnswersSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException('Invalid request');
+    await hitOrThrow(`answers:${req.userId}`, 20, MINUTE, req.res);
+    const jobSeekerId = await this.seekerId(req);
+    const r = await this.batches.answerGroups(
+      jobSeekerId,
+      p.data.answers,
+      true,
+    );
+    if (!r.checked) return r;
+    // kept for later forms in the seeker's own words, as before; a form's own unnamed field is not
+    const keep = r.results.filter((x) => x.verdict !== 'wrong' && !x.solo);
+    if (keep.length)
+      await this.answersSvc.remember(
+        { jobSeekerId, deviceId: 'web', scopes: [] },
+        keep.map((x) => ({ question: x.label.slice(0, 300), value: x.value })),
+      );
+    return {
+      checked: true,
+      results: r.results.map(
+        ({ key, verdict, fixed, reason, suggestion, done }) => ({
+          key,
+          verdict,
+          fixed,
+          reason,
+          suggestion,
+          sent: done.length,
+        }),
+      ),
+    };
   }
 
   // "Skip these jobs": the browser holding them cancels them before Submit.
@@ -328,6 +384,9 @@ const holdSchema = z.object({ hold: z.boolean() });
 const groupAnswerSchema = z.object({
   key: z.string().min(1).max(2000),
   value: z.string().trim().min(1).max(1000),
+});
+const groupAnswersSchema = z.object({
+  answers: z.array(groupAnswerSchema).min(1).max(100),
 });
 const pageSchema = z.object({
   skip: z.coerce.number().int().min(0).default(0),

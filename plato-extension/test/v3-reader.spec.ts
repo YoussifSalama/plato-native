@@ -293,3 +293,23 @@ describe('file_upload finds the hidden input behind an Upload button (LinkedIn E
     expect(fileInputFor(document.getElementById('l')!, document)?.id).toBe('cv');
   });
 });
+
+describe('what a field accepts (26 Dec): the seeker’s question about it is checked against it', () => {
+  it('type, limits and length are on the field’s line', () => {
+    document.body.innerHTML = `<form><label for="y">Years</label><input id="y" type="number" min="0" max="50" />
+      <label for="d">Start</label><input id="d" type="date" min="2026-12-26" />
+      <label for="b">Bio</label><textarea id="b" maxlength="200"></textarea>
+      <label for="z">Code</label><input id="z" pattern="[A-Z]{3}" /></form>`;
+    const tree = readPage(document);
+    expect(tree).toMatch(/spinbutton "Years" min="0" max="50" \[ref_\d+\]/);
+    expect(tree).toMatch(/textbox "Start" input=date min="2026-12-26" \[ref_\d+\]/);
+    expect(tree).toMatch(/textbox "Bio" maxlength=200 \[ref_\d+\]/);
+    expect(tree).toMatch(/textbox "Code" pattern="\[A-Z\]\{3\}" \[ref_\d+\]/);
+  });
+  it('a field scrolled into view for its picture says its box and the scroll to put back; a gone ref says nothing', () => {
+    const tree = readPage(document);
+    const r = handle(document, { op: 'rect', ref: refOf(tree, 'First name *') }) as { width: number; sx: number };
+    expect(r).toMatchObject({ x: 10, y: 10, width: 100, height: 20, sx: 0, sy: 0 });
+    expect(handle(document, { op: 'rect', ref: 'ref_9999' })).toBeNull();
+  });
+});

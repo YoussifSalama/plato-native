@@ -364,3 +364,45 @@ describe('Try again with the tab closed, by item state (review 7, rerunPlan)', (
     expect(rerunPlan('CLAIMED', false)).toBe('prepare');
   });
 });
+
+describe('the pictures of the fields a question is about (26 Dec)', () => {
+  const deps = (script: TurnResponse[], shotOk: (ref: string) => boolean) => {
+    const reqs: TurnRequest[] = [];
+    const order: string[] = [];
+    const d: V3RunDeps = {
+      turn: async (req) => (reqs.push(req), order.push(`turn:${req.event}`), script.shift() ?? { version: 1, turn: 9, outcome: { kind: 'blocked', reason: 'end' } }),
+      exec: async (c) => {
+        order.push(c.name);
+        const ok = c.name !== 'plato_field_shot' || shotOk(String(c.input.ref));
+        return { call_id: c.call_id, ok, ...(ok && c.name === 'plato_field_shot' && { image: { media_type: 'image/jpeg' as const, data: '/9j/x' } }) };
+      },
+      pageText: async () => '',
+      page: async () => undefined,
+      arm: async () => undefined,
+      autoSubmit: false,
+      jot: () => undefined,
+      sleep: async () => undefined,
+    };
+    return { d, reqs, order };
+  };
+  const K1 = 'a'.repeat(24), K2 = 'b'.repeat(24);
+
+  it('pictured before the calls run (the page is still the one they are on), sent as their own event', async () => {
+    const t = deps([{ version: 1, turn: 1, calls: [call('left_click', { target: { type: 'ref', ref: 'ref_10' } }, 'next')], submit_allowed: false, shots: [{ key: K1, ref: 'ref_4' }, { key: K2, ref: 'ref_gone' }] }, { version: 1, turn: 1, calls: [], submit_allowed: false }], (r) => r !== 'ref_gone');
+    await runV3(t.d);
+    expect(t.order.slice(0, 5)).toEqual(['turn:start', 'plato_field_shot', 'plato_field_shot', 'turn:shots', 'left_click']);
+    expect(t.reqs[1]).toEqual({ event: 'shots', shots: [{ key: K1, image: '/9j/x' }] }); // the gone field is left out
+  });
+
+  it('with the question at the end too; a failed upload never stops the run', async () => {
+    const t = deps([{ version: 1, turn: 1, outcome: { kind: 'ask', question: 'q', questions: [{ id: 'f1', label: 'What should Plato enter in the unnamed box right after "Notice period"?', type: 'text', shot: K1 }] }, shots: [{ key: K1, ref: 'ref_4' }] }], () => true);
+    t.d.turn = async (req) => {
+      t.reqs.push(req);
+      if (req.event === 'shots') throw new Error('network');
+      return { version: 1, turn: 1, outcome: { kind: 'ask', question: 'q', questions: [{ id: 'f1', label: 'x', type: 'text' }] }, shots: [{ key: K1, ref: 'ref_4' }] };
+    };
+    const r = await runV3(t.d);
+    expect(r).toMatchObject({ kind: 'needs-user', stop: 'ask' });
+    expect(t.reqs.map((x) => x.event)).toEqual(['start', 'shots']);
+  });
+});

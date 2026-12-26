@@ -316,7 +316,9 @@ describe('placeholders: the lock clears only on a real replacement (owner 2026-1
     expect(trackPlaceholders(ph, [f('Immediately', 'guess')], 'Screening', asked)).toEqual(ph);
   });
   it('typed values: the placeholder text, or a labelled field the list never mentions', () => {
-    expect(suspectFills([{ ref: 'ref_1', value: 'pending' }], [])).toEqual([{ label: 'the field ref_1', value: 'pending', source: 'placeholder' }]);
+    // a field with no name is never asked as "" (26 Dec); with no page context it is called by its ref
+    expect(suspectFills([{ ref: 'ref_1', value: 'pending' }], [])).toEqual([{ label: 'unnamed field ref_1', value: 'pending', source: 'placeholder', ref: 'ref_1' }]);
+    expect(suspectFills([{ ref: 'ref_1', label: '', value: 'Pending', ctx: { role: 'textbox', name: 'unnamed box after "City"' } }], [])).toMatchObject([{ label: 'unnamed box after "City"' }]);
     expect(suspectFills([{ ref: 'ref_2', label: 'City', value: 'Cai' }], [{ label: 'City', value: 'Cairo', source: 'cv' }])).toEqual([]);
     expect(suspectFills([{ ref: 'ref_3', label: 'Notice', value: '2 weeks' }], [])).toMatchObject([{ label: 'Notice', source: 'placeholder' }]);
   });

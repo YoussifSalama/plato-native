@@ -31,6 +31,14 @@ export interface AskQuestion {
   suggested?: string; // the seeker's closest earlier answer (server's semantic search): pre-filled, the seeker confirms
   suggestedFrom?: string; // the earlier question it answered
   fields?: string[]; // the form labels that hold a placeholder until this is answered (server's record)
+  place?: string; // which form field it is, in words (server's field-context.ts)
+  shot?: string; // the key of that field's picture, shown on Plato
+  solo?: boolean; // about this form's own unnamed field: never grouped with another form's question
+}
+/** A field the backend wants pictured (a question will be about it): taken before the turn's calls run, sent back as `shots`. */
+export interface FieldShot {
+  key: string;
+  ref: string;
 }
 export interface SeekerAnswer {
   id: string;
@@ -41,10 +49,12 @@ export interface TurnRequest {
   // start: open (or restart) the conversation. results: the previous turn's calls ran. seeker_answer: the seeker answered an ASK.
   // solved: the seeker cleared a human check. submit: the item is armed, the model may press Submit once. check: read the page, press nothing.
   // continue: the seeker did what the site needed (made the account, signed in, confirmed the email) or looked at the page; carry on from it.
-  event: 'start' | 'replay' | 'results' | 'seeker_answer' | 'solved' | 'submit' | 'check' | 'continue';
+  // shots: only the pictures of the fields the last response asked for (no model turn)
+  event: 'start' | 'replay' | 'results' | 'seeker_answer' | 'solved' | 'submit' | 'check' | 'continue' | 'shots';
   results?: CallResult[];
   text?: string;
   answers?: SeekerAnswer[]; // seeker_answer: the structured answers behind `text`
+  shots?: { key: string; image: string }[]; // shots: base64 JPEG of each field asked for
   approved?: boolean; // submit: the seeker approved the review list the panel showed (the backend refuses a held submit without it: 409 review_needed)
   page?: { kind: PageKind; url: string; fields: number }; // the page as the classifier sees it now (dom/page-state.ts), for the brain and the log
 }
@@ -78,4 +88,4 @@ export type Outcome =
   | { kind: 'refused'; quote: string }
   | { kind: 'unconfirmed'; text: string }
   | { kind: 'error'; message: string; fatal?: boolean; code?: string }; // fatal: the request itself is wrong (a 4xx), retrying cannot help; code: the server log's error code
-export type TurnResponse = { version: 1; turn: number; calls: BrowserCall[]; submit_allowed: boolean; placeholders?: string[] /* form labels still holding a placeholder */; careful?: true /* none open, but answers were put in: a step on a page with no fields may send */ } | { version: 1; turn: number; outcome: Outcome };
+export type TurnResponse = ({ version: 1; turn: number; calls: BrowserCall[]; submit_allowed: boolean; placeholders?: string[] /* form labels still holding a placeholder */; careful?: true /* none open, but answers were put in: a step on a page with no fields may send */ } | { version: 1; turn: number; outcome: Outcome }) & { shots?: FieldShot[] /* picture these fields first, while their page is open */ };

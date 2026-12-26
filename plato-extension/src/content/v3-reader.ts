@@ -40,9 +40,11 @@ export type V3Op =
   | { op: 'typed' } // the executor typed or pressed keys: the active field's value is ours now
   | { op: 'focus' } // what an Enter would act on (the Submit gate on keys)
   | { op: 'asked' } // the ref of a file input the page asked for since the last call (its picker was canceled), or null
+  | { op: 'rect'; ref: string } // a field scrolled into view: its box (viewport CSS px) and the page's scroll before, for its picture
+  | { op: 'scroll_back'; x: number; y: number } // the page's scroll as it was before `rect`
   | { op: 'info' }
   | { op: 'state' };
-export const V3_OPS = new Set(['read_page', 'find', 'page_text', 'form_input', 'resolve', 'ready', 'describe', 'set_file', 'changed', 'typed', 'focus', 'info', 'state', 'asked']);
+export const V3_OPS = new Set(['read_page', 'find', 'page_text', 'form_input', 'resolve', 'ready', 'describe', 'set_file', 'changed', 'typed', 'focus', 'info', 'state', 'asked', 'rect', 'scroll_back']);
 // The focused element, for the Submit gate on keys. line: a single-line box inside a form, where Enter submits the form
 // (combo: a type-ahead or list box, where Enter picks an option). control: a focused button or link, which Enter presses.
 export interface FocusInfo {
@@ -178,6 +180,17 @@ export function describe(el: Element, doc: Document): string {
     parts.push(`error="${(e || 'invalid').slice(0, 100)}"`);
   } else if (typeof c.checkValidity === 'function' && !c.checkValidity() && c.validationMessage && !c.validity?.valueMissing) parts.push(`error="${txt(c.validationMessage).slice(0, 100)}"`); // a native constraint (pattern, type) on a value: the browser shows it only as a tooltip; an empty required field already says `required`
   if (c.disabled) parts.push('disabled');
+  // what the field accepts, for the seeker's question about it (the backend's field-context.ts reads these)
+  if (el.tagName === 'INPUT' && FIELD_ROLES.has(role)) {
+    const ty = (c.type || '').toLowerCase();
+    if (/^(date|email|url|tel)$/.test(ty)) parts.push(`input=${ty}`);
+    const lim = (a: string) => txt(el.getAttribute(a)).slice(0, 40);
+    if (lim('min')) parts.push(`min="${lim('min')}"`);
+    if (lim('max')) parts.push(`max="${lim('max')}"`);
+  }
+  if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && c.maxLength > 0 && c.maxLength < 100_000) parts.push(`maxlength=${c.maxLength}`);
+  const pattern = el.tagName === 'INPUT' ? txt(el.getAttribute('pattern')) : '';
+  if (pattern && pattern.length <= 80 && !pattern.includes('"')) parts.push(`pattern="${pattern}"`);
   return `${parts.join(' ')} [${refOf(el)}]`;
 }
 
@@ -289,6 +302,24 @@ export function resolve(ref: string): Point | null {
   el.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'instant' as ScrollBehavior });
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+export interface FieldRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  sx: number; // the page's scroll before: put back once the picture is taken (the model may aim by an older screenshot)
+  sy: number;
+}
+/** The box of a field Plato pictures for the seeker (a question is about it); null when it is gone or hidden. */
+export function rect(doc: Document, ref: string): FieldRect | null {
+  const el = elOf(ref);
+  if (!el || !vis(el, doc)) return null;
+  const w = doc.defaultView!;
+  const [sx, sy] = [w.scrollX, w.scrollY];
+  el.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' as ScrollBehavior });
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, width: r.width, height: r.height, sx, sy } : null;
 }
 // Is a ref ready for a person's press? The checks a careful person makes without noticing: it is on screen,
 // shown, enabled, has stopped moving (an animation, a layout shift after load), and nothing sits on top of it
@@ -484,6 +515,10 @@ export function handle(doc: Document, m: V3Op): unknown {
       return pageInfo(doc);
     case 'state':
       return pageState(doc) satisfies PageState;
+    case 'rect':
+      return rect(doc, m.ref);
+    case 'scroll_back':
+      return void doc.defaultView?.scrollTo({ left: m.x, top: m.y, behavior: 'instant' as ScrollBehavior });
     case 'asked': {
       const el = takeNewAsk();
       return el ? refOf(el) : null;

@@ -5,7 +5,11 @@ import type { FieldReview } from "@/lib/jobs/api"
 // so the same job always says the same thing on every page.
 export type Group = "progress" | "needs" | "sent" | "failed" | "skipped"
 export type Stage = "needs" | "working" | "ready" | "tailoring" | "sent" | "failed" | "skipped" | "cancelled"
-export type AskQuestion = { id: string; label: string; type: "boolean" | "choice" | "multi" | "text" | "textarea"; options?: string[]; other?: boolean; why?: string; required?: boolean; suggested?: string }
+// place: which form field it is, in words; shot: the key of its picture (the server's field-context.ts / field-shots.service.ts)
+export type AskQuestion = { id: string; label: string; type: "boolean" | "choice" | "multi" | "text" | "textarea"; options?: string[]; other?: boolean; why?: string; required?: boolean; suggested?: string; place?: string; shot?: string; solo?: boolean
+  // what the form's field accepts: the card uses the matching input and checks the answer before it is sent
+  input?: "number" | "date" | "email" | "url" | "phone"; min?: string; max?: string; maxLength?: number; pattern?: string
+}
 export type Need = { kind: "ask" | "review" | "captcha" | "site" | "stop" | "verify"; text: string; questions?: AskQuestion[]; review?: FieldReview }
 export type AppRow = {
   key: string
@@ -55,6 +59,8 @@ export const getRow = (applicationId: string) => get<AppRow>(`${applicationId}/r
 
 export const setRoundHold = async (hold: boolean) => (await apiClient.post<{ hold: boolean }>("/extension/round/hold", { hold })).data
 export const chooseItemResume = async (itemId: string, choice: "profile" | "tailored") => (await apiClient.post(`/extension/items/${itemId}/resume`, { choice })).data
+// The picture of the form field a question is about: the seeker's own, private, so fetched with credentials (a blob URL).
+export const getFieldShot = async (key: string) => URL.createObjectURL((await apiClient.get<Blob>(`/extension/field-shots/${encodeURIComponent(key)}`, { responseType: "blob" })).data)
 export const answerItem = async (itemId: string, answers: { id: string; value: string }[]) => (await apiClient.post<{ saved: number }>(`/extension/items/${itemId}/answers`, { answers })).data
 export const settleItem = async (itemId: string, sent: boolean) => (await apiClient.post(`/extension/items/${itemId}/settle`, { sent })).data
 // "Try again" / "I did it, continue"; `submit`: the filled answers were checked, send it.
@@ -71,7 +77,10 @@ export const applicationsChanged = () => window.dispatchEvent(new Event("plato:a
 
 // The batch the extension finished: each question once for every form that asked it, and the jobs that wait on the site.
 export type RoundJob = { item_id: string; title: string; company: string; logo: string | null; domain: string | null }
-export type RoundQuestion = Omit<AskQuestion, "id"> & { key: string; asked_by: RoundJob[] }
+// alert: the last answer did not fit that form (the AI check), why and what to write instead; last = the next answer
+// that passes the free checks is taken as typed
+export type RoundQuestion = Omit<AskQuestion, "id"> & { key: string; asked_by: RoundJob[]; alert?: { reason: string; suggestion?: string; answer?: string; last: boolean } }
+export type RoundResult = { key: string; verdict: "ok" | "fixed" | "wrong"; fixed: { item_id: string; job?: string; value: string }[]; reason?: string; suggestion?: string; sent: number }
 export type Round = {
   finished: boolean
   counts: { total: number; sent: number; waiting: number }
@@ -80,4 +89,7 @@ export type Round = {
 }
 export const getRound = async (skip: number, take: number) => (await apiClient.get<Round>("/extension/round/questions", { params: { skip, take } })).data
 export const answerRound = async (key: string, value: string) => (await apiClient.post<{ sent: number }>("/extension/round/questions/answer", { key, value })).data
+/** Every answer on the card at once: one check for all of them; the ones that did not fit come back as questions. */
+export const answerRoundAll = async (answers: { key: string; value: string }[]) =>
+  (await apiClient.post<{ checked: true; results: RoundResult[] } | { checked: false; invalid: { key: string; error: string }[] }>("/extension/round/questions/answers", { answers })).data
 export const skipRound = async (key: string) => (await apiClient.post<{ skipped: number }>("/extension/round/questions/skip", { key })).data

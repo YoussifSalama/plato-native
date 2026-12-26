@@ -10,6 +10,7 @@ const PAGES: [path: string, heading: RegExp][] = [
   ['/usage/searches', /Usage & cost/],
   ['/plans', /Plans/],
   ['/fantastic', /Fantastic Jobs/],
+  ['/costs', /System cost/],
   ['/credits', /Credits/],
   ['/users', /Users/],
   [`/users/${USER_ID}`, /Mona Test/],
@@ -68,6 +69,45 @@ test('Usage lists Fantastic Jobs and leaves the old Apify row out of By feature'
   await expect(page.getByText('discovery.ingest')).toBeVisible();
   await expect(page.getByText('discovery.apify')).toHaveCount(0);
   await expect(page.locator('[data-guide="usage-tabs"]').getByRole('link', { name: 'Fantastic Jobs' })).toBeVisible();
+});
+
+test('System cost: full application, Fantastic once, unpriced models, and cost settings saved by the super admin', async ({ page }) => {
+  const patched: unknown[] = [];
+  page.on('request', (r) => r.method() === 'PATCH' && new URL(r.url()).pathname === '/admin/costs/settings' && patched.push(r.postDataJSON()));
+  await mockApi(page);
+  await page.goto('/costs');
+  await expect(page.getByText('1 AI model has no price')).toBeVisible();
+  await expect(page.getByText('gpt-9-preview')).toBeVisible();
+  await expect(page.getByText('Full application', { exact: true })).toBeVisible();
+  await expect(page.getByText('Value of jobs pulled')).toBeVisible();
+  await expect(page.getByText('Inside the plan, not extra')).toBeVisible();
+  await expect(page.getByText(/No data in this range for Reading the CV/)).toBeVisible();
+  await expect(page.getByText(/so the Fantastic Jobs plan is not counted twice/)).toBeVisible();
+  await expect(page.getByText('Default, assumed', { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/apify/i)).toHaveCount(0);
+  await page.locator('[data-guide="cost-settings-edit"]').click();
+  await page.getByLabel('Payment fee, % of each payment').fill('3.4');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => patched).toEqual([{ paymentFeePct: 3.4 }]);
+});
+
+test('System cost: an admin who is not super reads the cost settings but cannot edit them', async ({ page }) => {
+  await mockApi(page);
+  await page.route('**/admin/auth/me', (route) =>
+    route.fulfill({ json: { id: 'a2', email: 'ops@example.com', isSuper: false, active: true, role: 'Ops', pages: ['dashboard', 'costs'] } }),
+  );
+  await page.goto('/costs');
+  await expect(page.locator('[data-guide="cost-settings"]').getByText('$250.00')).toBeVisible();
+  await expect(page.getByText(/Only the super admin can change these/)).toBeVisible();
+  await expect(page.locator('[data-guide="cost-settings-edit"]')).toHaveCount(0);
+});
+
+test('Dashboard points to System cost when a model has no price', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/');
+  const line = page.getByRole('link', { name: /gpt-9-preview has no price/ });
+  await expect(line).toBeVisible();
+  await expect(line).toHaveAttribute('href', '/costs');
 });
 
 test('Ctrl+K finds a seeker and opens their page', async ({ page, isMobile }) => {

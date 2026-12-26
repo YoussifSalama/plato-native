@@ -1,17 +1,17 @@
 import { useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useConfirm } from '../components/ConfirmDialog';
 import { DataTable } from '../components/DataTable';
 import { DateRange } from '../components/DateRange';
 import { Dialog } from '../components/Dialog';
 import { Input } from '../components/ui/input';
-import { ErrorNote, Loading, PageHeader, Section, Spinner, Stat, StatGrid } from '../components/ui';
+import { ErrorNote, Loading, PageHeader, Section, Spinner, Stat, StatGrid, StatGridSkeleton, StatusChip } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { money, num, num1 } from '../lib/format';
 import { useRange } from '../lib/searchState';
-import type { StepCost, Measured, MonthlyService, SystemCost as Data } from '../lib/types';
+import type { CostSettingKey, CostSettings, FeatureFamily, FullApplication, Measured, MonthlyService, StepCost, SystemCost as Data, UnpricedModel } from '../lib/types';
 import { useApi } from '../lib/useApi';
 
 const FEATURE_LABELS: Record<string, string> = {
@@ -22,11 +22,20 @@ const FEATURE_LABELS: Record<string, string> = {
   'discovery.fit': 'Fit check',
   'discovery.country': 'Country check',
   'discovery.rerank': 'Re-rank with "why it fits"',
-  'resume.analyze': 'Reading the job',
-  'resume.write': 'Writing the resume',
+  'semantic.query': 'Search meaning (embedding)',
+  'extension.v3.turn': 'Claude form steps',
+  'extension.v3.cv': 'Reading the CV to apply',
+  'extension.answer-check': 'Checking the answers',
+  'resume_v2.posting_terms': 'Reading the job posting',
+  'resume_v2.jd_review': 'Reviewing the job',
+  'resume_v2.cv_rephrase': 'Rewriting the CV lines',
+  'resume_v2.cover_letter': 'Cover letter',
+  'resume.analyze': 'Older resume: reading the job',
+  'resume.write': 'Older resume: writing',
   'extension.orchestrator': 'Older engine: planning',
   'extension.page_decide': 'Older engine: page steps',
   'apply.answers': 'Older engine: answers',
+  'apply.doctor': 'Older engine: fixing a stuck form',
 };
 const label = (f: string) => FEATURE_LABELS[f] ?? f;
 
@@ -57,6 +66,192 @@ function Features({ rows }: { rows: StepCost[] }) {
         { key: 't', header: 'Total', align: 'right', hideOnMobile: true, render: (r) => money(r.totalUsd) },
       ]}
     />
+  );
+}
+
+/** One sent application, every part of it: each part's total in the range over the applications sent. */
+function FullParts({ full }: { full: FullApplication }) {
+  return (
+    <DataTable<FullApplication['parts'][number]>
+      rows={full.parts}
+      rowKey={(r) => r.feature}
+      empty="No data in this range."
+      columns={[
+        { key: 'f', header: 'Part', render: (r) => label(r.feature) },
+        { key: 'n', header: 'Measured from', align: 'right', hideOnMobile: true, render: (r) => (r.n ? `${num(r.n)} events` : 'No data') },
+        { key: 't', header: 'Total', align: 'right', hideOnMobile: true, render: (r) => money(r.totalUsd) },
+        { key: 'p', header: 'Per sent', align: 'right', render: (r) => money(r.perSentUsd) },
+      ]}
+    />
+  );
+}
+
+/** Everything else seekers, guests and the background use, by family. */
+function Families({ rows }: { rows: FeatureFamily[] }) {
+  return (
+    <DataTable<FeatureFamily>
+      rows={rows}
+      rowKey={(r) => r.key}
+      empty="No other AI use in this range."
+      columns={[
+        {
+          key: 'l',
+          header: 'Feature',
+          render: (r) => (
+            <span className="block min-w-0">
+              <span className="font-medium">{r.label}</span>
+              <span className="block truncate text-xs text-text-tertiary">{r.features.map((x) => label(x.feature)).join(' · ')}</span>
+            </span>
+          ),
+        },
+        { key: 'n', header: 'Measured from', align: 'right', hideOnMobile: true, render: (r) => `${num(r.features.reduce((s, x) => s + x.n, 0))} events` },
+        { key: 't', header: 'Total', align: 'right', render: (r) => money(r.totalUsd) },
+      ]}
+    />
+  );
+}
+
+/** Models with no price row: their events are recorded with no cost, so no total has them. */
+function Unpriced({ rows }: { rows: UnpricedModel[] }) {
+  return (
+    <section data-guide="cost-unpriced" className="card min-w-0 border-destructive/40 bg-danger-soft/40">
+      <h2 className="mb-1 flex items-center gap-2 text-sm font-bold text-destructive">
+        <AlertTriangle className="size-4 shrink-0" /> {rows.length === 1 ? '1 AI model has no price' : `${rows.length} AI models have no price`}
+      </h2>
+      <p className="mb-3 text-xs text-text-secondary">
+        Their events are recorded with no cost (empty, not $0) and are not charged, so every total on this page is missing them. Add the model to the AI price table to fix it.
+      </p>
+      <DataTable<UnpricedModel>
+        rows={rows}
+        rowKey={(r) => r.model}
+        columns={[
+          { key: 'm', header: 'Model', render: (r) => <span className="font-medium break-all">{r.model}</span> },
+          { key: 'e', header: 'Events', align: 'right', render: (r) => num(r.events) },
+          { key: 'f', header: 'Used by', hideOnMobile: true, render: (r) => r.features.map(label).join(', ') },
+        ]}
+      />
+    </section>
+  );
+}
+
+const SETTINGS: { key: CostSettingKey; label: string; field: string; show: (n: number) => string; max: number; placeholder: string }[] = [
+  { key: 'fantasticSubscriptionUsd', label: 'Fantastic plan / month', field: 'Fantastic Jobs plan, USD a month', show: (n) => money(n), max: 100_000, placeholder: '250' },
+  { key: 'paymentFeePct', label: 'Payment fee', field: 'Payment fee, % of each payment', show: (n) => `${num1(n)}%`, max: 50, placeholder: '2.9' },
+  { key: 'paymentFeeFixedUsd', label: 'Fixed fee a payment', field: 'Fixed fee a payment, USD', show: (n) => money(n), max: 100, placeholder: '0.30' },
+];
+const SETTING_HINT: Record<CostSettingKey, string> = {
+  fantasticSubscriptionUsd: 'Counted once',
+  paymentFeePct: 'Off every payment',
+  paymentFeeFixedUsd: 'Plus the %, a payment',
+};
+
+/** The numbers no bill gives: the Fantastic plan price and the payment fee. Super admin edits them. */
+function CostSettingsCard({ canEdit, onSaved }: { canEdit: boolean; onSaved: () => void }) {
+  const s = useApi<CostSettings>('/admin/costs/settings');
+  const [draft, setDraft] = useState<Partial<Record<CostSettingKey, string>> | null>(null);
+  const [touched, setTouched] = useState<Set<CostSettingKey>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const open = () => {
+    if (!s.data) return;
+    setDraft(Object.fromEntries(SETTINGS.map((x) => [x.key, String(s.data![x.key])])));
+    setTouched(new Set());
+  };
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft) return;
+    // only what was typed in: an untouched default stays an assumption
+    const body = Object.fromEntries([...touched].map((k) => [k, Number(draft[k])]));
+    if (!touched.size) return setDraft(null);
+    setBusy(true);
+    try {
+      await api('/admin/costs/settings', { method: 'PATCH', body });
+      toast.success('Saved');
+      setDraft(null);
+      s.reload();
+      onSaved();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section
+      title="Cost settings"
+      guide="cost-settings"
+      wide
+      actions={
+        canEdit &&
+        s.data && (
+          <button type="button" data-guide="cost-settings-edit" className="btn-primary" onClick={open}>
+            <Pencil className="size-4" /> Edit
+          </button>
+        )
+      }
+    >
+      <ErrorNote error={s.error} onRetry={s.reload} />
+      {!s.data && s.loading ? (
+        <StatGridSkeleton count={3} />
+      ) : (
+        s.data && (
+          <StatGrid>
+            {SETTINGS.map((x) => (
+              <Stat
+                key={x.key}
+                label={x.label}
+                value={x.show(s.data![x.key])}
+                hint={s.data!.defaults.includes(x.key) ? <StatusChip tone="warning">Default, assumed</StatusChip> : SETTING_HINT[x.key]}
+              />
+            ))}
+          </StatGrid>
+        )
+      )}
+      {s.data && (!!s.data.defaults.length || !canEdit) && (
+        <p className="mt-2 text-xs text-text-tertiary">
+          {s.data.defaults.length ? '“Default, assumed” means nobody has typed the real number yet. ' : ''}
+          {canEdit ? '' : 'Only the super admin can change these.'}
+        </p>
+      )}
+      <Dialog
+        open={!!draft}
+        onClose={() => setDraft(null)}
+        title="Cost settings"
+        footer={
+          <>
+            <button type="button" className="btn-outline" onClick={() => setDraft(null)}>
+              Cancel
+            </button>
+            <button type="submit" form="settings-form" className="btn-primary" disabled={busy}>
+              {busy && <Spinner className="text-white" />} Save
+            </button>
+          </>
+        }
+      >
+        {draft && (
+          <form id="settings-form" onSubmit={save} className="flex flex-col gap-4">
+            {SETTINGS.map((x) => (
+              <label key={x.key}>
+                <span className="label">{x.field}</span>
+                <Input
+                  required
+                  type="number"
+                  step="any"
+                  min="0"
+                  max={x.max}
+                  value={draft[x.key] ?? ''}
+                  placeholder={x.placeholder}
+                  onChange={(e) => {
+                    setDraft({ ...draft, [x.key]: e.target.value });
+                    setTouched(new Set(touched).add(x.key));
+                  }}
+                />
+              </label>
+            ))}
+            <p className="text-xs text-text-tertiary">The Plans calculator and every cost total use these at once.</p>
+          </form>
+        )}
+      </Dialog>
+    </Section>
   );
 }
 
@@ -114,10 +309,17 @@ export default function SystemCost() {
       ) : (
         d && (
           <div className="flex flex-col gap-6">
+            {!!d.unpricedModels?.length && <Unpriced rows={d.unpricedModels} />}
+
             <Section title="1 · Sign-up" guide="cost-signup">
               <StatGrid>
                 <Stat label="Per new account" value={money(d.signup.perAccountUsd)} hint="Reading the CV + setting preferences, on average" />
               </StatGrid>
+              {!!d.signup.missing?.length && d.signup.perAccountUsd !== null && (
+                <p className="mt-2 text-xs text-warning-ink">
+                  No data in this range for {d.signup.missing.map(label).join(' and ')}: the cost per account is the other steps only.
+                </p>
+              )}
               <Features rows={d.signup.features} />
             </Section>
 
@@ -129,20 +331,80 @@ export default function SystemCost() {
             </Section>
 
             <Section title="3 · Apply in the extension" guide="cost-apply" wide>
+              {d.apply.full && (
+                <div className="mb-4">
+                  <StatGrid>
+                    <Stat
+                      label="Full application"
+                      value={money(d.apply.full.perSentUsd)}
+                      hint={d.apply.full.sent ? `Per sent · ${num(d.apply.full.sent)} sent` : 'None sent in this range'}
+                    />
+                    <Stat
+                      label="Claude steps"
+                      value={num1(d.apply.stepsPerApplication.avg)}
+                      hint={`90%: ${num1(d.apply.stepsPerApplication.p90)} · most: ${num(d.apply.stepsPerApplication.max)}`}
+                    />
+                    <Stat
+                      label="Scripted steps"
+                      value={num1(d.apply.scriptedStepsPerApplication?.avg)}
+                      hint={`Free · most: ${num(d.apply.scriptedStepsPerApplication?.max)}`}
+                    />
+                    <Stat label="Form steps / sent" value={money(d.apply.perSentUsd)} hint="Claude steps only" />
+                  </StatGrid>
+                  <div className="mt-3 sm:mt-4">
+                    <Section title="Everything one sent application uses" guide="cost-apply-full" wide>
+                      <FullParts full={d.apply.full} />
+                      <p className="mt-2 text-xs text-text-tertiary">Failed and cancelled attempts are carried by the applications that were sent.</p>
+                    </Section>
+                  </div>
+                </div>
+              )}
+              <h3 className="mb-2 text-xs font-semibold tracking-wide text-text-secondary uppercase">Claude form steps, per application</h3>
               <MeasuredStats m={d.apply.perApplication} what="applications" unit="per application" />
-              <StatGrid>
-                <Stat label="Claude steps per application" value={num1(d.apply.stepsPerApplication.avg)} hint={`90%: ${num1(d.apply.stepsPerApplication.p90)} or fewer · most: ${num(d.apply.stepsPerApplication.max)}`} />
-                <Stat label="Per application sent" value={money(d.apply.perSentUsd)} hint={`${num(d.apply.sent)} sent; failed and cancelled attempts are carried by the sent ones`} />
-              </StatGrid>
+              {!d.apply.full && (
+                <div className="mt-3 sm:mt-4">
+                  <StatGrid>
+                    <Stat label="Claude steps per application" value={num1(d.apply.stepsPerApplication.avg)} hint={`90%: ${num1(d.apply.stepsPerApplication.p90)} or fewer · most: ${num(d.apply.stepsPerApplication.max)}`} />
+                    <Stat label="Per application sent" value={money(d.apply.perSentUsd)} hint={`${num(d.apply.sent)} sent; failed and cancelled attempts are carried by the sent ones`} />
+                  </StatGrid>
+                </div>
+              )}
               {d.apply.olderEngine.some((r) => r.n) && <Features rows={d.apply.olderEngine} />}
             </Section>
 
             <Section title="Tailored resume" guide="cost-resume">
               <StatGrid>
-                <Stat label="Per resume" value={money(d.resume.perResumeUsd)} hint="Reading the job + writing the resume, on average" />
+                <Stat
+                  label="Per resume"
+                  value={money(d.resume.perResumeUsd)}
+                  hint={d.resume.made === undefined ? 'On average' : d.resume.made ? `${num(d.resume.made)} tailored CVs built` : 'No tailored CV built in this range'}
+                />
+                {d.resume.coverLetter && (
+                  <Stat label="Cover letter" value={d.resume.coverLetter.n ? money(d.resume.coverLetter.avgUsd) : '—'} hint={from(d.resume.coverLetter.n, 'letters')} />
+                )}
               </StatGrid>
               <Features rows={d.resume.features} />
+              {d.resume.older?.some((r) => r.n) && <Features rows={d.resume.older} />}
             </Section>
+
+            {d.features && (
+              <Section title="Other AI features" guide="cost-features" wide>
+                <Families rows={d.features} />
+              </Section>
+            )}
+
+            {d.fantastic && (
+              <Section title="Fantastic Jobs" guide="cost-fantastic" wide>
+                <StatGrid>
+                  <Stat label="Plan / month" value={money(d.fantastic.subscriptionUsd)} hint="Counted once" />
+                  <Stat label="Range share" value={money(d.fantastic.inRangeUsd)} hint="In the totals" />
+                  <Stat label="Value of jobs pulled" value={money(d.fantastic.jobsPulledValueUsd)} hint="Inside the plan, not extra" />
+                  <Stat label="Pulls" value={num(d.fantastic.pulls)} hint="In this range" />
+                </StatGrid>
+              </Section>
+            )}
+
+            <CostSettingsCard canEdit={isSuper} onSaved={data.reload} />
 
             <Section
               guide="cost-monthly"
@@ -182,7 +444,16 @@ export default function SystemCost() {
                   },
                 ]}
               />
-              <p className="mt-2 text-xs text-text-tertiary">Typed in by hand. The Plans calculator starts its fixed monthly cost from this total.</p>
+              {d.monthly.fixedMonthlyUsd !== undefined && (
+                <p className="mt-2 text-sm">
+                  Fixed monthly cost: <b>{money(d.monthly.fixedMonthlyUsd)}</b>
+                  <span className="text-text-tertiary"> (these services + the Fantastic Jobs plan)</span>
+                </p>
+              )}
+              {d.monthly.fantasticListedAsService && (
+                <p className="mt-1 text-xs text-warning-ink">A service named Fantastic is in this list. It is left out of the fixed monthly cost so the Fantastic Jobs plan is not counted twice.</p>
+              )}
+              <p className="mt-2 text-xs text-text-tertiary">Typed in by hand. The Plans calculator starts its fixed monthly cost from these.</p>
             </Section>
           </div>
         )

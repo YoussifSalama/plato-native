@@ -12,6 +12,11 @@ const summary = {
 const user = { id: ID, name: 'Mona Test', email: 'mona@example.com', createdAt: iso, verified: true, blocked: false, plan: 'pro', balance: 1200, lastActiveAt: iso, costUsd: 3.2 };
 const search = { id: 'r1', userId: ID, email: user.email, name: user.name, plan: 'pro', startedAt: iso, finishedAt: iso, durationSec: 90, status: 'DONE', fetched: 100, shortlisted: 10, costUsd: 0.2, tokens: 300, events: 4, byProvider: { openai: 0.05, anthropic: 0.15 }, attribution: 'exact' };
 const log = { id: 'l1', platform: 'web', module: 'chat', page: '/chat', method: 'POST', path: '/chat/x', status: 502, code: null, message: 'Upstream failed', explanation: 'An upstream provider failed.', data: { body: {} }, userId: ID, userEmail: user.email, ip: '1.2.3.4', userAgent: 'x', createdAt: iso };
+const measured = (n: number, usd: number) => ({ n, avgUsd: usd, p50Usd: usd, p90Usd: usd * 2, maxUsd: usd * 3, totalUsd: n * usd });
+const step = (feature: string, n: number, avgUsd: number | null) => ({ feature, n, avgUsd, totalUsd: n * (avgUsd ?? 0) });
+const fantastic = { subscriptionUsd: 250, inRangeUsd: 58.33, jobsPulledValueUsd: 149.82, pulls: 12 };
+const unpricedModels = [{ model: 'gpt-9-preview', events: 7, features: ['career.chat', 'interview.grade'] }];
+const costSettings = { fantasticSubscriptionUsd: 250, paymentFeePct: 2.9, paymentFeeFixedUsd: 0.3, defaults: ['paymentFeePct', 'paymentFeeFixedUsd'] };
 const period = { signups: 1, active: 1, costUsd: 3, applications: { total: 1, submitted: 1, failed: 0 }, errors: { server: 1, outOfTokens: 0, client: 2, extension: 0 }, searches: { total: 1, avgCostUsd: 0.2, avgTokens: 300, avgDurationSec: 90 }, perActiveUser: { costUsd: 3, tokens: 400 } };
 
 export const fixtures: [RegExp, unknown][] = [
@@ -26,6 +31,48 @@ export const fixtures: [RegExp, unknown][] = [
     byDay: [{ day, signups: 1, active: 1, costUsd: 3, searches: 1 }],
     funnel: [{ key: 'signup', label: 'Signed up', count: 1, ofSignups: 1, ofPrevious: null }],
     topUsers: [{ userId: ID, email: user.email, name: user.name, plan: 'pro', costUsd: 3, priceUsd: 19, cost30dUsd: 21, loss: true }],
+    fantastic, unpricedModels,
+  }],
+  [/^\/admin\/costs\/settings$/, costSettings],
+  [/^\/admin\/costs$/, {
+    range: { from: iso, to: iso },
+    signup: { features: [step('onboarding.extract', 0, null), step('onboarding.preferences', 3, 0.004)], perAccountUsd: 0.004, missing: ['onboarding.extract'] },
+    search: { perSearch: measured(4, 0.21), ai: [step('discovery.titles', 4, 0.01), step('semantic.query', 4, 0.0001)] },
+    apply: {
+      perApplication: measured(5, 0.31),
+      stepsPerApplication: { n: 5, avg: 9.4, p90: 14, max: 21 },
+      scriptedStepsPerApplication: { avg: 3.2, max: 8 },
+      sent: 4, perSentUsd: 0.39,
+      full: {
+        sent: 4, perSentUsd: 0.52,
+        parts: [
+          { feature: 'extension.v3.turn', n: 47, totalUsd: 1.55, perSentUsd: 0.3875 },
+          { feature: 'extension.v3.cv', n: 4, totalUsd: 0.12, perSentUsd: 0.03 },
+          { feature: 'extension.answer-check', n: 6, totalUsd: 0.02, perSentUsd: 0.005 },
+          { feature: 'resume_v2.cv_rephrase', n: 4, totalUsd: 0.31, perSentUsd: 0.0775 },
+          { feature: 'resume_v2.cover_letter', n: 3, totalUsd: 0.08, perSentUsd: 0.02 },
+        ],
+      },
+      olderEngine: [step('apply.doctor', 0, null)],
+    },
+    resume: {
+      features: [step('resume_v2.posting_terms', 4, 0.01), step('resume_v2.cv_rephrase', 4, 0.08)],
+      made: 4, perResumeUsd: 0.09,
+      coverLetter: step('resume_v2.cover_letter', 3, 0.027),
+      older: [step('resume.write', 0, null)],
+    },
+    features: [
+      { key: 'voice', label: 'Voice interviews', totalUsd: 0.4, features: [step('career.voice', 4, 0.1)] },
+      { key: 'career', label: 'Career chat and research', totalUsd: 0.12, features: [step('career.chat', 12, 0.01)] },
+    ],
+    fantastic, settings: costSettings, unpricedModels,
+    monthly: {
+      items: [
+        { id: 'm1', name: 'Hostinger VPS', usdPerMonth: 12.99, note: null, updatedAt: iso },
+        { id: 'm2', name: 'Fantastic Jobs', usdPerMonth: 250, note: 'listed by hand', updatedAt: iso },
+      ],
+      totalUsd: 262.99, fixedMonthlyUsd: 262.99, fantasticListedAsService: true,
+    },
   }],
   [/^\/admin\/attention$/, [{ kind: 'stuck', severity: 'high', title: '1 search stuck', detail: 'x', link: '/usage/searches' }]],
   [/^\/admin\/retention$/, [{ week: day, users: 1, weeks: [1] }]],

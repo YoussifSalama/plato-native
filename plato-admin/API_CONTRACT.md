@@ -90,7 +90,7 @@ bare `from`/`to` date is that whole day there, and every `byDay` / `day` is buck
 `GET /admin/overview?from&to` →
 ```
 { users: { total, new, verified, blocked, activeInRange },
-  revenue: { plansMonthlyUsd, paidUsers, paymentsConnected },   // plans set by hand until payments exist: not money received
+  revenue: { plansMonthlyUsd, paidUsers, paymentsConnected },   // list price of paid plans (hand-set ones too), not money received: shown as "Paid plans (list price) / month", never "Revenue"
   costUsd, costMonthlyRunRateUsd,                               // the range's cost, and scaled to 30 days
   byProvider: [{ provider, costUsd }],
   applications: { total, submitted, failed },

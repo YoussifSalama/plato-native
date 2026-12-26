@@ -1,4 +1,12 @@
-import { byApplication, byFeature, type CostRow, measure } from './system-cost';
+import {
+  byApplication,
+  byFeature,
+  byFeatureSums,
+  type CostRow,
+  fullApplication,
+  measure,
+  sumOfSteps,
+} from './system-cost';
 
 const row = (p: Partial<CostRow>): CostRow => ({
   feature: 'x',
@@ -45,4 +53,42 @@ it('per feature: count and average cost', () => {
     { feature: 'f', n: 2, avgUsd: 0.02, totalUsd: 0.04 },
     { feature: 'g', n: 0, avgUsd: null, totalUsd: 0 },
   ]);
+});
+
+it('scripted steps (no Claude call) are not Claude steps', () => {
+  const rows = [
+    row({ cost_usd: 0.05, meta: { item: 'i1' } }),
+    row({ cost_usd: 0, meta: { item: 'i1', scripted: true } }),
+    row({ cost_usd: 0, meta: { item: 'i1', scripted: true } }),
+  ];
+  const r = byApplication(rows, new Set(['i1']));
+  expect(r.stepsPerApplication).toMatchObject({ n: 1, avg: 1, max: 1 });
+  expect(r.scriptedStepsPerApplication).toMatchObject({ avg: 2 });
+  expect(r.perSentUsd).toBe(0.05);
+});
+
+it('a full application: every part over the applications sent', () => {
+  const r = fullApplication(
+    [
+      { feature: 'extension.v3.turn', totalUsd: 1, n: 40 },
+      { feature: 'extension.v3.cv', totalUsd: 0.1, n: 2 },
+      { feature: 'resume_v2.cv_rephrase', totalUsd: 0.02, n: 6 },
+    ],
+    2,
+  );
+  expect(r.perSentUsd).toBe(0.56);
+  expect(r.parts[1]).toMatchObject({ perSentUsd: 0.05 });
+  expect(fullApplication([], 0).perSentUsd).toBeNull();
+});
+
+it('signup is the steps with data, naming the ones without (not blank)', () => {
+  const lines = byFeatureSums(
+    new Map([['onboarding.extract', { costUsd: 0.04, events: 2 }]]),
+    ['onboarding.extract', 'onboarding.preferences'],
+  );
+  expect(sumOfSteps(lines)).toEqual({
+    usd: 0.02,
+    missing: ['onboarding.preferences'],
+  });
+  expect(sumOfSteps([{ feature: 'x', avgUsd: null }]).usd).toBeNull();
 });

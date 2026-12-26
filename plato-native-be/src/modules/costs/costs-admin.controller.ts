@@ -59,6 +59,18 @@ export class CostsAdminController {
     return this.costs.report(parseRange(from, to));
   }
 
+  // Fantastic subscription USD and the payment fee (% + fixed): numbers no bill gives
+  @Get('settings')
+  settings() {
+    return this.costs.settings();
+  }
+
+  @Patch('settings')
+  @AdminPage('admin')
+  saveSettings(@Body() body: unknown) {
+    return this.costs.saveSettings(body);
+  }
+
   @Post('monthly')
   @AdminPage('admin')
   add(@Body() body: unknown) {

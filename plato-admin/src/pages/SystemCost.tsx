@@ -135,14 +135,14 @@ function Unpriced({ rows }: { rows: UnpricedModel[] }) {
 }
 
 const SETTINGS: { key: CostSettingKey; label: string; field: string; show: (n: number) => string; max: number; placeholder: string }[] = [
-  { key: 'fantasticSubscriptionUsd', label: 'Fantastic Jobs plan', field: 'Fantastic Jobs plan, USD a month', show: (n) => `${money(n)} / month`, max: 100_000, placeholder: '250' },
+  { key: 'fantasticSubscriptionUsd', label: 'Fantastic plan / month', field: 'Fantastic Jobs plan, USD a month', show: (n) => money(n), max: 100_000, placeholder: '250' },
   { key: 'paymentFeePct', label: 'Payment fee', field: 'Payment fee, % of each payment', show: (n) => `${num1(n)}%`, max: 50, placeholder: '2.9' },
   { key: 'paymentFeeFixedUsd', label: 'Fixed fee a payment', field: 'Fixed fee a payment, USD', show: (n) => money(n), max: 100, placeholder: '0.30' },
 ];
 const SETTING_HINT: Record<CostSettingKey, string> = {
-  fantasticSubscriptionUsd: 'The month’s cost, counted once',
-  paymentFeePct: 'Taken off every plan payment',
-  paymentFeeFixedUsd: 'Added to the % on every payment',
+  fantasticSubscriptionUsd: 'Counted once',
+  paymentFeePct: 'Off every payment',
+  paymentFeeFixedUsd: 'Plus the %, a payment',
 };
 
 /** The numbers no bill gives: the Fantastic plan price and the payment fee. Super admin edits them. */
@@ -335,21 +335,21 @@ export default function SystemCost() {
                 <div className="mb-4">
                   <StatGrid>
                     <Stat
-                      label="Full application sent"
+                      label="Full application"
                       value={money(d.apply.full.perSentUsd)}
-                      hint={d.apply.full.sent ? `Every part, over ${num(d.apply.full.sent)} sent` : 'No application sent in this range'}
+                      hint={d.apply.full.sent ? `Per sent · ${num(d.apply.full.sent)} sent` : 'None sent in this range'}
                     />
                     <Stat
-                      label="Claude steps each"
+                      label="Claude steps"
                       value={num1(d.apply.stepsPerApplication.avg)}
-                      hint={`90%: ${num1(d.apply.stepsPerApplication.p90)} or fewer · most: ${num(d.apply.stepsPerApplication.max)}`}
+                      hint={`90%: ${num1(d.apply.stepsPerApplication.p90)} · most: ${num(d.apply.stepsPerApplication.max)}`}
                     />
                     <Stat
-                      label="Scripted steps each"
+                      label="Scripted steps"
                       value={num1(d.apply.scriptedStepsPerApplication?.avg)}
-                      hint={`Free: no Claude call · most: ${num(d.apply.scriptedStepsPerApplication?.max)}`}
+                      hint={`Free · most: ${num(d.apply.scriptedStepsPerApplication?.max)}`}
                     />
-                    <Stat label="Form steps per sent" value={money(d.apply.perSentUsd)} hint="Claude form steps only" />
+                    <Stat label="Form steps / sent" value={money(d.apply.perSentUsd)} hint="Claude steps only" />
                   </StatGrid>
                   <div className="mt-3 sm:mt-4">
                     <Section title="Everything one sent application uses" guide="cost-apply-full" wide>
@@ -396,9 +396,9 @@ export default function SystemCost() {
             {d.fantastic && (
               <Section title="Fantastic Jobs" guide="cost-fantastic" wide>
                 <StatGrid>
-                  <Stat label="Plan, this month" value={money(d.fantastic.subscriptionUsd)} hint="The month’s cost, counted once" />
-                  <Stat label="Share of this range" value={money(d.fantastic.inRangeUsd)} hint="Part of the plan, in the totals" />
-                  <Stat label="Value of jobs pulled" value={money(d.fantastic.jobsPulledValueUsd)} hint="Inside the plan, not added on top" />
+                  <Stat label="Plan / month" value={money(d.fantastic.subscriptionUsd)} hint="Counted once" />
+                  <Stat label="Range share" value={money(d.fantastic.inRangeUsd)} hint="In the totals" />
+                  <Stat label="Value of jobs pulled" value={money(d.fantastic.jobsPulledValueUsd)} hint="Inside the plan, not extra" />
                   <Stat label="Pulls" value={num(d.fantastic.pulls)} hint="In this range" />
                 </StatGrid>
               </Section>

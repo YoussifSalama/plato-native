@@ -27,6 +27,13 @@
 .pb-plans .lk { font-weight: 700; color: #0a57b8; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 700; }
 .pb-plans .lk:hover { color: #084a9c; text-decoration: underline; }
 
+.pb-plans .hdr { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+
+/* a subscription that needs a look */
+.pb-plans .warn { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-radius: 14px; background: #fff8e8; border: 1px solid #f0d9a4; color: #7a4a00; font-size: 14px; }
+.pb-plans .warn button { flex: none; border: 0; background: none; font: 700 13px var(--pb-sans); color: #7a4a00; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.pb-plans .warn button:hover:not(:disabled) { text-decoration: underline; }
+
 /* request sent */
 .pb-plans .note { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-radius: 14px; background: #e4f5ec; border: 1px solid #b5e2c8; color: #0f5e3a; font-size: 14px; }
 .pb-plans .note button { border: 0; background: none; font: 700 13px var(--pb-sans); color: #0f5e3a; cursor: pointer; padding: 4px 6px; border-radius: 6px; }

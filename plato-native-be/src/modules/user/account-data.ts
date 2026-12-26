@@ -54,6 +54,8 @@ export const ACCOUNT_DATA: [model: string, scope: Scope][] = [
   ['creditAccount', 'user'],
   // Plan and top-up requests made while online payment is closed.
   ['planRequest', 'user'],
+  // Money received: kept for the books, without the user id.
+  ['payment', 'user'],
   // Kept without the user id: it is Plato's own AI spend, and holds nothing personal.
   ['usageEvent', 'user'],
   // The same spend summed per day: kept without the user id too.
@@ -61,7 +63,7 @@ export const ACCOUNT_DATA: [model: string, scope: Scope][] = [
   ['jobSeeker', 'user'],
   ['user', 'self'],
 ];
-export const ANONYMIZED_MODELS = ['usageEvent', 'usageDaily'];
+export const ANONYMIZED_MODELS = ['usageEvent', 'usageDaily', 'payment'];
 
 // Not anyone's own data: shared by every seeker, or a visitor's before they had an account
 // (claimed and deleted at sign-up, unclaimed rows expire after 7 days).

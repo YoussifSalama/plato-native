@@ -28,6 +28,10 @@ import { PlatformsModule } from './modules/platforms/platforms.module';
 import { CostsModule } from './modules/costs/costs.module';
 import { ExtensionModule } from './modules/extension/extension.module';
 import { CreditsModule } from './modules/credits/credits.module';
+import {
+  PaymentsModule,
+  StripeModule,
+} from './modules/payments/payments.module';
 import { MailModule } from './modules/mail/mail.module';
 import { InsightsModule } from './modules/insights/insights.module';
 import { QuizzesModule } from './modules/quizzes/quizzes.module';
@@ -74,6 +78,8 @@ import { RateLimitStoreService } from './modules/extension/rate-limit-store.serv
     CostsModule,
     ExtensionModule,
     CreditsModule,
+    StripeModule,
+    PaymentsModule,
     MailModule,
     InsightsModule,
     QuizzesModule,

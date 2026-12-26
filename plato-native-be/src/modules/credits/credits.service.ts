@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -19,6 +20,12 @@ import {
   type MeteredRow,
 } from './credit-prices';
 import { InsufficientTokensException } from './insufficient-tokens.exception';
+import {
+  paymentsOpen,
+  StripeApi,
+  type CheckoutItem,
+  type CheckoutResult,
+} from '../payments/stripe-api';
 import { PlanRequestsService } from './plan-requests.service';
 
 /** One calendar month on, clamped to the month's last day (Jan 31 -> Feb 28, not Mar 3). */
@@ -44,7 +51,49 @@ const holdUntil = (h: CreditLedger) =>
 // How many raw ledger rows one history page groups.
 const PAGE_ROWS = 500;
 
-export type CheckoutItem = { plan: string } | { pack: string };
+/**
+ * Stripe takes the next month's money up to a few hours after the month ends, and tries a refused card
+ * again for days. Until then a subscriber keeps their plan and what is left of their tokens (no new
+ * grant); with no payment by the end of this, the plan lapses. A later payment brings it back.
+ */
+export const RENEWAL_GRACE_MS = 3 * 86_400_000;
+
+/** One payment Stripe reports (payments.service.ts). `id` is Stripe's, and makes it count once. */
+export type PaymentIn = {
+  id: string;
+  kind: 'plan' | 'topup';
+  key: string;
+  tokens: number;
+  /** cents */
+  amount: number;
+  currency: string;
+  paymentIntent?: string | null;
+  subscriptionId?: string;
+  periodEnd?: Date;
+};
+const paymentRow = (
+  p: PaymentIn,
+  userId: string | null,
+  status: 'applied' | 'review',
+) => ({
+  id: p.id,
+  user_id: userId,
+  kind: p.kind,
+  key: p.key,
+  tokens: p.tokens,
+  amount: p.amount,
+  currency: p.currency,
+  status,
+  payment_intent: p.paymentIntent ?? null,
+  subscription_id: p.subscriptionId ?? null,
+  period_end: p.periodEnd ?? null,
+});
+/** Reported twice at the same moment: the payments row's id lets one in, the other changes nothing. */
+const duplicate = (e: unknown): 'duplicate' => {
+  if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')
+    return 'duplicate';
+  throw e;
+};
 type Tx = Prisma.TransactionClient;
 
 // Plato tokens: accounts, charges, reservations, top-ups and plan changes.
@@ -94,6 +143,7 @@ export class CreditsService implements OnModuleInit {
     private readonly prisma: PrismaService,
     // optional so unit tests can build the service with a fake DB alone
     @Optional() private readonly requests?: PlanRequestsService,
+    @Optional() private readonly stripe?: StripeApi,
   ) {}
 
   onModuleInit() {
@@ -206,7 +256,12 @@ export class CreditsService implements OnModuleInit {
       acc = await this.prisma.creditAccount.findUniqueOrThrow({
         where: { user_id: userId },
       });
-    if (now >= acc.period_end) {
+    // a subscriber's next month starts when it is paid (paid()), not by itself
+    const due =
+      acc.stripe_subscription_id && acc.plan !== 'free'
+        ? acc.period_end.getTime() + RENEWAL_GRACE_MS
+        : acc.period_end.getTime();
+    if (now.getTime() >= due) {
       // a plan set by hand runs until paid_until, then the seeker is back on Free
       const lapsed =
         acc.plan !== 'free' && (!acc.paid_until || acc.paid_until <= now);
@@ -553,6 +608,11 @@ export class CreditsService implements OnModuleInit {
     const p = allPlans()[plan];
     if (!p) throw new Error(`Unknown plan: ${plan}`);
     const before = await this.account(userId, now);
+    // the next invoice would undo it, and moving them to Free would not stop the billing
+    if (before.stripe_subscription_id)
+      throw new ConflictException(
+        'This seeker pays through Stripe. Cancel their subscription in the Stripe Dashboard first.',
+      );
     const grant = before.unverified ? 0 : p.monthly;
     const kept = keptTopup(before);
     let paidUntil: Date | null = null;
@@ -605,6 +665,189 @@ export class CreditsService implements OnModuleInit {
     return moved;
   }
 
+  /**
+   * Money received: the plan's month or the pack, given in the same transaction that records the
+   * payment, so it is given exactly once however often Stripe reports it.
+   * A renewal is a fresh month: unused monthly tokens go, bought ones stay, like the monthly reset.
+   * Moving to another plan mid-month is a new full-price month starting now, so what is left of the
+   * month already paid for is added on top.
+   */
+  async paid(
+    userId: string,
+    p: PaymentIn,
+    now = new Date(),
+  ): Promise<'applied' | 'duplicate' | 'review'> {
+    await this.account(userId, now);
+    const result = await this.tx(async (t) => {
+      if (await t.payment.findUnique({ where: { id: p.id } }))
+        return 'duplicate' as const;
+      const acc = await t.creditAccount.findUniqueOrThrow({
+        where: { user_id: userId },
+      });
+      if (p.kind === 'topup') {
+        await t.payment.create({ data: paymentRow(p, userId, 'applied') });
+        const after = await t.creditAccount.update({
+          where: { user_id: userId },
+          data: {
+            balance: { increment: p.tokens },
+            topup: { increment: p.tokens },
+          },
+        });
+        await t.creditLedger.create({
+          data: {
+            user_id: userId,
+            kind: 'topup',
+            amount: p.tokens,
+            balance_after: after.balance,
+            meta: { pack: p.key, ref: p.id },
+          },
+        });
+        return 'applied' as const;
+      }
+      const end = p.periodEnd!;
+      const same = acc.stripe_subscription_id === p.subscriptionId;
+      // an older month collected late: the running one is already paid
+      if (same && acc.plan !== 'free' && acc.period_end >= end) {
+        await t.payment.create({ data: paymentRow(p, userId, 'review') });
+        return 'review' as const;
+      }
+      await t.payment.create({ data: paymentRow(p, userId, 'applied') });
+      const open = await t.creditLedger.findMany({
+        where: { user_id: userId, kind: 'hold', settled_at: null },
+      });
+      const held = open.reduce((s, h) => s - h.amount, 0);
+      const kept = keptTopup({ topup: acc.topup, balance: acc.balance + held });
+      const carried =
+        !same && acc.plan !== 'free' && now < acc.period_end
+          ? Math.max(0, acc.balance + held - kept)
+          : 0;
+      const balance = p.tokens + kept + carried - held; // open reservations stay taken off
+      await t.creditAccount.update({
+        where: { user_id: userId },
+        data: {
+          plan: p.key,
+          balance,
+          topup: kept,
+          period_start: now,
+          period_end: end,
+          paid_until: end,
+          stripe_subscription_id: p.subscriptionId,
+          stripe_status: 'active',
+          stripe_cancel_at: null,
+          stripe_next_plan: null,
+        },
+      });
+      await t.creditLedger.create({
+        data: {
+          user_id: userId,
+          kind: 'grant',
+          amount: balance - acc.balance,
+          balance_after: balance,
+          meta: {
+            reason: same ? 'plan_renewed' : 'plan_change',
+            plan: p.key,
+            from_plan: acc.plan,
+            previous_balance: acc.balance,
+            topup_kept: kept,
+            ...(carried && { carried }),
+            paid_until: end.toISOString(),
+            ref: p.id,
+          },
+        },
+      });
+      return 'applied' as const;
+    }).catch(duplicate);
+    if (result === 'applied')
+      await this.requests
+        ?.fulfil(userId, p.kind === 'plan' ? { plan: p.key } : { pack: p.key })
+        .catch(() => undefined);
+    return result;
+  }
+
+  /** Money that can't be given to anyone (the account or its subscription is gone): kept for the team to decide. */
+  async recordForReview(
+    userId: string | null,
+    p: PaymentIn,
+  ): Promise<'duplicate' | 'review'> {
+    return this.tx(async (t) => {
+      if (await t.payment.findUnique({ where: { id: p.id } }))
+        return 'duplicate' as const;
+      await t.payment.create({ data: paymentRow(p, userId, 'review') });
+      return 'review' as const;
+    }).catch(duplicate);
+  }
+
+  /**
+   * A payment was refunded in Stripe. In full: what it bought goes back, never below what the seeker
+   * still has of it (spent tokens are spent). In part: only the amount is noted. Returns the
+   * subscription to stop when the refunded month is still running.
+   */
+  async refunded(
+    paymentId: string,
+    amount: number,
+    full: boolean,
+    now = new Date(),
+  ): Promise<string | null> {
+    return this.tx(async (t) => {
+      const p = await t.payment.findUnique({ where: { id: paymentId } });
+      if (!p) return null;
+      const stop =
+        full && p.period_end && p.period_end > now ? p.subscription_id : null;
+      if (p.status === 'refunded') return stop;
+      await t.payment.update({
+        where: { id: p.id },
+        data: { refunded: amount, ...(full && { status: 'refunded' }) },
+      });
+      if (!full || p.status !== 'applied' || !p.user_id) return stop;
+      const userId = p.user_id;
+      const acc = await t.creditAccount.findUnique({
+        where: { user_id: userId },
+      });
+      if (!acc) return stop;
+      const kept = keptTopup(acc);
+      let data: Prisma.CreditAccountUpdateInput;
+      let change: number;
+      if (p.kind === 'topup') {
+        change = -Math.min(p.tokens, kept);
+        data = {
+          balance: { increment: change },
+          topup: kept + change,
+        };
+      } else {
+        // an earlier month, or a plan already replaced: nothing of it is left to take
+        if (!stop || acc.stripe_subscription_id !== stop) return stop;
+        const grant = planOf('free').monthly;
+        change = Math.min(0, grant + kept - acc.balance);
+        data = {
+          plan: 'free',
+          balance: { increment: change },
+          topup: kept,
+          period_start: now,
+          period_end: addMonth(now),
+          paid_until: null,
+          stripe_subscription_id: null,
+          stripe_status: null,
+          stripe_cancel_at: null,
+          stripe_next_plan: null,
+        };
+      }
+      const after = await t.creditAccount.update({
+        where: { user_id: userId },
+        data,
+      });
+      await t.creditLedger.create({
+        data: {
+          user_id: userId,
+          kind: 'adjust',
+          amount: change,
+          balance_after: after.balance,
+          meta: { reason: 'refund', ref: p.id },
+        },
+      });
+      return stop;
+    });
+  }
+
   private label(r: CreditLedger) {
     const meta = (r.meta ?? {}) as {
       thread?: string;
@@ -628,7 +871,8 @@ export class CreditsService implements OnModuleInit {
             ? 'Monthly tokens (back on Free)'
             : 'Monthly tokens';
     if (r.kind === 'topup') return 'Top-up';
-    if (r.kind === 'adjust') return 'Adjustment by Plato';
+    if (r.kind === 'adjust')
+      return meta.reason === 'refund' ? 'Refund' : 'Adjustment by Plato';
     return r.kind;
   }
 
@@ -730,6 +974,19 @@ export class CreditsService implements OnModuleInit {
       periodStart: acc.period_start,
       resetsAt: acc.period_end,
       paidUntil: acc.paid_until ?? null,
+      // paying through Stripe: is the card fine, when it ends if cancelled, and the plan it renews as if it changes
+      subscription: acc.stripe_subscription_id
+        ? {
+            pastDue: !['active', 'trialing'].includes(acc.stripe_status ?? ''),
+            endsAt: acc.stripe_cancel_at ?? null,
+            nextPlan: acc.stripe_next_plan ?? null,
+            nextPlanLabel: acc.stripe_next_plan
+              ? planOf(acc.stripe_next_plan).label
+              : null,
+          }
+        : null,
+      // has a Stripe page to open: a card and invoices, also after a subscription ended
+      billing: !!acc.stripe_customer_id,
       // the free grant waits for a confirmed email
       awaitingEmail: !!acc.unverified,
       spent: {
@@ -743,47 +1000,41 @@ export class CreditsService implements OnModuleInit {
   }
 
   /**
-   * Start paying for a plan or a top-up. No payment provider is connected yet (it
-   * needs a merchant account): until PAYMENTS_PROVIDER is set this records a plan
-   * request (plan_requests: one open per seeker and item, the super admins get an
-   * email) and answers 503 payments_unavailable with the request in the body; never
-   * an upgrade without a payment. The 503 stays the contract the app reads.
-   * With a provider, this creates its checkout and returns the URL; its webhook
-   * calls setPlan() or addTopup().
+   * Start paying for a plan or a top-up: Stripe's page, or a plan change booked for the next renewal.
+   * Tokens and plans are given only when Stripe reports the payment (paid()). While payment is closed
+   * (PAYMENTS_PROVIDER or a Stripe key is empty) this records a plan request (plan_requests: one open
+   * per seeker and item, the super admins get an email) and answers 503 payments_unavailable with it.
    */
-  async checkout(userId: string, item: CheckoutItem): Promise<{ url: string }> {
+  async checkout(userId: string, item: CheckoutItem): Promise<CheckoutResult> {
+    const online = paymentsOpen() && !!this.stripe;
     if ('plan' in item) {
       // a switched-off plan is not on sale (accounts already on it keep it)
-      if (item.plan === 'free' || !allPlans()[item.plan]?.active)
+      const plan = allPlans()[item.plan];
+      if (item.plan === 'free' || !plan?.active || plan.priceUsd <= 0)
         throw new BadRequestException('That plan is not on sale.');
       const acc = await this.account(userId);
-      if (acc.plan === item.plan)
+      // a subscriber may pick their own plan again: it undoes a cancellation or a booked change
+      if (acc.plan === item.plan && !(online && acc.stripe_subscription_id))
         throw new BadRequestException(
           `You are already on ${planOf(item.plan).label}.`,
         );
-    } else if (!topupOf(item.pack)?.active)
-      throw new BadRequestException('Unknown top-up.');
-    if (!process.env.PAYMENTS_PROVIDER) {
-      // the admin sets it up by hand (POST admin/credits/:user/plan or /topup), which closes the request
-      const asked = this.requests
-        ? await this.requests.open(userId, item)
-        : null;
-      throw new ServiceUnavailableException({
-        statusCode: 503,
-        code: 'payments_unavailable',
-        message:
-          'Online payment is not open yet. Your request is noted and the Plato team will set it up with you by email.',
-        ...(asked && {
-          request: asked.request,
-          duplicate: asked.duplicate,
-        }),
-      });
+    } else {
+      if (!topupOf(item.pack)?.active)
+        throw new BadRequestException('Unknown top-up.');
+      if (online) await this.account(userId); // the Stripe customer hangs off it
     }
-    // ponytail: provider checkout goes here (Paymob / Fawry / Stripe), then its webhook -> setPlan() or addTopup()
+    if (online) return this.stripe.checkout(userId, item);
+    // the admin sets it up by hand (POST admin/credits/:user/plan or /topup), which closes the request
+    const asked = this.requests ? await this.requests.open(userId, item) : null;
     throw new ServiceUnavailableException({
       statusCode: 503,
       code: 'payments_unavailable',
-      message: `The ${process.env.PAYMENTS_PROVIDER} checkout is not connected yet.`,
+      message:
+        'Online payment is not open yet. Your request is noted and the Plato team will set it up with you by email.',
+      ...(asked && {
+        request: asked.request,
+        duplicate: asked.duplicate,
+      }),
     });
   }
 

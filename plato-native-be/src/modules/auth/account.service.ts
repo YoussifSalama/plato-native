@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -11,6 +12,7 @@ import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { actionEmail } from '../mail/action-email';
 import { MailService } from '../mail/mail.service';
+import { StripeApi } from '../payments/stripe-api';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../documents/storage.service';
 import {
@@ -42,6 +44,7 @@ export class AccountService {
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly storage: StorageService,
+    @Optional() private readonly stripe?: StripeApi,
   ) {}
 
   private async issue(
@@ -379,6 +382,17 @@ export class AccountService {
    */
   async wipe(userId: string, keepUser = false) {
     const ids = await accountIds(this.prisma, userId);
+    // Billing before anything: an account must never be gone while its card is still charged.
+    try {
+      await this.stripe?.stopAll(userId);
+    } catch (err) {
+      this.logger.error(
+        `Account delete: Stripe failed for ${userId}: ${String(err)}`,
+      );
+      throw new ServiceUnavailableException(
+        'We could not stop your subscription right now. Nothing was deleted: try again in a few minutes.',
+      );
+    }
     // Files first: if storage is down nothing is deleted and the person can try again,
     // rather than an account gone with its CVs still in the bucket.
     const keys = ids.seekerId

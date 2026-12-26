@@ -156,7 +156,10 @@ export function Overview({
         <span className="sl">Tokens you can use now</span>
         <CountUp value={acc.balance} className="big" />
         <span className="ss">
-          {planName} plan · refills {refill}
+          {planName} plan ·{" "}
+          {acc.subscription?.endsAt
+            ? `ends ${resetLabel(acc.subscription.endsAt)}`
+            : `refills ${refill}`}
         </span>
       </div>
       <div className="st">

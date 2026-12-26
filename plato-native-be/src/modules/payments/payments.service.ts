@@ -1,0 +1,215 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type Stripe from 'stripe';
+import { planOf } from '../credits/credit-prices';
+import { CreditsService, type PaymentIn } from '../credits/credits.service';
+import { actionEmail } from '../mail/action-email';
+import { MailService } from '../mail/mail.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { StripeApi } from './stripe-api';
+
+const idOf = (x: string | { id: string } | null | undefined) =>
+  typeof x === 'string' ? x : (x?.id ?? null);
+
+export type Confirmed = {
+  status: 'done' | 'processing';
+  kind: 'plan' | 'topup';
+  label: string;
+  tokens: number;
+};
+
+// What Stripe reports becomes a plan or tokens here, and nowhere else. An event only says "look at
+// this": the object is read again from Stripe, so an old, repeated or out-of-order event does no harm,
+// and each payment is applied once (its id is the payments row's id). Anything thrown answers 500 and
+// Stripe sends the event again, for up to three days.
+@Injectable()
+export class PaymentsService {
+  private readonly logger = new Logger('Payments');
+
+  constructor(
+    private readonly stripe: StripeApi,
+    private readonly credits: CreditsService,
+    private readonly prisma: PrismaService,
+    private readonly mail: MailService,
+  ) {}
+
+  async handle(event: Stripe.Event) {
+    switch (event.type) {
+      case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded':
+        await this.fulfil(
+          await this.stripe.client.checkout.sessions.retrieve(
+            event.data.object.id,
+          ),
+        );
+        return;
+      case 'invoice.paid':
+        if (event.data.object.id) await this.invoicePaid(event.data.object.id);
+        return;
+      case 'customer.subscription.updated':
+      case 'customer.subscription.deleted':
+        await this.stripe.sync(
+          await this.stripe.client.subscriptions.retrieve(event.data.object.id),
+        );
+        return;
+      case 'charge.refunded':
+        await this.refunded(event.data.object.id);
+        return;
+      case 'charge.dispute.created':
+        await this.alert(
+          'a payment is disputed',
+          `Dispute ${event.data.object.id}. Answer it in the Stripe Dashboard before its deadline. The seeker's tokens were not changed.`,
+        );
+        return;
+    }
+  }
+
+  /** The seeker is back from Stripe's page: apply the payment now instead of waiting for the webhook. */
+  async confirm(userId: string, sessionId: string): Promise<Confirmed> {
+    const s = await this.stripe.client.checkout.sessions
+      .retrieve(sessionId)
+      .catch(() => null);
+    if (!s || s.metadata?.user_id !== userId)
+      throw new NotFoundException('No such payment');
+    const done = await this.fulfil(s);
+    const plan = s.metadata.kind === 'plan';
+    const p = planOf(s.metadata.key);
+    const tokens = plan ? p.monthly : Number(s.metadata.tokens);
+    return {
+      status: done ? 'done' : 'processing',
+      kind: plan ? 'plan' : 'topup',
+      label: plan ? p.label : `${tokens.toLocaleString('en-US')} tokens`,
+      tokens,
+    };
+  }
+
+  /** True once the session's payment is applied; false while the money is on its way. */
+  private async fulfil(s: Stripe.Checkout.Session): Promise<boolean> {
+    const m = s.metadata ?? {};
+    if (!m.user_id || !m.kind) return false; // not one of ours
+    if (s.status !== 'complete' || s.payment_status === 'unpaid') return false;
+    if (m.kind === 'plan') {
+      const invoice = idOf(s.invoice);
+      return invoice ? this.invoicePaid(invoice) : false;
+    }
+    await this.apply(m.user_id, {
+      id: s.id,
+      kind: 'topup',
+      key: m.key,
+      tokens: Number(m.tokens),
+      amount: s.amount_total ?? 0,
+      currency: s.currency ?? 'usd',
+      paymentIntent: idOf(s.payment_intent),
+    });
+    return true;
+  }
+
+  /** A plan's month is paid: the first one, a renewal, or one Stripe collected late. */
+  private async invoicePaid(id: string): Promise<boolean> {
+    const inv = await this.stripe.client.invoices.retrieve(id);
+    const subId = idOf(inv.parent?.subscription_details?.subscription);
+    if (!subId || inv.status !== 'paid') return false;
+    const sub = await this.stripe.client.subscriptions.retrieve(subId);
+    const userId = sub.metadata.user_id;
+    if (!userId) return false; // not one of ours
+    // the month being paid for, and the plan it was billed at (the subscription may already point at the next one)
+    const line = inv.lines.data
+      .filter(
+        (l) =>
+          l.parent?.type === 'subscription_item_details' &&
+          !l.parent.subscription_item_details?.proration,
+      )
+      .sort((a, b) => b.period.end - a.period.end)[0];
+    const priceId = idOf(line?.pricing?.price_details?.price);
+    if (!line || !priceId) return false;
+    const price = await this.stripe.client.prices.retrieve(priceId);
+    const key = price.metadata.plan;
+    if (!key) return false;
+    await this.apply(
+      userId,
+      {
+        id: inv.id,
+        kind: 'plan',
+        key,
+        tokens: planOf(key).monthly,
+        amount: inv.amount_paid,
+        currency: inv.currency,
+        subscriptionId: sub.id,
+        periodEnd: new Date(line.period.end * 1000),
+      },
+      // stopped before this payment arrived (replaced, refunded): nothing to give it to
+      sub.status === 'canceled' || sub.status === 'incomplete_expired',
+    );
+    // Both are safe to repeat, so a retry finishes what an earlier attempt could not.
+    if (inv.billing_reason === 'subscription_create' && sub.status === 'active')
+      await this.stripe.stopOlder(sub);
+    await this.stripe.sync(sub);
+    return true;
+  }
+
+  private async apply(userId: string, p: PaymentIn, orphan = false) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    const result =
+      !user || orphan
+        ? await this.credits.recordForReview(user ? userId : null, p)
+        : await this.credits.paid(userId, p);
+    if (result === 'applied')
+      this.logger.log(`${p.id}: ${p.kind} ${p.key} for user ${userId}`);
+    if (result === 'review')
+      await this.alert(
+        'a payment needs a look',
+        `${p.id}: ${(p.amount / 100).toFixed(2)} ${p.currency.toUpperCase()} was paid for ${p.key}, but ${user ? 'the subscription was already stopped or that month was already covered' : 'the account no longer exists'}. Nothing was given. Refund it in the Stripe Dashboard, or add the tokens on the Credits page.`,
+      );
+  }
+
+  /** A refund made in the Stripe Dashboard. A full one takes back what the payment gave; a partial one is only noted. */
+  private async refunded(chargeId: string) {
+    const c = await this.stripe.client.charges.retrieve(chargeId);
+    const pi = idOf(c.payment_intent);
+    if (!pi) return;
+    const direct = await this.prisma.payment.findFirst({
+      where: { payment_intent: pi },
+    });
+    let id = direct?.id;
+    if (!id) {
+      const paid = await this.stripe.client.invoicePayments.list({
+        payment: { type: 'payment_intent', payment_intent: pi },
+        limit: 1,
+      });
+      id = idOf(paid.data[0]?.invoice) ?? undefined;
+    }
+    if (!id) return;
+    const stop = await this.credits.refunded(id, c.amount_refunded, c.refunded);
+    // the refunded month was the running one: no next month either
+    if (stop) await this.stripe.stop(stop);
+  }
+
+  // One email to the super admins, like a plan request. Mail off only logs.
+  private async alert(what: string, detail: string) {
+    this.logger.error(`${what}: ${detail}`);
+    const to = (process.env.SUPER_ADMIN_EMAIL ?? '')
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    await Promise.all(
+      to.map((addr) =>
+        this.mail
+          .send({
+            to: addr,
+            ...actionEmail({
+              subject: `Plato: ${what}`,
+              name: '',
+              lines: [detail],
+              button: 'Open Stripe',
+              url: 'https://dashboard.stripe.com/payments',
+              footer: 'Sent by Plato to the super admins.',
+            }),
+            category: 'payments',
+          })
+          .catch(() => false),
+      ),
+    );
+  }
+}

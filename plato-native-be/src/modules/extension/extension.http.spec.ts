@@ -46,6 +46,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AnswersService } from './answers.service';
 import { ResumeAheadService } from './resume-ahead.service';
 import { ResumeFileService } from './resume-file.service';
+import { CoverLetterFileService } from './cover-letter-file.service';
 import { ProofService } from './proof.service';
 import { ErrorLogService } from '../error-log/error-log.service';
 import { QueueService } from './queue.service';
@@ -135,6 +136,7 @@ describe('route protection over HTTP', () => {
         { provide: ExtensionSettingsService, useValue: {} },
         { provide: AnswersService, useValue: { draft: async () => [] } },
         { provide: ResumeFileService, useValue: {} },
+        { provide: CoverLetterFileService, useValue: {} },
         { provide: ResumeAheadService, useValue: { kick: async () => undefined } },
         { provide: ProofService, useValue: {} },
         ApplyEventsBus,

@@ -18,6 +18,7 @@ export interface ReviewContext {
   today: string; // yyyy-mm-dd
   coverLetter: boolean; // the seeker's settings allow a written cover letter
   resumeUploaded: boolean; // a file_upload ran in this session (only the staged resume can be uploaded: refuse())
+  coverLetterUploaded?: boolean; // the cover-letter PDF went into a cover-letter upload field (refuse() allows it only there)
 }
 
 export const REASK = 'List every field you filled as the JSON block, then SUBMIT_READY again.';
@@ -345,6 +346,8 @@ export function sensitivity(label: string): SensitiveCategory | undefined {
 const FILE = /\.(pdf|docx?|rtf|odt|txt)$/i;
 // The resume claimed as attached: not on the page = never auto-submitted.
 const isResume = (f: { source: string; value: string }) => f.source === 'cv' && FILE.test(f.value.trim());
+// The cover-letter PDF Plato wrote, listed as uploaded: real only when the upload ran.
+const isLetterFile = (f: { source: string; value: string; label: string }) => f.source === 'rule' && FILE.test(f.value.trim()) && COVER.test(labelText(f.label));
 
 /** The value itself is in the claimed source. */
 function valueOk(f: ClaimedField, c: ReviewContext): boolean {
@@ -380,6 +383,7 @@ const phraseIn = (quote: string, text: string) => !!norm(quote) && ` ${norm(text
 
 function verify(f: ClaimedField, c: ReviewContext, sensitive: boolean): boolean {
   if (f.source === 'cv' && FILE.test(f.value.trim())) return c.resumeUploaded;
+  if (isLetterFile(f)) return c.coverLetter && !!c.coverLetterUploaded;
   const direct = valueOk(f, c);
   const text = f.evidence ? sourceText(f.source, c) : null;
   if (!f.evidence || text === null) return direct;
@@ -426,7 +430,7 @@ export function buildReview(fields: ClaimedField[] | null, c: ReviewContext, mod
   const checked = (fields ?? []).map((f) => checkField(f, c));
   const complete = fields !== null;
   const holdReason: Review['holdReason'] =
-    mode === 'review' ? 'review_mode' : !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f) || f.evidence === CHECK_DATE) && f.status !== 'ok') ? 'sensitive' : undefined;
+    mode === 'review' ? 'review_mode' : !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f) || isLetterFile(f) || f.evidence === CHECK_DATE) && f.status !== 'ok') ? 'sensitive' : undefined;
   return { fields: checked, complete, hold: !!holdReason, ...(holdReason && { holdReason }) };
 }
 

@@ -462,6 +462,10 @@ model ApplyBatchItem {
   // The tailored CV made ahead of the application: "waiting" | "tailoring" | "ready" | "failed". Unset = none is made
   // ahead (the profile's CV, or a row from before 20 Dec 2026): the upload itself builds it when it is missing.
   resume_state   String?
+  // The cover letter for this application, made the first time it is needed (the prompt's prepared letter, or a form's
+  // cover-letter upload): { text: string | null, why?, name?, storage_key?, at }. text null = the engine made none (why);
+  // storage_key = its PDF, rendered once for an upload field. Own column, like resume_sent.
+  cover_letter   Json?
   // What the run stopped to ask the seeker, while it waits: { kind, text, questions?, at }. Cleared when it carries on.
   waiting        Json?
   // The seeker's answers given on the web: { text, answers, at }. The panel picks them up and carries on.

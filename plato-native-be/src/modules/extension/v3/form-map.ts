@@ -1,4 +1,5 @@
 import { createHmac } from 'crypto';
+import { uploadKind } from './upload-field';
 import { norm, type ClaimedField, type Entry } from './review';
 import { isNext, mover, treeLines } from './refill';
 
@@ -404,6 +405,8 @@ export function planMap(
     const empty = l.value === undefined && !l.file;
     if (f.from === 'model') return model(`"${l.name}" is for the model`);
     if (f.from === 'resume') {
+      if (!l.file && ['cover_letter', 'other'].includes(uploadKind(l.name)))
+        return model(`"${l.name}" is not a resume field`); // the script uploads only the resume
       if (!l.file) uploads.push({ ref: l.ref, label: l.name });
       continue;
     }

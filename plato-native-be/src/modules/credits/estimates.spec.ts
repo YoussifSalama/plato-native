@@ -133,3 +133,26 @@ describe('CreditsEstimatesService.summary (what the API and the assistants get)'
     expect(TOKENS_RULES).toMatch(/call get_plato_tokens/);
   });
 });
+
+describe("buildEstimates: today's features", () => {
+  it('a tailored resume is the resume-v2 steps; kept steps (posting terms, review) are optional', () => {
+    const avg = new Map([['resume_v2.cv_rephrase', 0.4]]);
+    const e = buildEstimates(avg).find((x) => x.action === 'resume')!;
+    expect(e.about).toBe(nice(1.2)); // 3 x 0.4, not the 25 fallback
+    avg.set('resume_v2.jd_review', 1);
+    expect(buildEstimates(avg).find((x) => x.action === 'resume')!.about).toBe(
+      nice(2.2),
+    );
+  });
+
+  it('a search adds the query embedding and place / title reading when they ran', () => {
+    const avg = new Map([
+      ['discovery.rerank', 4],
+      ['semantic.query', 0.1],
+      ['discovery.country', 1],
+    ]);
+    expect(
+      buildEstimates(avg).find((x) => x.action === 'deep_search')!.about,
+    ).toBe(nice(5.1));
+  });
+});

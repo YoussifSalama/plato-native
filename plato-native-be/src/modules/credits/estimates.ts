@@ -6,7 +6,9 @@ import { toTokens, VOICE_USD_PER_MINUTE } from './credit-prices';
 // never dollars, rates, models, providers or how a figure was made. What nobody
 // is given cannot be talked out of the assistant.
 
-type Part = [feature: string, times: number];
+// optional: a step that often does not run (its answer is kept and reused); added when it has data,
+// never a reason to fall back to the starting figure
+type Part = [feature: string, times: number, optional?: 'optional'];
 const ACTIONS: Record<
   string,
   { label: string; parts?: Part[]; fallback: number }
@@ -21,12 +23,14 @@ const ACTIONS: Record<
     parts: [['career.chat', 1]],
     fallback: 10,
   },
+  // the resume-v2 engine: the bullet rewrites (about 15 bullets, 5 a call), plus the posting's
+  // terms and review, which run once per posting and are kept for the next CV for that job
   resume: {
     label: 'A tailored resume',
     parts: [
-      ['career.chat', 2],
-      ['resume.write', 1],
-      ['resume.analyze', 1],
+      ['resume_v2.cv_rephrase', 3],
+      ['resume_v2.posting_terms', 1, 'optional'],
+      ['resume_v2.jd_review', 1, 'optional'],
     ],
     fallback: 25,
   },
@@ -98,10 +102,17 @@ const ACTIONS: Record<
     parts: [['career.voice.score', 1]],
     fallback: 5,
   },
-  // A search reads Plato's own job index; only the AI ordering of its top jobs costs tokens.
+  // A search reads Plato's own job index; the AI ordering of its top jobs, embedding the query and,
+  // the first time a place or job title is seen, reading it (kept after) cost tokens.
   deep_search: {
     label: 'A new job search',
-    parts: [['discovery.rerank', 1]],
+    parts: [
+      ['discovery.rerank', 1],
+      ['semantic.query', 1, 'optional'],
+      ['discovery.country', 1, 'optional'],
+      ['occupation.pick', 1, 'optional'],
+      ['occupation.plain', 1, 'optional'],
+    ],
     fallback: 5,
   },
 };
@@ -127,8 +138,8 @@ export function buildEstimates(avg: Map<string, number>): Estimate[] {
     const raw =
       action === 'voice_minute'
         ? toTokens(VOICE_USD_PER_MINUTE)
-        : a.parts && a.parts.every(([f]) => avg.has(f))
-          ? a.parts.reduce((s, [f, times]) => s + avg.get(f)! * times, 0)
+        : a.parts && a.parts.every(([f, , optional]) => optional || avg.has(f))
+          ? a.parts.reduce((s, [f, times]) => s + (avg.get(f) ?? 0) * times, 0)
           : a.fallback;
     return {
       action: action,

@@ -93,7 +93,7 @@ function BoardView({ onOpen, onRetry }: { onOpen: (r: AppRow) => void; onRetry: 
   const { data: b, error, reload } = usePoll<Board>("board", () => getBoard(COL), (d) => pace(!d || d.progress.total + d.needs.total > 0))
   const toCheck = b?.cvs_to_check ?? 0
   const empty = b && !toCheck && !b.progress.total && !b.needs.total && !b.sent.total && !b.failed.total && !b.skipped.total
-  const needs = b ? b.needs.total + (toCheck ? 1 : 0) : 0
+  const needs = b ? b.counts.needs : 0 // the server counts it, so the extension panel says the same number
   return (
     <div data-tour-state={!b ? undefined : empty ? "applications.empty" : needs ? "applications.needs" : "applications.list"} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <Head title="Applications" sub="Every job Plato applied to for you, and how it's going." />
@@ -389,7 +389,7 @@ function GroupList({ tab, page, onOpen, onRetry }: { tab: (typeof TABS)[number];
               </button>
               <span className="when">{day(r.at)}</span>
               <span className={`chip ${TONE[r.stage]}`} title={r.error ?? undefined}>
-                {r.stage === "failed" || r.stage === "skipped" ? (failureLabel(r.failure_kind) ?? r.step) : r.step}
+                {r.label || (r.stage === "failed" || r.stage === "skipped" ? (failureLabel(r.failure_kind) ?? r.step) : r.step)}
               </span>
               {(tab.key === "problems" || tab.key === "skipped") && r.failure_kind !== "closed" && (
                 <button type="button" className="lk2" data-ai={`applications.retry:${r.application_id ?? r.key}`} onClick={() => onRetry(r)}>

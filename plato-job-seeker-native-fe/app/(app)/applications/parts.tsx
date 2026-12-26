@@ -394,6 +394,11 @@ function DrawerBody({ row, onClose, onRetry }: { row: AppRow; onClose: () => voi
       <span className={`chip ${row.stage === "needs" ? "t-ready" : TONE[row.stage]}`} style={{ alignSelf: "flex-start", fontSize: 13, padding: "5px 12px" }}>
         {row.stage === "sent" ? (day(row.at) === "Today" ? "Sent today" : `Sent on ${day(row.at)}`) : row.step}
       </span>
+      {row.code && !row.need && (
+        <p className="ap-sub" style={{ margin: 0 }}>
+          Error code <code style={{ userSelect: "all", fontWeight: 700 }}>{row.code}</code>
+        </p>
+      )}
       {row.need && (
         <section style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16, borderRadius: 16, background: "#F0F6FE", border: "1px solid #C9DCF5" }}>
           <NeedStep row={row} onDone={onClose} />

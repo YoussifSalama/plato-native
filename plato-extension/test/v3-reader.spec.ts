@@ -249,6 +249,44 @@ describe('file_upload finds the hidden input behind an Upload button (LinkedIn E
     const button = root.getElementById('up')!;
     expect(fileInputFor(button, document)?.id).toBe('jobs-document-upload-file-input-upload-resume');
   });
+  it('a form with a resume and a cover-letter input: each document goes into its own (owner 26 Dec)', async () => {
+    const { handle, readPage } = await import('../src/content/v3-reader');
+    document.body.innerHTML = `<form>
+      <div class="field"><label for="resume">Resume/CV *</label><button type="button" id="ru">Attach</button><input type="file" id="resume" name="resume" hidden></div>
+      <div class="field"><h3>Cover Letter</h3><button type="button" id="cu">Attach</button><input type="file" id="cl" hidden></div>
+    </form>`;
+    (window as unknown as { DataTransfer: unknown }).DataTransfer = class { list: File[] = []; items = { add: (f: File) => void this.list.push(f) }; get files() { return this.list; } };
+    for (const id of ['resume', 'cl']) {
+      let v: unknown = null;
+      Object.defineProperty(document.getElementById(id)!, 'files', { get: () => v, set: (x) => void (v = x), configurable: true });
+    }
+    const fileOf = (id: string) => ((document.getElementById(id) as HTMLInputElement).files ?? [])[0]?.name;
+    const tree = readPage(document, 'interactive');
+    const attach = [...tree.matchAll(/button "Attach" \[(ref_\d+)\]/g)].map((m) => m[1]!);
+    const put = (ref: string, name: string, doc?: 'resume' | 'cover_letter') => handle(document, { op: 'set_file', ref, name, mime: 'application/pdf', data: 'JVBERi0=', ...(doc && { doc }) }) as { ok: boolean; message: string };
+    // the cover letter by the cover letter's Attach button, the resume by the resume's
+    expect(put(attach[1]!, 'Jane_Doe_Cover_Letter.pdf', 'cover_letter').ok).toBe(true);
+    expect(put(attach[0]!, 'cv.pdf').ok).toBe(true);
+    expect([fileOf('resume'), fileOf('cl')]).toEqual(['cv.pdf', 'Jane_Doe_Cover_Letter.pdf']);
+  });
+  it('both inputs hidden side by side behind two buttons: the cover letter is preferred for the cover letter (the resume used to win)', async () => {
+    const { fileInputFor } = await import('../src/content/v3-reader');
+    document.body.innerHTML = '<div role="dialog"><button id="ur">Upload resume</button><button id="uc">Upload cover letter</button><div class="hidden"><input type="file" id="res" name="resume"><input type="file" id="cov" name="cover-letter"></div></div>';
+    expect(fileInputFor(document.getElementById('uc')!, document, 'cover_letter')?.id).toBe('cov');
+    expect(fileInputFor(document.getElementById('ur')!, document)?.id).toBe('res');
+    expect(fileInputFor(document.getElementById('uc')!, document)?.id).toBe('res'); // the resume never into the letter's input
+  });
+  it('the cover letter never goes into the resume input, the resume never into the cover-letter input', async () => {
+    const { fileInputFor } = await import('../src/content/v3-reader');
+    document.body.innerHTML = '<label for="cv">Resume</label><input type="file" id="cv"><label for="cl">Cover letter</label><input type="file" id="cl">';
+    const cv = document.getElementById('cv')!, cl = document.getElementById('cl')!;
+    expect(fileInputFor(cl, document, 'cover_letter')?.id).toBe('cl');
+    expect(fileInputFor(cv, document, 'cover_letter')).toBeNull(); // pointed at the resume input: refused, not moved
+    expect(fileInputFor(cl, document, 'resume')).toBeNull();
+    expect(fileInputFor(cv, document)?.id).toBe('cv');
+    document.body.innerHTML = '<label for="cv">Resume</label><input type="file" id="cv"><button id="up">Upload</button>';
+    expect(fileInputFor(document.getElementById('up')!, document, 'cover_letter')).toBeNull(); // no cover-letter input on the page
+  });
   it('a label names its input with for=', async () => {
     const { fileInputFor } = await import('../src/content/v3-reader');
     document.body.innerHTML = '<label for="cv" id="l">Attach CV</label><div><input type="file" id="other"></div><input type="file" id="cv">';

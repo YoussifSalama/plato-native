@@ -955,6 +955,7 @@ async function runV3Item(item: ApiItem) {
     }
   };
   let resumeFile: { name: string; mime: string; data: string } | null = null;
+  let letterFile: { name: string; mime: string; data: string } | null = null; // the cover-letter PDF, fetched once per run
   try {
     debuggerLost.delete(tabId); // Try again: a fresh start on this tab
     if (!(await trusted.attach(tabId))) return await finishRun(item, s, { kind: 'needs-user', stop: 'blocked', why: 'Plato cannot press on this tab (another debugger holds it). Close DevTools on it, then press Try again.' });
@@ -1024,6 +1025,18 @@ async function runV3Item(item: ApiItem) {
             }
             return why;
           }
+        }
+      },
+      // the cover letter as a PDF (made on the server the first time a form asks for it), or why there is none
+      coverLetter: async () => {
+        if (letterFile) return letterFile;
+        try {
+          return (letterFile = await api.coverLetterFile(item.id));
+        } catch (e) {
+          const status = e instanceof ApiError ? e.status : 0;
+          const why = `${status ? `Plato answered ${status}` : 'no connection to Plato'}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
+          jot(item.id, `Cover letter file: ${why}`);
+          return why;
         }
       },
       sleep,

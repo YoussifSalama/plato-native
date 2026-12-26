@@ -3,7 +3,7 @@ import { REFUSE_PASSWORD, type Changed, type FocusInfo, type V3Op } from '../src
 import { createExecutor, REFUSE_LOCKED, REFUSE_REVIEW, NEW_PASSWORD, REFUSE_PLACEHOLDER, SAVED_PASSWORD, REFUSE_AGAIN, REFUSE_ARMED, REFUSE_ENTER, REFUSE_FILLED, REFUSE_ONE_KEY, REFUSE_SUBMIT, MAX_SIDE, type ExecDeps } from '../src/v3/executor';
 
 // A fake tab: the content script answers refs by a small table; chrome.debugger calls are recorded.
-function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string; state?: Record<string, unknown>; els?: Record<string, Record<string, unknown>> } = {}) {
+function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; letter?: string | null; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string; state?: Record<string, unknown>; els?: Record<string, Record<string, unknown>> } = {}) {
   const cdp: { method: string; params: Record<string, unknown> }[] = [];
   const ops: V3Op[] = [];
   const nav: string[] = [];
@@ -42,6 +42,7 @@ function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean;
     settle: async () => void settled++,
     activate: async () => void activated++,
     resume: async () => (o.resume === false ? null : { name: 'cv.pdf', mime: 'application/pdf', data: 'JVBERi0=' }),
+    coverLetter: async () => (o.letter === undefined ? { name: 'Test_Seeker_Cover_Letter.pdf', mime: 'application/pdf', data: 'JVBERi0x' } : o.letter),
     sleep: async () => undefined,
     quick: true,
     password: o.password,
@@ -220,6 +221,16 @@ describe('executor: members', () => {
     expect(t.ops.find((o) => o.op === 'set_file')).toMatchObject({ ref: 'ref_6', name: 'cv.pdf', data: 'JVBERi0=' });
     const none = tab({ resume: false });
     expect((await none.run('file_upload', { ...ref('ref_6'), document_ids: ['resume'] })).error).toMatch(/could not fetch the seeker's resume: no resume was chosen/); // the reason, never a bare "no resume"
+  });
+  it('file_upload ["cover_letter"]: the cover-letter PDF, marked for the cover-letter input; none = no file, never the resume', async () => {
+    const t = tab({ pageText: 'Resume · cv.pdf · Cover letter · Test_Seeker_Cover_Letter.pdf' });
+    expect(await t.run('file_upload', { ...ref('ref_7'), document_ids: ['cover_letter'] })).toMatchObject({ ok: true, text: 'Uploaded Test_Seeker_Cover_Letter.pdf' });
+    expect(t.ops.find((o) => o.op === 'set_file')).toMatchObject({ ref: 'ref_7', name: 'Test_Seeker_Cover_Letter.pdf', doc: 'cover_letter' });
+    const none = tab({ letter: 'Plato answered 404: No cover letter for this job' });
+    const r = await none.run('file_upload', { ...ref('ref_7'), document_ids: ['cover_letter'] });
+    expect(r.error).toMatch(/no cover letter file for this application: Plato answered 404.*never upload the resume there/);
+    expect(none.ops.some((o) => o.op === 'set_file')).toBe(false);
+    expect((await t.run('file_upload', { ...ref('ref_7'), document_ids: ['resume', 'cover_letter'] })).error).toMatch(/^Refused/);
   });
   it('screenshot: a tab Chrome did not paint is brought forward once and captured again; zoom clips', async () => {
     const t = tab({ shotFailsFirst: true });

@@ -35,7 +35,7 @@ export type V3Op =
   | { op: 'resolve'; ref: string } // scrolls it into view; the point to press
   | { op: 'ready'; ref: string; capMs?: number } // waits until it can really be pressed (in view, visible, enabled, still, not covered)
   | { op: 'describe'; ref?: string; x?: number; y?: number } // what is there (the Submit gate)
-  | { op: 'set_file'; ref: string; name: string; mime: string; data: string } // base64 bytes into the file input at/near the ref
+  | { op: 'set_file'; ref: string; name: string; mime: string; data: string; doc?: UploadDoc } // base64 bytes into the file input at/near the ref (doc: which one, the resume by default)
   | { op: 'changed' } // text fields whose value the PAGE changed since the model last read them (a resume parse, a script), and the active ref
   | { op: 'typed' } // the executor typed or pressed keys: the active field's value is ours now
   | { op: 'focus' } // what an Enter would act on (the Submit gate on keys)
@@ -377,17 +377,28 @@ function directFile(el: Element): Ctl | null {
   const byFor = forId ? (el.getRootNode() as Document | ShadowRoot).getElementById?.(forId) : null;
   return isFile(byFor) ? byFor : null;
 }
-const pickFile = (all: Ctl[]) => all.find((i) => /resume|cv/i.test(`${i.name} ${i.id} ${i.accept} ${i.getAttribute('aria-label') ?? ''}`)) ?? all[0] ?? null;
+// Which document an upload is (owner 26 Dec): the resume, or the cover-letter PDF Plato made. Each goes only into its own
+// kind of input: the letter into an input named for a cover letter, the resume never into one. Same words as the
+// backend's v3/upload-field.ts.
+export type UploadDoc = 'resume' | 'cover_letter';
+const RESUME_DOC = /resume|résumé|cv|curriculum|السيرة الذاتية|سيرة ذاتية/i;
+const COVER_DOC = /cover(ing)?[\s_-]*letter|motivation|\bletter\b|خطاب|رسالة/i;
+const fileText = (i: Ctl) => `${i.name} ${i.id} ${i.getAttribute('aria-label') ?? ''} ${labelText(i, i.ownerDocument)}`;
+const coverOnly = (i: Ctl) => COVER_DOC.test(fileText(i)) && !RESUME_DOC.test(fileText(i));
+const fits = (i: Ctl, doc: UploadDoc) => (doc === 'cover_letter' ? coverOnly(i) : !coverOnly(i));
+const pickFile = (all: Ctl[], doc: UploadDoc = 'resume') =>
+  doc === 'cover_letter' ? (all.find(coverOnly) ?? null) : (all.find((i) => RESUME_DOC.test(`${i.name} ${i.id} ${i.accept} ${i.getAttribute('aria-label') ?? ''}`) && !coverOnly(i)) ?? all.find((i) => !coverOnly(i)) ?? null);
 // "تحميل" is left out: it also means download. "Browse" alone is a file button only as the whole label ("Browse…") or
 // with a file word ("Browse files"): a "Browse jobs" link is not one.
 const UPLOAD_TEXT = /\b(upload|attach|replace|choose (a )?files?|select (a )?files?|add (a )?(file|resume|cv)|browse (for )?(a |your )?(files?|documents?|resume|cv|computer|device))\b|^\W*browse\W*$|رفع|ارفع|إرفاق|ارفاق/i;
 /** The file input an Upload / Attach / Browse button `el` has a few levels around it, or null (a plain button: none). */
-function uploadNear(el: Element): Ctl | null {
+function uploadNear(el: Element, doc: UploadDoc | 'any'): Ctl | null {
   const btn = el.closest('button, a, [role=button], input[type=button]') ?? el;
   if (!UPLOAD_TEXT.test(txt(inner(btn) || btn.getAttribute('aria-label') || (btn as Ctl).value || ''))) return null;
   for (let p = btn.parentElement, i = 0; p && i < 4; p = p.parentElement, i++) {
     const near = deepQueryAll<Ctl>(p, 'input[type=file]', 20);
-    if (near.length) return pickFile(near);
+    const pick = !near.length ? null : doc === 'any' ? near[0]! : pickFile(near, doc);
+    if (pick || (near.length && doc === 'resume')) return pick;
   }
   return null;
 }
@@ -400,7 +411,7 @@ function uploadNear(el: Element): Ctl | null {
 export function pickerFor(el: Element): Ctl | null {
   const direct = directFile(el);
   if (direct) return direct;
-  const near = uploadNear(el);
+  const near = uploadNear(el, 'any');
   return near && !near.files?.length ? near : null;
 }
 /**
@@ -409,25 +420,28 @@ export function pickerFor(el: Element): Ctl | null {
  * button, the input the page asked for, the nearest ancestor that holds one (resume before cover letter), then any on
  * the page including open shadow roots.
  */
-export function fileInputFor(el: Element, doc: Document): Ctl | null {
-  const named = directFile(el) ?? uploadNear(el); // what the model pointed at comes before an older ask
+export function fileInputFor(el: Element, doc: Document, kind: UploadDoc = 'resume'): Ctl | null {
+  const direct = directFile(el);
+  if (direct) return fits(direct, kind) ? direct : null; // the input itself, when it is this document's
+  const named = uploadNear(el, kind); // what the model pointed at comes before an older ask
   if (named) return named;
   // the page itself asked for this input (its picker was canceled: content/file-guard.ts)
   const asked = askedInput();
-  if (asked) return asked;
-  const pick = pickFile;
+  if (asked && fits(asked, kind)) return asked;
+  const pick = (all: Ctl[]) => (all.length ? pickFile(all, kind) : null);
   for (let p = el.parentElement; p; p = p.parentElement) {
-    const near = deepQueryAll<Ctl>(p, 'input[type=file]', 20);
-    if (near.length) return pick(near);
+    const found = pick(deepQueryAll<Ctl>(p, 'input[type=file]', 20));
+    if (found) return found;
   }
   return pick(deepQueryAll<Ctl>(el.getRootNode() as Document | ShadowRoot, 'input[type=file]', 20)) ?? pick(deepQueryAll<Ctl>(doc, 'input[type=file]', 20));
 }
 
-/** The staged resume into the file input the ref names (or the nearest one: sites hide the input behind a styled button). */
-export function setFile(doc: Document, ref: string, file: { name: string; mime: string; data: string }): { ok: boolean; message: string } {
+/** A staged document (the resume, or the cover letter) into the file input the ref names (or the nearest one of its kind: sites hide the input behind a styled button). */
+export function setFile(doc: Document, ref: string, file: { name: string; mime: string; data: string; doc?: UploadDoc }): { ok: boolean; message: string } {
   const el = elOf(ref);
   if (!el) return { ok: false, message: STALE(ref) };
-  const input = fileInputFor(el, doc);
+  const input = fileInputFor(el, doc, file.doc);
+  if (!input && file.doc === 'cover_letter') return { ok: false, message: 'file_upload: no cover-letter file input there (the input at that ref is not for a cover letter). Do not put the letter anywhere else: leave the field.' };
   if (!input) return { ok: false, message: 'file_upload: no file input on this page. If an "Upload" button opens a file picker, the form has not loaded its upload field yet: read the page again.' };
   const w = doc.defaultView!;
   const dt = new w.DataTransfer();

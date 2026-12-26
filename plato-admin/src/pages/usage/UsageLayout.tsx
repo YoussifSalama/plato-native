@@ -21,6 +21,7 @@ export default function UsageLayout() {
           { to: `/usage${q}`, label: 'Overview', end: true },
           { to: `/usage/anthropic${q}`, label: 'Anthropic' },
           { to: `/usage/openai${q}`, label: 'OpenAI' },
+          { to: `/usage/fantastic${q}`, label: 'Fantastic Jobs' },
           { to: `/usage/searches${q}`, label: 'Searches' },
         ]}
       />

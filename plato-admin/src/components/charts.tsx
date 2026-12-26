@@ -8,12 +8,13 @@ import { Empty } from './ui';
 // palette validator (CVD ΔE ≥ 11); "other" is the neutral grey on purpose.
 // No status colours here: green/amber/red stay reserved for meaning.
 export const PROVIDER_COLORS: Record<string, string> = {
+  fantastic: '#005ba7',
   anthropic: '#00a1e2',
   openai: '#7c5cc4',
   other: '#8593a6',
 };
 export const providerColor = (p: string) => PROVIDER_COLORS[p] ?? PROVIDER_COLORS.other;
-export const PROVIDER_LABEL: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', other: 'Other' };
+export const PROVIDER_LABEL: Record<string, string> = { fantastic: 'Fantastic Jobs', anthropic: 'Anthropic', openai: 'OpenAI', other: 'Other' };
 export const providerLabel = (p: string) => PROVIDER_LABEL[p] ?? p;
 
 const AXIS = { fontSize: 11, fill: '#8593a6' };

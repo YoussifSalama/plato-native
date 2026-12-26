@@ -16,6 +16,7 @@ import { UserCredits } from '../../components/UserCredits';
 import { useAuth } from '../../lib/auth';
 import { canSee } from '../../lib/nav';
 import { UserStatusChip } from './UsersList';
+import { shownFeatures } from '../../lib/features';
 
 const entries = (o: Record<string, number> | undefined) =>
   Object.entries(o ?? {})
@@ -146,7 +147,7 @@ export default function UserDetail() {
           <Grid2>
             <Section title="Features used" guide="user-features">
               <BarList
-                items={[...data.features].sort((a, b) => b.costUsd - a.costUsd).map((f) => ({ key: f.feature, label: f.feature, value: f.costUsd, sub: `${num(f.events)} ev.` }))}
+                items={shownFeatures(data.features).sort((a, b) => b.costUsd - a.costUsd).map((f) => ({ key: f.feature, label: f.feature, value: f.costUsd, sub: `${num(f.events)} ev.` }))}
               />
             </Section>
             <Section title={`Applications · ${num(data.applications.total)}`} guide="user-applications">

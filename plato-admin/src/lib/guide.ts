@@ -29,7 +29,7 @@ const EXPORT: TourStep = {
 const USAGE_TABS: TourStep = {
   target: 'usage-tabs',
   title: 'Tabs',
-  text: 'Overview is the whole picture. Anthropic, OpenAI and Other show one provider each. Searches lists every job search and its cost.',
+  text: 'Overview is the whole picture. Anthropic, OpenAI and Fantastic Jobs show one provider each. Searches lists every job search and its cost.',
 };
 
 export const TOURS: { pattern: string; tour: Tour }[] = [
@@ -165,7 +165,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
     pattern: '/usage/:provider',
     tour: {
       title: 'One provider',
-      intro: 'Everything we paid one provider: Anthropic (Claude, who fills the application forms in the extension), OpenAI (search AI and resumes) or Other.',
+      intro: 'Everything we paid one provider: Anthropic (Claude, who fills the application forms in the extension), OpenAI (search AI and resumes), Fantastic Jobs (the jobs we pull; its plan is a fixed monthly price, so the daily figure is the value of the jobs pulled, not an extra bill) or Other.',
       steps: [
         RANGE,
         USAGE_TABS,

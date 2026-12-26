@@ -51,6 +51,7 @@ import { ProofService } from './proof.service';
 import { ErrorLogService } from '../error-log/error-log.service';
 import { QueueService } from './queue.service';
 import { ApplyEventsBus } from '../apply/apply-events.bus';
+import { ApplicationsBoardService } from '../apply/applications-board.service';
 import { ExtensionSettingsService } from './settings';
 import { OrchestratorService } from './orchestrator.service';
 import { SearchesService } from './searches.service';
@@ -113,6 +114,7 @@ describe('route protection over HTTP', () => {
     assertWorking: jest.fn(async () => ({})),
   };
   const candidates = { load: jest.fn(async () => ({ fullName: 'Y' })) };
+  const boards = { board: jest.fn(async () => ({ counts: { progress: 1 } })) };
   const settingsSvc = { put: jest.fn(async () => ({})) };
 
   beforeAll(async () => {
@@ -141,6 +143,7 @@ describe('route protection over HTTP', () => {
         { provide: ResumeAheadService, useValue: { kick: async () => undefined } },
         { provide: ProofService, useValue: {} },
         ApplyEventsBus,
+        { provide: ApplicationsBoardService, useValue: boards },
         { provide: ErrorLogService, useValue: { client: jest.fn() } },
         {
           provide: OrchestratorService,
@@ -165,6 +168,17 @@ describe('route protection over HTTP', () => {
   const bearer = (t = GOOD) => ({
     Authorization: `Bearer ${t}`,
     Origin: ORIGIN,
+  });
+
+  it('the panel reads the Applications board the web reads: every job that needs the seeker listed on its own', async () => {
+    const r = await http()
+      .get('/extension/v1/applications?take=6')
+      .set(bearer())
+      .expect(200);
+    expect(r.body).toEqual({ counts: { progress: 1 } });
+    expect(boards.board).toHaveBeenCalledWith('js1', 6, true);
+    await http().get('/extension/v1/applications?take=99').set(bearer()).expect(400);
+    await http().get('/extension/v1/applications').set(bearer(NOSCOPE)).expect(403);
   });
 
   it('token API: valid token + origin works', async () => {

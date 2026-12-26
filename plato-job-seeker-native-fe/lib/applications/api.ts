@@ -10,7 +10,7 @@ export type AskQuestion = { id: string; label: string; type: "boolean" | "choice
   // what the form's field accepts: the card uses the matching input and checks the answer before it is sent
   input?: "number" | "date" | "email" | "url" | "phone"; min?: string; max?: string; maxLength?: number; pattern?: string
 }
-export type Need = { kind: "ask" | "review" | "captcha" | "site" | "stop" | "verify"; text: string; questions?: AskQuestion[]; review?: FieldReview }
+export type Need = { kind: "ask" | "review" | "captcha" | "site" | "stop" | "verify"; text: string; code?: string; questions?: AskQuestion[]; review?: FieldReview }
 export type AppRow = {
   key: string
   item_id: string | null // the extension's job; null = Plato's own worker applies
@@ -31,13 +31,16 @@ export type AppRow = {
   resume_choice: "tailored" | "profile" | null
   cv_sent: "tailored" | "profile" | null
   failure_kind: string | null
+  label: string // the chip's words: why it didn't go through, else the step (the extension panel shows the same)
+  code: string | null // the error code of a server problem (PL-XXXXXX), for support
   error: string | null
   engine: "EXTENSION" | "LEGACY" | null
   created_at: string | null
   at: string
 }
 export type Page = { items: AppRow[]; total: number }
-export type Board = Record<Group, Page> & { cvs_to_check: number }
+// counts: what each column says, the same numbers the extension panel shows (needs = every job that waits on you + the CV card)
+export type Board = Record<Group, Page> & { cvs_to_check: number; counts: Record<Group, number> }
 export type Live = Page & {
   running: boolean
   started_at: string | null

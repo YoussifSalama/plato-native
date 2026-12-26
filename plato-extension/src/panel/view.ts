@@ -1,13 +1,11 @@
-import type { AskQuestion, Review, SeekerAnswer } from '../v3/contract';
+import type { AskQuestion, Review } from '../v3/contract';
 import type { StopKind } from '../v3/run';
 import type { ReconcileAction } from '../core/reconcile';
 import type { ReviewState } from '../core/form-review';
-import type { BatchRun, Row } from '../core/batch-runner';
-import type { ApiItem, PolicyMap, RunSettings } from '../core/types';
+import type { ApiItem, Board, PolicyMap, RunSettings } from '../core/types';
 import type { Registry } from '../providers/registry';
-import { renderChat, type Assistant } from './assistant';
 import { icon, type IconName } from './icons';
-import { headerSummary, renderBatch, type QuestionGroup } from './batch-view';
+import { boardSummary, renderBoard } from './board-view';
 import { MAX_TABS, tabsFor, type Capacity } from '../core/capacity';
 
 /** Jobs at once for this seeker on this computer: their Speed, within what the computer can take. */
@@ -15,8 +13,8 @@ export const tabsOf = (s: Pick<PanelState, 'settings' | 'capacity'>) => tabsFor(
 
 // Pure rendering: state in, DOM out. Text only (textContent): job titles come
 // from third-party listings and must never be parsed as HTML.
-// The panel (the owner's board, 23 Dec): the header, one scrolling body, the batch's buttons pinned at the bottom.
-// It only shows what is happening: jobs, the CV and how to submit are chosen on Plato before Apply.
+// The panel (owner, 26 Dec): only the gateway that opens the job pages and applies. It shows the Applications page of
+// Plato in short, from the same read (board-view.ts), and asks nothing: every answer and decision is made on Plato.
 export type SessionStep = 'preparing' | 'review' | 'armed' | 'needs-user';
 export interface Toast {
   id: number;
@@ -28,68 +26,32 @@ export interface PanelState {
   error?: string;
   notice?: string;
   toasts: Toast[];
-  items: ApiItem[];
+  items: ApiItem[]; // the server's open items: the line this panel runs (never drawn as such)
+  board?: Board | null; // what Plato's Applications page shows: the only thing drawn
   policy?: PolicyMap; // server policy; undefined = unknown = everything blocked
-  sessions: Record<string, { step: SessionStep; message?: string; detail?: string; stop?: StopKind; ask?: AskQuestion[]; code?: string }>; // stop/ask: why a v3 run stopped and the questions to draw; code: the error code the seeker can copy
-  reviews?: Record<string, Review>; // item id -> the backend's list of what was filled, for a job stopped before Submit
+  sessions: Record<string, { step: SessionStep; message?: string; detail?: string; stop?: StopKind; ask?: AskQuestion[]; code?: string }>; // the runs this panel holds: why a run stopped, the questions it asked (answered on Plato), its error code
+  reviews?: Record<string, Review>; // item id -> the backend's list of what was filled, for a job stopped before Submit (the run's own bookkeeping)
   progress: Record<string, string>; // item id -> the last journal line (what Plato is doing on that page)
-  did?: Record<string, { uploaded?: boolean; filled: number }>; // item id -> what this run really put on its form (the steps on its card)
-  here?: string; // the item whose tab is the one on screen
   cards: Record<string, ReconcileAction>;
   formReviews?: Record<string, ReviewState>; // engine v2 bookkeeping; not drawn
   pendingOutbox: number;
   busy?: boolean;
-  assistant?: Assistant; // the orchestrator chat, opened on demand
-  chatOpen?: boolean;
-  autoSubmit?: boolean; // this run: Plato presses Submit
+  autoSubmit?: boolean; // this build may press Submit (fixtures: the seeker's setting)
   settings?: RunSettings | null;
-  access?: boolean; // false: jobs from Plato wait because Chrome has not let Plato open job sites yet (the one button)
-  waitingOld?: string[]; // queued from Plato long ago (not just sent): they wait for the seeker's Start here, or Remove
+  access?: boolean; // false: jobs from Plato wait because Chrome has not let Plato open job sites yet (the one button: Chrome asks only inside a click)
   menuOpen?: boolean;
-  asking?: { run: string; done: number; total: number }; // the finished batch's questions, one at a time: how many answered of how many
-  given?: Record<string, SeekerAnswer[]>; // item id -> the answers given so far, while it still waits for the rest of its questions
   capacity?: Capacity | null; // what this computer can take (core/capacity.ts); null = not read yet
-  run: BatchRun | null; // the batch this panel is applying to (or the last finished one)
-  rows: Row[]; // the batch's rows, from the server list and this panel's sessions
-  eta?: { ms: number; basis: number } | 'first' | null; // the runner's estimate for the rows
-  inMotion?: string[]; // items this panel is driving right now (filling or pressing Submit): no buttons that would start a second run
-  autoSubmitPreview?: boolean; // this build may press Submit (production); off: a test build where the person always does
+  running?: boolean; // this panel is applying right now (the P tile pulses)
   log?: { at: string; level: 'info' | 'warn' | 'error'; text: string }[];
   showLog?: boolean;
-}
-export interface BatchActions {
-  pause(on: boolean): void; // jobs already open finish; no new one starts until the seeker carries on
-  cancelJob(item: ApiItem): void; // one running or queued job
-  release(item: ApiItem): void; // an interrupted job this panel no longer holds
-  resume(): void; // reattach interrupted jobs whose tab is still open
-  answerJob(item: ApiItem, text: string, answers?: SeekerAnswer[]): void; // the answers to Plato's questions (the form's lines, and the structured answers behind them); the job continues
-  retry(item: ApiItem): void; // "I did it, continue": run again from where it stopped
-  submitNow(item: ApiItem): void; // the seeker's explicit go-ahead: Plato presses Submit on this job
-  fixReview(item: ApiItem, changes: { label: string; value: string }[]): void; // values the seeker changed on the review list: Plato puts them on the form and lists again
-  checkPage(item: ApiItem): void;
-  attest(item: ApiItem): void;
-  notSure(item: ApiItem): void;
-  notSubmitted(item: ApiItem): void;
-  resumeChoice(item: ApiItem, choice: 'profile' | 'tailored'): void;
-  watch(item: ApiItem): void; // bring the job's tab to the front
-  ticket(item: ApiItem): void; // open the chat on this job's problem
-  retryFailed(): void; // "Run it again": the jobs of the finished batch that did not go (failed or let go), as a new batch
-  ask(on: boolean): void; // the finished batch: answer its questions one at a time
-  answerGroup(g: QuestionGroup, value: string): void; // one answer for every form that asked this question; each form with all its answers continues
-  skipMany(items: ApiItem[]): void; // jobs waiting on the seeker that they let go: cancelled before Submit, nothing sent
 }
 export interface Actions {
   pair(code: string, label: string): void;
   unlink(): void;
   refresh(): void;
   allow(): void; // Chrome's prompt to let Plato open job sites, then the jobs from Plato start
-  startOld(): void; // the jobs sent from Plato long ago start now
-  dropOld(): void; // ... or leave the queue (nothing was sent)
   menu(open: boolean): void;
   toggleLog(): void;
-  chat(open: boolean): void;
-  answer(text: string): void; // the seeker's message to the orchestrator chat
-  batch: BatchActions;
 }
 
 type Child = Node | string | null | false | undefined;
@@ -150,8 +112,6 @@ export function render(doc: Document, root: HTMLElement, s: PanelState, a: Actio
   } finally {
     const body = root.querySelector('.body');
     if (body) body.scrollTop = scroll;
-    const msgs = root.querySelector('#msgs');
-    if (msgs) msgs.scrollTop = msgs.scrollHeight;
     if (keep) {
       const el = doc.getElementById(keep.id) as HTMLInputElement | null;
       if (el) {
@@ -162,13 +122,12 @@ export function render(doc: Document, root: HTMLElement, s: PanelState, a: Actio
   }
 }
 
-// The board's header: the P tile, the name, and on the right where the batch is ("3 sent · 7 left", "Finished").
+// The header: the P tile, the name, and on the right the same counts Plato shows ("2 in progress · 1 needs you").
 function header(doc: Document, s: PanelState, a: Actions) {
   const linked = s.status !== 'unpaired';
-  const live = !!s.run && s.run.status === 'running';
   const more = h(doc, 'button', { class: 'ibtn', id: 'menu-btn', type: 'button', onclick: () => a.menu(!s.menuOpen), attrs: { 'aria-label': 'Menu', 'aria-expanded': String(!!s.menuOpen) } }, icon(doc, 'more'));
-  const sum = linked && s.status === 'ready' ? headerSummary(s) : '';
-  return h(doc, 'header', { class: 'hdr' }, h(doc, 'span', { class: `ptile${live ? ' live' : ''}`, text: 'P', attrs: { 'aria-hidden': 'true' } }), h(doc, 'h1', { text: 'Plato Apply' }),
+  const sum = linked && s.status === 'ready' ? boardSummary(s.board) : '';
+  return h(doc, 'header', { class: 'hdr' }, h(doc, 'span', { class: `ptile${s.running ? ' live' : ''}`, text: 'P', attrs: { 'aria-hidden': 'true' } }), h(doc, 'h1', { text: 'Plato Apply' }),
     h(doc, 'span', { class: 'sum num', id: 'summary', text: sum, attrs: { role: 'status' } }), linked ? more : null);
 }
 function menu(doc: Document, s: PanelState, a: Actions) {
@@ -232,7 +191,7 @@ function renderInner(doc: Document, root: HTMLElement, s: PanelState, a: Actions
 
   if (s.status === 'unpaired') return void root.append(connect(doc, s, a));
 
-  // the one button the panel may show outside the batch: Chrome lets Plato open job sites only after a click
+  // the one button the panel shows: Chrome lets Plato open job sites only after a click in the extension (not a decision)
   if (s.access === false) root.append(h(doc, 'div', { class: 'access', id: 'access' }, h(doc, 'span', { text: 'Plato needs your OK to open job sites.' }), btn(doc, 'Allow Plato on job sites', a.allow, 'btn primary sm', { id: 'allow', disabled: s.busy })));
   if (s.menuOpen) root.append(menu(doc, s, a));
   const body = h(doc, 'div', { class: 'body' });
@@ -250,20 +209,8 @@ function renderInner(doc: Document, root: HTMLElement, s: PanelState, a: Actions
     if (!s.log?.length) box.append(h(doc, 'p', { class: 'meta', text: 'Nothing yet.' }));
     stack.append(box);
   }
-  const view = renderBatch(doc, s, a, registry);
-  stack.append(...view.body);
+  stack.append(...renderBoard(doc, s.board));
   root.append(body);
-  if (view.foot) root.append(view.foot);
 
   if (s.toasts.length) root.append(h(doc, 'div', { class: 'toasts' }, ...s.toasts.map((t) => h(doc, 'div', { class: `toast${t.kind ? ` ${t.kind}` : ''}`, text: t.text, attrs: { role: 'status' } }))));
-  if (s.chatOpen && s.assistant) {
-    const running = !!s.run && s.run.status === 'running';
-    const close = h(doc, 'button', { class: 'ibtn', type: 'button', onclick: () => a.chat(false), attrs: { 'aria-label': 'Close' } }, icon(doc, 'close'));
-    root.append(
-      h(doc, 'div', { class: 'scrim', onclick: () => a.chat(false) }),
-      h(doc, 'div', { class: 'drawer', id: 'chat', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Ask Plato' } },
-        h(doc, 'div', { class: 'dh' }, h(doc, 'h2', { text: 'Ask Plato' }), close),
-        renderChat(doc, s.assistant, a.answer, running ? 'running' : 'idle')),
-    );
-  }
 }

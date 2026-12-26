@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ApplyBatch, ApplyBatchItem } from '@prisma/client';
-import { companyMark, jobCompany } from '../discovery/company';
+import { companyMark, companyTile, jobCompany } from '../discovery/company';
 import { approvedJobs, currentRound, holds } from '../extension/round';
 import {
   quiet,
@@ -10,6 +10,7 @@ import {
   waitingOf,
   webAnswer,
 } from '../extension/stage';
+import { plainNeed, stopOf } from '../extension/need-text';
 import { PrismaService } from '../prisma/prisma.service';
 
 // What the Applications page (board 4a) and "Plato at work" (board 3b) show. A job sent to the extension has no
@@ -38,6 +39,22 @@ const DONE_ITEMS = [
   'CANCELLED',
 ] as const;
 const ONLINE_MS = 90_000; // as extension/progress.ts
+// The words on a job that did not go (the same as the web's FAILURE_KIND), so every page names it the same way.
+const OUTCOME: Record<string, string> = {
+  human_check: 'Human check on the site',
+  unknown_fact: 'Needs a fact about you',
+  invalid_answer: 'An answer was rejected',
+  ineligible: 'Not a fit',
+  duplicate: 'Same role already handled',
+  closed: 'Posting closed',
+  site_error: 'The site had a problem',
+  unsupported: 'Site not supported',
+  dry_run: 'Dry run',
+  no_resume: 'No CV on file',
+  blocked_by_site: "The site doesn't allow this",
+  not_submitted: "You didn't submit it",
+};
+const CODE = /\bPL-[A-HJ-NP-Z2-9]{6}\b/;
 
 type AppLite = {
   id: string;
@@ -85,7 +102,7 @@ type Entry = {
   stage: Stage;
   percent: number;
   step: string;
-  need: (Waiting & { review?: unknown }) | null;
+  need: (Waiting & { review?: unknown; code?: string }) | null;
   at: Date;
 };
 
@@ -124,14 +141,23 @@ function fromApp(app: AppLite): Entry {
           text: "The site wants to check that you're a person.",
         }
       : app.status === 'NEEDS_INPUT'
-        ? {
-            kind: asks?.questions?.length ? 'ask' : 'stop',
-            text:
-              asks?.message ?? 'The form asks something Plato cannot answer.',
-            questions: asks?.questions,
-          }
+        ? asks?.questions?.length
+          ? {
+              kind: 'ask',
+              ...plainNeed({
+                kind: 'ask',
+                text: '',
+                questions: asks.questions,
+              }),
+              questions: asks.questions,
+            }
+          : {
+              kind: 'stop',
+              text:
+                asks?.message ?? 'The form asks something Plato cannot answer.',
+            }
         : app.status === 'EXTENSION_ACTIVE' && app.verify_attempt
-          ? waitingOf({ state: 'VERIFY' })
+          ? plainOf(waitingOf({ state: 'VERIFY' }))
           : null;
   if (need)
     return { ...base, stage: 'needs', percent: 80, step: 'Needs you', need };
@@ -144,6 +170,15 @@ function fromApp(app: AppLite): Entry {
         step: 'Filling the form',
         need: null,
       };
+}
+
+/** What the job waits for with the seeker's words in place of the run's own (need-text.ts), the same on every page. */
+export function plainOf<W extends Waiting>(
+  w: W | null,
+  item?: { detail?: unknown },
+): (W & { code?: string }) | null {
+  if (!w) return null;
+  return { ...w, ...plainNeed(w, item ? stopOf(item.detail, w) : null) };
 }
 
 // "Plato at work" reads top down: what needs the seeker, what is happening now, what is next, what is done.
@@ -167,12 +202,20 @@ const grouped = (item?: ApplyBatchItem | null) => {
 export class ApplicationsBoardService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** The first page of every group in one read, and how many tailored CVs wait for the seeker's OK. */
-  async board(jobSeekerId: string, take: number) {
+  /**
+   * The first page of every group in one read, how many tailored CVs wait for the seeker's OK, and the counts. The
+   * Applications page and the extension panel both read this (owner, 26 Dec: the same jobs, counts and words on both).
+   * `each`: the needs group lists every job with its own questions (the panel has no question box on top); the counts
+   * are the same either way: every job that needs the seeker, plus one for the CVs to check.
+   */
+  async board(jobSeekerId: string, take: number, each = false) {
     const open = await this.open(jobSeekerId);
     const [progress, needs, sent, failed, skipped] = await Promise.all(
-      GROUPS.map((g) => this.list(jobSeekerId, g, 0, take, open)),
+      GROUPS.map((g) =>
+        this.list(jobSeekerId, g, 0, take, open, g === 'needs' && each),
+      ),
     );
+    const waiting = open.entries.filter((e) => e.stage === 'needs').length;
     return {
       progress,
       needs,
@@ -180,6 +223,13 @@ export class ApplicationsBoardService {
       failed,
       skipped,
       cvs_to_check: open.toCheck,
+      counts: {
+        progress: progress.total,
+        needs: waiting + (open.toCheck ? 1 : 0),
+        sent: sent.total,
+        failed: failed.total,
+        skipped: skipped.total,
+      },
     };
   }
 
@@ -391,7 +441,7 @@ export class ApplicationsBoardService {
     online = false,
   ): Entry {
     const s = quiet(stageOf(item, held ?? null), item, online);
-    const need = s.stage === 'needs' ? waitingOf(item) : null;
+    const need = s.stage === 'needs' ? plainOf(waitingOf(item), item) : null;
     // "Check the answers, then Plato sends it": what it filled, so they can be checked here
     const review = (item.detail as { review?: unknown } | null)?.review;
     return {
@@ -470,6 +520,13 @@ export class ApplicationsBoardService {
         sentFiles.find((s) => s.job_id === e.job_id && s.resume_sent)
           ?.resume_sent) as { kind?: string } | null | undefined;
       const mark = job ? companyMark(job) : null;
+      const over = e.stage === 'failed' || e.stage === 'skipped';
+      const error = over
+        ? (app?.error ??
+          (e.item?.state === 'CANCELLED'
+            ? 'Skipped before Submit. Nothing was sent.'
+            : null))
+        : null;
       return {
         key: e.item?.id ?? app?.id ?? e.job_id,
         item_id: e.item?.id ?? null,
@@ -479,6 +536,7 @@ export class ApplicationsBoardService {
         company: job ? jobCompany(job) : '',
         location: job?.location ?? null,
         logo: mark?.logo ?? null,
+        icon: job ? companyTile(job).icon : null, // the website's icon, for the extension panel's tile
         domain: mark?.domain ?? null,
         url: job?.url ?? job?.apply_url ?? null,
         stage: e.stage,
@@ -497,13 +555,14 @@ export class ApplicationsBoardService {
               ? 'tailored'
               : null,
         failure_kind: app?.failure_kind ?? null,
-        error:
-          e.stage === 'failed' || e.stage === 'skipped'
-            ? (app?.error ??
-              (e.item?.state === 'CANCELLED'
-                ? 'Skipped before Submit. Nothing was sent.'
-                : null))
-            : null,
+        error,
+        // the chip every page shows: the step, or for a job that did not go, what kind of problem it was
+        label: over
+          ? ((app?.failure_kind && OUTCOME[app.failure_kind]) ?? e.step)
+          : e.step,
+        // the error code of a server problem, shown with it everywhere (the seeker sends it to us)
+        code:
+          e.need?.code ?? (over ? (CODE.exec(error ?? '')?.[0] ?? null) : null),
         engine: app?.engine ?? (e.item ? 'EXTENSION' : null),
         created_at: e.item?.created_at ?? app?.created_at ?? null,
         at: e.at,

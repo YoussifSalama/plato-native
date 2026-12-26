@@ -1,6 +1,7 @@
 // Read-only picture of what the browser extension is doing for a seeker, from the state it already
 // records on the server. Used by the web app's progress sidebar and by the Plato AI assistant.
 import { companyMark, jobCompany } from '../discovery/company';
+import { plainNeed, stopOf } from './need-text';
 import { quiet, stageOf, waitingOf } from './stage';
 const GROUPS = {
   waiting: ['PENDING'],
@@ -11,6 +12,11 @@ const GROUPS = {
   skipped: ['SKIPPED'],
 } as const;
 const ONLINE_MS = 90_000;
+// the seeker's words for what a job waits for (need-text.ts), as on the Applications page
+const plain = (i: { state: string; waiting?: unknown; detail?: unknown }) => {
+  const w = waitingOf(i);
+  return w ? plainNeed(w, stopOf(i.detail, w)).text : null;
+};
 
 export async function extensionProgress(
   prisma: any,
@@ -118,7 +124,7 @@ export async function extensionProgress(
         resume_choice: (i.resume_choice as string | null) ?? null,
         state: i.state as string,
         note:
-          (stage(i).stage === 'needs' ? waitingOf(i)?.text : null) ??
+          (stage(i).stage === 'needs' ? plain(i) : null) ??
           d.message ??
           d.reason ??
           (i.state === 'VERIFY' ? i.detail?.verify_reason : null) ??

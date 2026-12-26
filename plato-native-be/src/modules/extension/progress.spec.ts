@@ -61,7 +61,7 @@ describe('extensionProgress', () => {
     expect(p.recent.find((r) => r.id === '2')).toMatchObject({
       title: 'Dev',
       company: 'Acme',
-      note: 'Needs your answer: Salary',
+      note: 'Plato stopped on a step it can’t do alone. Nothing was sent. Look at the job’s tab, then press Try again on Plato, or skip the job.', // the seeker's words (need-text.ts)
     });
     // Cards link to the application for the same (seeker, job); items without one stay unlinked.
     expect(p.recent.find((r) => r.id === '3')?.application_id).toBe('a3');

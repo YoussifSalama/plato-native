@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createErrorReporter, pageOf, type ClientError } from '../src/core/error-report';
+import { createErrorReporter, pageOf, runFailure, type ClientError } from '../src/core/error-report';
+import { ApiError } from '../src/core/api';
 
 const setup = (send?: (b: ClientError) => Promise<unknown>) => {
   let t = 0;
@@ -55,5 +56,21 @@ describe('client error reporter', () => {
   it('keeps a page address without its query', () => {
     expect(pageOf('https://boards.greenhouse.io/acme/jobs/1?token=secret#x')).toBe('https://boards.greenhouse.io/acme/jobs/1');
     expect(pageOf('not a url')).toBeUndefined();
+  });
+});
+
+describe('runFailure: a run that threw goes to the Logs under the seeker’s code', () => {
+  it('an HTTP error carries the code, the status and the server’s words', () => {
+    const r = runFailure(new ApiError(502, 'Bad gateway'), 'PL-AB12CD', 'https://jobs.test/apply', { itemId: 'i1', engine: 'v3' }, 'apply_v3_failed');
+    expect(r).toEqual({ message: 'HTTP 502: Bad gateway', code: 'PL-AB12CD', page: 'https://jobs.test/apply', data: { itemId: 'i1', engine: 'v3', kind: 'http_error', status: 502 } });
+  });
+  it('no connection is told apart from a server error', () => {
+    const r = runFailure(new ApiError(0, 'Failed to fetch'), 'PL-AB12CD', undefined, {}, 'x');
+    expect(r.message).toBe('No connection to Plato: Failed to fetch');
+    expect(r.data).toMatchObject({ kind: 'network', status: 0 });
+  });
+  it('any other error keeps its message and the given kind', () => {
+    const r = runFailure(new Error('tab closed'), 'PL-AB12CD', undefined, {}, 'apply_v3_failed');
+    expect(r).toMatchObject({ message: 'tab closed', code: 'PL-AB12CD', data: { kind: 'apply_v3_failed' } });
   });
 });

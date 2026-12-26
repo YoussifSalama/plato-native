@@ -74,7 +74,7 @@ export function RoundBox() {
         </span>
         <div className="tx">
           <b>
-            Your batch finished: {r.counts.sent} sent, {r.counts.waiting} waiting
+            Done: {r.counts.sent} sent, {r.counts.waiting} waiting
             {left > 0 && ` — answer ${plural(left, "question")}`}
           </b>
           <span>{left ? "One answer goes to every form that asked it. Keep the Plato extension open in Chrome and it sends them." : "What is left is under Needs you: finish it here or in the Plato extension."}</span>

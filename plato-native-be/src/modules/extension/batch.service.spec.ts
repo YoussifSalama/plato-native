@@ -839,7 +839,7 @@ describe('the finished batch: each question once, one answer for every form that
     await drive(t.svc, A, await t.svc.claim(A, a.id), upToReview);
     await t.svc.recordStop(A, a.id, { reason: 'captcha', message: 'The site asks for a human check.' });
     await t.svc.markLooped(A, [a.id]);
-    expect((await t.svc.roundQuestions('seeker1', 0, 5)).site).toMatchObject({ total: 1, items: [{ item_id: a.id, kind: 'captcha', text: 'The site asks for a human check.' }] });
+    expect((await t.svc.roundQuestions('seeker1', 0, 5)).site).toMatchObject({ total: 1, items: [{ item_id: a.id, kind: 'captcha', text: expect.stringContaining('check that you’re a person') as string }] }); // the plain words, the same as the board's
   });
 });
 

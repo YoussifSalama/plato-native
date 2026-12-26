@@ -171,7 +171,7 @@ describe('the extension stream (/extension/v1/events)', () => {
     const service = {
       authenticate: async () => (live ? { deviceId: 'd1' } : null),
     };
-    const args: unknown[] = Array(13).fill(undefined);
+    const args: unknown[] = Array(14).fill(undefined);
     args[0] = service;
     args[12] = bus;
     const ctl = new (ExtensionApiController as any)(...args);

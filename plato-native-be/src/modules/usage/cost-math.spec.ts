@@ -154,6 +154,8 @@ describe('one AI price table, unpriced models', () => {
         events: { $numberInt: '3' },
         features: ['extension.v3.turn'],
       },
+      // priced since: its old null rows are not a missing price
+      { _id: 'gpt-4o-mini-2024-07-18', events: 96, features: ['resume_v2.cover_letter'] },
     ]);
     const prisma = { usageEvent: { aggregateRaw } } as never;
     expect(await unpricedModels(prisma, range)).toEqual([

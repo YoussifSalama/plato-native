@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { PrismaService } from '../prisma/prisma.service';
 import { fantasticShareUsd } from '../costs/cost-settings';
 import { ADMIN_TZ, dayStart, nextDay, tzDay } from './tz';
+import { priceOf } from './pricing';
 
 // Shared by the admin panel's Dashboard, Usage, Plans calculator and user views:
 // who we paid (provider), and one grouped pass over usage_events.
@@ -482,13 +483,18 @@ export async function unpricedModels(
       { $limit: 50 },
     ],
   })) as unknown as { _id: unknown; events: unknown; features: unknown }[];
-  return rows.map((r) => ({
-    model: str(r._id) ?? '',
-    events: num(r.events),
-    features: Array.isArray(r.features)
-      ? (r.features as unknown[]).map((f) => String(f)).sort()
-      : [],
-  }));
+  // A model priced since (gpt-4o-mini got its row on 26 Dec) is not "missing a price": new rows
+  // are priced, only its older rows stay null. ponytail: those older rows stay out of the totals
+  // (cents); reprice them from their tokens at read time if that history ever matters.
+  return rows
+    .filter((r) => !priceOf(str(r._id)))
+    .map((r) => ({
+      model: str(r._id) ?? '',
+      events: num(r.events),
+      features: Array.isArray(r.features)
+        ? (r.features as unknown[]).map((f) => String(f)).sort()
+        : [],
+    }));
 }
 
 /** Plato tokens each user spent in `range` (credit_ledger consume rows). */

@@ -81,6 +81,10 @@ export type Overview = {
     /** 30-day cost above max(priceUsd, 1) (sent by newer backends). */
     loss?: boolean;
   }[];
+  /** Fantastic Jobs in the range (the subscription share is inside costUsd). */
+  fantastic?: FantasticCost;
+  /** Models with no price: their events are recorded with cost null, not charged. */
+  unpricedModels?: UnpricedModel[];
 };
 export type AttentionItem = { kind: string; severity: 'high' | 'medium'; title: string; detail: string; link: string };
 export type RetentionRow = { week: string; users: number; weeks: (number | null)[] };
@@ -423,22 +427,52 @@ export type Measured = { n: number; avgUsd: number | null; p50Usd: number | null
 export type StepCost = { feature: string; n: number; avgUsd: number | null; totalUsd: number };
 export type MonthlyService = { id: string; name: string; usdPerMonth: number; note: string | null; updatedAt: string };
 export type MonthlyServices = { items: MonthlyService[]; totalUsd: number };
+/** Fantastic Jobs counted once: the subscription is the cost; the jobs pulled are a value, never added on top. */
+export type FantasticCost = { subscriptionUsd: number; inRangeUsd: number; jobsPulledValueUsd: number; pulls: number };
+/** A model with no row in the AI price table: its events are recorded with cost null (not charged). */
+export type UnpricedModel = { model: string; events: number; features: string[] };
+export type CostSettingKey = 'fantasticSubscriptionUsd' | 'paymentFeePct' | 'paymentFeeFixedUsd';
+/** GET/PATCH /admin/costs/settings; `defaults` = keys nobody has set yet (shown as assumptions). */
+export type CostSettings = Record<CostSettingKey, number> & { defaults: CostSettingKey[] };
+/** Every part one sent application uses, over the applications sent (failed attempts carried by the sent ones). */
+export type FullApplication = { sent: number; perSentUsd: number | null; parts: { feature: string; n: number; totalUsd: number; perSentUsd: number | null }[] };
+export type FeatureFamily = { key: string; label: string; totalUsd: number; features: StepCost[] };
 export type SystemCost = {
   range: { from: string; to: string };
-  signup: { features: StepCost[]; perAccountUsd: number | null };
+  /** perAccountUsd = the steps that have data; `missing` names the steps with no rows in the range. */
+  signup: { features: StepCost[]; perAccountUsd: number | null; missing?: string[] };
   search: {
     perSearch: Measured;
     ai: StepCost[];
   };
   apply: {
     perApplication: Measured;
+    /** Claude steps only. */
     stepsPerApplication: { n: number; avg: number | null; p90: number | null; max: number | null };
+    /** Steps the server replayed from a known form: no Claude call, free. */
+    scriptedStepsPerApplication?: { avg: number | null; max: number | null };
     sent: number;
     perSentUsd: number | null;
+    full?: FullApplication;
     olderEngine: StepCost[];
   };
-  resume: { features: StepCost[]; perResumeUsd: number | null };
-  monthly: MonthlyServices;
+  resume: {
+    features: StepCost[];
+    /** Tailored CVs built in the range. */
+    made?: number;
+    perResumeUsd: number | null;
+    coverLetter?: StepCost;
+    older?: StepCost[];
+  };
+  features?: FeatureFamily[];
+  fantastic?: FantasticCost;
+  settings?: CostSettings;
+  unpricedModels?: UnpricedModel[];
+  monthly: MonthlyServices & {
+    /** Services + the Fantastic subscription (a service named like Fantastic is left out). */
+    fixedMonthlyUsd?: number;
+    fantasticListedAsService?: boolean;
+  };
 };
 
 // ---------- AI bills (docs/pricing/05-ai-bill-check.md) ----------

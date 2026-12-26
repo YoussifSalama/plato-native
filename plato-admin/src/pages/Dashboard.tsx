@@ -10,7 +10,7 @@ import { useAuth } from '../lib/auth';
 import { date, duration, money, num, num1, pct } from '../lib/format';
 import { canSee } from '../lib/nav';
 import { useRange } from '../lib/searchState';
-import type { AttentionItem, Overview, RetentionRow } from '../lib/types';
+import type { AttentionItem, Overview, RetentionRow, UnpricedModel } from '../lib/types';
 import { useApi } from '../lib/useApi';
 
 type TrendKey = 'active' | 'signups' | 'costUsd' | 'searches';
@@ -47,6 +47,28 @@ function Attention({ items }: { items: AttentionItem[] | null }) {
         ))}
       </ul>
     </Section>
+  );
+}
+
+/** AI models with no price: their cost is recorded empty, so "Our cost" is missing them. */
+function Unpriced({ models, link }: { models: UnpricedModel[]; link?: string }) {
+  const text = (
+    <>
+      <AlertTriangle className="size-4 shrink-0 text-destructive" />
+      <span className="min-w-0 flex-1 break-words">
+        <b>{models.length === 1 ? `${models[0].model} has no price` : `${models.length} AI models have no price`}</b>
+        <span className="text-text-secondary">: {num(models.reduce((s, m) => s + m.events, 0))} events recorded with no cost, so our cost is missing them.</span>
+      </span>
+      {link && <ArrowRight className="size-4 shrink-0 text-text-tertiary transition-transform group-hover/unp:translate-x-0.5 group-hover/unp:text-primary" />}
+    </>
+  );
+  const cls = 'mb-4 flex items-center gap-2 text-sm';
+  return link ? (
+    <Link to={link} className={`group/unp ${cls} -mx-2 rounded-lg px-2 py-1.5 hover:bg-primary-tint`}>
+      {text}
+    </Link>
+  ) : (
+    <p className={cls}>{text}</p>
   );
 }
 
@@ -147,6 +169,7 @@ export default function Dashboard() {
         actions={<DateRange from={from} to={to_} onChange={setRange} />}
       />
       <Attention items={attention.data} />
+      {!!data?.unpricedModels?.length && <Unpriced models={data.unpricedModels} link={to('costs', '/costs')} />}
       <ErrorNote error={error} onRetry={reload} />
       {!data && loading ? (
         <PageSkeleton stats={12} />

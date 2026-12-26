@@ -283,30 +283,51 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
     pattern: '/costs',
     tour: {
       title: 'System cost',
-      intro: 'What each step of a seeker’s journey costs us, in order: sign-up, search, apply, and the monthly bills.',
+      intro: 'What each step of a seeker’s journey costs us, in order: sign-up, search, apply, the resume, then the fixed bills. Fantastic Jobs is counted once, as its monthly plan.',
       steps: [
         RANGE,
         {
+          target: 'cost-unpriced',
+          title: 'Models with no price',
+          text: 'Shown only when an AI model is missing from the price table. Its events are recorded with no cost and are not charged, so the totals are missing them until a price is added.',
+        },
+        {
           target: 'cost-signup',
           title: '1 · Sign-up',
-          text: 'What a new account costs us: reading the CV and setting preferences.',
+          text: 'What a new account costs us: reading the CV and setting preferences. If one step has no data in the range, the note says which and the cost is the other steps.',
         },
         {
           target: 'cost-search',
           title: '2 · Search',
           text: 'What one search costs: the average, the middle (median), the price 9 in 10 searches stay under, and the most expensive one.',
         },
-        { target: 'cost-search-ai', title: 'AI in a search', text: 'The AI part of a search: planning the keywords and ranking the results.' },
+        { target: 'cost-search-ai', title: 'AI in a search', text: 'The AI part of a search: planning the keywords, reading its meaning and ranking the results.' },
         {
           target: 'cost-apply',
           title: '3 · Apply',
-          text: 'What one application in the extension costs, and how many steps Claude takes. Failed and cancelled attempts are counted inside the cost of the ones that went through.',
+          text: 'What one sent application costs with every part, how many steps Claude takes, and how many steps were replayed for free from a known form. Failed and cancelled attempts are counted inside the cost of the ones that went through.',
         },
-        { target: 'cost-resume', title: 'Tailored resume', text: 'What writing a resume for one job costs.' },
+        {
+          target: 'cost-apply-full',
+          title: 'Every part of an application',
+          text: 'Claude’s form steps, reading the CV, checking the answers, the tailored CV and the cover letter: each part’s total, and its share per application sent.',
+        },
+        { target: 'cost-resume', title: 'Tailored resume', text: 'What one tailored CV costs, how many were built, and what a cover letter costs.' },
+        { target: 'cost-features', title: 'Other AI features', text: 'Voice and written interviews, career chat, quizzes, chat, guests and embeddings: what each family cost in the range.' },
+        {
+          target: 'cost-fantastic',
+          title: 'Fantastic Jobs',
+          text: 'The monthly plan is the cost, counted once; this range carries its share. The value of jobs pulled is inside the plan and never added on top.',
+        },
+        {
+          target: 'cost-settings',
+          title: 'Cost settings',
+          text: 'Numbers no bill gives us: the Fantastic Jobs plan price and the payment fee. “Default, assumed” means nobody has typed the real number yet. Only the super admin can edit them.',
+        },
         {
           target: 'cost-monthly',
           title: '4 · Monthly services',
-          text: 'Fixed bills that do not pass through Plato: server, email, domain, storage. Their total feeds the calculator on the Plans page.',
+          text: 'Fixed bills that do not pass through Plato: server, email, domain, storage. With the Fantastic Jobs plan they make the fixed monthly cost the Plans calculator starts from.',
         },
         {
           target: 'monthly-add',

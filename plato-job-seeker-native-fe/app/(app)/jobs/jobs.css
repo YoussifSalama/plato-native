@@ -83,6 +83,8 @@
 .pb-jobs .jc-rem input { width: 18px; height: 18px; margin: 0; accent-color: #0a57b8; cursor: pointer; }
 .pb-jobs .jc-rem input:focus-visible { outline: 2px solid #0a57b8; outline-offset: 2px; }
 .pb-jobs .jc-foot { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
+.pb-jobs .jc-lbl { font-size: 13px; font-weight: 800; letter-spacing: 0.01em; color: #33445c; }
+.pb-jobs .jc-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
 .pb-jobs .jc-spin { animation: jc-spin 0.9s linear infinite; }
 @keyframes jc-spin { to { transform: rotate(360deg); } }
 .pb-jobs .jc-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 18px 8px 8px; }

@@ -1928,18 +1928,19 @@ export class V3SessionService {
 
   /** The SUBMIT_READY list checked against the sources, held per the Submit mode, and kept. */
   private async review(s: Session, list: ReturnType<typeof parseFieldList>) {
-    // 'review' if either the batch or the seeker's current setting says so (owner 2026-11-26): a batch made on the web
-    // ("Apply now", the queue) carries no mode, and a seeker who switched back to review mid-batch is never auto-sent
+    // The batch's own choice, made in the apply modal on Plato (owner 2026-12-26). The setting is only the seeker's last
+    // choice (not editable anywhere): it decides only for an old batch made before batches carried a mode.
     const batch = await this.batches.submitModeOf(s.batchId);
-    const setting = readSettings(
-      (
-        await this.prisma.jobSeeker.findUnique({
-          where: { id: s.jobSeekerId },
-          select: { extension_settings: true },
-        })
-      )?.extension_settings,
-    ).submitMode;
-    const mode = batch === 'review' || setting === 'review' ? 'review' : 'auto';
+    const mode =
+      batch ??
+      readSettings(
+        (
+          await this.prisma.jobSeeker.findUnique({
+            where: { id: s.jobSeekerId },
+            select: { extension_settings: true },
+          })
+        )?.extension_settings,
+      ).submitMode;
     const { saved, ...rest } = s.sources;
     const review = buildReview(
       list,

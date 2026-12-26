@@ -29,7 +29,7 @@ export interface ApiItem {
   detail: Record<string, unknown> | null;
   verify_reason: string | null;
   job?: { title: string; company: string; url: string; apply_url?: string | null; logo?: string | null; icon?: string | null; where?: { country: string | null; currency: string | null } } | null; // where: the job's countries and pay currency (a work-permit or salary answer holds there only)
-  batch?: { label: string | null; created_at: string } | null;
+  batch?: { label: string | null; created_at: string; submit_mode?: SubmitMode | null } | null; // submit_mode: chosen in Plato's apply modal; null/absent = an old batch
   mine?: boolean; // false = another linked browser holds it right now // which pick / search the job came from
   resume_choice?: 'profile' | 'tailored' | null; // which resume this application uploads (asked once)
   held?: 'tailoring' | 'review' | null; // not its turn yet: its CV is being made, or waits for the seeker's OK on Plato. The server refuses a claim

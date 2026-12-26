@@ -75,7 +75,7 @@ describe('v3 turn: review before Submit', () => {
   it.each([
     [null, 'review', true],
     [null, 'auto', false],
-    ['auto', 'review', true], // the seeker switched back to review: never auto-sent
+    ['auto', 'review', false], // the batch's own choice wins: the setting is only the seeker's last choice, for old batches
     ['review', 'auto', true],
     ['auto', 'auto', false],
   ] as const)('batch %s + setting %s: held %s', async (batch, setting, held) => {

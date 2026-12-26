@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { FormSelect } from "@/components/form-select"
 import { InfoTip } from "@/components/info-tip"
-import { getExtensionProgress, getExtensionSettings, saveResumeMode, startPairing, type PairingCode, type ResumeMode } from "@/lib/extension/api"
+import { getExtensionProgress, getExtensionSettings, saveResumeMode, startPairing, type PairingCode, type ResumeMode, type SubmitMode } from "@/lib/extension/api"
 import { cn } from "cn"
 import { getIntake, queueForExtension, saveIntake, type IntakeItem } from "@/lib/jobs/api"
 import { createApplyBatch, NotStarted } from "@/lib/extension/api"
@@ -23,7 +23,8 @@ import { reportStrengthChanged } from "@/lib/profile-strength"
 // Nothing is applied from the web; the extension does the applying. Not linked yet: the same 3 connect steps.
 // `resumes`: per job, chosen on the review screen (their own CV, or the approved tailored one).
 // `reapply`: how many of these Plato already marked as sent; picking them again is the seeker's call.
-type Req = { top?: number; jobIds?: string[]; threadId?: string; resumes?: Record<string, "profile" | "tailored">; resume?: ResumeMode; reapply?: number }
+// `submit`: the Submit choice made in the apply modal; it goes on every batch made from here.
+type Req = { top?: number; jobIds?: string[]; threadId?: string; resumes?: Record<string, "profile" | "tailored">; resume?: ResumeMode; reapply?: number; submit?: SubmitMode }
 type Mode = "now" | "mark"
 
 const STEPS = ["Open extension", "Enter code", "Start applying"]
@@ -227,7 +228,7 @@ function Connect({ count, req, mode, onClose, linkOnly }: { count: number; req: 
   const applyAgain = async () => {
     setAgainBusy(true)
     try {
-      const b = await createApplyBatch(sentBefore, req.resumes ?? (req.resume && Object.fromEntries(sentBefore.map((id) => [id, req.resume!]))) ?? undefined, true)
+      const b = await createApplyBatch(sentBefore, req.resumes ?? (req.resume && Object.fromEntries(sentBefore.map((id) => [id, req.resume!]))) ?? undefined, true, undefined, req.submit)
       setQueued((q) => (q ?? 0) + b.items.length)
       setJobIds((ids) => [...ids, ...b.items.map((i) => i.job_id)])
       setSentBefore([])
@@ -286,13 +287,13 @@ function Connect({ count, req, mode, onClose, linkOnly }: { count: number; req: 
           if (!linked) await newCode()
           return
         }
-        const { resumes: chosen, resume, reapply, ...queueReq } = JSON.parse(reqKey) as Req
+        const { resumes: chosen, resume, reapply, submit, ...queueReq } = JSON.parse(reqKey) as Req
         const r = await queueForExtension(queueReq)
         if (!alive) return
         // the modal's "Resume to send" for every job (top N is known only now)
         const resumes = chosen ?? (resume && Object.fromEntries((r.jobIds ?? []).map((id) => [id, resume])))
         // straight into the extension's queue: they show up in the panel as waiting jobs
-        const b = r.jobIds?.length ? await createApplyBatch(r.jobIds, resumes || undefined, !!reapply).catch((e) => { if (e instanceof NotStarted) throw e; return null }) : null
+        const b = r.jobIds?.length ? await createApplyBatch(r.jobIds, resumes || undefined, !!reapply, undefined, submit).catch((e) => { if (e instanceof NotStarted) throw e; return null }) : null
         if (!alive) return
         const sent = b?.rejected.filter((x) => x.reason === "applied").map((x) => x.job_id) ?? []
         setSentBefore(sent)

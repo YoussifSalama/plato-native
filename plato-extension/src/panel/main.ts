@@ -16,7 +16,7 @@ import { createExecutor } from '../v3/executor';
 import { SAME_TAB_SOURCE } from '../v3/same-tab';
 import { ALREADY_APPLIED, newCode, outOfTokens, runV3, type StopKind, type V3Result } from '../v3/run';
 import type { AskQuestion, Review, SeekerAnswer } from '../v3/contract';
-import type { TurnRequest } from '../v3/contract';
+import type { SubmitMode, TurnRequest } from '../v3/contract';
 import { runAiApply, type EaResult } from './ai-apply';
 import { createTrusted } from './trusted';
 import type { Snapshot } from '../dom/snapshot';
@@ -29,7 +29,7 @@ import { newPassword, savedPassword, wipeVault } from '../core/vault';
 import type { ApiItem, Decision, Evidence, PolicyMap } from '../core/types';
 import { registry } from '../providers';
 import { tabsOf, render, type Actions, type PanelState } from './view';
-import { beginBatch } from './start-batch';
+import { batchMode, beginBatch } from './start-batch';
 import { createGate, createLauncher } from './launcher';
 import type { AnswerQuestion, OrchestratorEvent, OrchestratorRequest } from './../core/types';
 import { canStart, groupsOf, nextFromPlato, oldFromPlato, runAgainPlan, sentJustNow, stepLabel, supported, WAITING } from './batch-view';
@@ -1347,14 +1347,14 @@ const unsettled = () => openRows(state.rows, { webTried, used: usedWeb });
 
 // ---- the batch begins here, and only here: from what was chosen on Plato (start-batch.ts) ----
 let toldShort = ''; // "Run it again" for these jobs was refused once: the tokens cover only part of them, and the seeker was told
-async function startBatch(queued: ApiItem[], again: string[] = [], covered = false) {
+async function startBatch(queued: ApiItem[], again: string[] = [], covered = false, mode: SubmitMode | null = null) {
   policyAt = 0; // a new batch reads the allowed sites fresh on its next refresh
   const auto = autoSubmitDefault();
   const label = queued[0]?.batch?.label ? `“${queued[0].batch.label}” search` : 'Picked on Plato';
-  const r = await beginBatch({ api, runner, meta: metaOf, autoSubmit: auto, tabs: tabLimit() }, { queued, again, covered, label, open: unsettled() });
+  const r = await beginBatch({ api, runner, meta: metaOf, autoSubmit: auto, tabs: tabLimit() }, { queued, again, covered, label, open: unsettled(), mode });
   state.settings = r.settings ?? state.settings;
   state.autoSubmit = auto;
-  log('info', `Batch started: ${r.all.length} job(s), ${tabLimit()} at a time, ${r.mode === 'auto' ? 'Apply for me' : 'check before each Submit'} (saved on Plato).`);
+  log('info', `Batch started: ${r.all.length} job(s), ${tabLimit()} at a time, ${r.mode === 'auto' ? 'Apply for me' : 'check before each Submit'} (chosen on Plato).`);
   tried.clear();
   launcher.reset();
   finishedToasted = null;
@@ -1908,7 +1908,7 @@ const actions: Actions = {
         state.rows = [];
         state.asking = undefined;
         try {
-          await startBatch(next, jobIds, toldShort === jobIds.join());
+          await startBatch(next, jobIds, toldShort === jobIds.join(), batchMode(failed.flatMap((r) => (r.item ? [r.item] : [])))); // the jobs go again with their batch's own Submit choice
           toldShort = '';
         } catch (e) {
           const short = e instanceof ApiError && e.status === 409 && /tokens cover/.test(e.message);

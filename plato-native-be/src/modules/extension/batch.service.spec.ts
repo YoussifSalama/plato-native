@@ -271,7 +271,23 @@ describe('transitions', () => {
     await svc.transition(A, c.id, { attempt_id: c.attempt_id, seq: 5, to: 'SUBMITTED_CONFIRMED', detail: { marker: 'Thanks' } });
     expect(app(prisma).evidence).toMatchObject({ confirmed_by: 'page_marker', review });
     const plain = await svc.createBatch('seeker1', [(await addJob(prisma, 2)).id]);
-    expect(await svc.submitModeOf(plain.batch_id!)).toBeNull(); // made without a mode: the seeker's setting decides
+    expect(await svc.submitModeOf(plain.batch_id!)).toBeNull(); // made without a mode and no seeker row: the seeker's setting decides
+  });
+
+  it('each batch keeps the Submit choice made with its Apply; one made without a choice takes the seeker\'s last one', async () => {
+    const { prisma, svc } = setup();
+    let last: 'auto' | 'review' = 'review';
+    (prisma as any).jobSeeker = { findUnique: async () => ({ extension_settings: { submitMode: last } }) };
+    const chosen = await svc.createBatch('seeker1', [(await addJob(prisma, 1)).id], undefined, undefined, undefined, 'auto');
+    expect(prisma.applyBatch.rows.find((b: any) => b.id === chosen.batch_id)).toMatchObject({ submit_mode: 'auto' }); // the modal's choice, over the last one
+    last = 'auto';
+    const none = await svc.createBatch('seeker1', [(await addJob(prisma, 2)).id]);
+    expect(await svc.submitModeOf(none.batch_id!)).toBe('auto'); // the chat's "tailor these": the last choice, frozen on the batch
+    last = 'review'; // a later Apply with "Let me check each one"
+    expect(await svc.submitModeOf(chosen.batch_id!)).toBe('auto');
+    expect(await svc.submitModeOf(none.batch_id!)).toBe('auto');
+    const rows = await svc.list(A);
+    expect(rows.map((r: any) => r.batch?.submit_mode)).toEqual(['auto', 'auto']); // the extension reads the batch's own mode
   });
 
   it('a new attempt without a review drops the earlier attempt\'s list from the application', async () => {

@@ -324,7 +324,11 @@ export class ExtensionBatchService {
       data: {
         job_seeker_id: jobSeekerId,
         ...(tailored && (hold ?? prefs?.resumeReview) && { hold: true }),
-        ...(submitMode && { submit_mode: submitMode }),
+        // The choice made with this Apply; none sent (the chat's "tailor these", an old extension) = the seeker's last
+        // choice, so every new batch keeps its own mode and a later Apply with another choice never changes it.
+        ...((submitMode ?? prefs?.submitMode) && {
+          submit_mode: submitMode ?? prefs?.submitMode,
+        }),
         ...(run && {
           search_id: run.id,
           label: q.requestedTitles?.[0] ?? q.titles?.[0] ?? null,
@@ -428,7 +432,13 @@ export class ExtensionBatchService {
     const batches: any[] =
       (await this.prisma.applyBatch.findMany?.({
         where: { id: { in: [...new Set(rows.map((r) => r.batch_id))] } },
-        select: { id: true, created_at: true, label: true, hold: true },
+        select: {
+          id: true,
+          created_at: true,
+          label: true,
+          hold: true,
+          submit_mode: true,
+        },
       })) ?? [];
     const held = await holds(this.prisma, p.jobSeekerId, rows, batches);
     return rows.map((r) => {
@@ -450,7 +460,15 @@ export class ExtensionBatchService {
           !r.lease_expires_at ||
           r.lease_expires_at < now(),
         batch: bt
-          ? { label: bt.label ?? null, created_at: bt.created_at }
+          ? {
+              label: bt.label ?? null,
+              created_at: bt.created_at,
+              // the Submit choice made on Plato for this batch; null = an old batch (the seeker's last choice decides)
+              submit_mode:
+                bt.submit_mode === 'auto' || bt.submit_mode === 'review'
+                  ? bt.submit_mode
+                  : null,
+            }
           : null,
         job: j
           ? {
@@ -1224,7 +1242,7 @@ export class ExtensionBatchService {
     return item;
   }
 
-  /** The batch's own Submit mode; null = none chosen at creation (the web made it). v3 holds when this or the setting says review. */
+  /** The batch's own Submit mode, chosen in the apply modal; null = an old batch made before batches carried one (the seeker's last choice decides). */
   async submitModeOf(batchId: string): Promise<'auto' | 'review' | null> {
     const b = await this.prisma.applyBatch.findUnique({
       where: { id: batchId },

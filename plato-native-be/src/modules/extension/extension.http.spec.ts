@@ -112,6 +112,7 @@ describe('route protection over HTTP', () => {
     assertWorking: jest.fn(async () => ({})),
   };
   const candidates = { load: jest.fn(async () => ({ fullName: 'Y' })) };
+  const settingsSvc = { put: jest.fn(async () => ({})) };
 
   beforeAll(async () => {
     process.env.EXTENSION_ORIGIN = ORIGIN;
@@ -132,7 +133,7 @@ describe('route protection over HTTP', () => {
         { provide: SearchesService, useValue: {} },
         { provide: PrismaService, useValue: {} },
         { provide: QueueService, useValue: {} },
-        { provide: ExtensionSettingsService, useValue: {} },
+        { provide: ExtensionSettingsService, useValue: settingsSvc },
         { provide: AnswersService, useValue: { draft: async () => [] } },
         { provide: ResumeFileService, useValue: {} },
         { provide: ResumeAheadService, useValue: { kick: async () => undefined } },
@@ -390,6 +391,29 @@ describe('route protection over HTTP', () => {
         .post(`/extension/items/${ID}/release`)
         .set('Cookie', cookie())
         .expect(201);
+    });
+
+    it('the apply modal\'s Submit choice goes on the batch and is kept as the last choice; none sent = nothing saved', async () => {
+      batches.createBatch.mockClear();
+      settingsSvc.put.mockClear();
+      await http()
+        .post('/extension/apply-batches')
+        .set('Cookie', cookie())
+        .send({ jobIds: [ID], resumes: { [ID]: 'tailored' }, submitMode: 'auto' })
+        .expect(201);
+      expect(batches.createBatch).toHaveBeenCalledWith('js1', [ID], undefined, { [ID]: 'tailored' }, undefined, 'auto', undefined, undefined);
+      expect(settingsSvc.put).toHaveBeenCalledWith('js1', { submitMode: 'auto' });
+      await http()
+        .post('/extension/apply-batches')
+        .set('Cookie', cookie())
+        .send({ jobIds: [ID] })
+        .expect(201);
+      expect(settingsSvc.put).toHaveBeenCalledTimes(1);
+      await http()
+        .post('/extension/apply-batches')
+        .set('Cookie', cookie())
+        .send({ jobIds: [ID], submitMode: 'yes' })
+        .expect(400);
     });
   });
 });

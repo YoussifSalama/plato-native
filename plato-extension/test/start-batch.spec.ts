@@ -26,13 +26,41 @@ describe('a batch from Plato: the web’s choices win, the panel asks and saves 
     expect(api.consent).toHaveBeenCalledWith({ decision: 'allow', jobs: 10, tabs: 3, auto_submit: false, submit_mode: 'review' });
   });
 
-  it('the submit mode comes only from the saved settings, read at the start', async () => {
+  it('an old batch with no mode of its own: the submit mode comes from the saved settings, read at the start', async () => {
     const { d, api } = setup(settings({ submitMode: 'auto' }));
     const r = await beginBatch(d, { queued: [item('a')], label: 'x', open: 0 });
     expect(api.settings).toHaveBeenCalledTimes(1);
     expect(r.mode).toBe('auto');
     expect(api.consent).toHaveBeenCalledWith(expect.objectContaining({ auto_submit: true, submit_mode: 'auto' }));
     expect(api.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('the batch\'s own mode (chosen in Plato\'s apply modal) wins over the saved settings, both ways', async () => {
+    const batch = (m: 'auto' | 'review') => ({ batch: { label: null, created_at: '2026-12-26T00:00:00Z', submit_mode: m } });
+    const a = setup(settings({ submitMode: 'review' }));
+    const ra = await beginBatch(a.d, { queued: [item('a', batch('auto')), item('b', batch('auto'))], label: 'x', open: 0 });
+    expect(ra.mode).toBe('auto');
+    expect(a.api.consent).toHaveBeenCalledWith(expect.objectContaining({ auto_submit: true, submit_mode: 'auto' }));
+    const r = setup(settings({ submitMode: 'auto' }));
+    const rr = await beginBatch(r.d, { queued: [item('a', batch('review'))], label: 'x', open: 0 });
+    expect(rr.mode).toBe('review');
+    expect(r.api.consent).toHaveBeenCalledWith(expect.objectContaining({ auto_submit: false, submit_mode: 'review' }));
+    const mix = setup(settings({ submitMode: 'auto' }));
+    expect((await beginBatch(mix.d, { queued: [item('a', batch('auto')), item('b', batch('review'))], label: 'x', open: 0 })).mode).toBe('review'); // a mix never auto-sends
+    expect(a.api.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('a --submit=off build never reports auto, whatever the batch chose', async () => {
+    const { d, api } = setup(settings({ submitMode: 'auto' }));
+    await beginBatch({ ...d, autoSubmit: false }, { queued: [item('a', { batch: { label: null, created_at: 'x', submit_mode: 'auto' } })], label: 'x', open: 0 });
+    expect(api.consent).toHaveBeenCalledWith(expect.objectContaining({ auto_submit: false }));
+    expect(d.runner.current()!.autoSubmit).toBe(false);
+  });
+
+  it('"Run it again" queues the jobs anew with their batch\'s own mode, over the saved one', async () => {
+    const { d, api } = setup(settings({ submitMode: 'review' }));
+    await beginBatch(d, { queued: [], again: ['jx'], label: 'x', open: 0, mode: 'auto' });
+    expect(api.createBatch).toHaveBeenCalledWith(['jx'], undefined, false, 'auto', undefined);
   });
 
   it('"Run it again": the jobs that did not go are queued anew with the saved mode and start with the rest at once', async () => {

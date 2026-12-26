@@ -13,7 +13,7 @@ const GROUPS = {
 } as const;
 const ONLINE_MS = 90_000;
 // the seeker's words for what a job waits for (need-text.ts), as on the Applications page
-const plain = (i: any) => {
+const plain = (i: { state: string; waiting?: unknown; detail?: unknown }) => {
   const w = waitingOf(i);
   return w ? plainNeed(w, stopOf(i.detail, w)).text : null;
 };

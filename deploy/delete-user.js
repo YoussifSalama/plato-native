@@ -17,6 +17,9 @@ const seekerIds = seekers.flatMap((s) => [s._id, s._id.toString()]);
 const userIds = [user._id, user._id.toString()];
 const bySeeker = ['career_threads', 'career_resumes', 'chat_threads', 'job_alerts', 'alert_matches', 'alert_settings', 'alert_digests', 'mock_interviews', 'discovery_runs', 'job_seeker_job_matches', 'job_applications', 'extension_devices', 'extension_site_accounts', 'extension_pairings', 'apply_batches', 'apply_batch_items', 'job_seeker_projects', 'job_seeker_achievements', 'job_seeker_skill_evidence', 'job_seeker_resume_settings', 'skill_credentials', 'job_seeker_document_versions', 'job_seeker_social_links', 'job_seeker_documents', 'job_seeker_experiences', 'job_seeker_educations', 'job_seeker_certifications', 'job_seeker_languages', 'job_seeker_profile_evaluations', 'job_seeker_preferences', 'quizzes', 'quiz_attempts', 'assessment_attempts', 'candidate_reports'];
 const byUser = ['auth_tokens', 'credit_accounts', 'credit_ledger'];
+// Mongo can't reach Stripe: a card must not go on being charged for an account that is gone.
+const paying = db.credit_accounts.findOne({ user_id: { $in: userIds }, stripe_subscription_id: { $nin: [null, ''] } });
+if (paying) throw new Error(`nothing deleted: cancel subscription ${paying.stripe_subscription_id} in the Stripe Dashboard first (customer ${paying.stripe_customer_id}), wait a minute, then run this again`);
 print(`deleting ${user.email} (user ${user._id}, ${seekers.length} seeker profile(s))`);
 // Messages hang off their thread, not the seeker: delete them before the threads.
 for (const [msgs, threads] of [['chat_messages', 'chat_threads'], ['career_messages', 'career_threads']]) {
@@ -27,6 +30,8 @@ if (seekerIds.length) for (const c of bySeeker) { const r = db.getCollection(c).
 for (const c of byUser) { const r = db.getCollection(c).deleteMany({ user_id: { $in: userIds } }); if (r.deletedCount) print(`  ${c}: ${r.deletedCount}`); }
 // AI spend stays, without the person: it is Plato's own cost record.
 const ue = db.usage_events.updateMany({ user_id: { $in: userIds } }, { $set: { user_id: null } }); if (ue.modifiedCount) print(`  usage_events anonymized: ${ue.modifiedCount}`);
+// So do payments: the record of money received.
+const pay = db.payments.updateMany({ user_id: { $in: userIds } }, { $set: { user_id: null } }); if (pay.modifiedCount) print(`  payments anonymized: ${pay.modifiedCount}`);
 const s = db.job_seekers.deleteMany({ _id: { $in: seekers.map((x) => x._id) } });
 const u = db.users.deleteOne({ _id: user._id });
 print(`  job_seekers: ${s.deletedCount}\n  users: ${u.deletedCount}\ndone: ${user.email} and phone ${user.phone ?? '-'} are free again`);

@@ -57,8 +57,8 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         },
         {
           target: 'revenue',
-          title: 'Revenue',
-          text: 'Paid plans per month. Until card payments are connected, this counts plans an admin set by hand.',
+          title: 'Paid plans (list price)',
+          text: 'The list price of the paid plans accounts are on, per month, including plans an admin set by hand. It is not money received: top-ups and refunds are not in it.',
         },
         {
           target: 'stats-search',

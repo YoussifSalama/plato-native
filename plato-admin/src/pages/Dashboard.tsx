@@ -183,10 +183,11 @@ export default function Dashboard() {
             />
             <Stat
               guide="revenue"
-              label={data.revenue.paymentsConnected ? 'Revenue / month' : 'Paid plans (set by hand)'}
+              // the list price of the plans accounts are on (hand-set ones too), not money received
+              label="Paid plans (list price) / month"
               to={to('credits', '/credits')}
               value={money(data.revenue.plansMonthlyUsd)}
-              hint={data.revenue.paymentsConnected ? `${num(data.revenue.paidUsers)} paying` : `${num(data.revenue.paidUsers)} users · no payments connected yet`}
+              hint={`${num(data.revenue.paidUsers)} on paid plans · not money received`}
             />
           </StatGrid>
           <div className="mt-3 sm:mt-4">

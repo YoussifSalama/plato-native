@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ApplyBatch, ApplyBatchItem } from '@prisma/client';
-import { companyMark, jobCompany } from '../discovery/company';
+import { companyMark, companyTile, jobCompany } from '../discovery/company';
 import { approvedJobs, currentRound, holds } from '../extension/round';
 import {
   quiet,
@@ -536,6 +536,7 @@ export class ApplicationsBoardService {
         company: job ? jobCompany(job) : '',
         location: job?.location ?? null,
         logo: mark?.logo ?? null,
+        icon: job ? companyTile(job).icon : null, // the website's icon, for the extension panel's tile
         domain: mark?.domain ?? null,
         url: job?.url ?? job?.apply_url ?? null,
         stage: e.stage,

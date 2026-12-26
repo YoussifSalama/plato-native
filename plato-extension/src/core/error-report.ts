@@ -1,3 +1,4 @@
+import { ApiError } from './api';
 // Client error reports for the Plato admin's error log (POST /extension/v1/errors). Best effort only:
 // throttled (one message at most once a minute, at most 20 a minute), capped in size, and it never
 // throws or reports its own failure. Only what the caller passes goes out: never a screenshot or page HTML.
@@ -85,4 +86,16 @@ export function describeError(e: unknown): { message: string; stack?: string } {
   } catch {
     return { message: String(e) };
   }
+}
+
+/**
+ * The Logs entry of a run that threw, under the code the seeker sees on Plato. An HTTP error carries its status and
+ * the server's words (the server's own log has the request but not this code); no personal data.
+ */
+export function runFailure(e: unknown, code: string, page: string | undefined, data: Record<string, unknown>, kind: string): ClientError {
+  if (e instanceof ApiError) {
+    const status = e.status;
+    return { message: `${status ? `HTTP ${status}` : 'No connection to Plato'}: ${e.message}`.slice(0, 500), code, page, data: { ...data, kind: status ? 'http_error' : 'network', status } };
+  }
+  return { ...describeError(e), code, page, data: { ...data, kind } };
 }

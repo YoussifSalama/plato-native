@@ -80,6 +80,8 @@ export const SHARED_MODELS = [
   'ingestState',
   'quizLibrary',
   'companySource',
+  // Admin cost settings (Fantastic subscription, payment fee): platform-wide, no person in them.
+  'costSetting',
   'insightsCursor',
   'guest',
   'guestSearch',

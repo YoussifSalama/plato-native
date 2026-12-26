@@ -71,7 +71,9 @@ import {
   saidEntries,
   suspectFills,
   trackPlaceholders,
+  FINAL_PAGE,
   type AskedQuestion,
+  type FieldInfo,
   type Placeholder,
   type ClaimedField,
   type Entry,
@@ -79,11 +81,19 @@ import {
 } from './review';
 import type { Prisma } from '@prisma/client';
 import {
+  describeField,
+  labelOf,
+  treeContext,
+  type FieldCtx,
+} from './field-context';
+import { FieldShotsService, shotKey } from '../field-shots.service';
+import {
   applyPageOf,
   parseOutcome,
   type AskQuestion,
   type BrowserCall,
   type CallResult,
+  type FieldShot,
   type Outcome,
   type StoredReview,
   type TurnRequest,
@@ -154,8 +164,19 @@ interface Session {
   stepRetry: number; // an unreadable STEP note was asked again (once per note)
   stepAgain?: boolean; // ask for it with the next message
   refs: Record<string, string>; // element ref -> its name in the page trees (read_page), to label what was typed
+  ctx?: Record<string, FieldCtx>; // element ref -> what the last page tree says around that field (field-context.ts)
   focus?: string; // the ref clicked last: where a `type` goes
-  fills: { ref: string; label?: string; value: string; url?: string }[]; // what was typed or picked on the form since the last STEP note
+  fills: {
+    ref: string;
+    label?: string;
+    value: string;
+    url?: string;
+    ctx?: FieldCtx;
+  }[]; // what was typed or picked on the form since the last STEP note
+  // The pictures of fields a question is about (field-shots.service.ts): asked of the extension with the next response
+  // (`shotQueue`), and every key asked for (`shotKeys`): only those may be uploaded, all deleted when the job ends.
+  shotQueue?: FieldShot[];
+  shotKeys?: string[];
   // each form page as the model left it, with what the executor filled there (ref, label, value): enough for a later refill
   progress: {
     at: string;
@@ -459,6 +480,7 @@ export class V3SessionService {
     @Optional()
     @Inject(COVER_LETTERS)
     private readonly letters?: Pick<ResumeV2Service, 'letter'>,
+    @Optional() private readonly shots?: FieldShotsService,
   ) {
     // arming (batch.service.ts) asks the live session first: the database row is a turn behind it
     this.batches.v3Lock = (id) => {
@@ -572,6 +594,8 @@ export class V3SessionService {
     req: TurnRequest,
   ): Promise<TurnResponse> {
     const item = await this.batches.assertWorking(p, itemId); // only the device that holds the item
+    if (req.event === 'shots')
+      return this.takeShots(p, itemId, req.shots ?? []);
     this.evictIdle();
     const fresh = req.event === 'start' || req.event === 'replay';
     let s =
@@ -692,6 +716,11 @@ export class V3SessionService {
         if (a) q.answer = a.value;
         else if (!req.answers?.length && req.text) q.answer ??= '';
       }
+      // answered: its field's picture is no longer needed
+      await this.shots?.drop(
+        s.jobSeekerId,
+        s.asked.filter((q) => q.answer !== undefined).map((q) => q.shot),
+      );
       const fix = s.asked
         .filter((q) => q.answer && q.fields?.length)
         .map((q) => `- ${q.fields!.join(' / ')}: ${q.answer}`);
@@ -791,12 +820,18 @@ export class V3SessionService {
     s.lastAt = Date.now();
     // The seeker answered, or the run started again: the web stops asking.
     if (req.event !== 'results') await this.batches.setWaiting(itemId, null);
-    const out = await this.advance(s);
+    const advanced = await this.advance(s);
+    // the fields to picture, before the calls run (the page is still the one they are on)
+    const out: TurnResponse = s.shotQueue?.length
+      ? { ...advanced, shots: s.shotQueue }
+      : advanced;
+    s.shotQueue = [];
     const asked = 'outcome' in out ? waitingFor(out.outcome) : null;
     if (asked) await this.batches.setWaiting(itemId, asked);
     const ended =
       'outcome' in out &&
       (out.outcome.kind === 'confirmed' || out.outcome.kind === 'closed');
+    if (ended) await this.shots?.drop(s.jobSeekerId, s.shotKeys ?? []);
     if ('outcome' in out && out.outcome.kind === 'confirmed')
       await this.mapConfirmed(s); // only a confirmed run writes the shared form map
     await (ended ? this.forget(itemId) : this.save(s));
@@ -888,7 +923,7 @@ export class V3SessionService {
       }
       if (step && step !== 'unreadable') {
         s.stepRetry = 0;
-        const noted = step.fields.map((f) => this.whole(s, f)); // a value the summary showed cut is kept whole
+        const noted = step.fields.map((f) => this.located(s, this.whole(s, f))); // a value the summary showed cut is kept whole
         const fields = [
           ...noted,
           ...suspectFills(s.fills, noted, this.known(s)),
@@ -913,6 +948,7 @@ export class V3SessionService {
           s.asked,
           this.backed(s),
         );
+        this.pictureNew(s, step.step);
       }
       if (s.timeAsked && /^\s*RENEW\b/m.test(texts)) {
         s.window = Date.now();
@@ -958,7 +994,7 @@ export class V3SessionService {
           }
           s.listAsked = false;
           // a list only adds placeholders (STEP notes clear them); what was typed since the last note is checked too
-          const listed = list ?? [];
+          const listed = (list ?? []).map((f) => this.located(s, f));
           const typed = suspectFills(s.fills, listed, this.known(s)).filter(
             (f) => !listed.some((x) => norm(x.label) === norm(f.label)),
           );
@@ -968,6 +1004,7 @@ export class V3SessionService {
             null,
             s.asked,
           );
+          this.pictureNew(s, FINAL_PAGE);
           const open = openPlaceholders(s);
           if (open.length) {
             // Never Submit over a placeholder: the answered ones go back to the model once, the rest are asked
@@ -997,10 +1034,12 @@ export class V3SessionService {
               kind: 'ask',
               question:
                 'The form is filled except for these answers. Plato sends nothing until you give them.',
-              questions: placeholderQuestions(open, s.asked, [
-                ...s.progress.flatMap((x) => x.fields),
-                ...listed,
-              ]),
+              questions: placeholderQuestions(
+                open,
+                s.asked,
+                [...s.progress.flatMap((x) => x.fields), ...listed],
+                (label) => this.fieldInfo(s, label),
+              ),
             });
           } else
             outcome = {
@@ -1016,7 +1055,10 @@ export class V3SessionService {
             parsed.kind === 'ask'
               ? await this.withSuggestions(s.jobSeekerId, parsed)
               : parsed;
-        if (outcome.kind === 'ask') this.noteAsk(s, outcome.questions);
+        if (outcome.kind === 'ask') {
+          outcome.questions = this.placed(s, outcome.questions);
+          this.noteAsk(s, outcome.questions);
+        }
         this.log.log(
           `item ${s.itemId} turn ${s.turns} [${s.page ?? '-'}]: ${outcome.kind}${outcome.kind === 'site' ? ` ${outcome.page}` : ''}`,
         );
@@ -1696,6 +1738,109 @@ export class V3SessionService {
   }
 
   /** An ASK's questions that name placeholdered fields: kept for the seeker's answer, and their fields locked. */
+  /** The element and the page context of a field the model named: what was typed into it on this page, else the
+   * field of that name on the page now. A field it already carries keeps its own. */
+  private located(s: Session, f: ClaimedField): ClaimedField {
+    if (f.ref) return f;
+    const fill = s.fills.findLast(
+      (x) => x.label && norm(x.label) === norm(f.label),
+    );
+    const ref =
+      fill?.ref ??
+      Object.keys(s.ctx ?? {}).findLast(
+        (r) =>
+          norm(s.refs[r] ?? '') === norm(f.label) ||
+          norm(s.ctx![r].name ?? '\u0000') === norm(f.label),
+      );
+    const ctx = fill?.ctx ?? (ref ? s.ctx?.[ref] : undefined);
+    return ref ? { ...f, ref, ...(ctx && { ctx }) } : f;
+  }
+
+  /** The fields that got a placeholder on this page and have no picture yet: the extension pictures them before it
+   * runs this turn's calls, while the page is still the one they are on. */
+  private pictureNew(s: Session, step: string) {
+    if (!this.shots) return;
+    for (const p of s.placeholders)
+      if (p.ref && !p.shot && norm(p.step) === norm(step)) {
+        p.shot = this.askShot(s, p.ref);
+      }
+  }
+  private askShot(s: Session, ref: string) {
+    const key = shotKey();
+    (s.shotQueue ??= []).push({ key, ref });
+    s.shotKeys = [...(s.shotKeys ?? []), key].slice(-60);
+    return key;
+  }
+
+  /** What the server knows of a field the question is about: what is around it, its page, its picture. */
+  private fieldInfo(s: Session, label: string): FieldInfo | undefined {
+    const p = s.placeholders.find((x) => norm(x.label) === norm(label));
+    if (!p) return undefined;
+    const at = s.progress.findIndex((x) => norm(x.step) === norm(p.step));
+    return {
+      ctx: p.ctx,
+      step: p.step,
+      page: at >= 0 ? at + 1 : undefined,
+      shot: p.shot,
+    };
+  }
+
+  /** Every question about a form field says which field it is in words, with its picture when there is one; a field
+   * with no name of its own is this form's only (never grouped with another form's question), and never shown as "". */
+  private placed(s: Session, questions: AskQuestion[]): AskQuestion[] {
+    return questions.map((q) => {
+      const label = q.fields?.[0];
+      if (!label || q.place) return q;
+      let info = this.fieldInfo(s, label);
+      if (!info) {
+        const f = this.located(s, { label, value: '', source: 'placeholder' });
+        if (f.ref)
+          info = {
+            ctx: f.ctx,
+            shot: this.shots ? this.askShot(s, f.ref) : undefined,
+          };
+      }
+      const unnamed = !labelOf(label);
+      return {
+        ...q,
+        ...(info && { place: describeField(label, info.ctx, info) }),
+        ...(info?.shot && { shot: info.shot }),
+        ...(unnamed && { solo: true }),
+        ...(unnamed &&
+          /""/.test(q.label) && {
+            label: 'What should Plato enter in this field?',
+          }),
+      };
+    });
+  }
+
+  /** The extension's pictures of the fields this session asked for (event `shots`, sent before it runs the calls or
+   * reports the outcome): only keys this session handed out, only from the device on the item. Never a model turn,
+   * never session_lost: a picture that cannot be kept is no reason to stop an application. */
+  private async takeShots(
+    p: ExtensionPrincipal,
+    itemId: string,
+    shots: { key: string; image: string }[],
+  ): Promise<TurnResponse> {
+    const s =
+      this.sessions.get(itemId) ?? (await this.load(itemId, p.jobSeekerId));
+    for (const x of shots)
+      if (this.shots && s?.shotKeys?.includes(x.key))
+        await this.shots
+          .save(p.jobSeekerId, x.key, x.image)
+          .catch((e: Error) =>
+            this.log.warn(
+              `item ${itemId}: picture ${x.key} not kept (${e.message})`,
+            ),
+          );
+    return {
+      version: 1,
+      turn: s?.turns ?? 0,
+      calls: [],
+      submit_allowed: false,
+    };
+  }
+
   private noteAsk(s: Session, questions: AskQuestion[]) {
     const mine = questions.filter((q) => q.fields?.length);
     const ids = new Set(mine.map((q) => q.id));
@@ -1905,6 +2050,12 @@ export class V3SessionService {
     if (!r?.ok) return;
     if (call.name === 'read_page' && r.text && MAP_ON())
       s.tree = r.text.slice(0, 20000);
+    if (call.name === 'read_page' && r.text) {
+      // what is around each field: a whole read replaces it, a filtered or scoped one only adds
+      const ctx = treeContext(r.text);
+      const part = !!call.input.filter || !!call.input.ref;
+      s.ctx = part ? { ...ctx, ...s.ctx } : ctx;
+    }
     if (call.name === 'read_page' && r.text)
       for (const m of r.text.matchAll(
         /^\s*(\S+) "([^"\n]*)"[^\n]*\[(ref_\d+)\]/gm,
@@ -1923,7 +2074,13 @@ export class V3SessionService {
       300,
     );
     if (at && !value.includes('{{PLATO_'))
-      s.fills.push({ ref: at, label: s.refs[at], value, url: s.url });
+      s.fills.push({
+        ref: at,
+        label: s.refs[at],
+        value,
+        url: s.url,
+        ...(s.ctx?.[at] && { ctx: s.ctx[at] }),
+      });
   }
 
   /** The SUBMIT_READY list checked against the sources, held per the Submit mode, and kept. */

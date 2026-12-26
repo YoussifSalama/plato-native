@@ -31,6 +31,10 @@ export interface Waiting {
     why?: string;
     required?: boolean;
     suggested?: string;
+    fields?: string[];
+    place?: string; // which form field it is, in words (v3/field-context.ts)
+    shot?: string; // the key of that field's picture (field-shots.service.ts)
+    solo?: boolean; // about this form's own unnamed field: never grouped with another form's question
   }[];
   at?: string;
   given?: { id: string; value: string }[]; // answers given so far, one question at a time (round-questions.ts)

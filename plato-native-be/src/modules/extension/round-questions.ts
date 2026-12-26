@@ -20,10 +20,13 @@ const LOCAL =
 const PAY =
   /salary|compensation|remunerat|\bctc\b|package|\bpay\b|currency|راتب|مرتب/i;
 
-/** The same question on two forms: the same words, the same kind, the same options (and the same country, where that matters). */
+/** The same question on two forms: the same words, the same kind, the same options (and the same country, where that
+ * matters). A question about one form's own unnamed field (`solo`, v3/field-context.ts) is that form's only: two
+ * unnamed boxes on two forms are never one question, however alike their words. */
 export const questionKey = (
-  q: Pick<Question, 'label' | 'type' | 'options'>,
+  q: Pick<Question, 'label' | 'type' | 'options' | 'solo'> & { id?: string },
   where?: Where | null,
+  itemId?: string,
 ) =>
   [
     norm(q.label),
@@ -34,6 +37,7 @@ export const questionKey = (
           `${where?.country ?? ''}${PAY.test(q.label) ? `:${where?.currency ?? ''}` : ''}`,
         ]
       : []),
+    ...(q.solo ? [`solo:${itemId ?? ''}:${q.id}`] : []),
   ].join('#');
 
 export interface Group<T> {
@@ -43,7 +47,7 @@ export interface Group<T> {
 }
 
 /** The open questions of the items given, once each, in the order first asked. */
-export function groupQuestions<T extends { waiting?: unknown }>(
+export function groupQuestions<T extends { waiting?: unknown; id?: string }>(
   items: T[],
   whereOf: (item: T) => Where | null = () => null,
 ): Group<T>[] {
@@ -54,7 +58,7 @@ export function groupQuestions<T extends { waiting?: unknown }>(
     const given = new Set((w.given ?? []).map((g) => g.id));
     for (const q of w.questions ?? []) {
       if (given.has(q.id)) continue;
-      const key = questionKey(q, whereOf(item));
+      const key = questionKey(q, whereOf(item), item.id);
       const g = groups.get(key) ?? { key, question: q, asked: [] };
       g.asked.push({ item, id: q.id });
       groups.set(key, g);
@@ -72,8 +76,11 @@ export function give(
   key: string,
   value: string,
   where?: Where | null,
+  itemId?: string,
 ) {
-  const q = (w.questions ?? []).find((x) => questionKey(x, where) === key);
+  const q = (w.questions ?? []).find(
+    (x) => questionKey(x, where, itemId) === key,
+  );
   if (!q) return null;
   const given = [
     ...(w.given ?? []).filter((g) => g.id !== q.id),
@@ -86,5 +93,11 @@ export function give(
     const label = w.questions!.find((x) => x.id === g.id)?.label;
     return label ? [{ id: g.id, label, value: g.value }] : [];
   });
-  return { label: q.label, given, answers: done ? answers : null };
+  return {
+    label: q.label,
+    shot: q.shot,
+    solo: !!q.solo,
+    given,
+    answers: done ? answers : null,
+  };
 }

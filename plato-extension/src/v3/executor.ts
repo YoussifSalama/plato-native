@@ -23,7 +23,7 @@
 // no fingerprint changes, and a human check still stops the run for the seeker.
 import type { BrowserCall, CallResult } from './contract';
 import type { PageState } from '../dom/page-state';
-import { REFUSE_PASSWORD, type Changed, type ElementInfo, type FocusInfo, type PageInfo, type Point, type Readiness, type V3Op } from '../content/v3-reader';
+import { REFUSE_PASSWORD, type Changed, type ElementInfo, type FieldRect, type FocusInfo, type PageInfo, type Point, type Readiness, type V3Op } from '../content/v3-reader';
 
 export interface ExecDeps {
   send<T>(msg: V3Op): Promise<T>; // the content script of the job's tab
@@ -44,6 +44,9 @@ export interface ExecDeps {
 type Target = { type: 'ref'; ref: string } | { type: 'coordinate'; x: number; y: number };
 const TAB = 'tab_1';
 export const MAX_SIDE = 1568; // longest side of any image sent to the model, in pixels
+/** Not a model tool: run.ts asks for it when the backend wants a field pictured for the seeker's question. */
+export const FIELD_SHOT = 'plato_field_shot';
+const SHOT_WIDTH = 800; // the field's picture: at most this many pixels wide, JPEG quality 60
 // The model never sees or picks a password: it types one of these into a password box and the password goes in here.
 export const NEW_PASSWORD = '{{PLATO_NEW_PASSWORD}}';
 export const SAVED_PASSWORD = '{{PLATO_PASSWORD}}';
@@ -166,6 +169,34 @@ export function createExecutor(d: ExecDeps) {
     }
   };
 
+  // The picture of one field for the seeker (their question is about it): the field and some of the form around it, as it
+  // looks now, never sent to the model. The page's scroll is put back afterwards.
+  const fieldShot = async (ref: string): Promise<Omit<CallResult, 'call_id'>> => {
+    const r = await d.send<FieldRect | null>({ op: 'rect', ref });
+    if (!r) return { ok: false, error: `Unknown, stale or hidden ref: ${ref}` };
+    try {
+      await d.sleep(d.quick ? 0 : 120); // the scroll paints
+      const m = (await d.cdp('Runtime.evaluate', { expression: '[visualViewport.pageLeft, visualViewport.pageTop, visualViewport.width, visualViewport.height, devicePixelRatio]', returnByValue: true })) as { result?: { value?: number[] } } | undefined;
+      const [px = 0, py = 0, vw = 1280, vh = 900, dpr = 1] = m?.result?.value ?? [];
+      const padX = Math.max(120, (480 - r.width) / 2);
+      const x = Math.max(0, r.x - padX);
+      const y = Math.max(0, r.y - 90); // its label is usually above it
+      const width = Math.min(vw - x, r.width + 2 * padX);
+      const height = Math.min(vh - y, r.height + 140, 420);
+      if (!(width > 0 && height > 0)) return { ok: false, error: 'The field is outside the page' };
+      const clip = { x: px + x, y: py + y, width, height, scale: Math.min(1, SHOT_WIDTH / width) / dpr };
+      const take = () => d.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 60, clip }) as Promise<{ data: string }>;
+      const img = await take().catch(async () => {
+        await d.activate(); // a background tab is not painted
+        await d.sleep(300);
+        return take();
+      });
+      return { ok: true, image: { media_type: 'image/jpeg', data: img.data } };
+    } finally {
+      await d.send({ op: 'scroll_back', x: r.sx, y: r.sy }).catch(() => undefined);
+    }
+  };
+
   // The Submit gate for a press on a control. gated: a press that may send the form (the Submit; once armed, a step or
   // submit-type button too). gate: why the press is refused now, or null.
   const gated = (el: ElementInfo | null) => !!el && (el.isSubmit || (!!el.isStep && !!d.armed?.()));
@@ -197,6 +228,7 @@ export function createExecutor(d: ExecDeps) {
   const LOOK_FIRST = new Set(['left_click', 'double_click', 'type', 'key', 'form_input', 'file_upload', 'scroll', 'hover']);
 
   async function run(name: string, input: Record<string, unknown>, allowed: boolean): Promise<Omit<CallResult, 'call_id'>> {
+    if (name === FIELD_SHOT) return fieldShot(String(input.ref ?? ''));
     const t = input.target as Target;
     if (LOOK_FIRST.has(name)) await human(350, 850);
     switch (name) {

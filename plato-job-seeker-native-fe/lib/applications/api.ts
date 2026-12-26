@@ -5,7 +5,8 @@ import type { FieldReview } from "@/lib/jobs/api"
 // so the same job always says the same thing on every page.
 export type Group = "progress" | "needs" | "sent" | "failed" | "skipped"
 export type Stage = "needs" | "working" | "ready" | "tailoring" | "sent" | "failed" | "skipped" | "cancelled"
-export type AskQuestion = { id: string; label: string; type: "boolean" | "choice" | "multi" | "text" | "textarea"; options?: string[]; other?: boolean; why?: string; required?: boolean; suggested?: string }
+// place: which form field it is, in words; shot: the key of its picture (the server's field-context.ts / field-shots.service.ts)
+export type AskQuestion = { id: string; label: string; type: "boolean" | "choice" | "multi" | "text" | "textarea"; options?: string[]; other?: boolean; why?: string; required?: boolean; suggested?: string; place?: string; shot?: string; solo?: boolean }
 export type Need = { kind: "ask" | "review" | "captcha" | "site" | "stop" | "verify"; text: string; questions?: AskQuestion[]; review?: FieldReview }
 export type AppRow = {
   key: string
@@ -55,6 +56,8 @@ export const getRow = (applicationId: string) => get<AppRow>(`${applicationId}/r
 
 export const setRoundHold = async (hold: boolean) => (await apiClient.post<{ hold: boolean }>("/extension/round/hold", { hold })).data
 export const chooseItemResume = async (itemId: string, choice: "profile" | "tailored") => (await apiClient.post(`/extension/items/${itemId}/resume`, { choice })).data
+// The picture of the form field a question is about: the seeker's own, private, so fetched with credentials (a blob URL).
+export const getFieldShot = async (key: string) => URL.createObjectURL((await apiClient.get<Blob>(`/extension/field-shots/${encodeURIComponent(key)}`, { responseType: "blob" })).data)
 export const answerItem = async (itemId: string, answers: { id: string; value: string }[]) => (await apiClient.post<{ saved: number }>(`/extension/items/${itemId}/answers`, { answers })).data
 export const settleItem = async (itemId: string, sent: boolean) => (await apiClient.post(`/extension/items/${itemId}/settle`, { sent })).data
 // "Try again" / "I did it, continue"; `submit`: the filled answers were checked, send it.

@@ -12,7 +12,8 @@
 //   - 3 action turns in a row that change nothing on the page (same kind, URL, fields and values) stop it too.
 //   - while the server lists form fields that still hold a placeholder value, the executor never gets the Submit gate.
 import type { PageState } from '../dom/page-state';
-import type { AskQuestion, BrowserCall, CallResult, Review, TurnRequest, TurnResponse } from './contract';
+import type { AskQuestion, BrowserCall, CallResult, FieldShot, Review, TurnRequest, TurnResponse } from './contract';
+import { FIELD_SHOT } from './executor';
 
 export type V3Result =
   | { kind: 'confirmed'; marker: string }
@@ -93,6 +94,18 @@ export async function runV3(d: V3RunDeps, first: TurnRequest = { event: 'start' 
   return r.kind === 'needs-user' ? { ...r, states: seen.slice(-5) } : r;
 }
 
+/** The fields a question will be about, pictured while their page is still open and sent to Plato for the seeker's
+ * question card (owner 26 Dec). Never stops or fails the application: a picture that cannot be taken is left out. */
+async function shoot(d: V3RunDeps, shots: FieldShot[]) {
+  const taken: { key: string; image: string }[] = [];
+  for (const s of shots.slice(0, 10)) {
+    const r = await d.exec({ call_id: `shot_${s.key}`.slice(0, 64), name: FIELD_SHOT, input: { ref: s.ref } }, false).catch(() => null);
+    if (r?.ok && r.image) taken.push({ key: s.key, image: r.image.data });
+  }
+  d.jot(`Pictured ${taken.length} of ${shots.length} field${shots.length === 1 ? '' : 's'} for the questions.`);
+  if (taken.length) await d.turn({ event: 'shots', shots: taken }).catch((e) => d.jot(`The field pictures were not sent: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`));
+}
+
 async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V3Result> {
   let submitted = first.event === 'submit'; // the brain was allowed to press Submit (once); a run that begins at Submit (armed item, "Submit for me") counts it
   // The page before the brain acts on it. The seeker just pressed Continue / "I solved it" on this page: the structure may
@@ -135,6 +148,7 @@ async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V
       d.jot(`Plato could not be reached after Submit (${(e instanceof Error ? e.message : String(e)).slice(0, 120)}): checking the page itself.`);
       return { kind: 'unconfirmed' };
     }
+    if (res.shots?.length) await shoot(d, res.shots);
     if ('outcome' in res) {
       const o = res.outcome;
       if (o.kind !== 'error') d.jot(`Turn ${res.turn}: ${o.kind}${'summary' in o ? ` — ${o.summary}` : 'question' in o ? ` — ${o.question}` : 'reason' in o ? ` — ${o.reason}` : 'quote' in o ? ` — “${o.quote}”` : ''}`);

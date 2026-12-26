@@ -7,7 +7,9 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { FieldShotsService, shotKeysOf } from './field-shots.service';
 import { randomUUID } from 'crypto';
 import { applicationNotification } from '../notifications/notification-factory';
 import { NotificationsBus } from '../notifications/notifications.bus';
@@ -139,13 +141,41 @@ export class ExtensionBatchService {
   v3Lock?: (itemId: string) => string[] | undefined;
   /** The item's saved v3 conversation (apply_sessions), once the item is over. */
   async dropSession(itemId: string) {
+    await this.dropShots(itemId);
     await this.prisma.applySession.deleteMany({ where: { item_id: itemId } });
+  }
+
+  /** The job is over: the pictures of its fields go (its questions' and every one its run asked for). */
+  private async dropShots(itemId: string) {
+    if (!this.shots) return;
+    try {
+      const [row, item] = await Promise.all([
+        this.prisma.applySession.findUnique({
+          where: { item_id: itemId },
+          select: { job_seeker_id: true, data: true },
+        }),
+        this.prisma.applyBatchItem.findUnique({
+          where: { id: itemId },
+          select: { job_seeker_id: true, waiting: true },
+        }),
+      ]);
+      const seeker = row?.job_seeker_id ?? item?.job_seeker_id;
+      const keys = shotKeysOf(item?.waiting, {
+        shotKeys: (row?.data as { shotKeys?: unknown } | null)?.shotKeys,
+      });
+      if (seeker && keys.length) await this.shots.drop(seeker, keys);
+    } catch (e) {
+      this.logger.warn(
+        `item ${itemId}: pictures not deleted (${(e as Error).message})`,
+      );
+    }
   }
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsBus,
     private readonly events: ApplyEventsBus,
+    @Optional() private readonly shots?: FieldShotsService,
   ) {}
 
   /** The seeker's queue changed: the web pages and the extension panel read again now (ApplyEventsBus.queueChanged). */
@@ -587,6 +617,13 @@ export class ExtensionBatchService {
       where: { id: item.id },
       data: { web_answer: { answers, at: new Date().toISOString() } },
     });
+    // answered: the pictures of those fields are not needed any more
+    await this.shots?.drop(
+      jobSeekerId,
+      (w.questions ?? [])
+        .filter((q) => answers.some((a) => a.id === q.id))
+        .map((q) => q.shot),
+    );
     this.changed(jobSeekerId, item.id, item.state);
     return answers;
   }
@@ -747,7 +784,9 @@ export class ExtensionBatchService {
     const where = await this.wheres(items);
     const at = new Date().toISOString();
     let label = '';
+    let solo = false;
     const done: string[] = [];
+    const answered: (string | undefined)[] = [];
     for (const i of items) {
       const w = wOf(i);
       if (
@@ -756,8 +795,10 @@ export class ExtensionBatchService {
         webAnswer(i)
       )
         continue;
-      const r = give(w, key, value.trim(), where.get(i.job_id));
+      const r = give(w, key, value.trim(), where.get(i.job_id), i.id);
       if (!r) continue;
+      answered.push(r.shot);
+      if (!label) solo = r.solo;
       label ||= r.label; // remembered under the first form's words
       await this.prisma.applyBatchItem.update({
         where: { id: i.id },
@@ -770,8 +811,9 @@ export class ExtensionBatchService {
     }
     if (!label)
       throw new NotFoundException('No form is waiting for this answer');
+    await this.shots?.drop(jobSeekerId, answered);
     this.changed(jobSeekerId);
-    return { label, done };
+    return { label, done, ...(solo && { solo }) };
   }
 
   /**
@@ -784,7 +826,7 @@ export class ExtensionBatchService {
     const where = await this.wheres(waiting);
     const hits = waiting.filter((i) =>
       wOf(i)!.questions?.some(
-        (q) => questionKey(q, where.get(i.job_id)) === key,
+        (q) => questionKey(q, where.get(i.job_id), i.id) === key,
       ),
     );
     if (!hits.length)

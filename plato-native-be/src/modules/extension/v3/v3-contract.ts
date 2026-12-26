@@ -77,6 +77,7 @@ export const turnRequestSchema = z.object({
     'submit',
     'check',
     'continue',
+    'shots',
   ]),
   results: z.array(callResultSchema).max(64).optional(),
   text: z.string().max(4000).optional(),
@@ -90,6 +91,16 @@ export const turnRequestSchema = z.object({
       }),
     )
     .max(20)
+    .optional(),
+  // shots: the pictures of the fields the last response asked for (TurnResponse.shots), a small JPEG each; nothing else
+  shots: z
+    .array(
+      z.object({
+        key: z.string().regex(/^[a-f0-9]{24}$/),
+        image: z.string().min(16).max(560_000),
+      }),
+    )
+    .max(10)
     .optional(),
   // submit: the seeker approved the review list the panel showed them. Required while that review holds Submit.
   approved: z.boolean().optional(),
@@ -128,6 +139,14 @@ export const askQuestionSchema = z.object({
   // Set by the backend, never the model: the seeker's closest earlier answer (semantic search), pre-filled.
   suggested: z.string().max(1000).optional(),
   suggestedFrom: z.string().max(300).optional(),
+  // Set by the backend, never the model (field-context.ts, field-shots.service.ts): which field it is in words, the key
+  // of its picture, and whether it is this one form's own unnamed field (never grouped with another form's question).
+  place: z.string().max(400).optional(),
+  shot: z
+    .string()
+    .regex(/^[a-f0-9]{24}$/)
+    .optional(),
+  solo: z.boolean().optional(),
 });
 export type AskQuestion = z.infer<typeof askQuestionSchema>;
 export const askSchema = z.object({
@@ -197,10 +216,16 @@ export type TurnResponse =
       turn: number;
       calls: BrowserCall[];
       submit_allowed: boolean;
+      shots?: FieldShot[]; // before running the calls: picture these fields (a question will be about them)
       placeholders?: string[]; // form labels still holding a placeholder: the executor never presses Submit while any
       careful?: true; // none open, but answers were put in: a step press on a page with no fields is refused (it may send)
     }
-  | { version: 1; turn: number; outcome: Outcome };
+  | { version: 1; turn: number; outcome: Outcome; shots?: FieldShot[] };
+/** A field the extension pictures in its place on the form (a small JPEG around it) and uploads under `key`. */
+export interface FieldShot {
+  key: string;
+  ref: string;
+}
 
 const KEYWORD =
   /^(?:(?:SUBMIT_READY|UNCONFIRMED|CONFIRMED|REFUSED|CAPTCHA|CLOSED|BLOCKED|ACCOUNT_REQUIRED|LOGIN_REQUIRED|VERIFY_EMAIL|UNKNOWN_PAGE)\b|ASK\s*:)/i;
@@ -294,7 +319,11 @@ export function parseAsk(body: string): Extract<Outcome, { kind: 'ask' }> {
   const seen = new Set<string>();
   questions = questions
     ?.filter((q) => !seen.has(q.id) && seen.add(q.id))
-    .map((q) => {
+    .map((asked) => {
+      const q = { ...asked }; // place, shot and solo are the backend's own, never the model's
+      delete q.place;
+      delete q.shot;
+      delete q.solo;
       const options =
         q.type === 'boolean' ? ['Yes', 'No'] : q.options?.filter(Boolean);
       // a choice with no options is a free answer; a boolean always has its two

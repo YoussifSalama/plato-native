@@ -8,7 +8,7 @@ import { askExtension } from "@/components/extension-auto-link"
 import { getApplicationResume } from "@/lib/jobs/api"
 import { applicationHref } from "@/lib/jobs/application-status"
 import { getCareerResume } from "@/lib/career/api"
-import { answerItem, applicationsChanged, continueItem, errorText, settleItem, skipItem, type AppRow, type AskQuestion, type Need, type Stage } from "@/lib/applications/api"
+import { answerItem, applicationsChanged, continueItem, errorText, getFieldShot, settleItem, skipItem, type AppRow, type AskQuestion, type Need, type Stage } from "@/lib/applications/api"
 import "./applications.css"
 
 // The pieces Applications (4a), Plato at work (3b) and the pages around them share: a job's head, its one question, and
@@ -46,6 +46,46 @@ export async function openCv(row: Pick<AppRow, "resume" | "application_id">) {
   }
 }
 
+/** Which form field the question is about: in words, and its picture in its place on the form (a thumbnail that opens
+ * larger). A picture not there (not taken, or deleted once answered) shows nothing. */
+export function FieldWhere({ q }: { q: Pick<AskQuestion, "place" | "shot" | "label"> }) {
+  const [src, setSrc] = useState<string | null>(null)
+  const big = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (!q.shot) return
+    let url: string | null = null
+    let live = true
+    getFieldShot(q.shot)
+      .then((u) => (live ? setSrc((url = u)) : URL.revokeObjectURL(u)))
+      .catch(() => undefined)
+    return () => {
+      live = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [q.shot])
+  if (!q.place && !src) return null
+  return (
+    <div className="qwhere">
+      {q.place && <small>{q.place}</small>}
+      {src && (
+        <>
+          <button type="button" className="qshot" onClick={() => big.current?.showModal()} aria-label="See the field on the form, larger">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a private blob URL, not an optimisable asset */}
+            <img src={src} alt={`The field on the form: ${q.place ?? q.label}`} />
+          </button>
+          <dialog ref={big} className="qshot-big" onClick={(e) => e.target === big.current && big.current?.close()} aria-label="The field on the form">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a private blob URL */}
+            <img src={src} alt={`The field on the form: ${q.place ?? q.label}`} />
+            <button type="button" className="btn sm" onClick={() => big.current?.close()} autoFocus>
+              <X size={15} aria-hidden /> Close
+            </button>
+          </dialog>
+        </>
+      )}
+    </div>
+  )
+}
+
 export function Field({ q, value, onChange }: { q: AskQuestion; value: string | string[]; onChange: (v: string | string[]) => void }) {
   const picked = Array.isArray(value) ? value : value ? [value] : []
   const [other, setOther] = useState(false)
@@ -61,6 +101,7 @@ export function Field({ q, value, onChange }: { q: AskQuestion; value: string | 
     return (
       <div className="q">
         <label htmlFor={id}>{label}</label>
+        <FieldWhere q={q} />
         {q.why && <small>{q.why}</small>}
         {q.type === "text" ? <input id={id} className="inp" maxLength={1000} value={picked[0] ?? ""} onChange={(e) => onChange(e.target.value)} /> : <textarea id={id} className="inp" maxLength={1000} value={picked[0] ?? ""} onChange={(e) => onChange(e.target.value)} />}
       </div>
@@ -71,6 +112,7 @@ export function Field({ q, value, onChange }: { q: AskQuestion; value: string | 
       <span className="ql" id={id}>
         {label}
       </span>
+      <FieldWhere q={q} />
       {q.why && <small>{q.why}</small>}
       <div role={multi ? "group" : "radiogroup"} aria-labelledby={id} style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {options.map((o) => {
@@ -130,6 +172,7 @@ function AskForm({ row, onDone, small }: { row: AppRow; onDone: () => void; smal
           <label className="asks" htmlFor={`one-${row.key}`}>
             {one.label}
           </label>
+          <FieldWhere q={one} />
           <div style={{ display: "flex", gap: 8 }}>
             <input id={`one-${row.key}`} className="inp" style={{ flex: 1, height: 38 }} maxLength={1000} value={text(one) && !Array.isArray(vals[one.id]) ? (vals[one.id] as string) : ""} onChange={(e) => setVals({ [one.id]: e.target.value })} placeholder="Type your answer" />
             {button}

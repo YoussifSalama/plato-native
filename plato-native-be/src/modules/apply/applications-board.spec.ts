@@ -193,3 +193,22 @@ it('a stopped job always says why; its browser gone, it still needs the seeker; 
   b = await svc.board(S, 10);
   expect(b.needs.items.map((i) => i.need?.kind)).toEqual(['review']);
 });
+
+it('every row carries the chip Plato shows and the error code of a server problem (the extension panel shows the same)', async () => {
+  const { add, app, svc } = await setup();
+  const at = new Date().toISOString();
+  await add(1, 'NEEDS_USER', {
+    waiting: { kind: 'stop', text: 'raw words SUBMIT_READY', looped: true, at },
+    detail: { stops: [{ at, reason: 'server-error', code: 'PL-SRV234', message: 'HTTP 500' }] },
+  });
+  await app(2, 'FAILED', { failure_kind: 'closed', error: 'The posting is closed.' });
+  await app(3, 'FAILED', { error: 'Plato could not finish it. Error code: PL-FAL567' });
+  const b = await svc.board(S, 10);
+  expect(b.needs.items[0]).toMatchObject({ label: 'Needs you', code: 'PL-SRV234' });
+  expect(b.needs.items[0].need?.text).toMatch(/^Plato’s server had a problem.*Error code: PL-SRV234\.$/);
+  expect(b.failed.items.map((r) => [r.label, r.code]).sort()).toEqual([
+    ["Didn't go through", 'PL-FAL567'],
+    ['Posting closed', null],
+  ]);
+  expect(b.counts).toEqual({ progress: 0, needs: 1, sent: 0, failed: 2, skipped: 0 });
+});

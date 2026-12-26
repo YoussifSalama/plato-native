@@ -39,6 +39,22 @@ const DONE_ITEMS = [
   'CANCELLED',
 ] as const;
 const ONLINE_MS = 90_000; // as extension/progress.ts
+// The words on a job that did not go (the same as the web's FAILURE_KIND), so every page names it the same way.
+const OUTCOME: Record<string, string> = {
+  human_check: 'Human check on the site',
+  unknown_fact: 'Needs a fact about you',
+  invalid_answer: 'An answer was rejected',
+  ineligible: 'Not a fit',
+  duplicate: 'Same role already handled',
+  closed: 'Posting closed',
+  site_error: 'The site had a problem',
+  unsupported: 'Site not supported',
+  dry_run: 'Dry run',
+  no_resume: 'No CV on file',
+  blocked_by_site: "The site doesn't allow this",
+  not_submitted: "You didn't submit it",
+};
+const CODE = /\bPL-[A-HJ-NP-Z2-9]{6}\b/;
 
 type AppLite = {
   id: string;
@@ -86,7 +102,7 @@ type Entry = {
   stage: Stage;
   percent: number;
   step: string;
-  need: (Waiting & { review?: unknown }) | null;
+  need: (Waiting & { review?: unknown; code?: string }) | null;
   at: Date;
 };
 
@@ -504,6 +520,13 @@ export class ApplicationsBoardService {
         sentFiles.find((s) => s.job_id === e.job_id && s.resume_sent)
           ?.resume_sent) as { kind?: string } | null | undefined;
       const mark = job ? companyMark(job) : null;
+      const over = e.stage === 'failed' || e.stage === 'skipped';
+      const error = over
+        ? (app?.error ??
+          (e.item?.state === 'CANCELLED'
+            ? 'Skipped before Submit. Nothing was sent.'
+            : null))
+        : null;
       return {
         key: e.item?.id ?? app?.id ?? e.job_id,
         item_id: e.item?.id ?? null,
@@ -531,13 +554,14 @@ export class ApplicationsBoardService {
               ? 'tailored'
               : null,
         failure_kind: app?.failure_kind ?? null,
-        error:
-          e.stage === 'failed' || e.stage === 'skipped'
-            ? (app?.error ??
-              (e.item?.state === 'CANCELLED'
-                ? 'Skipped before Submit. Nothing was sent.'
-                : null))
-            : null,
+        error,
+        // the chip every page shows: the step, or for a job that did not go, what kind of problem it was
+        label: over
+          ? ((app?.failure_kind && OUTCOME[app.failure_kind]) ?? e.step)
+          : e.step,
+        // the error code of a server problem, shown with it everywhere (the seeker sends it to us)
+        code:
+          e.need?.code ?? (over ? (CODE.exec(error ?? '')?.[0] ?? null) : null),
         engine: app?.engine ?? (e.item ? 'EXTENSION' : null),
         created_at: e.item?.created_at ?? app?.created_at ?? null,
         at: e.at,

@@ -24,7 +24,7 @@ extension, per user), Team (admins, roles, invites, TOTP).
    hit zero. *Have*: ledger. Small.
 5. **Real revenue** (MRR, churn, ARPU, LTV, refunds). *Need*: a payment provider (`PAYMENTS_PROVIDER` is empty;
    paid plans are set by hand today). Medium, after payments.
-6. **Provider bill check.** Our metered cost vs what Apify / OpenAI / Anthropic actually billed each month, to
+6. **Provider bill check.** Our metered cost vs what OpenAI / Anthropic actually billed (Fantastic Jobs is a fixed monthly plan) each month, to
    catch metering gaps. *Need*: their billing APIs. Medium.
 
 ## 2. Growth and product
@@ -39,7 +39,7 @@ extension, per user), Team (admins, roles, invites, TOTP).
     that led to an application. Tells whether a search is worth what it costs. *Have*: matches (saved, hidden),
     applications. Medium.
 11. **Job sources.** Per board: jobs fetched, kept, cost, failures, cost per kept job, freshness. Shows which paid
-    boards earn their price. *Have*: run progress per source, Apify cost. Medium.
+    boards earn their price. *Have*: Fantastic Jobs pulls per country and feed (the Fantastic Jobs page), jobs pulled per day. Medium.
 12. **Auto-apply report.** Success rate by site/ATS, failure reasons (`failure_kind`), human checks, time per
     application, extension versions in use. *Have*. Medium. (On the owner's list.)
 13. **Outcomes.** Interviews and offers the seekers report, per week and per plan: the number that proves Plato

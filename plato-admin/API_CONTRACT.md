@@ -36,7 +36,7 @@ The only distinct responses, and only after the password is proven:
 `GET /admin/pages` → `[{ key, label }]`
 
 Keys: `dashboard`, `usage`, `plans`, `credits`, `users`, `logs`.
-`admin` (admins, roles, invites) is super-admin only and never grantable to a role.
+`admin` (admins, roles, invites, Fantastic Jobs) is super-admin only and never grantable to a role.
 Every admin endpoint declares its page with `@AdminPage('<key>')`; super admin passes all.
 
 ## Auth
@@ -101,7 +101,9 @@ bare `from`/`to` date is that whole day there, and every `byDay` / `day` is buck
   changes: { signups, active, costUsd, searches, avgSearchCostUsd, avgSearchSec, costPerActiveUser, applications, serverErrors },  // 0.12 = +12%, null = nothing to compare
   byDay: [{ day, signups, active, costUsd, searches }],
   funnel: [{ key, label, count, ofSignups, ofPrevious }],      // signup → verified → onboarded → searched → applied → interview, for signups in the range
-  topUsers: [{ userId, email, name, plan, costUsd, priceUsd }] }
+  topUsers: [{ userId, email, name, plan, costUsd, priceUsd, cost30dUsd, loss }] }
+                                                                // cost30dUsd: last 30 days whatever the range; loss: cost30dUsd > max(priceUsd, 1)
+                                                                // (panel falls back to costUsd > max(priceUsd, 1) when a server does not send them)
 ```
 "Active" = did anything that day: usage events, chat, applications, searches, page visits (one definition everywhere).
 
@@ -122,8 +124,11 @@ day for the next pass). `ADMIN_ALERTS=off` turns it off; needs SendGrid.
 
 ## Usage — page `usage`
 
-Providers come from `UsageEvent`: `apify` (`apify_usd`), `anthropic` (model `claude-*`),
-`openai` (model `gpt-*`, `o*`, `text-embedding-*`, realtime/voice), `other`.
+Providers come from `UsageEvent`: `anthropic` (model `claude-*`), `openai` (model `gpt-*`, `o*`,
+`text-embedding-*`, realtime/voice), `fantastic` (feature `discovery.ingest`: jobs pulled from Fantastic Jobs ×
+the plan's price per job; the plan itself is a fixed monthly bill, so this is the value of the jobs pulled, never
+added on top of the subscription), `other`. Apify is gone: old `discovery.apify` rows stay in the data and the
+totals, and the panel leaves them out of "By feature" lists.
 
 | Method | Path | Result |
 |---|---|---|
@@ -139,6 +144,29 @@ Cost = the usage events tagged with the run (`UsageEvent.discovery_run_id`, set 
 `consume` ledger rows. Runs from before tagging: their `discovery.*` events matched by user and time window ("estimated").
 `summary = { searches, done, failed, running, searchers, searchesPerSearcher, totalCostUsd, totalTokens, avgCostUsd, p50CostUsd, p90CostUsd, avgTokens, avgDurationSec, p50DurationSec, p90DurationSec, avgFetched, avgShortlisted, costPerShortlistedUsd, estimated }`
 (averages over finished searches, all statuses, whatever `status` filters the list to). `sort` = `[-]startedAt` (default `-startedAt`), `costUsd`, `tokens`, `durationSec`, `shortlisted`.
+
+## Fantastic Jobs — page `admin` (super only)
+
+The panel page `/fantastic` (it replaced Platforms; the `/admin/platforms` endpoints are unchanged).
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/admin/ingest/status` | below. Reads our database only, never calls Fantastic |
+| GET | `/admin/ingest/preview` | calls the paid Fantastic API (two requests a pull): the panel never opens it on its own |
+| POST | `/admin/ingest/backfill` `{ pull?, feed?, maxJobs?, force? }`, `/admin/ingest/nightly`, `/admin/ingest/restore` | `202 { started: true }`; 409 while a run is going or the engine is off (not used by the panel) |
+
+```
+{ mode: "off"|"manual"|"on", running, locked,
+  subscriptionUsd,                                              // the plan's price this month (new; panel shows "—" until sent)
+  usage: { jobsThisRequest, jobsRemaining, jobsLimit, requestsRemaining, requestsLimit, nextBillingDate, at } | null,  // Fantastic's own headers, last answer
+  budget: { left, monthlyCap, safetyMargin, fetchedThisCycle },
+  cycle: { start, end },
+  backfills: [{ pull, feed: "ATS"|"JB", state: "RUNNING"|"DONE"|"FAILED"|"CAPPED"|"NOT_STARTED", cursor, lastRunAt, watermark }],
+  jobs: [{ feed, open, expired }],
+  runs: [{ id, kind: "BACKFILL"|"NIGHTLY"|"EXPIRED"|"MODIFIED", pull, feed, status, requests, fetched, created, updated, skipped, expired, error, started_at, finished_at }] }   // last 30
+```
+`pull` is the country pull's key (`egypt`, `saudi-arabia`, `united-arab-emirates`); `ATS` = company career sites,
+`JB` = LinkedIn. The page's "value of jobs pulled" comes from `/admin/usage/providers/fantastic?from=<cycle.start>`.
 
 ## Plans — page `plans`
 

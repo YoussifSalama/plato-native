@@ -151,6 +151,7 @@ export function createApi(cfg: ApiConfig) {
     v3Turn: (itemId: string, body: TurnRequest) => call<TurnResponse>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/v3/turn`, firstTurn(itemId, body)), // a reopened tab's first turn is a replay (v3/replay.ts)
     resumeChoice: (itemId: string, choice: 'profile' | 'tailored') => call<{ resume_choice: 'profile' | 'tailored' }>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/resume`, { choice }),
     file: (itemId: string) => call<{ name: string; mime: string; data: string }>('GET', `/extension/v1/items/${encodeURIComponent(itemId)}/file`),
+    coverLetterFile: (itemId: string) => call<{ name: string; mime: string; data: string }>('GET', `/extension/v1/items/${encodeURIComponent(itemId)}/cover-letter-file`), // the cover letter as a PDF, for a cover-letter upload field
     priorApplication: (itemId: string) => call<{ applied: boolean; at?: string; same_posting?: boolean }>('GET', `/extension/v1/items/${encodeURIComponent(itemId)}/prior-application`),
     remember: (entries: { question: string; value: string }[]) => call<{ remembered: number }>('POST', '/extension/v1/answers/remember', { entries }),
     // the finished batch: what waits may be asked on Plato now; one answer for every form of the round that asked it

@@ -1,5 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ResumeV2Service } from '../../resume-v2/resume-v2.service';
+import type { CoverLetterFileService } from '../cover-letter-file.service';
+import { uploadRefusal } from './upload-field';
 import { SemanticService } from '../../semantic/semantic.service';
 import { normalizeLabel } from '../../apply/answer-mapper';
 import { createHash } from 'crypto';
@@ -138,6 +140,7 @@ interface Session {
   }; // what the prompt gave the model, to check its field list against
   said: Entry[]; // what the seeker told the model in this conversation
   resumeUploaded: boolean;
+  coverLetterUploaded?: boolean; // the cover-letter PDF went into a cover-letter upload field
   listAsked: boolean; // a SUBMIT_READY came without a valid field list and the model was asked once more
   review?: StoredReview; // the latest SUBMIT_READY's checked list
   page?: string; // the last page kind the extension reported, for the log
@@ -248,6 +251,7 @@ How to work:
 - Never invent a fact. For work authorization, residence in a specific state/country, background, licences, demographics and anything not in the seeker's data: pick "prefer not to say"/"decline" if offered; otherwise it is a question for the seeker: an optional field stays empty, a required one gets a PLACEHOLDER (below) until they answer.
 - A value no source gives is a guess: if you ever fill one (a "How did you hear about us?", a pick the seeker's data does not settle), its source is "guess" and it is listed like every other field. Never leave a filled field out of the list, and never give a guess another source.
 - Upload the resume with file_upload using document_ids: ["resume"] on the resume field (listed with its file name as the value, source "cv"); if the form asks for a typed cover letter and the settings allow it, write one (WRITTEN ANSWERS below).
+- A cover letter asked for as a FILE (an upload field named cover letter / motivation letter): when the settings allow cover letters, use file_upload with document_ids: ["cover_letter"] on that field; Plato makes the letter as a PDF (listed with its file name as the value, source "rule"). Never the resume there, and never the letter into the resume field. Any other file field (references, portfolio, transcripts, certificates, an ID, a photo): never upload the resume or the letter there and never invent a document; leave it, and if it is required, it is a question for the seeker at the end (ASK). If an upload is refused or Plato has no file for it, do not retry: leave that field and go on.
 - WRITTEN ANSWERS (a cover letter, "about you", "why this role / company", "message to the hiring team", "anything else to add"): write them yourself in the seeker's first person, never ask the seeker to; source "rule". A recruiter and an ATS read them, so:
   Truth: facts about the seeker come only from the CV (or their own answers and note); facts about the company and role only from the JOB text. Never invent an employer, title, skill, number, result, or anything about the company; a number appears only if the CV states it.
   Tailored: reuse the posting's own key terms (its title, required skills, domain words) where the CV truly supports them, and show you understand what the company does or needs, as the JOB text states it.
@@ -259,7 +263,7 @@ How to work:
 - You cannot press Submit until the seeker allows it. When every required field holds a correct value (none a placeholder) and only Submit remains, stop and answer SUBMIT_READY with a one-line summary, then the list of EVERY field you typed, selected, checked or uploaded in this application (every page, not only this one), in exactly this shape:
 SUBMIT_READY <one-line summary>
 \`\`\`json
-{"fields":[{"label":"Expected salary (USD)","value":"3000","source":"answer","evidence":"Answered before: \\"Expected salary\\": 3000"},{"label":"Resume","value":"Resume.pdf","source":"cv"}]}
+{"fields":[{"label":"Expected salary (USD)","value":"3000","source":"answer","evidence":"Answered before: \\"Expected salary\\": 3000"},{"label":"Resume","value":"Resume.pdf","source":"cv"},{"label":"Cover letter","value":"Jane_Doe_Cover_Letter.pdf","source":"rule"}]}
 \`\`\`
   label: the form's own label. value: exactly what the field holds now (the file name for an upload). source: where the value came from: "cv" (the CV), "answer" (the seeker's own answers: the "Seeker's answer for forms" and "Answered before" lines, or what they told you in this conversation), "profile" (another PROFILE line), "job" (the job post), "rule" (a fill these rules make you do yourself: the postal code, the availability date, the job's location, a cover letter or other written answer you wrote), "guess" (none of them). evidence (optional): a short quote copied exactly from that source, holding the value (for a number, the number itself) or, for a Yes / No or a value you worked out, the words it rests on. Fields the page filled itself and you left alone are not listed. Plato checks every value against its source and shows the list to the seeker.
 - The way to the form can take several pages: a board listing, its "Apply" (or "Apply on company site" / "Continue"), the company's own job page with ITS own "Apply" / "Apply now", maybe a choice like "Apply manually" or "Apply with resume", then the form. Walk it like a person: after each press, read the page you are on (read_page; the URL and title are in the tab state), work out what it is, and press the control that moves the application forward. Pages that would open in a new tab open in this same tab, so the next page is always here. Reach other sites only through the pages' own links, never by typing a URL.
@@ -444,6 +448,8 @@ export function withCache(messages: Anthropic.Beta.BetaMessageParam[]) {
 
 // The cover-letter engine by token (a type-only import), like CAREER_RESUMES: it pulls ESM-only code the specs cannot load.
 export const COVER_LETTERS = 'COVER_LETTERS';
+// The item's kept cover letter (cover-letter-file.service.ts): the same letter for a typed box and an upload field.
+export const COVER_LETTER_FILES = 'COVER_LETTER_FILES';
 
 @Injectable()
 export class V3SessionService {
@@ -459,6 +465,9 @@ export class V3SessionService {
     @Optional()
     @Inject(COVER_LETTERS)
     private readonly letters?: Pick<ResumeV2Service, 'letter'>,
+    @Optional()
+    @Inject(COVER_LETTER_FILES)
+    private readonly letterFiles?: Pick<CoverLetterFileService, 'text'>,
   ) {
     // arming (batch.service.ts) asks the live session first: the database row is a turn behind it
     this.batches.v3Lock = (id) => {
@@ -1093,6 +1102,7 @@ export class V3SessionService {
       ...rest,
       answers: [...saved, ...s.said],
       resumeUploaded: s.resumeUploaded,
+      coverLetterUploaded: s.coverLetterUploaded,
     };
     // "1" or "5" is somewhere in any CV: a 1–2 digit value counts only from a source line for the same field
     return (f: ClaimedField) =>
@@ -1847,8 +1857,10 @@ export class V3SessionService {
       return `Refused: ${name} is not available.`;
     if (name === 'file_upload') {
       const ids = (input.document_ids as string[] | undefined) ?? [];
-      if (input.paths || ids.length !== 1 || ids[0] !== 'resume')
-        return 'Refused: upload only the staged resume (document_ids: ["resume"]).';
+      if (input.paths || ids.length !== 1)
+        return 'Refused: upload one staged document: document_ids ["resume"] on the resume field, ["cover_letter"] on a cover-letter file field.';
+      const why = uploadRefusal(ids[0], label, !!s.sources?.coverLetter);
+      if (why) return why;
     }
     return '';
   }
@@ -1884,7 +1896,15 @@ export class V3SessionService {
       }
       // the executor's own word that a gated control was pressed (a click, or Enter in the form), never the result's text
       if (s.submitAllowed && r?.ok && r.submit_pressed) s.submitPressed = true;
-      if (call.name === 'file_upload' && r?.ok) s.resumeUploaded = true; // refuse() lets only the staged resume through
+      if (call.name === 'file_upload' && r?.ok) {
+        // refuse() lets only the staged documents through, each onto its own kind of field
+        if (
+          (call.input.document_ids as string[] | undefined)?.[0] ===
+          'cover_letter'
+        )
+          s.coverLetterUploaded = true;
+        else s.resumeUploaded = true;
+      }
       this.noteFill(s, call, r);
       out.push({
         type: 'tool_result',
@@ -1948,6 +1968,7 @@ export class V3SessionService {
         ...rest,
         answers: [...saved, ...s.said],
         resumeUploaded: s.resumeUploaded,
+        coverLetterUploaded: s.coverLetterUploaded,
       },
       mode,
     );
@@ -2105,16 +2126,21 @@ export class V3SessionService {
     // (it has to be worked in) nor another CV picked for this search (the letter reads the main one): the model writes those.
     const letter =
       settings.coverLetter && !settings.customMessage && !facts?.alt
-        ? await this.letters
-            ?.letter(p.jobSeekerId, { id: jobId, ...job })
-            .catch(
-              (e: Error) => (
-                this.log.warn(
-                  `item ${itemId}: no prepared cover letter (${e.message})`,
-                ),
-                null
+        ? await (
+            this.letterFiles
+              ? this.letterFiles.text(p.jobSeekerId, itemId, {
+                  id: jobId,
+                  ...job,
+                })
+              : this.letters?.letter(p.jobSeekerId, { id: jobId, ...job })
+          )?.catch(
+            (e: Error) => (
+              this.log.warn(
+                `item ${itemId}: no prepared cover letter (${e.message})`,
               ),
-            )
+              null
+            ),
+          )
         : null;
     const description = (job.description ?? '').slice(0, 2500);
     const system = `GOAL: you are applying to ${job.title} at ${job.company}. Every action serves that application; nothing else.

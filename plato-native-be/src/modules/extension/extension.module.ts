@@ -32,8 +32,19 @@ import { DiscoveryService } from '../discovery/discovery.service';
 import { DISCOVERY_MATCHES, SearchesService } from './searches.service';
 import { ApplyModule } from '../apply/apply.module';
 import { V3Controller } from './v3/v3.controller';
-import { COVER_LETTERS, V3SessionService } from './v3/v3-session.service';
+import {
+  COVER_LETTERS,
+  COVER_LETTER_FILES,
+  V3SessionService,
+} from './v3/v3-session.service';
 import { ProofService } from './proof.service';
+import {
+  CoverLetterFileService,
+  LETTER_PDF,
+} from './cover-letter-file.service';
+import { ConfigService } from '@nestjs/config';
+import { IEnvParams } from '../../types/config/env.types';
+import { htmlPdf } from '../resume/resume-render';
 
 @Module({
   imports: [
@@ -70,6 +81,14 @@ import { ProofService } from './proof.service';
     ExtensionSettingsService,
     V3SessionService,
     ProofService,
+    CoverLetterFileService,
+    { provide: COVER_LETTER_FILES, useExisting: CoverLetterFileService },
+    {
+      provide: LETTER_PDF,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => (html: string) =>
+        htmlPdf(html, config.get<IEnvParams>('env')!.applyBrowserChannel),
+    },
   ],
 })
 export class ExtensionModule {}

@@ -108,6 +108,15 @@ export async function resumePdf(
   d: ResumeDoc,
   browserChannel: string,
 ): Promise<Buffer> {
+  return htmlPdf(resumeHtml(d), browserChannel, d.compact ? '11mm' : '16mm');
+}
+
+/** An HTML page as an A4 PDF with real text (the resume, the cover letter). */
+export async function htmlPdf(
+  html: string,
+  browserChannel: string,
+  margin = '16mm',
+): Promise<Buffer> {
   // In the API image (Alpine) Chrome cannot be installed: the distro's Chromium is, at CHROMIUM_PATH
   // (Dockerfile). No sandbox there: the container runs as a non-root user without user namespaces.
   // Locally: the Chrome channel, as before.
@@ -123,11 +132,10 @@ export async function resumePdf(
   });
   try {
     const page = await browser.newPage();
-    await page.setContent(resumeHtml(d));
-    const m = d.compact ? '11mm' : '16mm';
+    await page.setContent(html);
     return await page.pdf({
       format: 'A4',
-      margin: { top: m, bottom: m, left: m, right: m },
+      margin: { top: margin, bottom: margin, left: margin, right: margin },
     });
   } finally {
     await browser.close().catch(() => undefined);

@@ -10,7 +10,8 @@
 //     button: a last page whose button says only "Continue" must not send the form past the review;
 //   - before the item is armed, steps of a multi-page form are the brain's own call (the page guard that cancelled
 //     form submits was removed 2026-11-24: it stopped Amazon's Continue / Save & continue);
-//   - file_upload takes only the staged resume (document id "resume");
+//   - file_upload takes only the staged documents: the resume (document id "resume") or the cover-letter PDF Plato made
+//     ("cover_letter", only into a cover-letter input: content/v3-reader.ts fileInputFor);
 //   - the device's file picker never opens: a press on a file input, its label or an Upload button by one is not sent
 //     (the model is told to use file_upload there), and a picker the page opens anyway is canceled in the page
 //     (content/file-guard.ts) and named to the model the same way;
@@ -32,6 +33,7 @@ export interface ExecDeps {
   settle(): Promise<void>; // resolves when the page is quiet
   activate(): Promise<void>; // bring the tab to the front (Chrome does not paint a background tab for a screenshot)
   resume(): Promise<{ name: string; mime: string; data: string } | string | null>; // the staged resume (base64), or the reason it could not be fetched
+  coverLetter?(): Promise<{ name: string; mime: string; data: string } | string | null>; // the cover-letter PDF (base64), or why there is none
   sleep(ms: number): Promise<void>;
   tabInfo?(): Promise<{ url: string; title: string } | null>; // Chrome's own view of the tab, when the page reader is not on the page
   password?(kind: 'new' | 'saved', host: string): Promise<string | null>; // core/vault.ts, only with the seeker's "create accounts" setting on; null = none
@@ -70,8 +72,8 @@ export const REFUSE_ONE_KEY = 'Refused: this key submits the form. Press it alon
 // Typing appends. A field the page filled after the model's last read (a resume parse, a script) would end up doubled.
 export const REFUSE_FILLED = (label: string, value: string) => `Refused: "${label}" already holds "${value}", filled by the page after your last read. Typing would append to it. Read the page again; to replace a value use form_input.`;
 // A press that would open the device's file picker is never sent. ok: the model goes on (the rest of its turn still runs).
-export const PICKER_HINT = (ref: string) => `Not clicked: this opens the device's file picker, which Plato never opens. Use file_upload with document_ids ["resume"] on ${ref} instead.`;
-export const PICKER_ASKED = (ref: string) => ` The page tried to open the device's file picker; Plato blocked it. To attach the resume use file_upload with document_ids ["resume"] on ${ref}.`;
+export const PICKER_HINT = (ref: string) => `Not clicked: this opens the device's file picker, which Plato never opens. Use file_upload on ${ref} instead: document_ids ["resume"] for the resume, ["cover_letter"] if it is the cover-letter field.`;
+export const PICKER_ASKED = (ref: string) => ` The page tried to open the device's file picker; Plato blocked it. To attach the resume use file_upload with document_ids ["resume"] on ${ref} (["cover_letter"] if it is the cover-letter field).`;
 const KEYS: Record<string, { key: string; code: string; vk: number; text?: string }> = {
   Enter: { key: 'Enter', code: 'Enter', vk: 13, text: '\r' },
   Return: { key: 'Enter', code: 'Enter', vk: 13, text: '\r' },
@@ -328,10 +330,12 @@ export function createExecutor(d: ExecDeps) {
       }
       case 'file_upload': {
         const ids = (input.document_ids as string[] | undefined) ?? [];
-        if (t?.type !== 'ref' || input.paths || ids.length !== 1 || ids[0] !== 'resume') return { ok: false, error: 'Refused: upload only the staged resume (document_ids: ["resume"]) onto a ref.' };
-        const file = await d.resume();
+        const doc = ids[0];
+        if (t?.type !== 'ref' || input.paths || ids.length !== 1 || (doc !== 'resume' && doc !== 'cover_letter')) return { ok: false, error: 'Refused: upload only the staged resume (document_ids: ["resume"]) or, on a cover-letter field, the cover letter (["cover_letter"]) onto a ref.' };
+        const file = doc === 'cover_letter' ? ((await d.coverLetter?.()) ?? 'this browser cannot fetch it') : await d.resume();
+        if (doc === 'cover_letter' && (!file || typeof file === 'string')) return { ok: false, error: `Plato has no cover letter file for this application: ${file || 'none was made'}. Do not retry and never upload the resume there: leave the field; if it is required, ask the seeker for it at the end (ASK).` };
         if (!file || typeof file === 'string') return { ok: false, error: `Plato could not fetch the seeker's resume: ${file || 'no resume was chosen for this application'}. Do not retry the upload; stop with BLOCKED and quote this reason.` };
-        const r = await d.send<{ ok: boolean; message: string }>({ op: 'set_file', ref: t.ref, ...file });
+        const r = await d.send<{ ok: boolean; message: string }>({ op: 'set_file', ref: t.ref, ...file, ...(doc === 'cover_letter' && { doc }) });
         if (!r.ok) return { ok: false, error: r.message };
         // The page may parse the file and fill fields from it, a few seconds later (Lever: name, email, phone,
         // links). Wait for that and say which fields it filled, so the model reads them instead of typing over them.
@@ -356,7 +360,7 @@ export function createExecutor(d: ExecDeps) {
           seen = await shown();
         }
         if (!seen)
-          return { ok: false, error: `The file input took ${file.name}, but the page does not show it, so the site did not take it. Try file_upload once on the upload area or its Upload button instead; if the page still does not show ${file.name}, stop with NEEDS_USER and ask the seeker to attach their resume.` };
+          return { ok: false, error: `The file input took ${file.name}, but the page does not show it, so the site did not take it. Try file_upload once on the upload area or its Upload button instead; if the page still does not show ${file.name}, stop with NEEDS_USER and ask the seeker to attach their ${doc === 'cover_letter' ? 'cover letter' : 'resume'}.` };
         const note = filled.length ? `. The page then filled from it: ${filled.map((f) => `${f.label} = "${f.value}"`).join('; ')}. Do not type into those; read the page again.` : '';
         return { ok: true, text: r.message + note, state: await state() };
       }

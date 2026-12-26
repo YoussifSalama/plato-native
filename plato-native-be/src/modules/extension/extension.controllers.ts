@@ -57,6 +57,7 @@ import {
   rememberSchema,
 } from './answers.service';
 import { ResumeFileService, resumeChoiceSchema } from './resume-file.service';
+import { CoverLetterFileService } from './cover-letter-file.service';
 import { extensionProgress } from './progress';
 import { ResumeAheadService } from './resume-ahead.service';
 import { dropSchema, QueueService } from './queue.service';
@@ -585,6 +586,14 @@ export class ExtensionApiController {
     return this.resumeFiles.file(req.extension, id);
   }
 
+  // The cover letter as a PDF, for a form's cover-letter upload field (made the first time a form asks for it).
+  @Get('items/:id/cover-letter-file')
+  @ExtensionScopes('apply:read')
+  async coverLetterFile(@Req() req: ExtensionRequest, @Param('id') id: string) {
+    await hitOrThrow(`file:${req.extension.deviceId}`, 20, MINUTE, req.res);
+    return this.letterFiles.file(req.extension, id);
+  }
+
   // The seeker's answers to form questions: remembered for every later form, never asked again.
   @Post('answers/remember')
   @ExtensionScopes('apply:write')
@@ -862,5 +871,6 @@ export class ExtensionApiController {
     private readonly errorLog: ErrorLogService,
     private readonly ahead: ResumeAheadService,
     private readonly applyEvents: ApplyEventsBus,
+    private readonly letterFiles: CoverLetterFileService,
   ) {}
 }

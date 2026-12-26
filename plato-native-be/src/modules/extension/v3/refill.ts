@@ -1,4 +1,5 @@
 import { FINAL_PAGE, norm, type Placeholder } from './review';
+import { uploadKind } from './upload-field';
 
 // The no-AI refill (owner 2026-12-23): once the seeker has answered, the server itself puts each answer in place of
 // its dummy, page by page, from what was recorded (the pages' STEP titles and URLs, the page tree's field names). It
@@ -257,6 +258,9 @@ export function planReplay(
     if (page.fills.some((x) => x.label && same(x.label, f.label))) continue;
     const l = lines.find((x) => same(x.name, f.label));
     if (l?.role === 'file-input') {
+      // the script uploads only the resume, and only where a resume fits; a cover-letter or other file field: the model
+      if (!l.file && ['cover_letter', 'other'].includes(uploadKind(l.name)))
+        return fallback(`"${f.label}" is not a resume field`);
       if (!l.file) uploads.push({ ref: l.ref, label: f.label });
       continue;
     }

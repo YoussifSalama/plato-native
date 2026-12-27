@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, useEffect, useState, type CSSProperties, type ReactNode } from "react"
+import { Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ArrowLeft, ArrowRight, Check, CircleAlert, FileText, PencilLine, RotateCw, Send, SkipForward } from "lucide-react"
@@ -13,7 +13,7 @@ import { detailsHref } from "@/lib/readiness-link"
 import { usePoll } from "@/lib/use-poll"
 import { applicationsChanged, errorText, getBoard, listGroup, type AppRow, type Board, type Group, type Page } from "@/lib/applications/api"
 import { day, DetailsDrawer, Empty, JobHead, NeedStep, Pager, Problem, TONE } from "./parts"
-import { RoundBox } from "./round"
+import { ROUND_BOX_ID, RoundBox } from "./round"
 
 // Applications (design board 4a): what Plato is working on, what needs the seeker, what was sent. "See all" opens one
 // group as a list with pages (?tab=), which is also where the assistant, notifications and the dock link to.
@@ -35,6 +35,7 @@ function ApplicationsContent() {
   const focus = params.get("focus")
   const tab = TABS.find((t) => t.key === params.get("tab")) ?? null
   const page = Math.max(0, Number(params.get("page") ?? 1) - 1 || 0)
+  const job = params.get("job")
   const [sel, setSel] = useState<AppRow | null>(null)
   const [again, setAgain] = useState<string[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -43,6 +44,21 @@ function ApplicationsContent() {
   useEffect(() => {
     if (focus) router.replace(applicationHref(focus))
   }, [focus, router])
+
+  // One job's questions on their own (?job=<item>), or all of them. Picked: pushed, so Back returns to all; its
+  // questions ran out (auto): replaced. From a card further down (a phone's stacked columns), the box scrolls into view.
+  const onJob = useCallback(
+    (item: string | null, auto?: boolean) => {
+      const q = new URLSearchParams(window.location.search)
+      if (item) q.set("job", item)
+      else q.delete("job")
+      const href = `/applications${q.size ? `?${q}` : ""}`
+      if (auto) router.replace(href, { scroll: false })
+      else router.push(href, { scroll: false })
+      if (item) requestAnimationFrame(() => document.getElementById(ROUND_BOX_ID)?.scrollIntoView({ behavior: "smooth", block: "start" }))
+    },
+    [router],
+  )
 
   async function retry(row: AppRow) {
     setSel(null)
@@ -57,7 +73,7 @@ function ApplicationsContent() {
   }
 
   if (focus) return null
-  const shared = { onOpen: setSel, onRetry: retry }
+  const shared = { onOpen: setSel, onRetry: retry, job, onJob }
   return (
     <div className="pb pb-apps">
       <main className="ap-main">
@@ -89,7 +105,9 @@ const Head = ({ title, sub, children }: { title: string; sub: string; children?:
   </header>
 )
 
-function BoardView({ onOpen, onRetry }: { onOpen: (r: AppRow) => void; onRetry: (r: AppRow) => void }) {
+type JobPick = { job: string | null; onJob: (item: string | null, auto?: boolean) => void }
+
+function BoardView({ onOpen, onRetry, job, onJob }: { onOpen: (r: AppRow) => void; onRetry: (r: AppRow) => void } & JobPick) {
   const { data: b, error, reload } = usePoll<Board>("board", () => getBoard(COL), (d) => pace(!d || d.progress.total + d.needs.total > 0))
   const toCheck = b?.cvs_to_check ?? 0
   const empty = b && !toCheck && !b.progress.total && !b.needs.total && !b.sent.total && !b.failed.total && !b.skipped.total
@@ -98,7 +116,7 @@ function BoardView({ onOpen, onRetry }: { onOpen: (r: AppRow) => void; onRetry: 
     <div data-tour-state={!b ? undefined : empty ? "applications.empty" : needs ? "applications.needs" : "applications.list"} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <Head title="Applications" sub="Every job Plato applied to for you, and how it's going." />
       <Notices />
-      <RoundBox />
+      <RoundBox job={job} onJob={onJob} />
       {!b && error ? (
         <Problem text={error} onRetry={() => void reload()} />
       ) : empty ? (
@@ -137,7 +155,7 @@ function BoardView({ onOpen, onRetry }: { onOpen: (r: AppRow) => void; onRetry: 
                     </div>
                   )}
                   {b.needs.items.map((r, i) => (
-                    <NeedCard key={r.key} row={r} i={i} onOpen={onOpen} />
+                    <NeedCard key={r.key} row={r} i={i} onOpen={onOpen} job={job} onJob={onJob} />
                   ))}
                 </>
               ) : (
@@ -233,7 +251,23 @@ function ProgressCard({ row, i, onOpen }: { row: AppRow; i: number; onOpen: (r: 
   )
 }
 
-function NeedCard({ row, i, onOpen }: { row: AppRow; i: number; onOpen: (r: AppRow) => void }) {
+function NeedCard({ row, i, onOpen, job, onJob }: { row: AppRow; i: number; onOpen: (r: AppRow) => void } & JobPick) {
+  const n = row.round_questions ?? 0
+  // Its questions are in the box on top: answer only this job's there (the same answers, the same check).
+  if (n > 0 && row.item_id) {
+    const on = job === row.item_id
+    return (
+      <div className={`mc ask ap-in${on ? " on" : ""}`} data-tour="need-card" style={at(i)}>
+        <button type="button" className="hd" data-ai={rowId(row)} onClick={() => onOpen(row)} aria-label={`Details for ${row.title} at ${row.company}`}>
+          <JobHead row={row} />
+        </button>
+        <span className="asks">{n === 1 ? "1 question from its form" : `${n} questions from its form`}</span>
+        <button type="button" className={`btn sm ${on ? "btn-s" : "btn-p"}`} style={{ width: "100%" }} aria-pressed={on} onClick={() => onJob(on ? null : row.item_id)}>
+          {on ? "Answering above · show all" : "Answer this job's questions"}
+        </button>
+      </div>
+    )
+  }
   return (
     <div className="mc ask ap-in" data-tour="need-card" style={at(i)}>
       <button type="button" className="hd" data-ai={rowId(row)} onClick={() => onOpen(row)} aria-label={`Details for ${row.title} at ${row.company}`}>
@@ -331,7 +365,7 @@ function Notices() {
   )
 }
 
-function GroupList({ tab, page, onOpen, onRetry }: { tab: (typeof TABS)[number]; page: number; onOpen: (r: AppRow) => void; onRetry: (r: AppRow) => void }) {
+function GroupList({ tab, page, onOpen, onRetry, job, onJob }: { tab: (typeof TABS)[number]; page: number; onOpen: (r: AppRow) => void; onRetry: (r: AppRow) => void } & JobPick) {
   const router = useRouter()
   const { data: d, error, reload } = usePoll<Page>(`${tab.group}:${page}`, () => listGroup(tab.group, page * PAGE_SIZE, PAGE_SIZE), () => pace(tab.group === "progress" || tab.group === "needs"))
   const go = (p: number) => router.push(`/applications?tab=${tab.key}${p ? `&page=${p + 1}` : ""}`)
@@ -354,7 +388,7 @@ function GroupList({ tab, page, onOpen, onRetry }: { tab: (typeof TABS)[number];
           </Link>
         ))}
       </nav>
-      {tab.key === "needs" && <RoundBox />}
+      {tab.key === "needs" && <RoundBox job={job} onJob={onJob} />}
       {!d && error ? (
         <Problem text={error} onRetry={() => void reload()} />
       ) : !d ? (
@@ -377,7 +411,7 @@ function GroupList({ tab, page, onOpen, onRetry }: { tab: (typeof TABS)[number];
       ) : tab.key === "needs" ? (
         <div className="grid2">
           {d.items.map((r, i) => (
-            <NeedCard key={r.key} row={r} i={i} onOpen={onOpen} />
+            <NeedCard key={r.key} row={r} i={i} onOpen={onOpen} job={job} onJob={onJob} />
           ))}
         </div>
       ) : (

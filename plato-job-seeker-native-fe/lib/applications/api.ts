@@ -27,6 +27,7 @@ export type AppRow = {
   step: string
   need: Need | null
   answered: boolean // answered (or told to go on) on the web; the browser has not carried on yet
+  round_questions?: number // its questions are in the finished batch's box (answered with the AI check): how many are left
   resume: { id: string; approved: boolean } | null
   resume_choice: "tailored" | "profile" | null
   cv_sent: "tailored" | "profile" | null
@@ -53,8 +54,9 @@ export type Live = Page & {
 }
 
 const get = async <T>(path: string, params: Record<string, unknown>) => (await apiClient.get<T>(`/job-seeker/applications/${path}`, { params })).data
-export const getBoard = (take: number) => get<Board>("board", { take })
-export const listGroup = (group: Group, skip: number, take: number) => get<Page>("list", { group, skip, take })
+// each: the Needs you column lists the jobs whose questions are in the round box too, to answer one job at a time
+export const getBoard = (take: number) => get<Board>("board", { take, each: 1 })
+export const listGroup = (group: Group, skip: number, take: number) => get<Page>("list", { group, skip, take, ...(group === "needs" && { each: 1 }) })
 // Every job with its own questions: the activity panel has no question box on top.
 export const listNeeds = (take: number) => get<Page>("list", { group: "needs", skip: 0, take, each: 1 })
 export const getLive = (skip: number, take: number, only?: "cvs", job?: string) => get<Live>("live", { skip, take, only, job })
@@ -79,7 +81,7 @@ export const errorText = (e: unknown, fallback: string) => {
 export const applicationsChanged = () => window.dispatchEvent(new Event("plato:applications-changed"))
 
 // The batch the extension finished: each question once for every form that asked it, and the jobs that wait on the site.
-export type RoundJob = { item_id: string; title: string; company: string; logo: string | null; domain: string | null }
+export type RoundJob = { item_id: string; title: string; company: string; logo: string | null; domain: string | null; url?: string | null }
 // alert: the last answer did not fit that form (the AI check), why and what to write instead; last = the next answer
 // that passes the free checks is taken as typed
 export type RoundQuestion = Omit<AskQuestion, "id"> & { key: string; asked_by: RoundJob[]; alert?: { reason: string; suggestion?: string; answer?: string; last: boolean } }
@@ -88,9 +90,11 @@ export type Round = {
   finished: boolean
   counts: { total: number; sent: number; waiting: number }
   questions: { items: RoundQuestion[]; total: number }
+  jobs?: (RoundJob & { questions: number })[] // every job with questions left, and how many (to answer one job at a time)
   site: { items: (RoundJob & { kind: Need["kind"]; text: string })[]; total: number }
 }
-export const getRound = async (skip: number, take: number) => (await apiClient.get<Round>("/extension/round/questions", { params: { skip, take } })).data
+/** `item`: only the questions that job's form asked; an answer still goes to every form that asked the same. */
+export const getRound = async (skip: number, take: number, item?: string) => (await apiClient.get<Round>("/extension/round/questions", { params: { skip, take, item } })).data
 export const answerRound = async (key: string, value: string) => (await apiClient.post<{ sent: number }>("/extension/round/questions/answer", { key, value })).data
 /** Every answer on the card at once: one check for all of them; the ones that did not fit come back as questions. */
 export const answerRoundAll = async (answers: { key: string; value: string }[]) =>

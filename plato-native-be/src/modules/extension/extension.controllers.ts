@@ -197,18 +197,22 @@ export class ExtensionWebController {
     return this.batches.setHold(await this.seekerId(req), p.data.hold);
   }
 
-  // Applications: the finished batch's questions, once each (paged), and the jobs waiting on the job site.
+  // Applications: the finished batch's questions, once each (paged), and the jobs waiting on the job site; `item`: one
+  // job's questions only.
   @Get('round/questions')
   async roundQuestions(
     @Req() req: AuthenticatedRequest,
     @Query() query: unknown,
   ) {
-    const p = pageSchema.safeParse(query);
+    const p = pageSchema
+      .extend({ item: z.string().min(1).max(40).optional() })
+      .safeParse(query);
     if (!p.success) throw new BadRequestException('Invalid request');
     return this.batches.roundQuestions(
       await this.seekerId(req),
       p.data.skip,
       p.data.take,
+      p.data.item,
     );
   }
 

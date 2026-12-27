@@ -474,7 +474,17 @@ function DrawerBody({ row, onClose, onRetry }: { row: AppRow; onClose: () => voi
       )}
       {row.need && (
         <section style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16, borderRadius: 16, background: "#F0F6FE", border: "1px solid #C9DCF5" }}>
-          <NeedStep row={row} onDone={onClose} />
+          {row.round_questions && row.item_id ? (
+            // its questions are answered in the box on Applications (with Plato's check), this job's on their own
+            <>
+              <span className="asks">{row.round_questions === 1 ? "1 question from its form is waiting for you." : `${row.round_questions} questions from its form are waiting for you.`}</span>
+              <Link href={`/applications?job=${encodeURIComponent(row.item_id)}`} className="btn btn-p sm" style={{ width: "100%" }} onClick={onClose}>
+                Answer this job&apos;s questions
+              </Link>
+            </>
+          ) : (
+            <NeedStep row={row} onDone={onClose} />
+          )}
         </section>
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>

@@ -82,6 +82,27 @@
 .pb-apps .pk:hover { border-color: #9dbbe3; background: #f0f6fe; color: #0a3f86; }
 .pb-apps .pk[aria-checked="true"] { background: #0a57b8; border-color: #0a57b8; color: #fff; }
 
+/* The batch's questions: all at once, or one job at a time (its job and form on top) */
+.pb-apps .rq { display: flex; flex-direction: column; gap: 18px; padding: 18px; scroll-margin-top: 88px; }
+.pb-apps .rq-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.pb-apps .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: #eef3f9; }
+.pb-apps .seg button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 34px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; font: 700 13.5px var(--pb-sans); color: #4a5b73; white-space: nowrap; cursor: pointer; transition: background-color 180ms ease-out, color 180ms ease-out, box-shadow 180ms ease-out; }
+.pb-apps .seg button:hover:not(:disabled) { color: #0b1b33; }
+.pb-apps .seg button:disabled { opacity: 0.5; cursor: default; }
+.pb-apps .seg button[aria-pressed="true"] { background: #fff; color: #0a57b8; box-shadow: 0 1px 3px rgba(11, 27, 51, 0.12); }
+.pb-apps .seg .n { font-size: 12px; font-weight: 700; color: #4a5b73; }
+.pb-apps .seg button[aria-pressed="true"] .n { color: #0a57b8; }
+.pb-apps .jp { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.pb-apps .jpb { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 12px; border-radius: 12px; border: 1px solid #e1e8f0; background: #fff; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: border-color 180ms ease-out, background-color 180ms ease-out, box-shadow 180ms ease-out; }
+.pb-apps .jpb:hover { border-color: #9dbbe3; }
+.pb-apps .jpb:hover .ttl { color: #0a57b8; }
+.pb-apps .jpb[aria-pressed="true"] { border-color: #0a57b8; background: #f0f6fe; box-shadow: 0 0 0 3px rgba(10, 87, 184, 0.12); }
+.pb-apps .jpb .ttl { font-size: 13.5px; }
+.pb-apps .jpb .jn { flex: none; min-width: 24px; padding: 2px 8px; border-radius: 999px; background: #e8f1fc; font-size: 12px; font-weight: 800; color: #0a57b8; text-align: center; }
+.pb-apps .jh { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border-radius: 14px; background: #f7fafe; border: 1px solid #d6e4f5; }
+.pb-apps .jh h3 { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+.pb-apps .mc.ask.on { border-color: #0a57b8; background: #fff; box-shadow: 0 0 0 3px rgba(10, 87, 184, 0.12); }
+
 /* Lists with pages (See all, Plato at work) */
 .pb-apps .tabs { display: flex; gap: 2px; border-bottom: 1px solid #e1e8f0; overflow-x: auto; scrollbar-width: none; }
 .pb-apps .utab { display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; margin-bottom: -1px; border-bottom: 2.5px solid transparent; font: 700 14.5px var(--pb-sans); color: #4a5b73; white-space: nowrap; transition: color 150ms ease, border-color 200ms ease; }
@@ -181,6 +202,10 @@ dialog.ap-dr.rv-edit { width: 620px; }
   .pb-apps .arow .hd { flex: 1 1 100%; }
   .pb-apps .say .btn { flex: 1 1 auto; }
   .pb-apps .rvd { padding: 16px; }
+  .pb-apps .seg { display: flex; width: 100%; }
+  .pb-apps .seg button { flex: 1; padding: 0 8px; }
+  .pb-apps .jp { grid-template-columns: minmax(0, 1fr); }
+  .pb-apps .rq { padding: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pb-apps *, .pb-apps *::before, .pb-apps *::after, dialog.ap-dr, dialog.ap-dr::backdrop { animation: none !important; transition: none !important; }

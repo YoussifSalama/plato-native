@@ -104,12 +104,16 @@ export class ApplyController {
 
   // The Applications page (4a): the first page of every column.
   @Get('board')
+  // each=1: the Needs you column lists the jobs whose questions are in the round box too (to answer one job at a time).
   async board(@Req() req: AuthenticatedRequest, @Query() query: unknown) {
-    const p = pageSchema.safeParse(query);
+    const p = pageSchema
+      .extend({ each: z.literal('1').optional() })
+      .safeParse(query);
     if (!p.success) throw new BadRequestException('Invalid page');
     return this.boards.board(
       await this.requireJobSeekerId(req.userId),
       p.data.take,
+      !!p.data.each,
     );
   }
 

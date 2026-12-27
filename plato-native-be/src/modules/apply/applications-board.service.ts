@@ -198,6 +198,12 @@ const grouped = (item?: ApplyBatchItem | null) => {
   return w?.kind === 'ask' && !!w.looped && !webAnswer(item!);
 };
 
+const openAsks = (item: ApplyBatchItem) => {
+  const w = waitingOf(item);
+  const given = new Set((w?.given ?? []).map((g) => g.id));
+  return (w?.questions ?? []).filter((q) => !given.has(q.id)).length;
+};
+
 @Injectable()
 export class ApplicationsBoardService {
   constructor(private readonly prisma: PrismaService) {}
@@ -545,6 +551,9 @@ export class ApplicationsBoardService {
         need: e.need,
         // The answers were given here; the browser has not carried on yet.
         answered: !!e.item && !!webAnswer(e.item),
+        // its questions are in the finished batch's box (answered once for every form): how many are left, else 0
+        round_questions:
+          e.stage === 'needs' && grouped(e.item) ? openAsks(e.item!) : 0,
         // The tailored CV made for this job, to look at; whether a file already went up, and which kind.
         resume: cv ? { id: cv.id, approved: cv.approved } : null,
         resume_choice: e.item?.resume_choice ?? null,

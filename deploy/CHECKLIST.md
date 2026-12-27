@@ -48,7 +48,7 @@ Searches read only the job index in the database (`SEARCH_OUTSIDE_SOURCES=off`).
 
 ## One-time steps for the question bank (27 Dec 2026)
 
-- `npm run prisma:push` in `plato-native-be`, against the production database: it creates the `apply_answer_bank` collection with its unique index on (`job_seeker_id`, `key`). Until then nothing at the database stops the same question being saved twice.
+- Nothing to push by hand: the API container runs `prisma db push` at start (Dockerfile CMD), which creates the `apply_answer_bank` collection and its unique index.
 - `VECTOR_DB_URL` set (it already is where semantic search runs): the API creates the `bank_vectors` table itself at boot. Without it `search_saved_answers` searches by words only.
 
 ## Known failing tests (before 2026-11-26, not caused by this work)

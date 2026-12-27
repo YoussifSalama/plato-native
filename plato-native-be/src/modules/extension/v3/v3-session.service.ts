@@ -2374,6 +2374,8 @@ export class V3SessionService {
     );
     const cvJson = facts?.json;
     const cv = cvJson && compactCv(cvJson);
+    // ponytail: a cap only for absurd sizes (a 40-page CV); a real CV is a few thousand characters
+    const cvText = facts?.text.trim().slice(0, 60_000);
     // the CV's contact wins over the account's: the rules say "Email" / "Phone", and the account's went on Amazon (2026-11-24)
     const n = cvJson?.name as
       | { full?: string; first?: string; middle?: string; last?: string }
@@ -2430,14 +2432,14 @@ ${description}
 ${
   cv
     ? `SOURCES, in this order:
-1. CV: the seeker's resume as JSON, the main source and the basis of the application. Every fact it states comes from it: name (its "name" first / middle / last), email, phone, address, job titles, dates, education, skills. PROFILE's Name, Email and Phone lines already hold the CV's values.
+1. CV: the seeker's resume as JSON (and the text it was read from), the main source and the basis of the application. Every fact it states comes from it: name (its "name" first / middle / last), email, phone, address, job titles, dates, education, skills. PROFILE's Name, Email and Phone lines already hold the CV's values.
 2. The seeker's own answers, for what the CV does not state: the "Seeker's answer for forms" lines in PROFILE, the saved answers search_saved_answers returns, and answers given in this conversation.
 3. PROFILE (the account): everything else Plato keeps about the seeker, every field as saved (date of birth, gender, nationality, country and city of residence, address, phone, education and degree level, languages, preferences, salary, work authorization, relocation, onboarding answers): the source for what the CV does not state.
 A fact in none of them is not known: never invent it.
 
 CV (JSON)
 ${cv}
-
+${cvText && cvText !== cv ? `\nCV TEXT (the text the JSON was read from, word for word: the same CV, for anything the JSON left out)\n${cvText}\n` : ''}
 `
     : ''
 }PROFILE

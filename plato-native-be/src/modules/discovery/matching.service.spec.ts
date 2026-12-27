@@ -90,6 +90,7 @@ function fakePrisma(
         }),
       ),
     },
+    discoveryRun: { findMany: jest.fn().mockResolvedValue([]) },
     jobSeekerPreference: {
       findUnique: jest.fn(() =>
         Promise.resolve({

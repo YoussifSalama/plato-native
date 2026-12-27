@@ -111,6 +111,34 @@ describe('canonSkill: one spelling per skill', () => {
   });
 });
 
+describe('skills written another way score the same', () => {
+  const part = (skills: string[], keySkills: string[]) =>
+    fitScore(seeker({ skills }), job({ keySkills })).parts.skills!;
+  // Several professions: the rule is the grammar, not a list of skills.
+  it.each([
+    [['Data Governance', 'Data Quality'], ['Data Governance & Data Quality']],
+    [['Payroll', 'Employee Relations'], ['Payroll and Employee Relations']],
+    [['Menu Planning', 'Food Safety'], ['Menu Planning, Food Safety']],
+    [
+      ['Patient Care', 'Medication Administration'],
+      ['Patient care & medication administration skills'],
+    ],
+    [
+      ['Site Supervision', 'AutoCAD'],
+      ['AutoCAD tools', 'Site Supervising'],
+    ],
+  ])('%j = %j', (apart, written) => {
+    expect(part(apart, apart)).toBe(100);
+    expect(part(written, apart)).toBe(100);
+  });
+  it('one of the two skills a posting joins is half', () => {
+    expect(part(['Welding'], ['Welding & Pipe Fitting'])).toBeLessThan(100);
+    expect(part(['Welding', 'Pipe Fitting'], ['Welding & Pipe Fitting'])).toBe(
+      100,
+    );
+  });
+});
+
 describe('titleWords', () => {
   it('drops level words, places and filler; developer = engineer', () => {
     expect(titleWords('Senior Full-Stack Developer, Cairo')).toEqual([
@@ -206,6 +234,19 @@ describe('fitScore', () => {
         ).parts.experience,
       ).toBeLessThanOrEqual(10);
     });
+    it('more years than asked is full, whatever the posting asks', () => {
+      for (const experienceLevel of ['0-2', '2-5', '5-10', '10+']) {
+        const r = fitScore(
+          seeker({ years: 12, yearsLabel: '10+' }),
+          job({ experienceLevel }),
+        );
+        expect([experienceLevel, r.parts.experience]).toEqual([
+          experienceLevel,
+          100,
+        ]);
+        expect(r.reasons).not.toContain('Below your level');
+      }
+    });
     it('says how far off', () => {
       const r = fitScore(
         seeker({ years: 1, yearsLabel: '0-2' }),
@@ -272,6 +313,26 @@ describe('fitScore', () => {
       expect(
         fitScore(seeker(), job({ countryCodes: ['AE'] })).parts.place,
       ).toBe(85);
+    });
+    it('a country they chose is full, living elsewhere and not set to relocate', () => {
+      const at = (o: Partial<SeekerFacts>, code = 'EG', visa = false) =>
+        fitScore(
+          seeker({
+            residence: 'AE',
+            workCountries: ['AE'],
+            willingToRelocate: false,
+            needsVisa: false,
+            chosenCountries: ['AE', 'EG', 'SA'],
+            ...o,
+          }),
+          job({ countryCodes: [code], visaSponsorship: visa }),
+        ).parts.place;
+      expect([at({}), at({}, 'SA')]).toEqual([100, 100]);
+      // Not chosen: as before.
+      expect(at({ chosenCountries: ['AE'] })).toBe(30);
+      // They said they need a visa, and the posting offers none.
+      expect(at({ needsVisa: true })).toBe(10);
+      expect(at({ needsVisa: true }, 'EG', true)).toBe(100);
     });
     it('on-site abroad without rights or sponsorship', () => {
       const r = fitScore(

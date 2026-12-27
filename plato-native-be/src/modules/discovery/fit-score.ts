@@ -2,6 +2,7 @@ import { countryName } from './countries';
 import { USD_PER } from './salary-sanity';
 import { OCCUPATIONS, groupOf, nearWork } from '../occupation/occupations';
 import { skillName, skillShows } from '../skills/skill-dictionary';
+import { formKey, shownKeys, skillParts } from '../skills/skill-forms';
 
 // The match %: an absolute 0-100 fit of one job to one seeker, from facts both sides already have.
 // No AI, no relative scaling: 80 means the same for every seeker and every search.
@@ -9,7 +10,9 @@ import { skillName, skillShows } from '../skills/skill-dictionary';
 // Parts (weights): skills 35, role 35, experience 15, place & work rights 10, salary 5, education & language 5,
 // meaning 5 (only when the vector store gave a similarity). Role is the occupation first (ESCO codes, occupations.ts):
 // the same work under any title or language is a full role, near work about half, other work very little.
-// Skills are compared by the skills dictionary's names; a skill typical of the seeker's occupation that the CV
+// Skills are compared by the skills dictionary's names, and by the grammar of the phrase (skill-forms.ts: joined
+// skills, word endings, "tools"). More years than asked, and a country the seeker chose, never cost points.
+// Also: a skill typical of the seeker's occupation that the CV
 // leaves out counts half; skills most kinds of work ask for weigh less; missing the posting's main skills costs more.
 // Languages: one the posting requires (in its title, or "must"/"fluent"/"B2", or listed without a word) that the
 // seeker does not speak caps the job at MISSING_LANGUAGE_CAP; one it only prefers ("is a plus") costs
@@ -52,7 +55,7 @@ export const MISSING_LANGUAGE_CAP = 55;
 // A language the posting only prefers ("French is a plus"): a few points off.
 export const PREFERRED_LANGUAGE_COST = 5;
 // Bump on any change to the parts or weights: stored rows below it are re-scored on boot.
-export const FIT_VERSION = 6;
+export const FIT_VERSION = 7;
 // Relevance (skills, role, meaning) at which the context parts count in full; below it they count less.
 const RELEVANT = 0.75;
 
@@ -68,6 +71,8 @@ export interface SeekerFacts {
   // ISO-2: where they live, and every country they may work in (residence included).
   residence: string | null;
   workCountries: string[];
+  // ISO-2: the countries they picked for their job search. Picking one says they can go and work there.
+  chosenCountries?: string[];
   needsVisa: boolean;
   willingToRelocate: boolean;
   // Expected pay.
@@ -415,6 +420,38 @@ function skillCredit(jobSkill: string, have: Set<string>): number {
   return 0;
 }
 
+// One list of skills is scored against thousands of jobs: read once per list.
+const formsOf = new WeakMap<string[], Set<string>>();
+
+/** What the CV shows, by the grammar of its phrases (skill-forms.ts), and what each of those skills implies. */
+function shownForms(skills: string[]): Set<string> {
+  const known = formsOf.get(skills);
+  if (known) return known;
+  const out = new Set<string>();
+  for (const raw of skills)
+    for (const name of [raw, ...skillParts(raw).flat()]) {
+      for (const k of shownKeys(name)) out.add(k);
+      for (const n of seekerSkillSet([name])) out.add(formKey(n));
+    }
+  formsOf.set(skills, out);
+  return out;
+}
+
+/**
+ * How much of what the posting's phrase names the CV shows. "Data Governance and Quality" is two skills: having one
+ * is half of it. Any reading of a skill, or its dictionary name, is enough.
+ */
+function formCredit(label: string, shown: Set<string>): number {
+  const has = (n: string) =>
+    shown.has(formKey(n)) ||
+    shown.has(formKey(skillName(n))) ||
+    shown.has(formKey(skillCanon(n)));
+  if (has(label)) return 1;
+  const parts = skillParts(label);
+  if (!parts.length) return 0;
+  return parts.filter((p) => p.some(has)).length / parts.length;
+}
+
 function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
   const list = [
     ...new Map(
@@ -443,6 +480,7 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
     ...seeker.pastRoles,
     ...seeker.searchedTitles,
   ]);
+  const shown = shownForms(seeker.skills);
   let total = 0;
   let got = 0;
   let count = 0;
@@ -462,8 +500,11 @@ function skillsPart(seeker: SeekerFacts, job: JobFacts, kin: Kin | null): Part {
     const basic = commodity(c, common) || isLanguageSkill(label);
     const w = (1 / (1 + i * 0.15)) * (basic ? 0.35 : 1);
     const own =
-      Math.max(skillCredit(c, have), skillCredit(canonSkill(label), have)) ||
-      (speaksIt(label) ? 1 : 0);
+      Math.max(
+        skillCredit(c, have),
+        skillCredit(canonSkill(label), have),
+        formCredit(label, shown),
+      ) || (speaksIt(label) ? 1 : 0);
     // Typical of their occupation, left out of the CV: most likely theirs, not proven.
     const credit = own || (typical?.has(c) ? 0.5 : 0);
     total += w;
@@ -913,18 +954,11 @@ function experiencePart(seeker: SeekerFacts, job: JobFacts): Part {
       },
     };
   }
-  const over = y - hi;
-  const value = over <= 3 ? 0.8 : over <= 6 ? 0.55 : 0.35;
+  // More years than it asks for: they meet what the posting asks (owner, 27 Dec 2026). Never points off.
   return {
-    value,
-    reasons:
-      value < 0.6 ? [{ text: 'Below your level', good: false, weight: 5 }] : [],
-    proof: {
-      lines: [
-        ...proof.lines,
-        'You have more years than it asks: it may be below your level.',
-      ],
-    },
+    value: 1,
+    reasons: [{ text: 'More experience than asked', good: true, weight: 6 }],
+    proof,
   };
 }
 
@@ -970,6 +1004,16 @@ function placePart(seeker: SeekerFacts, job: JobFacts): Part {
   const mode = job.remoteType === 'HYBRID' ? 'Hybrid' : 'On-site';
   if (home && countries.includes(home))
     return say(`${mode} in ${countryName(home)}`, 1, true, 7);
+  // A country they picked counts in full, moving there or not (owner, 27 Dec 2026). Only someone who said they need a
+  // visa, for a job that offers none, is still told so.
+  const chosen = countries.find((c) => seeker.chosenCountries?.includes(c));
+  if (chosen && (mine.has(chosen) || !seeker.needsVisa || job.visaSponsorship))
+    return say(
+      `${mode} in ${countryName(chosen)}, which you chose`,
+      1,
+      true,
+      9,
+    );
   const ok = countries.find((c) => mine.has(c));
   if (ok)
     return say(

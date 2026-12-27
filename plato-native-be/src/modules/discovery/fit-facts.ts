@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JobSeekerSnapshot } from './job-seeker-snapshot';
 import {
+  countriesOf,
   countryCodeOfName,
   countryName,
   countryNamesOf,
@@ -113,7 +114,7 @@ export async function seekerFitFacts(
   // Occupation codes of the titles searched for and of the jobs held (OccupationService); none: titles by words.
   occupations?: { searched: string[]; past: string[] },
 ): Promise<SeekerFitContext> {
-  const [seeker, prefs, stats] = await Promise.all([
+  const [seeker, prefs, stats, runs] = await Promise.all([
     prisma.jobSeeker.findUnique({
       where: { id: jobSeekerId },
       select: {
@@ -132,6 +133,11 @@ export async function seekerFitFacts(
       },
     }),
     skillStats(prisma),
+    // The countries picked in their searches (none picked is stored as none).
+    prisma.discoveryRun.findMany({
+      where: { job_seeker_id: jobSeekerId },
+      select: { query: true },
+    }),
   ]);
   // Typical skills of the work they have done; of the work they look for when they have done none.
   const own = occupations?.past.length
@@ -168,6 +174,18 @@ export async function seekerFitFacts(
     .map((c) => countryCodeOfName(c) ?? resolveCountry(c))
     .filter((c): c is string => !!c);
 
+  const chosen = [
+    ...new Set([
+      ...countriesOf(snapshot.preferredLocations),
+      ...runs.flatMap((r) => {
+        const c = (r.query as { countries?: unknown } | null)?.countries;
+        return Array.isArray(c)
+          ? c.filter((x): x is string => typeof x === 'string')
+          : [];
+      }),
+    ]),
+  ];
+
   return {
     skills: [
       ...snapshot.skills,
@@ -179,6 +197,7 @@ export async function seekerFitFacts(
     yearsLabel: YEARS[stated] !== undefined ? stated : null,
     residence: home,
     workCountries: [...new Set([...(home ? [home] : []), ...allowed])],
+    chosenCountries: chosen,
     needsVisa: snapshot.visaSponsorshipRequired,
     willingToRelocate: snapshot.willingToRelocate,
     salary:
@@ -191,6 +210,8 @@ export async function seekerFitFacts(
     countryNames: countryNamesOf([
       ...(home ? [countryName(home)] : []),
       ...(snapshot.workAuthorization ?? []),
+      // "Only applicants based in the UAE" is open to who picked the UAE, unless they need a visa for it.
+      ...(snapshot.visaSponsorshipRequired ? [] : chosen.map(countryName)),
     ]),
   };
 }

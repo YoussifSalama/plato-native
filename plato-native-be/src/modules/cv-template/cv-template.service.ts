@@ -50,6 +50,13 @@ export function seekerOf(p: ResumeProfile, cvText: string): Seeker {
     city: parts[0] || null,
     country: parts.length > 1 ? parts[parts.length - 1] : null,
     linkedin,
+    skills: p.skills,
+    jobs: p.experiences.map((e) => ({
+      title: e.title,
+      company: e.company,
+      start: e.start,
+      end: e.end,
+    })),
     source: `CV TEXT:\n${cvText}\n\nPROFILE:\n${JSON.stringify(profile)}`,
   };
 }

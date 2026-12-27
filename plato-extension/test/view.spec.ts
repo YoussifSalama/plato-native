@@ -4,7 +4,7 @@ import { join } from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import type { Board, BoardRow } from '../src/core/types';
 import { avatar, render, type Actions, type PanelState } from '../src/panel/view';
-import { boardSummary, SECTIONS } from '../src/panel/board-view';
+import { boardLine, boardSummary } from '../src/panel/board-view';
 import { createRegistry } from '../src/providers/registry';
 import { DEFINITIONS } from '../src/providers/definitions';
 import type { ProviderDefinition } from '../src/providers/types';
@@ -39,31 +39,82 @@ describe('the panel is Plato’s Applications page in short', () => {
   it('the same groups, counts, steps and words as the web page, from the same payload', () => {
     const b = board();
     const { root } = draw();
+    const rows = (g: string) => [...root.querySelectorAll(`#jobs .jr[data-group="${g}"]`)];
+    const name = (c: Element) => [c.querySelector('.t b')!.textContent, c.querySelector('.t .co')!.textContent!.split(' · ')[0]];
     const panel = {
-      counts: Object.fromEntries([...root.querySelectorAll<HTMLElement>('#counts [data-count]')].map((e) => [e.dataset.count, Number(e.querySelector('b')!.textContent)])),
-      progress: [...root.querySelectorAll('#sec-progress .bcard')].map((c) => [c.querySelector('.t b')!.textContent, c.querySelector('.t span')!.textContent, c.querySelector('.bstep')!.textContent]),
-      needs: [...root.querySelectorAll('#sec-needs .bcard')].map((c) => [c.querySelector('.t b')!.textContent, c.querySelector('.t span')!.textContent, c.querySelector('.why')!.textContent]),
-      sent: texts(root, '#sec-sent .fl .t b'),
-      failed: [...root.querySelectorAll('#sec-failed .fl')].map((c) => [c.querySelector('.t b')!.textContent, c.querySelector('.ftag')!.textContent]),
-      skipped: [...root.querySelectorAll('#sec-skipped .fl')].map((c) => [c.querySelector('.t b')!.textContent, c.querySelector('.ftag')!.textContent]),
+      // "N of M sent" and the screen reader's line are Plato's counts
+      counts: { ...b.counts, sent: Number(/^(\d+) of (\d+) sent$/.exec(root.querySelector('#headline')!.textContent!)![1]) },
+      // each job in progress: its title and company in the table, its step in Plato's words (the "Applying now" card, or the row)
+      progress: rows('progress').map((c) => [...name(c), c.classList.contains('on') ? root.querySelector(`#now [data-key="${c.getAttribute('data-key')}"] .bstep`)!.textContent : (c.querySelector('.t .co')!.textContent!.split(' · ')[1] ?? c.querySelector('.js')!.textContent!.replace('In line', 'Next in line'))]),
+      needs: rows('needs').map((c) => [...name(c), c.querySelector('.why')!.textContent]),
+      sent: rows('sent').map((c) => c.querySelector('.t b')!.textContent),
+      failed: rows('failed').map((c) => [c.querySelector('.t b')!.textContent, c.querySelector('.js')!.textContent]),
+      skipped: rows('skipped').map((c) => [c.querySelector('.t b')!.textContent, c.querySelector('.js')!.textContent]),
     };
     expect(panel).toEqual(web(b));
-    // every section header carries Plato's count, in Plato's order
-    expect(texts(root, '.bsec h2 span:first-child')).toEqual(SECTIONS.map((s) => s.title));
-    expect(texts(root, '.bsec h2 .n')).toEqual(SECTIONS.map((s) => String(b.counts[s.key])));
+    const total = Object.values(b.counts).reduce((n, x) => n + x, 0);
+    expect(root.querySelector('#headline')!.textContent).toBe(`${b.counts.sent} of ${total} sent`);
+    // one table, what waits for the seeker first, then what is moving, then what is done
+    expect([...new Set(texts(root, '#jobs .jr').map((_, i) => root.querySelectorAll('#jobs .jr')[i]!.getAttribute('data-group')))]).toEqual(['needs', 'progress', 'sent', 'failed', 'skipped']);
+    expect(texts(root, '#jobs .js')).toEqual(['Not sent yet', 'Not sent yet', 'Applying', 'In line', 'In line', 'Sent', 'Posting closed', 'Skipped']);
     expect(root.querySelector('#summary')!.textContent).toBe('3 in progress · 2 need you · 1 sent');
     expect(boardSummary(null)).toBe('');
   });
 
-  it('in progress shows Plato’s step and progress bar: “Filling the form”, “CV ready, next in line”', () => {
+  it('in progress shows Plato’s step and how far it is: “Filling the form · 80%”, “CV ready, next in line”', () => {
     const { root } = draw();
-    expect(texts(root, '#sec-progress .bstep')).toEqual(['Filling the form', 'CV ready, next in line', 'Next in line']);
-    expect((root.querySelector('#sec-progress .bar span') as HTMLElement).getAttribute('style')).toBe('width:80%');
+    // the job Plato has open: "Applying now", its step and percent, and its row marked Applying
+    expect(texts(root, '#now .now-job .t b')).toEqual(['Frontend Engineer']);
+    expect(texts(root, '#now .bstep')).toEqual(['Filling the form']);
+    expect(texts(root, '#now .pct')).toEqual(['80%']);
+    expect(root.querySelector('#now .spin')).not.toBeNull();
+    expect(root.querySelector('#jobs .jr.on .js')!.textContent).toBe('Applying');
+    // the jobs in line keep Plato's words where the chip alone does not say them
+    expect(texts(root, '#jobs .jr[data-group="progress"]:not(.on) .co')).toEqual(['Henkel · CV ready, next in line', 'MigrationIT']);
+    // every job Plato has open shows in the card (a batch runs several at once)
+    const b = board();
+    b.progress.items[1] = { ...b.progress.items[1]!, stage: 'working', step: 'Opening the job page', percent: 60 } as BoardRow;
+    expect(texts(draw({ board: b }).root, '#now .bstep')).toEqual(['Filling the form', 'Opening the job page']);
+    // nothing open: no card
+    b.progress = { items: [], total: 0 };
+    b.counts.progress = 0;
+    expect(draw({ board: b }).root.querySelector('#now')).toBeNull();
+  });
+
+  it('the line under “N of M sent” says where the jobs are, in the board’s words', () => {
+    const b = board();
+    expect(boardLine(b)).toBe('Plato is filling in and sending the rest for you. 2 jobs are not sent yet. Each one needs one thing from you on Plato.');
+    const asks = { ...b, needs: { items: [b.needs.items[1]!], total: 1 }, counts: { ...b.counts, needs: 1 } };
+    expect(boardLine(asks)).toBe('Plato is filling in and sending the rest for you. 1 job is not sent yet. The form asked something that is not in your profile. Answer on Plato and Plato sends it.');
+    const idle = { ...asks, progress: { items: [], total: 0 }, counts: { ...asks.counts, progress: 0 } };
+    expect(boardLine(idle)).toMatch(/^1 job is not sent yet\./);
+    const running = { ...b, needs: { items: [], total: 0 }, counts: { ...b.counts, needs: 0 } };
+    expect(boardLine(running)).toMatch(/^Plato is filling in and sending each application for you\. You do not need to do anything\./);
+    const done = { ...running, progress: { items: [], total: 0 }, counts: { ...running.counts, progress: 0 } };
+    expect(boardLine(done)).toBe('1 didn’t go through and 1 skipped. The rest are in Applications on Plato.');
+    expect(boardLine({ ...done, counts: { ...done.counts, failed: 0, skipped: 0 } })).toBe('Every application went through. You can see them all in Applications on Plato.');
+  });
+
+  it('the button under the board only links to Plato: the jobs that need you, else Applications', () => {
+    const b = board();
+    const { root } = draw();
+    const answer = root.querySelector('#answer-on-plato')!;
+    expect(answer.textContent).toBe('See what 2 jobs need on Plato');
+    expect(answer.getAttribute('href')).toBe('https://app.plato.test/applications?tab=needs');
+    expect(answer.getAttribute('target')).toBe('_blank');
+    expect(root.querySelector('#open-applications')!.getAttribute('href')).toBe('https://app.plato.test/applications');
+    // every job waits on its form's questions: the board's "Answer N questions"
+    const asks = { ...b, needs: { items: [b.needs.items[1]!], total: 1 }, counts: { ...b.counts, needs: 1 } };
+    expect(draw({ board: asks }).root.querySelector('#answer-on-plato')!.textContent).toBe('Answer 1 question on Plato');
+    // nothing waits for the seeker: one button, to Applications
+    const none = draw({ board: { ...b, needs: { items: [], total: 0 }, counts: { ...b.counts, needs: 0 } } }).root;
+    expect(none.querySelector('#answer-on-plato')).toBeNull();
+    expect(none.querySelector('.abar #open-applications')!.textContent).toBe('See my applications');
   });
 
   it('needs you: the plain reason, the error code of a server problem, and only a link to answer on Plato', () => {
     const { root } = draw();
-    const cards = [...root.querySelectorAll('#sec-needs .bcard')];
+    const cards = [...root.querySelectorAll('#jobs .jr[data-group="needs"]')];
     expect(cards[0]!.querySelector('.why')!.textContent).toBe('Plato’s server had a problem, so it stopped. Nothing was sent. Press Try again on Plato. Error code: PL-FXT234.');
     expect(cards[1]!.querySelector('.why')!.textContent).toMatch(/^The form asks something Plato can’t answer from your profile: “What is your notice period\?”/);
     expect(root.textContent).not.toMatch(/SUBMIT_READY|told me twice/);
@@ -76,7 +127,7 @@ describe('the panel is Plato’s Applications page in short', () => {
     // a job with an application opens that application on Plato
     const b = board();
     b.needs.items[0] = { ...b.needs.items[0]!, application_id: 'app123' } as BoardRow;
-    expect(draw({ board: b }).root.querySelector('#sec-needs a')!.getAttribute('href')).toBe('https://app.plato.test/applications/app123');
+    expect(draw({ board: b }).root.querySelector('#jobs .jr[data-group="needs"] a')!.getAttribute('href')).toBe('https://app.plato.test/applications/app123');
   });
 
   it('no decision in the panel: no Try again, Skip, Start, Remove, Submit, Pause or Run it again, and no answer box, in any state', () => {
@@ -93,7 +144,7 @@ describe('the panel is Plato’s Applications page in short', () => {
     }
     // the CVs Plato made: a link to check them on Plato, counted in Needs you as on Plato
     const cv = draw({ board: { ...b, counts: { ...b.counts, needs: b.counts.needs + 1 } } }).root;
-    expect(cv.querySelector('#sec-needs a[href$="/jobs/review"]')!.textContent).toBe('Check the CVs on Plato');
+    expect(cv.querySelector('#jobs .jr[data-group="needs"] a[href$="/jobs/review"]')!.textContent).toBe('Check the CVs on Plato');
   });
 
   it('a group longer than the page links to the rest on Plato; a failed job with a server problem shows its code', () => {
@@ -101,16 +152,18 @@ describe('the panel is Plato’s Applications page in short', () => {
     b.sent.total = 14;
     b.failed.items[0] = { ...b.failed.items[0]!, code: 'PL-ERR777', label: 'Didn’t go through' } as BoardRow;
     const { root } = draw({ board: b });
-    expect(root.querySelector('#sec-sent .more')!.getAttribute('href')).toBe('https://app.plato.test/applications?tab=applied');
-    expect(root.querySelector('#sec-sent .more')!.textContent).toBe('See all 14 on Plato');
-    expect(root.querySelector('#sec-failed .ecode code')!.textContent).toBe('PL-ERR777');
+    expect(root.querySelector('#jobs .more[data-group="sent"]')!.getAttribute('href')).toBe('https://app.plato.test/applications?tab=applied');
+    expect(root.querySelector('#jobs .more[data-group="sent"]')!.textContent).toBe('See all 14 on Plato');
+    expect(root.querySelector('#jobs .jr[data-group="failed"] .ecode code')!.textContent).toBe('PL-ERR777');
+    expect(root.querySelector('#jobs .jr[data-group="failed"] .js')!.textContent).toBe('Didn’t go through');
   });
 
   it('nothing yet: one line and the way to Plato', () => {
     const empty: Board = { progress: { items: [], total: 0 }, needs: { items: [], total: 0 }, sent: { items: [], total: 0 }, failed: { items: [], total: 0 }, skipped: { items: [], total: 0 }, cvs_to_check: 0, counts: { progress: 0, needs: 0, sent: 0, failed: 0, skipped: 0 } };
     const { root, buttons } = draw({ board: empty });
     expect(root.querySelector('#summary')!.textContent).toBe('');
-    expect(root.querySelector('#board-empty .intro')!.textContent).toMatch(/^No applications yet\./);
+    expect(root.querySelector('#board-empty .headline')!.textContent).toBe('No applications yet');
+    expect(root.querySelector('#board-empty .intro')!.textContent).toMatch(/^Pick jobs on Plato and press Apply\./);
     expect(root.querySelector('#open-jobs')!.getAttribute('href')).toBe('https://app.plato.test/jobs');
     expect(buttons).toEqual([]);
   });
@@ -143,7 +196,7 @@ describe('panel view', () => {
     const b = board();
     b.progress.items[0] = { ...b.progress.items[0]!, logo: 'https://cdn.test/logo.png' } as BoardRow;
     b.progress.items[1] = { ...b.progress.items[1]!, icon: 'https://icons.test/henkel.png' } as BoardRow;
-    const tiles = [...draw({ board: b }).root.querySelectorAll('#sec-progress .av')].map((e) => e.querySelector('img')?.getAttribute('src') ?? e.textContent);
+    const tiles = [...draw({ board: b }).root.querySelectorAll('#jobs .jr[data-group="progress"] .av')].map((e) => e.querySelector('img')?.getAttribute('src') ?? e.textContent);
     expect(tiles).toEqual(['https://cdn.test/logo.png', 'https://icons.test/henkel.png', 'M']);
     expect(avatar(document, 'Altura Systems · Dubai').textContent).toBe('AS');
   });

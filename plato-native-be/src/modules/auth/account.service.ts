@@ -23,6 +23,7 @@ import {
   STORAGE_PREFIXES,
 } from '../user/account-data';
 import { forgetSessions } from './jwt-auth.guard';
+import { SemanticService } from '../semantic/semantic.service';
 import { imageType } from './image-type';
 
 const RESET_TTL_MS = 60 * 60_000;
@@ -46,6 +47,7 @@ export class AccountService {
     private readonly mail: MailService,
     private readonly storage: StorageService,
     @Optional() private readonly stripe?: StripeApi,
+    @Optional() private readonly semantic?: SemanticService,
   ) {}
 
   private async issue(
@@ -415,6 +417,7 @@ export class AccountService {
       if (ids.seekerId)
         for (const p of STORAGE_PREFIXES)
           await this.storage.deletePrefix(`${p}/${ids.seekerId}/`);
+      if (ids.seekerId) await this.semantic?.forgetBank(ids.seekerId);
     } catch (err) {
       this.logger.error(
         `Account delete: storage failed for ${userId}: ${String(err)}`,

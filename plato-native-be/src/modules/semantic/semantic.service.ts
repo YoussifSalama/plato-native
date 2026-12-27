@@ -372,6 +372,16 @@ export class SemanticService implements OnModuleInit, OnModuleDestroy {
    * are new or changed are embedded (text hash), so calling it with the whole bank costs nothing when nothing changed.
    * Never throws; the embedding call is recorded as usage like every other.
    */
+  /** Account delete / reset: the seeker's question-bank vectors go with the bank rows. Throws so the delete stops. */
+  async forgetBank(seekerId: string) {
+    if (!this.ready) return 0;
+    const r = await this.pool!.query(
+      'DELETE FROM bank_vectors WHERE seeker_id = $1',
+      [seekerId],
+    );
+    return r.rowCount ?? 0;
+  }
+
   async rememberBank(seekerId: string, entries: BankEntry[]) {
     const clean = entries.filter(
       (e) => e.key && e.question.trim() && e.value.trim(),

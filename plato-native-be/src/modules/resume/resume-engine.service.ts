@@ -302,7 +302,7 @@ export class ResumeEngine {
     const doc: ResumeDoc = {
       name: cv.name || p.fullName,
       headline: cv.job_title,
-      contact: [cv.contact, cv.linkedin].filter((x): x is string => !!x),
+      contact: [cv.contact, ...cv.links].filter((x): x is string => !!x),
       nationality: null,
       sections: strategy.sections.filter(
         (s) =>
@@ -329,12 +329,15 @@ export class ResumeEngine {
       projects: cv.projects.map((x) => ({
         name: x.name,
         role: x.context || null,
-        url: null,
+        url: x.link ?? null,
         bullets: x.bullets,
       })),
       educations: cv.education.map((e) => ({
         institution: e.university,
-        degree: e.gpa ? `${e.degree} (GPA ${e.gpa})` : e.degree,
+        degree: [
+          e.gpa ? `${e.degree} (GPA ${e.gpa})` : e.degree,
+          ...e.details,
+        ].join(', '),
         field: e.major ?? null,
         end: e.date ?? null,
       })),

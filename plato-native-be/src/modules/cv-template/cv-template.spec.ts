@@ -7,6 +7,7 @@ import {
   buildCv,
   checks,
   cleanTitle,
+  Cv,
   CvBody,
   dropUnbacked,
   experienceYears,
@@ -16,11 +17,15 @@ import {
   groundIssue,
   monthKnown,
   normDate,
+  originalNumbers,
   Post,
   sectionsOf,
   Seeker,
+  stageOf,
   tidy,
+  titleAtTheirLevel,
   toMarkdown,
+  yearsFor,
 } from './cv-template';
 
 const NOW = new Date('2026-12-27T00:00:00Z');
@@ -34,7 +39,7 @@ const answers = (...outs: unknown[]) => {
       rawResponses: [{ usage: { inputTokens: 100, outputTokens: 50 } }],
     });
 };
-const measureMd = (cv: Parameters<typeof toMarkdown>[0]) =>
+const measureMd = (cv: Cv) =>
   Promise.resolve({ pages: 1, text: toMarkdown(cv) });
 
 const post = (p: Partial<Post>): Post => ({
@@ -61,14 +66,18 @@ const seeker = (
   phone: '+20 100 123 4567',
   city: 'Cairo',
   country: 'Egypt',
-  linkedin: null,
+  links: [],
   skills: [],
   jobs: [],
+  projects: [],
+  educations: [],
+  certifications: [],
+  languages: [],
+  original: source,
   source,
   ...more,
 });
 const body = (b: Partial<CvBody>): CvBody => ({
-  stage: 'experienced',
   summary: '',
   skills: [],
   experience: [],
@@ -99,8 +108,135 @@ const exp = (e: Partial<Exp>): Exp => ({
   bullets: [],
   ...e,
 });
+const edu = (
+  e: Partial<CvBody['education'][number]>,
+): CvBody['education'][number] => ({
+  degree: 'Bachelor of Science',
+  major: null,
+  university: 'Cairo University',
+  city: null,
+  country: null,
+  date: null,
+  gpa: null,
+  details: [],
+  ...e,
+});
 
-describe('cv-template: dates, title and file name', () => {
+// The developer of the real comparison (27 Dec), as fixtures.
+const DEV = `Youssif Salama
+https://github.com/youssif
+Full Stack Developer, Trendlix | Aug 2025 - now
+• Built about 70% of the NestJS backend across 10 modules.
+• Set up Docker-based CI/CD with GitHub Actions and AWS, cutting deployment time from about 2 hours to under 10 minutes.
+• Raised Lighthouse 58 → 89.
+AI Integration Engineer (Part-time), Plato | Dec 2025 - now
+• Built a resume analyzer ranking about 500 CVs per batch with NestJS and Redis.
+Backend Instructor, MBD Academy | Aug 2024 - Aug 2025
+• Designed a 6-month backend curriculum in Node.js and NestJS.
+• Mentored cohorts of 30-36 students.
+Backend Developer Intern, Route IT Training Centre | Nov 2023 - Mar 2024
+Front End Developer Intern, Minplan International | Apr 2023 - Jul 2023
+Skills: Node.js, NestJS, TypeScript, Docker, AWS, Redis, PostgreSQL, Teamwork
+Projects: Plato Job Seeker, https://plato.example.com, Next.js and NestJS, 1,200 users.
+B.Sc. Computer Science, Damanhour University, 2023, GPA 2.9/4.0, graduation project: hiring assistant (Distinction)
+Arabic (Native), English (Very good)`;
+const DEV_PROJECTS: Seeker['projects'] = [
+  {
+    name: 'Plato Job Seeker',
+    role: null,
+    description: 'A job seeker platform with 1,200 users.',
+    technologies: ['Next.js', 'NestJS'],
+    url: 'https://plato.example.com',
+    result: null,
+  },
+];
+const devSeeker = seeker('Youssif Salama', DEV, {
+  // the source holds the profile too, as the service builds it
+  source: `${DEV}\nPROFILE ${JSON.stringify({ projects: DEV_PROJECTS })}`,
+  links: ['https://github.com/youssif'],
+  skills: [
+    'Node.js',
+    'NestJS',
+    'TypeScript',
+    'Docker',
+    'AWS',
+    'Redis',
+    'PostgreSQL',
+    'Teamwork',
+  ],
+  jobs: [
+    {
+      title: 'Full Stack Developer',
+      company: 'Trendlix',
+      start: '2025-08-01',
+      end: null,
+      description: null,
+    },
+    {
+      title: 'AI Integration Engineer',
+      company: 'Plato',
+      start: '2025-12-01',
+      end: null,
+      description: null,
+    },
+    {
+      title: 'Backend Instructor',
+      company: 'MBD Academy',
+      start: '2024-08-01',
+      end: '2025-08-01',
+      description: null,
+    },
+    {
+      title: 'Backend Developer Intern',
+      company: 'Route IT Training Centre',
+      start: '2023-11-01',
+      end: '2024-03-01',
+      description: null,
+    },
+    {
+      title: 'Front End Developer Intern',
+      company: 'Minplan International',
+      start: '2023-04-01',
+      end: '2023-07-01',
+      description: null,
+    },
+  ],
+  projects: DEV_PROJECTS,
+  educations: [
+    {
+      institution: 'Damanhour University',
+      degree: 'B.Sc.',
+      field: 'Computer Science',
+      end: '2023-07-01',
+    },
+  ],
+  languages: [
+    { language: 'Arabic', proficiency: 'Native' },
+    { language: 'English', proficiency: 'Very good' },
+  ],
+});
+const trendlix = exp({
+  title: 'Full Stack Developer',
+  company: 'Trendlix',
+  start: 'August 2025',
+  end: 'Present',
+  bullets: [
+    b(
+      'Built about 70% of the NestJS backend across 10 modules.',
+      'Built about 70% of the NestJS backend across 10 modules',
+    ),
+    b(
+      'Cut deployment time from about 2 hours to under 10 minutes with Docker-based CI/CD on GitHub Actions and AWS.',
+      'Docker-based CI/CD with GitHub Actions and AWS, cutting deployment time from about 2 hours to under 10 minutes',
+    ),
+    b(
+      'Raised the Lighthouse score from 58 to 89.',
+      'Raised Lighthouse 58 → 89',
+    ),
+  ],
+});
+
+describe('cv-template: dates, title, stage and file name', () => {
   it('writes every date the same way, such as March 2024', () => {
     expect(normDate('Mar 2024')).toBe('March 2024');
     expect(normDate('Sept. 2021')).toBe('September 2021');
@@ -120,353 +256,438 @@ describe('cv-template: dates, title and file name', () => {
     );
   });
 
-  it('(9) keeps the post title word for word, without a trailing team or code', () => {
+  it("keeps the post's title without a team code, and Senior/Lead only at the seeker's level", () => {
     expect(cleanTitle('Senior Full Stack Developer, GISACC')).toBe(
       'Senior Full Stack Developer',
     );
-    expect(cleanTitle('Accountant - ETIC')).toBe('Accountant');
     expect(cleanTitle('Sales Executive (Remote)')).toBe('Sales Executive');
-    expect(cleanTitle('Recruiter - Talent Acquisition Team')).toBe('Recruiter');
-    expect(cleanTitle('Finance Manager, Cairo')).toBe('Finance Manager, Cairo');
-    expect(cleanTitle('Full Stack Developer')).toBe('Full Stack Developer');
+    expect(
+      titleAtTheirLevel('Senior Full Stack Developer', [
+        'Full Stack Developer',
+        'Backend Instructor',
+      ]),
+    ).toBe('Full Stack Developer');
+    expect(
+      titleAtTheirLevel('Senior Full Stack Developer', [
+        'Senior Software Engineer',
+      ]),
+    ).toBe('Senior Full Stack Developer');
+    expect(titleAtTheirLevel('Lead Data Analyst', ['Data Analyst'])).toBe(
+      'Data Analyst',
+    );
+    expect(titleAtTheirLevel('Sales Manager', ['Sales Executive'])).toBe(
+      'Sales Manager',
+    ); // the role itself stays
+  });
+
+  it('decides the stage in code: student, recent graduate, experienced', () => {
+    const s = (more: Partial<Seeker>) => seeker('A', '', more);
+    expect(
+      stageOf(
+        s({
+          educations: [
+            {
+              institution: 'Cairo University',
+              degree: 'BSc',
+              field: null,
+              end: '2027-06-01',
+            },
+          ],
+        }),
+        NOW,
+      ),
+    ).toBe('student');
+    expect(
+      stageOf(seeker('A', 'Cairo University, Expected June 2027'), NOW),
+    ).toBe('student');
+    expect(
+      stageOf(
+        s({
+          educations: [
+            {
+              institution: 'Cairo University',
+              degree: 'BSc',
+              field: null,
+              end: '2025-07-01',
+            },
+          ],
+          jobs: [
+            {
+              title: 'Intern',
+              company: 'X',
+              start: '2025-08-01',
+              end: null,
+              description: null,
+            },
+          ],
+        }),
+        NOW,
+      ),
+    ).toBe('recent_graduate');
+    expect(stageOf(devSeeker, NOW)).toBe('experienced'); // graduated 2023, more than 2 years of work
+  });
+
+  it('counts jobs, internships and teaching together; below what the post asks, the start year', () => {
+    expect(experienceYears(devSeeker, { experience: [] }, NOW)).toEqual({
+      years: 2,
+      since: 2023,
+    });
+    expect(
+      yearsFor(post({ years: '2+ years' }), devSeeker, { experience: [] }, NOW),
+    ).toMatchObject({ use: 'years', years: 2 });
+    expect(
+      yearsFor(
+        post({ years: '3 to 6 years' }),
+        devSeeker,
+        { experience: [] },
+        NOW,
+      ),
+    ).toMatchObject({ use: 'since', since: 2023 });
+    const t = (years: string | null, summary: string) =>
+      tidy(body({ summary }), post({ years }), devSeeker, NOW).summary;
+    expect(
+      t(
+        '2+ years',
+        'Full Stack Developer with over 3 years of experience in NestJS.',
+      ),
+    ).toBe(
+      'Full Stack Developer with 2+ years of hands-on experience in NestJS.',
+    );
+    expect(
+      t(
+        '3+ years',
+        'Full Stack Developer with 3 years of experience in NestJS.',
+      ),
+    ).toBe(
+      'Full Stack Developer with hands-on experience since 2023 in NestJS.',
+    );
+  });
+
+  it('refuses a month the data does not write', () => {
+    expect(monthKnown('2022 - now. PROFILE 2022-01-01', 0, '2022')).toBe(false);
+    expect(monthKnown('Jan 2018 - 2019', 0, '2018')).toBe(true);
+    expect(monthKnown('PROFILE 2024-08-01', 7, '2024')).toBe(true);
   });
 });
 
-describe('cv-template: tidy (an accountant)', () => {
-  const src =
-    'Ahmed Hassan. Accountant, Juhayna, Mar 2020 - now. Junior Accountant, PwC, Jul 2018 - Feb 2020. General ledger, IFRS, Accounts payable, Accounts receivable, Budgeting, Forecasting, Audit, SAP, Excel, VAT returns, Payroll, Power BI, Cost accounting, Teamwork, Communication, Leadership, Time management, Problem solving. Bachelor of Commerce, Accounting, Cairo University, June 2017, GPA 2.4/4.0. CMA, IMA, May 2022.';
+describe('cv-template: edit the original, keep everything (tidy)', () => {
   const p = post({
-    job_title: 'Senior Accountant',
-    must_have: ['SAP', 'IFRS', 'VAT returns', 'Excel'],
-    nice_to_have: ['Power BI'],
-    certificates: ['Certified Management Accountant (CMA)'],
+    job_title: 'Senior Full Stack Developer, GISACC',
+    years: '3+ years',
+    must_have: ['NestJS', 'CI/CD', 'GCP', 'Git'],
+    nice_to_have: ['Redis', 'Docker'],
   });
+  const removed: string[] = [];
   const cv = tidy(
     body({
-      projects: [
-        {
-          name: 'Close tool',
-          context: 'Personal project',
-          date: null,
-          bullets: [b('Built it')],
-        },
-      ],
+      summary: 'Full Stack Developer with 3 years of experience in NestJS.',
       skills: [
-        {
-          group: 'Soft',
-          items: [
-            'Teamwork',
-            'Communication',
-            'Leadership',
-            'Time management',
-            'Problem solving',
-          ],
-        },
-        {
-          group: 'Accounting',
-          items: [
-            'General ledger',
-            'ifrs',
-            'Accounts payable',
-            'Accounts receivable',
-            'Budgeting',
-            'Forecasting',
-            'Audit',
-            'SAP',
-            'Excel (Expert)',
-            'VAT Returns',
-            'Payroll',
-            'Power BI 90%',
-            'Cost accounting',
-          ],
-        },
+        { group: 'NestJS', items: ['Node.js', 'PHP', 'Teamwork'] },
+        { group: 'Tools', items: ['Docker', 'GCP'] },
       ],
       experience: [
         exp({
-          title: 'Junior Accountant',
-          company: 'PwC',
-          start: '2018-07',
-          end: 'Feb 2020',
-          bullets: ['a', 'b', 'c', 'd', 'e'].map((x) => b(x)),
+          title: 'Backend Instructor',
+          company: 'MBD Academy',
+          start: 'January 2024',
+          end: 'Present',
+          bullets: [
+            b(
+              'Mentored cohorts of 30-36 students.',
+              'Mentored cohorts of 30-36 students',
+            ),
+            b(
+              'Designed a 6-month backend curriculum in Node.js and NestJS.',
+              'Designed a 6-month backend curriculum in Node.js and NestJS',
+            ),
+          ],
         }),
         exp({
-          title: 'Accountant',
-          company: 'Juhayna',
-          city: 'Cairo',
-          country: 'Egypt',
-          start: 'Mar 2020',
-          end: 'present',
-          bullets: ['1', '2', '3', '4', '5', '6', '7'].map((x) => b(x)),
+          title: 'AI Engineer',
+          company: 'Plato',
+          start: 'December 2025',
+          end: 'Present',
+          bullets: [
+            b(
+              'Built a resume analyzer ranking about 500 CVs per batch with NestJS and Redis.',
+              'Built a resume analyzer ranking about 500 CVs per batch with NestJS and Redis',
+            ),
+          ],
         }),
+        trendlix,
       ],
       education: [
-        {
-          degree: 'High School Diploma',
-          major: null,
-          university: 'Cairo Secondary School',
-          city: null,
-          country: null,
-          date: '2013',
-          gpa: null,
-        },
-        {
-          degree: 'Bachelor of Commerce',
-          major: 'Accounting',
-          university: 'Cairo University',
-          city: 'Cairo',
-          country: 'Egypt',
-          date: 'Jun 2017',
-          gpa: '2.4 out of 4.0',
-        },
+        edu({
+          degree: 'Bachelor of Science',
+          major: 'Computer Science',
+          university: 'Damanhour University',
+          date: 'July 2023',
+          details: ['Graduation project: hiring assistant (Distinction)'],
+        }),
       ],
-      certifications: [{ name: 'CMA', issuer: 'IMA', date: '2022-05' }],
+      languages: [{ language: 'English', level: 'Fluent' }],
     }),
     p,
-    seeker('Eng. Ahmed Hassan, CPA', src),
+    devSeeker,
     NOW,
+    removed,
   );
 
-  it('keeps 15 skills at most, the post spelling and the post skills first, with no ratings', () => {
-    const all = cv.skills.flatMap((g) => g.items);
-    expect(all).toHaveLength(15);
-    expect(cv.skills[0].group).toBe('Accounting');
-    expect(all.slice(0, 6)).toEqual([
-      'IFRS',
-      'SAP',
-      'Excel',
-      'VAT returns',
-      'Power BI',
-      'General ledger',
+  it('keeps every job with its original title, label and dates; a job left out comes back as one line', () => {
+    expect(
+      cv.experience.map((e) => `${e.title} | ${e.start} - ${e.end}`),
+    ).toEqual([
+      'Full Stack Developer | August 2025 - Present', // two current jobs: the one closest to the post first
+      'AI Integration Engineer | December 2025 - Present', // the model's "AI Engineer": the original title
+      'Backend Instructor | August 2024 - August 2025', // the model's dates: the original's
+      'Backend Developer Intern | November 2023 - March 2024',
+      'Front End Developer Intern | April 2023 - July 2023',
     ]);
-    expect(all).not.toContain('Leadership');
+    expect(cv.experience[3].bullets).toEqual([]);
+    expect(toMarkdown(cv)).toContain(
+      'Backend Developer Intern, Route IT Training Centre | November 2023 - March 2024',
+    );
+    expect(cv.experience[0].bullets).toHaveLength(3); // nothing trimmed
   });
 
-  it('puts the newest job first and trims bullets: 5 for recent, 3 for older', () => {
-    expect(cv.experience.map((e) => e.company)).toEqual(['Juhayna', 'PwC']);
-    expect(cv.experience[0]).toMatchObject({
-      start: 'March 2020',
-      end: 'Present',
-    });
-    expect(cv.experience[0].bullets).toHaveLength(5);
-    expect(cv.experience[1]).toMatchObject({
-      start: 'July 2018',
-      end: 'February 2020',
-    });
-    expect(cv.experience[1].bullets).toHaveLength(3);
+  it('keeps every technical skill, drops what they lack, never a skill as a group name, adds Step 2', () => {
+    const all = cv.skills.flatMap((g) => g.items);
+    expect(all).toEqual(
+      expect.arrayContaining([
+        'NestJS',
+        'CI/CD',
+        'Git',
+        'Node.js',
+        'TypeScript',
+        'Docker',
+        'AWS',
+        'Redis',
+        'PostgreSQL',
+        'Object-Oriented Programming (OOP)',
+      ]),
+    );
+    for (const s of ['PHP', 'GCP', 'Teamwork']) expect(all).not.toContain(s);
+    expect(cv.skills.map((g) => g.group)).not.toContain('NestJS');
+    expect(all.slice(0, 3).sort()).toEqual(['CI/CD', 'Git', 'NestJS']); // the post's first
+    expect(removed).toEqual(
+      expect.arrayContaining([
+        'skill "PHP" (not in your data)',
+        'skill "Teamwork" (a soft skill: shown in bullets)',
+      ]),
+    );
+    expect(cv.gaps).toEqual(['GCP']);
   });
 
-  it('drops PROJECTS for an experienced CV, high school next to a degree, a weak GPA', () => {
-    expect(cv.projects).toEqual([]);
-    expect(cv.education).toHaveLength(1);
+  it('keeps every project with its link, education with GPA and honors, languages at their exact level', () => {
+    expect(cv.projects).toEqual([
+      expect.objectContaining({
+        name: 'Plato Job Seeker',
+        link: 'https://plato.example.com',
+      }),
+    ]);
     expect(cv.education[0]).toMatchObject({
-      university: 'Cairo University',
-      gpa: null,
-      date: 'June 2017',
+      gpa: '2.9 out of 4.0',
+      details: ['Graduation project: hiring assistant (Distinction)'],
     });
+    expect(cv.languages).toEqual([
+      { language: 'English', level: 'Very good' },
+      { language: 'Arabic', level: 'Native' },
+    ]);
+    expect(cv.job_title).toBe('Full Stack Developer'); // never Senior in the original
+    expect(cv.links).toEqual(['https://github.com/youssif']);
+    expect(cv.summary).toBe(
+      'Full Stack Developer with hands-on experience since 2023 in NestJS.',
+    ); // 2 years < 3 asked
   });
 
-  it("copies the post's full certificate name, writes the header from the seeker's data", () => {
-    expect(cv.certifications[0]).toMatchObject({
-      name: 'Certified Management Accountant (CMA)',
-      date: 'May 2022',
-    });
-    expect(cv.name).toBe('Ahmed Hassan');
-    expect(cv.job_title).toBe('Senior Accountant');
-    expect(cv.contact).toBe('Cairo, Egypt | +20 100 123 4567 | me@example.com');
+  it('compares with the original: jobs, projects, links, titles and language levels all match', () => {
+    const c = checks(cv, p, devSeeker, null, NOW);
+    for (const id of [
+      'original_jobs_kept',
+      'original_projects_kept',
+      'original_links_kept',
+      'titles_match',
+      'language_levels_match',
+      'all_your_skills_listed',
+      'must_haves_in_skills',
+      'newest_job_first',
+      'group_names_not_skills',
+    ])
+      expect(c.find((x) => x.id === id)).toMatchObject({ ok: true });
     expect(sectionsOf(cv)).toEqual([
       'SUMMARY',
       'SKILLS',
       'EXPERIENCE',
-      'EDUCATION',
-      'CERTIFICATIONS',
-    ]);
-  });
-});
-
-describe('cv-template: a student with no experience', () => {
-  const src =
-    'Sara Mahmoud. Statistics student, Cairo University, Expected June 2027, GPA 3.7/4.0. El Orman School 2022. Sales dashboard, Cairo University, Jan 2026: built a sales dashboard using SQL, Python and Power BI. Survey, Mar 2025: analyzed a survey with Python. Blog 2025: wrote a blog in WordPress. Arabic.';
-  const p = post({
-    job_title: 'Junior Data Analyst',
-    must_have: ['SQL', 'Power BI', 'Python'],
-  });
-  const cv = tidy(
-    body({
-      stage: 'student',
-      summary:
-        'Final-year Statistics student at Cairo University with hands-on experience in SQL and Power BI from a graduation project.',
-      projects: [
-        {
-          name: 'Blog',
-          context: 'Personal project',
-          date: '2025',
-          bullets: [
-            b('Wrote a blog in WordPress.', 'wrote a blog in WordPress'),
-          ],
-        },
-        {
-          name: 'Sales dashboard',
-          context: 'Cairo University',
-          date: 'Jan 2026',
-          bullets: [
-            b(
-              'Built a sales dashboard using SQL, Python and Power BI.',
-              'built a sales dashboard using SQL, Python and Power BI',
-            ),
-          ],
-        },
-        {
-          name: 'Survey',
-          context: 'Cairo University',
-          date: 'Mar 2025',
-          bullets: [
-            b(
-              'Analyzed a survey with Python.',
-              'analyzed a survey with Python',
-            ),
-          ],
-        },
-      ],
-      education: [
-        {
-          degree: 'Thanaweya Amma',
-          major: null,
-          university: 'El Orman School',
-          city: null,
-          country: null,
-          date: '2022',
-          gpa: null,
-        },
-        {
-          degree: 'Bachelor of Science',
-          major: 'Statistics',
-          university: 'Cairo University',
-          city: 'Cairo',
-          country: 'Egypt',
-          date: 'Expected Jun 2027',
-          gpa: '3.7 out of 4.0',
-        },
-      ],
-      languages: [{ language: 'Arabic', level: 'Native' }],
-    }),
-    p,
-    seeker('Sara Mahmoud', src),
-    NOW,
-  );
-
-  it('moves EDUCATION above, keeps the project with most post skills first, drops CERTIFICATIONS when none', () => {
-    expect(sectionsOf(cv)).toEqual([
-      'SUMMARY',
-      'SKILLS',
-      'EDUCATION',
       'PROJECTS',
+      'EDUCATION',
       'LANGUAGES',
     ]);
-    expect(cv.projects.map((x) => x.name)).toEqual([
-      'Sales dashboard',
-      'Survey',
-    ]);
-    expect(cv.education).toEqual([
-      expect.objectContaining({
-        gpa: '3.7 out of 4.0',
-        date: 'Expected June 2027',
-      }),
-    ]);
-  });
-
-  it('does not ask a no-experience summary for the job title', () => {
-    const c = checks(cv, p, seeker('Sara Mahmoud', src), null, NOW);
-    expect(c.find((x) => x.id === 'summary_2_3_lines')?.ok).toBe(true);
-    expect(c.find((x) => x.id === 'projects_only_early')?.ok).toBe(true);
   });
 });
 
-describe('cv-template: checks (a sales CV with mistakes)', () => {
-  const src =
-    'Omar Nabil. Sales Executive at Etisalat 2019 - 2021. B2B sales with Salesforce. Negotiation.';
+describe('cv-template: Step 4, connect the gaps', () => {
   const p = post({
-    job_title: 'Sales Executive',
-    must_have: ['Salesforce', 'B2B sales'],
+    job_title: 'Full Stack Developer',
+    must_have: ['GCP', 'Spring', 'Kafka', 'NestJS'],
   });
-  const s = seeker('Omar Nabil', src);
-  const tidied = tidy(
-    body({
-      summary: 'Sales person.',
-      experience: [
-        exp({
-          title: 'Sales Executive',
-          company: 'Etisalat',
-          start: 'Q1 2019',
-          end: 'Present',
-          bullets: [
-            b('Managed [Company name] accounts.'),
-            b('Responsible for 50 clients.', 'B2B sales with Salesforce'),
-          ],
-        }),
-        exp({
-          title: 'Sales Executive',
-          company: 'Etisalat',
-          start: '2019',
-          end: '2021',
-          bullets: [b('Leads the team. Date of birth: 1990')],
-        }),
-      ],
-    }),
-    p,
-    s,
-    NOW,
-  );
-  // skills set by hand: tidy would have fixed them
-  const cv = {
-    ...tidied,
+  const base = tidy(body({ experience: [trendlix] }), p, devSeeker, NOW);
+  const withSummary = (summary: string, skills: string[] = []) => ({
+    ...base,
+    summary,
     skills: [
-      {
-        group: 'Main skills',
-        items: ['Negotiation', 'MERN Stack', 'track KPIs'],
-      },
+      ...base.skills,
+      ...(skills.length ? [{ group: 'Cloud', items: skills }] : []),
     ],
-  };
-  const failed = Object.fromEntries(
-    checks(cv, p, s, { pages: 3, text: '' }, NOW)
-      .filter((x) => !x.ok)
-      .map((x) => [x.id, x.detail]),
-  );
+  });
 
-  it('fails each rule the CV breaks', () => {
-    expect(Object.keys(failed).sort()).toEqual(
-      [
-        'action_verb_first',
-        'dates_one_format',
-        'every_skill_in_a_bullet',
-        'facts_from_your_data',
-        'must_haves_in_skills',
-        'no_personal_details',
-        'no_template_text',
-        'page_count',
-        'reads_in_order',
-        'skills_8_to_15',
-        'skills_are_short_names',
-        'stacks_broken_into_parts',
-        'summary_2_3_lines',
-        'tense',
-      ].sort(),
-    );
-    expect(failed.dates_one_format).toContain('"Q1 2019"');
-    expect(failed.must_haves_in_skills).toContain('"Salesforce"');
-    expect(failed.skills_are_short_names).toContain('"track KPIs"');
-    expect(failed.tense).toContain('"Managed"');
-    expect(failed.tense).toContain('"Leads"');
-    expect(failed.facts_from_your_data).toContain('number 50');
-    expect(failed.page_count).toBe('3 pages (at most 2)');
+  it('allows up to 2 must-haves joined to a real tool as "transferable/similar to"', () => {
+    expect(base.connectable).toEqual(['GCP', 'Spring', 'Kafka']);
+    expect(
+      gapHits(
+        withSummary(
+          'Cloud experience with AWS, transferable to GCP. Builds modular backends in NestJS, similar to Spring.',
+        ),
+        devSeeker,
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses a third, a gap with no real tool or no connecting form, and a gap in SKILLS', () => {
+    expect(
+      gapHits(
+        withSummary(
+          'Cloud experience with AWS, transferable to GCP. Builds backends in NestJS, similar to Spring. Uses Redis, similar to Kafka.',
+        ),
+        devSeeker,
+      ),
+    ).toEqual(['summary: "Kafka" is not in your data (gap)']);
+    expect(
+      gapHits(
+        withSummary('Experience with GCP and cloud operations.'),
+        devSeeker,
+      ),
+    ).toEqual(['summary: "GCP" is not in your data (gap)']);
+    expect(
+      gapHits(
+        withSummary('Strong cloud background, transferable to GCP.'),
+        devSeeker,
+      ),
+    ).toEqual(['summary: "GCP" is not in your data (gap)']);
+    expect(gapHits(withSummary('', ['GCP']), devSeeker)).toEqual([
+      'skills: "GCP" is not in your data (gap)',
+    ]);
+  });
+
+  it('a connected bullet keeps its grounding: the connection clause is not counted as a claim', () => {
+    expect(
+      groundIssue(
+        'Deployed with Docker-based CI/CD on GitHub Actions and AWS, transferable to Google Cloud Platform (GCP).',
+        ['Docker-based CI/CD with GitHub Actions and AWS'],
+        'Full Stack Developer Trendlix',
+        DEV,
+      ),
+    ).toBe('');
   });
 });
 
-describe('cv-template: never invent a fact (an HR specialist)', () => {
-  const src =
-    'Mona Adel. HR Specialist, Raya Holding, May 2022 - Present: hired 120 people a year, screened candidates, ran payroll for 800 staff. Arabic, English.';
-  const s = seeker('Mona Adel', src);
+describe('cv-template: checks and the never-invent rule', () => {
+  it('the summary: no work type, every result also under a job', () => {
+    const cv = {
+      ...tidy(
+        body({ experience: [trendlix] }),
+        post({ job_title: 'Full Stack Developer' }),
+        devSeeker,
+        NOW,
+      ),
+      summary:
+        'Full Stack Developer with 2+ years of hands-on experience in NestJS, open to hybrid work. Ranked about 500 CVs per batch.',
+    };
+    const c = checks(
+      cv,
+      post({ job_title: 'Full Stack Developer' }),
+      devSeeker,
+      null,
+      NOW,
+    );
+    expect(c.find((x) => x.id === 'summary_no_work_type')).toMatchObject({
+      ok: false,
+      detail: '"hybrid"',
+    });
+    expect(c.find((x) => x.id === 'summary_results_in_jobs')).toMatchObject({
+      ok: false,
+      detail: "the summary's 500 is under no job",
+    });
+    const { cv: out, removed } = dropUnbacked(cv, devSeeker);
+    expect(out.summary).toBe('Ranked about 500 CVs per batch.');
+    expect(removed).toEqual([
+      expect.stringContaining('mentions the work type'),
+    ]);
+  });
 
-  it('removes a bullet with a made-up number, a made-up employer and a summary claiming more years', () => {
+  it("the original's numbers, bullets and finished-work tense are checked", () => {
+    expect(originalNumbers(DEV)).toEqual(
+      expect.arrayContaining([
+        '70',
+        '10',
+        '2',
+        '58',
+        '89',
+        '500',
+        '6',
+        '30',
+        '36',
+        '2.9',
+        '4',
+        '1200',
+      ]),
+    );
+    expect(originalNumbers(DEV)).not.toEqual(
+      expect.arrayContaining(['2025', '100']),
+    );
+    const cv = tidy(
+      body({
+        experience: [
+          exp({
+            title: 'Full Stack Developer',
+            company: 'Trendlix',
+            start: 'August 2025',
+            end: 'Present',
+            bullets: [trendlix.bullets[0]],
+          }),
+          exp({
+            title: 'Backend Instructor',
+            company: 'MBD Academy',
+            start: 'August 2024',
+            end: 'August 2025',
+            bullets: [
+              b(
+                'Design a 6-month backend curriculum in Node.js and NestJS.',
+                'Designed a 6-month backend curriculum in Node.js and NestJS',
+              ),
+            ],
+          }),
+        ],
+      }),
+      post({}),
+      devSeeker,
+      NOW,
+    );
+    const c = checks(cv, post({}), devSeeker, null, NOW);
+    expect(c.find((x) => x.id === 'original_numbers_kept')?.detail).toContain(
+      '58',
+    );
+    expect(c.find((x) => x.id === 'original_bullets_80')?.detail).toMatch(
+      /^2 of 6 kept/,
+    );
+    expect(c.find((x) => x.id === 'tense')?.detail).toBe(
+      'Backend Instructor, MBD Academy: "Design" (finished work: past tense)',
+    );
+  });
+
+  it('removes a made-up number, a made-up employer and a summary claiming more years (HR)', () => {
+    const src =
+      'Mona Adel. HR Specialist, Raya Holding, May 2022 - Present: hired 120 people a year, screened candidates, ran payroll for 800 staff. Arabic, English.';
+    const s = seeker('Mona Adel', src);
     const cv = tidy(
       body({
         summary:
@@ -478,9 +699,9 @@ describe('cv-template: never invent a fact (an HR specialist)', () => {
             start: 'May 2022',
             end: 'Present',
             bullets: [
-              b('Hire 120 people a year.', 'hired 120 people a year'),
+              b('Hired 120 people a year.', 'hired 120 people a year'),
               b('Cut time to hire by 30%.', 'hired 120 people a year'),
-              b('Run payroll for 800 staff.', 'payroll for 800 staff'),
+              b('Ran payroll for 800 staff.', 'payroll for 800 staff'),
             ],
           }),
           exp({
@@ -500,541 +721,151 @@ describe('cv-template: never invent a fact (an HR specialist)', () => {
       s,
       NOW,
     );
-    const { cv: out, removed } = dropUnbacked(cv, s, NOW);
+    expect(cv.summary).toContain('6+ years'); // from the dates the model wrote (Google included, for now)
+    const { cv: out, removed } = dropUnbacked(cv, s);
     expect(out.experience.map((e) => e.company)).toEqual(['Raya Holding']);
     expect(out.experience[0].bullets).toEqual([
-      'Hire 120 people a year.',
-      'Run payroll for 800 staff.',
+      'Hired 120 people a year.',
+      'Ran payroll for 800 staff.',
     ]);
-    expect(out.summary).toBe('Hired 120 people a year.');
     expect(out.languages.map((l) => l.language)).toEqual(['Arabic']);
-    expect(removed).toHaveLength(4); // Google, the 30% bullet, the years sentence, French
-  });
-});
-
-// Each case below is a mistake the real 3-job comparison (27 Dec) found; the mocked model makes it again.
-describe('cv-template: the real comparison mistakes are caught in code', () => {
-  const dev = `Youssif Salama. Full Stack Developer, Trendlix, Aug 2025 - now: built about 70% of the NestJS backend across 10 modules.
-Set up Docker-based CI/CD with GitHub Actions and AWS, cutting deployment time from about 2 hours to under 10 minutes. Raised Lighthouse 58 → 89.
-Backend Instructor, MBD Academy, Aug 2024 - Aug 2025: designed a 6-month backend curriculum in Node.js and NestJS; mentored cohorts of 30-36 students.
-Backend Developer Intern, Route IT Training Centre, Nov 2023 - Mar 2024. Front End Developer Intern, Minplan International, Apr 2023 - Jul 2023.
-Skills: Node.js, NestJS, TypeScript, Docker, Git, AWS, PostgreSQL. B.Sc. Computer Science, Damanhour University — GPA 3.2/4.0. Arabic, English.
-PROFILE {"experiences":[{"title":"Full Stack Developer","start":"2025-08-01","end":null},{"title":"Backend Instructor","start":"2024-08-01","end":"2025-08-01"}]}`;
-  const devJobs: Seeker['jobs'] = [
-    {
-      title: 'Full Stack Developer',
-      company: 'Trendlix',
-      start: '2025-08-01',
-      end: null,
-    },
-    {
-      title: 'AI Integration Engineer',
-      company: 'Plato',
-      start: '2025-12-01',
-      end: null,
-    },
-    {
-      title: 'Backend Instructor',
-      company: 'MBD Academy',
-      start: '2024-08-01',
-      end: '2025-08-01',
-    },
-    {
-      title: 'Backend Developer Intern',
-      company: 'Route IT Training Centre',
-      start: '2023-11-01',
-      end: '2024-03-01',
-    },
-    {
-      title: 'Front End Developer Intern',
-      company: 'Minplan International',
-      start: '2023-04-01',
-      end: '2023-07-01',
-    },
-  ];
-  const devSeeker = seeker('Youssif Salama', dev, {
-    jobs: devJobs,
-    skills: [
-      'Node.js',
-      'NestJS',
-      'TypeScript',
-      'Docker',
-      'Git',
-      'AWS',
-      'PostgreSQL',
-    ],
-  });
-  const cat = `Nour Testa. Category Manager, Example Foods, 2022 - now: snacks portfolio, pricing and promotions, supplier negotiations.
-Brand Manager, Sample Beverages, 2019 - 2022: brand plans and product launches. Key Account Executive, Demo Retail, Jan 2018 - 2019: modern trade accounts.
-Skills: Power BI, Brand strategy, Negotiation, Excel, Nielsen. Bachelor of Commerce, Cairo University, 2017. Arabic, English.
-PROFILE {"experiences":[{"start":"2022-01-01","end":null},{"start":"2019-01-01","end":"2022-01-01"},{"start":"2018-01-01","end":"2019-01-01"}]}`;
-  const catSeeker = seeker('Nour Testa', cat, {
-    skills: ['Power BI', 'Brand strategy', 'Negotiation', 'Excel', 'Nielsen'],
-    jobs: [
-      {
-        title: 'Category Manager',
-        company: 'Example Foods',
-        start: '2022-01-01',
-        end: null,
-      },
-      {
-        title: 'Brand Manager',
-        company: 'Sample Beverages',
-        start: '2019-01-01',
-        end: '2022-01-01',
-      },
-      {
-        title: 'Key Account Executive',
-        company: 'Demo Retail',
-        start: '2018-01-01',
-        end: '2019-01-01',
-      },
-    ],
-  });
-  const catPost = post({
-    job_title: 'Junior Category Manager',
-    years: '2 years',
-    must_have: ['Category management', 'Excel', 'Pricing'],
-    nice_to_have: ['Power BI'],
-    soft_skills: ['negotiation', 'crisp communication'],
-    duties: ['Support marketing campaigns', 'Monitor category revenue'],
+    expect(removed).toHaveLength(3); // Google, the 30% bullet, French
   });
 
-  it('(1) drops skills the seeker does not have, keeps Step 2 skills of their stack; must-haves they lack are gaps only', () => {
+  it('a sales CV with mistakes fails each rule it breaks', () => {
+    const src =
+      'Omar Nabil. Sales Executive at Etisalat 2019 - 2021. B2B sales with Salesforce. Negotiation.';
     const p = post({
-      job_title: 'Senior Backend Engineer',
-      must_have: ['PHP', 'Laravel', 'MySQL', 'Node.js'],
+      job_title: 'Sales Executive',
+      must_have: ['Salesforce', 'B2B sales'],
     });
-    const removed: string[] = [];
-    const cv = tidy(
+    const s = seeker('Omar Nabil', src);
+    const tidied = tidy(
       body({
-        skills: [
-          {
-            group: 'Main skills',
-            items: [
-              'PHP',
-              'Laravel',
-              'MySQL',
-              'Kubernetes',
-              'NestJS',
-              'Docker',
-              'SQL',
-              'REST APIs',
+        summary: 'Sales person.',
+        experience: [
+          exp({
+            title: 'Sales Executive',
+            company: 'Etisalat',
+            start: 'Q1 2019',
+            end: '2021',
+            bullets: [
+              b('Manage [Company name] accounts.'),
+              b(
+                'Responsible for 50 clients. Date of birth: 1990',
+                'B2B sales with Salesforce',
+              ),
             ],
-          },
+          }),
         ],
       }),
       p,
-      devSeeker,
+      s,
       NOW,
-      removed,
     );
-    const all = cv.skills.flatMap((g) => g.items);
-    expect(all).not.toEqual(expect.arrayContaining(['PHP']));
-    for (const s of ['PHP', 'Laravel', 'MySQL', 'Kubernetes'])
-      expect(all).not.toContain(s);
-    expect(all).toEqual(
-      expect.arrayContaining([
-        'Node.js',
-        'NestJS',
-        'Docker',
-        'SQL',
-        'REST APIs',
-      ]),
-    ); // SQL, REST APIs: Step 2 for a full stack developer
-    expect(removed).toEqual(
-      expect.arrayContaining([
-        'skill "Kubernetes" (not in your data)',
-        'skill "PHP" (not in your data)',
-      ]),
-    );
-    expect(cv.gaps).toEqual(['PHP', 'Laravel', 'MySQL']);
-  });
-
-  it('(2) a gap written in the summary is caught, survives no fix pass, and its sentence goes', async () => {
-    const p = post({
-      job_title: 'Full Stack Developer',
-      must_have: ['GCP', 'Node.js'],
-      soft_skills: ['client management'],
-    });
-    const out = body({
-      summary:
-        'Full Stack Developer with 2 years of experience in Node.js and NestJS for logistics companies. Built about 70% of the NestJS backend across 10 modules. Strong client management skills with experience in GCP.',
+    const cv = {
+      ...tidied,
       skills: [
         {
           group: 'Main skills',
-          items: [
-            'Node.js',
-            'NestJS',
-            'TypeScript',
-            'Docker',
-            'Git',
-            'AWS',
-            'PostgreSQL',
-            'GitHub Actions',
-          ],
+          items: ['Negotiation', 'MERN Stack', 'track KPIs'],
         },
       ],
-    });
-    answers(p, out, out);
-    const r = await buildCv(
-      job('Full Stack Developer'),
-      devSeeker,
-      measureMd,
-      NOW,
+    };
+    const failed = Object.fromEntries(
+      checks(cv, p, s, { pages: 3, text: '' }, NOW)
+        .filter((x) => !x.ok)
+        .map((x) => [x.id, x.detail]),
     );
-    expect(runMock).toHaveBeenCalledTimes(3);
-    expect(r.gaps).toEqual(['GCP', 'client management']);
-    expect(r.cv.summary).not.toMatch(/GCP|client management/);
-    expect(r.removed).toEqual([
-      expect.stringContaining('summary sentence "Strong client management'),
-    ]);
-    expect(r.checks.find((x) => x.id === 'no_gap_in_cv')?.ok).toBe(true);
+    expect(Object.keys(failed).sort()).toEqual(
+      [
+        'action_verb_first',
+        'dates_one_format',
+        'every_skill_in_a_bullet',
+        'facts_from_your_data',
+        'must_haves_in_skills',
+        'no_personal_details',
+        'no_template_text',
+        'page_count',
+        'reads_in_order',
+        'skills_are_short_names',
+        'stacks_broken_into_parts',
+        'summary_2_4_lines',
+        'tense',
+      ].sort(),
+    );
+    expect(failed.dates_one_format).toContain('"Q1 2019"');
+    expect(failed.tense).toContain('"Manage"');
+    expect(failed.page_count).toBe('3 pages (at most 2)');
   });
 
-  it('(3) a bullet that is not a restated fact goes; a job with few facts keeps fewer bullets', () => {
-    const cv = tidy(
-      body({
-        experience: [
-          exp({
-            title: 'Key Account Executive',
-            company: 'Demo Retail',
-            start: 'January 2018',
-            end: '2019',
-            bullets: [
-              b('Managed modern trade accounts.', 'modern trade accounts'),
-              b(
-                'Supported sales activities to enhance product placement in key retail accounts.',
-                'modern trade accounts',
-              ),
-              b(
-                'Collaborated with sales teams to ensure customer satisfaction.',
-              ),
-            ],
-          }),
-          exp({
-            title: 'Brand Manager',
-            company: 'Sample Beverages',
-            start: '2019',
-            end: '2022',
-            bullets: [
-              b(
-                'Gained practical brand experience.',
-                'Brand Manager, Sample Beverages',
-              ),
-            ],
-          }),
-        ],
-        duties: [
-          { duty: 'Support marketing campaigns', facts: [] },
-          {
-            duty: 'Monitor category revenue',
-            facts: ['pricing and promotions'],
-          },
-        ],
-      }),
-      catPost,
-      catSeeker,
-      NOW,
-    );
-    const { cv: out, removed } = dropUnbacked(cv, catSeeker, NOW);
-    expect(out.experience.map((e) => e.bullets)).toEqual([
-      [],
-      ['Managed modern trade accounts.'],
-    ]);
-    for (const why of [
-      'says more than its facts',
-      'no fact from your data',
-      'only the job title',
-    ])
-      expect(removed.join('\n')).toContain(why);
-    expect(cv.gaps).toContain('Support marketing campaigns');
-    expect(cv.gaps).not.toContain('Monitor category revenue');
-    const c = checks(out, catPost, catSeeker, null, NOW).find(
-      (x) => x.id === 'bullets_per_job',
-    )!;
-    expect(c.ok).toBe(true);
-    expect(c.detail).toContain('fewer bullets, only what your data holds');
-  });
-
-  it("(4) counts the summary's years in code from full-time job dates, never the post's", () => {
-    expect(experienceYears(catSeeker, { experience: [] }, NOW)).toBe(8);
-    expect(experienceYears(devSeeker, { experience: [] }, NOW)).toBe(2); // Aug 2024 - now; internships not counted
-    const cv = tidy(
-      body({
-        summary:
-          'Junior Category Manager with 2 years of experience in pricing.',
-      }),
-      catPost,
-      catSeeker,
-      NOW,
-    );
-    expect(cv.summary).toBe(
-      'Junior Category Manager with 8 years of experience in pricing.',
-    );
-    const dv = tidy(
-      body({
-        summary:
-          'Full Stack Developer with over 3 years of experience in NestJS.',
-      }),
-      post({}),
-      devSeeker,
-      NOW,
-    );
-    expect(dv.summary).toBe(
-      'Full Stack Developer with 2 years of experience in NestJS.',
-    );
-  });
-
-  it('(5) refuses a month the data does not write: a year stays a year', () => {
-    expect(monthKnown(cat, 0, '2022')).toBe(false); // only "2022 - now" and the profile's 2022-01-01
-    expect(monthKnown(cat, 0, '2018')).toBe(true); // "Jan 2018"
-    expect(monthKnown(dev, 7, '2024')).toBe(true); // "Aug 2024"
-    const cv = tidy(
-      body({
-        experience: [
-          exp({
-            title: 'Category Manager',
-            company: 'Example Foods',
-            start: 'January 2022',
-            end: 'Present',
-          }),
-          exp({
-            title: 'Brand Manager',
-            company: 'Sample Beverages',
-            start: 'January 2019',
-            end: 'January 2022',
-          }),
-          exp({
-            title: 'Key Account Executive',
-            company: 'Demo Retail',
-            start: 'January 2018',
-            end: 'January 2019',
-          }),
-        ],
-        education: [
-          {
-            degree: 'Bachelor of Commerce',
-            major: null,
-            university: 'Cairo University',
-            city: null,
-            country: null,
-            date: 'June 2017',
-            gpa: null,
-          },
-        ],
-      }),
-      catPost,
-      catSeeker,
-      NOW,
-    );
-    expect(cv.experience.map((e) => `${e.start} - ${e.end}`)).toEqual([
-      '2022 - Present',
-      '2019 - 2022',
-      'January 2018 - 2019',
-    ]);
-    expect(cv.education[0].date).toBe('2017');
-    expect(
-      checks(cv, catPost, catSeeker, null, NOW).find(
-        (x) => x.id === 'dates_one_format',
-      )?.ok,
-    ).toBe(true);
-  });
-
-  it('(6) an ended job in present tense fails the tense check (and asks for the fix pass)', () => {
-    const cv = tidy(
-      body({
-        experience: [
-          exp({
-            title: 'Backend Instructor',
-            company: 'MBD Academy',
-            start: 'August 2024',
-            end: 'August 2025',
-            bullets: [
-              b(
-                'Design a 6-month backend curriculum in Node.js and NestJS.',
-                'designed a 6-month backend curriculum in Node.js and NestJS',
-              ),
-              b(
-                'Mentor cohorts of 30-36 students.',
-                'mentored cohorts of 30-36 students',
-              ),
-            ],
-          }),
-          exp({
-            title: 'Full Stack Developer',
-            company: 'Trendlix',
-            start: 'August 2025',
-            end: 'Present',
-            bullets: [
-              b(
-                'Built about 70% of the NestJS backend across 10 modules.',
-                'built about 70% of the NestJS backend across 10 modules',
-              ),
-            ],
-          }),
-        ],
-      }),
-      post({}),
-      devSeeker,
-      NOW,
-    );
-    const t = checks(cv, post({}), devSeeker, null, NOW).find(
-      (x) => x.id === 'tense',
-    )!;
-    expect(t.ok).toBe(false);
-    expect(t.detail).toContain('"Design" (ended job: past tense)');
-    expect(t.detail).toContain('"Mentor" (ended job: past tense)');
-    expect(t.detail).toContain('"Built" (current job: present tense)');
-  });
-
-  it('(7) reads the whole data before calling something a gap; puts held must-haves in SKILLS; keeps before/after numbers', () => {
+  it('(fit) reads the whole data before calling something a gap', () => {
     const p = post({
-      job_title: 'Senior Full Stack Developer',
       must_have: ['CI/CD', 'Git', 'GCP / AWS / Azure', 'Docker'],
     });
-    expect(fit(p, dev)).toEqual({
+    expect(fit(p, DEV)).toEqual({
       held: ['CI/CD', 'Git', 'AWS', 'Docker'],
       lacking: [],
-    }); // of the alternatives, the one held
-    const cv = tidy(
-      body({
-        skills: [{ group: 'Main skills', items: ['NestJS', 'Node.js'] }],
-        experience: [
-          exp({
-            title: 'Full Stack Developer',
-            company: 'Trendlix',
-            start: 'August 2025',
-            end: 'Present',
-            bullets: [
-              b(
-                'Cut deployment time from about 2 hours to under 10 minutes with Docker-based CI/CD on GitHub Actions and AWS.',
-                'Docker-based CI/CD with GitHub Actions and AWS, cutting deployment time from about 2 hours to under 10 minutes',
-              ),
-              b(
-                'Raise the Lighthouse score from 58 to 89.',
-                'Raised Lighthouse 58 → 89',
-              ),
-            ],
-          }),
-        ],
-      }),
-      p,
-      devSeeker,
-      NOW,
-    );
-    expect(cv.skills[0].items.slice(0, 4)).toEqual([
-      'CI/CD',
-      'Git',
-      'AWS',
-      'Docker',
-    ]);
-    expect(cv.gaps).toEqual([]);
-    const { cv: out, removed } = dropUnbacked(cv, devSeeker, NOW);
-    expect(removed).toEqual([]);
-    expect(out.experience[0].bullets).toHaveLength(2);
-  });
-
-  it("(8) skills are short names, not duties; the seeker's own skills come back", () => {
-    const removed: string[] = [];
-    const cv = tidy(
-      body({
-        skills: [
-          {
-            group: 'Category Management',
-            items: [
-              'pricing',
-              'track KPIs',
-              'prepare performance reports',
-              'support in ad hoc projects',
-              'analysis of sales trends',
-            ],
-          },
-        ],
-      }),
-      catPost,
-      catSeeker,
-      NOW,
-      removed,
-    );
-    const all = cv.skills.flatMap((g) => g.items);
-    expect(all).toEqual(
-      expect.arrayContaining([
-        'Power BI',
-        'Brand strategy',
-        'Negotiation',
-        'Excel',
-        'Pricing',
-      ]),
-    ); // the post's spelling
-    for (const s of [
-      'track KPIs',
-      'prepare performance reports',
-      'support in ad hoc projects',
-      'analysis of sales trends',
-    ])
-      expect(all).not.toContain(s);
-    expect(removed).toEqual(
-      expect.arrayContaining(['skill "track KPIs" (a duty, not a skill name)']),
-    );
-  });
-
-  it('(9) the header carries the post title without its team code, and so does the summary', async () => {
-    const p = post({
-      job_title: 'Senior Full Stack Developer, GISACC',
-      must_have: ['Node.js'],
-    });
-    answers(
-      p,
-      body({
-        summary:
-          'Senior Full Stack Developer with 2 years of experience in Node.js and NestJS for logistics companies. Built about 70% of the NestJS backend across 10 modules.',
-      }),
-    );
-    const r = await buildCv(
-      job('Senior Full Stack Developer, GISACC'),
-      devSeeker,
-      measureMd,
-      NOW,
-    );
-    expect(r.cv.job_title).toBe('Senior Full Stack Developer');
-    expect(r.post.job_title).toBe('Senior Full Stack Developer');
-    expect(r.markdown).toContain(
-      '# Youssif Salama\n\nSenior Full Stack Developer\n\n',
-    );
-  });
-
-  it('(10) a GPA of 3.2/4.0 in the data shows (80% of the scale is strong), even when the model leaves it out', () => {
-    const cv = tidy(
-      body({
-        education: [
-          {
-            degree: 'Bachelor of Science',
-            major: 'Computer Science',
-            university: 'Damanhour University',
-            city: null,
-            country: null,
-            date: null,
-            gpa: null,
-          },
-        ],
-      }),
-      post({}),
-      devSeeker,
-      NOW,
-    );
-    expect(cv.education[0].gpa).toBe('3.2 out of 4.0');
-    expect(gapHits(cv)).toEqual([]);
+    }); // Git: GitHub Actions (Step 2)
   });
 });
 
 describe('cv-template: the whole run with the model mocked', () => {
-  const devSrc = `Ahmed Ali. Full Stack Developer at Swvl, Cairo, Egypt, Mar 2021 - Present. Built web apps with React.js, Node.js, Express.js and MongoDB through REST APIs, used by 3,000 riders a day.
-Cut page load from 6 seconds to 2 with TypeScript. Agile team of 6, new features every 2 weeks, Docker, Git.
-Junior Developer at Vezeeta, Jan 2019 - Feb 2021: booking pages in JavaScript for 40 clinics, fixed performance problems in the booking flow.
-B.Sc. Computer Science, Cairo University, 2018. Arabic (native), English (fluent).`;
+  const devSrc = `Ahmed Ali
+https://github.com/ahmedali
+Full Stack Developer, Swvl, Cairo, Egypt | Mar 2021 - Present
+• Built web apps with React.js, Node.js, Express.js and MongoDB through REST APIs, used by 3,000 riders a day.
+• Cut page load from 6 seconds to 2 with TypeScript.
+• Agile team of 6, new features every 2 weeks, Docker, Git.
+Junior Developer, Vezeeta | Jan 2019 - Feb 2021
+• Built booking pages in JavaScript for 40 clinics.
+• Fixed performance problems in the booking flow.
+B.Sc. Computer Science, Cairo University, 2018
+Arabic (native), English (fluent)`;
+  const ahmed = seeker('Ahmed Ali', devSrc, {
+    links: ['https://github.com/ahmedali'],
+    skills: [
+      'JavaScript',
+      'TypeScript',
+      'React.js',
+      'Node.js',
+      'Express.js',
+      'MongoDB',
+      'Docker',
+      'Git',
+      'Teamwork',
+    ],
+    jobs: [
+      {
+        title: 'Full Stack Developer',
+        company: 'Swvl',
+        start: '2021-03-01',
+        end: null,
+        description: null,
+      },
+      {
+        title: 'Junior Developer',
+        company: 'Vezeeta',
+        start: '2019-01-01',
+        end: '2021-02-01',
+        description: null,
+      },
+    ],
+    educations: [
+      {
+        institution: 'Cairo University',
+        degree: 'B.Sc.',
+        field: 'Computer Science',
+        end: '2018-06-01',
+      },
+    ],
+    languages: [
+      { language: 'Arabic', proficiency: 'native' },
+      { language: 'English', proficiency: 'fluent' },
+    ],
+  });
   const devPost = post({
-    job_title: 'Full Stack Developer',
+    job_title: 'Senior Full Stack Developer',
     years: '3+ years',
     must_have: ['React.js', 'Node.js', 'MongoDB', 'REST APIs'],
     nice_to_have: ['Docker', 'AWS'],
@@ -1043,11 +874,10 @@ B.Sc. Computer Science, Cairo University, 2018. Arabic (native), English (fluent
       'fix performance problems',
       'work in an Agile team',
     ],
-    languages: ['Good English'],
   });
   const swvl = [
     b(
-      'Build web apps with React.js, Node.js, Express.js and MongoDB, connected through REST APIs, used by 3,000 riders a day.',
+      'Built web apps with React.js, Node.js, Express.js and MongoDB, connected through REST APIs, used by 3,000 riders a day.',
       'Built web apps with React.js, Node.js, Express.js and MongoDB through REST APIs, used by 3,000 riders a day',
     ),
     b(
@@ -1055,13 +885,23 @@ B.Sc. Computer Science, Cairo University, 2018. Arabic (native), English (fluent
       'Cut page load from 6 seconds to 2 with TypeScript',
     ),
     b(
-      'Ship new features every 2 weeks in an Agile team of 6, with Docker and Git.',
+      'Delivered new features every 2 weeks in an Agile team of 6, with Docker and Git.',
       'Agile team of 6, new features every 2 weeks, Docker, Git',
+    ),
+  ];
+  const vezeeta = [
+    b(
+      'Built booking pages in JavaScript for 40 clinics.',
+      'Built booking pages in JavaScript for 40 clinics',
+    ),
+    b(
+      'Fixed performance problems in the booking flow.',
+      'Fixed performance problems in the booking flow',
     ),
   ];
   const devCv = body({
     summary:
-      'Full Stack Developer with 5 years of experience in React.js, Node.js and MongoDB for transport and health tech companies. Cut page load time from 6 seconds to 2. Works in Agile teams.',
+      'Full Stack Developer with 5 years of experience in React.js, Node.js and MongoDB. Cut page load time from 6 seconds to 2. Works in Agile teams.',
     skills: [
       { group: 'Languages', items: ['JavaScript', 'TypeScript'] },
       { group: 'Frameworks', items: ['ReactJS', 'Node.js', 'Express.js'] },
@@ -1082,28 +922,17 @@ B.Sc. Computer Science, Cairo University, 2018. Arabic (native), English (fluent
         company: 'Vezeeta',
         start: 'January 2019',
         end: 'February 2021',
-        bullets: [
-          b(
-            'Built booking pages in JavaScript for 40 clinics.',
-            'booking pages in JavaScript for 40 clinics',
-          ),
-          b(
-            'Fixed performance problems in the booking flow.',
-            'fixed performance problems in the booking flow',
-          ),
-        ],
+        bullets: vezeeta,
       }),
     ],
     education: [
-      {
-        degree: 'Bachelor of Science',
+      edu({
         major: 'Computer Science',
         university: 'Cairo University',
         city: 'Cairo',
         country: 'Egypt',
         date: 'June 2018',
-        gpa: null,
-      },
+      }),
     ],
     languages: [
       { language: 'Arabic', level: 'Native' },
@@ -1113,30 +942,33 @@ B.Sc. Computer Science, Cairo University, 2018. Arabic (native), English (fluent
       { duty: 'Build new features', facts: ['new features every 2 weeks'] },
       {
         duty: 'fix performance problems',
-        facts: ['fixed performance problems in the booking flow'],
+        facts: ['Fixed performance problems in the booking flow'],
       },
       { duty: 'work in an Agile team', facts: ['Agile team of 6'] },
     ],
   });
 
   it('developer: a failed check gets one fix pass, then every check passes', async () => {
-    const pastTense = {
+    const presentTense = {
       ...devCv,
       experience: [
+        devCv.experience[0],
         {
-          ...devCv.experience[0],
+          ...devCv.experience[1],
           bullets: [
-            b(`Built${swvl[0].text.slice(5)}`, ...swvl[0].facts),
-            ...swvl.slice(1),
+            b(
+              'Build booking pages in JavaScript for 40 clinics.',
+              ...vezeeta[0].facts,
+            ),
+            vezeeta[1],
           ],
         },
-        devCv.experience[1],
       ],
     };
-    answers(devPost, pastTense, devCv);
+    answers(devPost, presentTense, devCv);
     const out = await buildCv(
-      job('Full Stack Developer'),
-      seeker('Ahmed Ali', devSrc),
+      job('Senior Full Stack Developer'),
+      ahmed,
       measureMd,
       NOW,
     );
@@ -1148,17 +980,19 @@ B.Sc. Computer Science, Cairo University, 2018. Arabic (native), English (fluent
       output_tokens: 150,
     });
     expect(out.cv.skills.flatMap((g) => g.items)).toContain('React.js'); // the post's spelling
-    expect(out.gaps).toEqual(['AWS']); // a nice-to-have the data does not show: never written
-    expect(out.cv.summary).toContain('7 years'); // Jan 2019 - now, from the job dates
+    expect(out.gaps).toEqual(['AWS']);
+    expect(out.cv.summary).toBe(
+      'Full Stack Developer with 7+ years of hands-on experience in React.js, Node.js and MongoDB. Cut page load time from 6 seconds to 2. Works in Agile teams.',
+    );
     expect(out.file_name).toBe('Ahmed Ali Resume.pdf');
     expect(
       out.markdown.startsWith(
-        '# Ahmed Ali\n\nFull Stack Developer\n\nCairo, Egypt | +20 100 123 4567 | me@example.com\n\n## SUMMARY',
+        '# Ahmed Ali\n\nFull Stack Developer\n\nCairo, Egypt | +20 100 123 4567 | me@example.com\n\nhttps://github.com/ahmedali\n\n## SUMMARY',
       ),
     ).toBe(true);
     expect(out.markdown).toContain('Swvl, Cairo, Egypt | March 2021 - Present');
     expect(out.markdown).toContain('Cairo University, Cairo, Egypt | 2018'); // "June" is not in the data
-    expect(out.markdown).toContain('Arabic (Native), English (Fluent)');
+    expect(out.markdown).toContain('Arabic (native), English (fluent)'); // the original's words
   });
 
   it('customer service: all checks pass on the first answer, so there is no fix pass', async () => {
@@ -1172,7 +1006,7 @@ answered customers by phone support, logged every call in the CRM. Bachelor of A
     });
     const cv = body({
       summary:
-        'Customer Service Representative with 3 years of experience in customer service, Zendesk and live chat for telecom companies. Keeps a 95% satisfaction score. Trains new agents.',
+        'Customer Service Representative with 3 years of experience in customer service, Zendesk and live chat. Kept a 95% satisfaction score. Trained 4 new agents.',
       skills: [
         {
           group: 'Main skills',
@@ -1201,11 +1035,11 @@ answered customers by phone support, logged every call in the CRM. Bachelor of A
               'Handle phone support and live chat in Zendesk for 70 customers a day',
             ),
             b(
-              'Lead complaint handling and escalation handling with a 95% satisfaction score.',
+              'Kept complaint handling and escalation handling at a 95% satisfaction score.',
               'complaint handling and escalation handling with a 95% satisfaction score',
             ),
             b(
-              'Train 4 new agents on call scripts.',
+              'Trained 4 new agents on call scripts.',
               'trained 4 new agents on call scripts',
             ),
           ],
@@ -1225,15 +1059,12 @@ answered customers by phone support, logged every call in the CRM. Bachelor of A
         }),
       ],
       education: [
-        {
+        edu({
           degree: 'Bachelor of Arts',
           major: 'English',
           university: 'Helwan University',
-          city: null,
-          country: null,
           date: 'June 2020',
-          gpa: null,
-        },
+        }),
       ],
       languages: [
         { language: 'Arabic', level: 'Native' },
@@ -1249,6 +1080,7 @@ answered customers by phone support, logged every call in the CRM. Bachelor of A
     );
     expect(runMock).toHaveBeenCalledTimes(2);
     expect(out.failed).toEqual([]);
+    expect(out.cv.summary).toContain('with 5+ years of hands-on experience');
     expect(out.markdown).toContain(
       'Zendesk, Customer Relationship Management (CRM)',
     );
@@ -1264,7 +1096,7 @@ answered customers by phone support, logged every call in the CRM. Bachelor of A
     });
     const cv = body({
       summary:
-        'HR Specialist with 4 years of experience in recruitment, candidate screening and payroll for holding companies. Hired 120 people a year.',
+        'HR Specialist with 4 years of experience in recruitment, candidate screening and payroll. Hired 120 people a year.',
       skills: [
         {
           group: 'Main skills',
@@ -1293,15 +1125,15 @@ answered customers by phone support, logged every call in the CRM. Bachelor of A
           end: 'Present',
           bullets: [
             b(
-              'Lead recruitment, candidate screening, interviewing and offer letters for 120 hires a year.',
+              'Hired 120 people a year through recruitment, candidate screening, interviewing and offer letters.',
               'hired 120 people a year through recruitment, candidate screening, interviewing and offer letters',
             ),
             b(
-              'Run payroll and HR records for 800 staff.',
+              'Ran payroll and HR records for 800 staff.',
               'payroll and HR records for 800 staff',
             ),
             b(
-              'Write job descriptions and run onboarding for new hires.',
+              'Wrote job descriptions and ran onboarding for new hires.',
               'job descriptions and onboarding for new hires',
             ),
             b(
@@ -1312,15 +1144,11 @@ answered customers by phone support, logged every call in the CRM. Bachelor of A
         }),
       ],
       education: [
-        {
+        edu({
           degree: 'Bachelor of Commerce',
-          major: null,
           university: 'Ain Shams University',
-          city: null,
-          country: null,
           date: 'June 2021',
-          gpa: null,
-        },
+        }),
       ],
       languages: [
         { language: 'Arabic', level: 'Native' },
@@ -1337,7 +1165,7 @@ answered customers by phone support, logged every call in the CRM. Bachelor of A
     expect(runMock).toHaveBeenCalledTimes(3);
     expect(out.removed).toEqual([expect.stringContaining('30%')]);
     expect(out.cv.experience[0].bullets).toHaveLength(3);
-    expect(out.cv.summary).toContain('4 years'); // May 2022 - now
+    expect(out.cv.summary).toContain('4+ years'); // May 2022 - now
     expect(out.failed).toEqual([]);
   });
 });

@@ -2,12 +2,14 @@ import { Agent, run } from '@openai/agents';
 import { z } from 'zod';
 import { metered } from '../usage/usage';
 
-// The CV engine built from the manager's template, and nothing else: its sections in its order, its
-// "Step 1/2/3" for matching a job post, its "BEFORE YOU SEND IT" list as code checks. It shares no
-// rule with resume-v2 (that engine stays as it is). One more rule is the owner's: never invent a fact.
-// So code decides what may be said (skills, years, months, gaps) and the model only phrases it.
+// The CV engine built from the manager's template (revised 28 Dec), and nothing else: it EDITS the
+// seeker's original resume for one job post, keeps everything in it, and presents it as strongly as
+// the facts allow. Its sections in its order, its Steps 1-4 for matching a post, its "BEFORE YOU SEND
+// IT" list as code checks. It shares no rule with resume-v2. One more rule is the owner's: never
+// invent a fact. So code decides what may be said (skills, years, months, titles, gaps, stage) and
+// the model only phrases it.
 
-// A whole CV in one call under ~25 rules: the mini model that follows long instructions best.
+// A whole CV in one call under many rules: the mini model that follows long instructions best.
 export const CV_MODEL = 'gpt-4.1-mini';
 
 // ---------- Step 1: read the job post ----------
@@ -49,24 +51,11 @@ asks_gpa: true only if the post asks for a GPA or grades.`;
 
 // ---------- the CV ----------
 
-const LEVELS = [
-  'Native',
-  'Fluent',
-  'Professional',
-  'Intermediate',
-  'Basic',
-] as const;
 const str = z.string();
 const opt = z.string().nullable();
 // Every bullet names the seeker's facts it restates: code checks they are the seeker's words.
 const bullet = z.object({ text: str, facts: z.array(str) });
 export const cvSchema = z.object({
-  stage: z.enum([
-    'student',
-    'recent_graduate',
-    'career_changer',
-    'experienced',
-  ]),
   summary: str,
   skills: z.array(z.object({ group: str, items: z.array(str) })),
   experience: z.array(
@@ -81,7 +70,13 @@ export const cvSchema = z.object({
     }),
   ),
   projects: z.array(
-    z.object({ name: str, context: str, date: opt, bullets: z.array(bullet) }),
+    z.object({
+      name: str,
+      context: str,
+      date: opt,
+      link: opt,
+      bullets: z.array(bullet),
+    }),
   ),
   education: z.array(
     z.object({
@@ -92,10 +87,11 @@ export const cvSchema = z.object({
       country: opt,
       date: opt,
       gpa: opt,
+      details: z.array(str), // honors, graduation project, diploma notes
     }),
   ),
   certifications: z.array(z.object({ name: str, issuer: opt, date: opt })),
-  languages: z.array(z.object({ language: str, level: z.enum(LEVELS) })),
+  languages: z.array(z.object({ language: str, level: str })),
   // Each duty of the post, with the seeker's facts that show it ([] = none: a gap, no bullet).
   duties: z.array(z.object({ duty: str, facts: z.array(str) })),
 });
@@ -106,16 +102,24 @@ type Exp = Omit<CvBody['experience'][number], 'bullets'> & {
 type Proj = Omit<CvBody['projects'][number], 'bullets'> & {
   bullets: string[];
 };
-// The header lines are written by code from the seeker's own data, never by the model.
+export type Stage = 'student' | 'recent_graduate' | 'experienced';
+// The header lines, the stage and the years are decided by code from the seeker's data, never by the model.
 export interface Cv extends Omit<CvBody, 'experience' | 'projects' | 'duties'> {
+  stage: Stage;
   name: string;
   job_title: string;
   contact: string; // City, Country | phone | email
-  linkedin: string | null;
+  links: string[]; // every link of the original resume, full address
   experience: Exp[];
   projects: Proj[];
   facts: Record<string, string[]>; // bullet -> the seeker's facts it restates
-  gaps: string[]; // what the post asks that the data does not show: never written in the CV
+  gaps: string[]; // what the post asks that the data does not show: never written in the CV...
+  connectable: string[]; // ...except these must-haves, joined to a real tool (Step 4), at most 2
+  years: {
+    years: number;
+    since: number | null;
+    use: 'years' | 'since' | 'none';
+  };
 }
 
 export interface Seeker {
@@ -124,64 +128,80 @@ export interface Seeker {
   phone: string | null;
   city: string | null;
   country: string | null;
-  linkedin: string | null;
+  links: string[]; // every link in the original resume and profile, full address
   skills: string[]; // the seeker's own skills list
   jobs: {
     title: string;
     company: string;
-    start: string | null;
+    start: string | null; // ISO; end null = now
     end: string | null;
-  }[]; // ISO dates, end null = now
+    description: string | null;
+  }[];
+  projects: {
+    name: string;
+    role: string | null;
+    description: string;
+    technologies: string[];
+    url: string | null;
+    result: string | null;
+  }[];
+  educations: {
+    institution: string;
+    degree: string;
+    field: string | null;
+    end: string | null;
+  }[];
+  certifications: { name: string; issuer: string | null }[];
+  languages: { language: string; proficiency: string | null }[];
+  original: string; // the original resume's text, for "compare with the original"
   source: string; // the CV text and the profile: the only facts the CV may state
 }
 
-const WRITE = `You write a CV for one job post, following the template below section by section. Reply with the JSON only.
+const WRITE = `You EDIT the seeker's original resume for one job post, following the template below section by section. Do not write a new, shorter one: keep everything in it. The goal is to get the candidate to the next step, a recruiter call or an interview, so present their background as strongly as the facts allow. Reply with the JSON only.
 
-FACTS (most important): use only facts in SEEKER DATA. Every number, employer, job title, date, degree, university, certificate, language and skill must be there. If the data gives no number for a result, write the bullet without a number; never make one up. Never write anything listed under GAPS: not in the summary, the skills or a bullet.
-The name, the job title line and the contact line are written by code: do not write them.
+FACTS (most important): use only facts in SEEKER DATA. Every number, employer, job title, date, degree, university, certificate, language and skill must be there. If the data gives no number for a result, write the bullet without a number; never make one up. Never write anything listed under GAPS, except the Step 4 connection below.
+The name, the job title line, the contact line and the links are written by code: do not write them.
 
-stage: student (still studying), recent_graduate (graduated in the last 2 years, little work), career_changer (the post is a different field from their jobs), else experienced.
+SUMMARY: 2 to 4 lines. "[TITLE] [YEARS PHRASE] in [skill 1], [skill 2] and [skill 3]. [Best result, with a number]. [Second best result, or a strength the post asks for]." Use TITLE and YEARS PHRASE exactly as given below. The skills: the 2 or 3 the post lists first that the seeker has. Each result you put here must also appear as a bullet under its job. Never mention on-site, hybrid or remote.
+No experience yet: "Final-year [major] student at [university] with hands-on experience in [skill] from [project or internship]."
 
-SUMMARY: 2 to 3 lines. "[Job title from the post] with [YEARS] years of experience in [skill 1], [skill 2] and [skill 3] for [type of company or industry]. [Best result, with a number]. [One more strength the post asks for]." YEARS is given below, counted by code: use exactly that number, never the post's. Skills and strengths only from SKILLS THE SEEKER HAS or the seeker's data. Rewrite it for this job.
-No experience yet: "Final-year [major] student at [university] with hands-on experience in [skill] from [project or internship]." (or "[Degree] graduate of [university]..." when graduated).
+SKILLS: every technical skill from the original resume (ALL THEIR SKILLS below), in clear groups ("Languages", "Frameworks", "Tools"; or "Main skills", "Tools or software", "Methods"), with the post's skills first, each skill once. Never use a skill as a group name. Short names only (1-4 words), never a duty. Every must-have under SKILLS THE SEEKER HAS, spelled that way (if the post writes React.js, do not write ReactJS). Write short forms both ways: Customer Relationship Management (CRM). Break a stack into its parts: MERN Stack (MongoDB, Express.js, React.js, Node.js). No ratings, stars or percentages. No soft skills here: show them in bullets.
 
-SKILLS: 8 to 15 SHORT skill names (1-4 words: tools, software, methods, areas of knowledge; never a duty or a sentence like "track KPIs") in 2-4 groups named for the field (e.g. "Main skills", "Tools or software", "Methods"; or "Languages", "Frameworks", "Tools"). First every skill under SKILLS THE SEEKER HAS, spelled that way (if the post writes React.js, do not write ReactJS); then the seeker's own skills list that fit the job; then other skills from the data. A skill may appear only if the seeker's data has it, or it is a Step 2 skill of something the data names. Write short forms both ways: Customer Relationship Management (CRM). Break a stack into its parts: MERN Stack (MongoDB, Express.js, React.js, Node.js). No ratings, stars, levels or percentages. No soft skills here.
-
-EXPERIENCE: newest job first; jobs, internships and volunteer roles of the last 10 years. title = their full job title from the data; company, city and country only as the data gives them (null if not). start/end as "Month Year" with the full month name ("March 2024") ONLY when the data writes that month; when the data has only a year, write only the year ("2022"); end "Present" for a current job.
-Tense: JOBS AND TENSE below says which: present tense only for a job that runs to now ("Lead", "Manage"), past tense for every job that ended ("Led", "Managed").
-Bullets: up to 5 for recent jobs and up to 3 for older ones (the template asks 3 to 5 and 2 to 3), but only as many as the data has facts for: a job with one fact gets one bullet, a job with none gets none. Never fill.
-Each bullet: {"text": the bullet, "facts": 1-3 quotes copied word for word (3-30 words each) from SEEKER DATA that the bullet restates}. The bullet says only what its facts say. A quote that is only the job title, company or dates does not count. The post's duty words may be used only to phrase a fact that already shows that duty.
-Bullet shape: [Action verb] + [what you did] + [tool or method used] + [result with a number, if the data has one]. Strongest bullet first: a number with before and after ("58 to 89", "from about 2 hours to under 10 minutes") is the template's "biggest achievement": always keep it.
-Every skill in SKILLS should appear in a bullet whose facts show it.
+EXPERIENCE: every job, internship, freelance, teaching and volunteer role of the original, newest first; if two jobs are current, the one closest to the post first. title = their job title exactly as the original writes it, keeping labels such as Part-time, Remote, Internship. company, city and country as the data gives them (null if not). start/end as "Month Year" with the full month name ("March 2024") ONLY when the data writes that month; when the data has only a year, write only the year; end "Present" for a current job.
+Keep every number and at least 80% of the original bullets, the ones closest to the post at the top. A job with no details in the original: no bullets (it stays one line).
+Use the past tense for finished work, even in a current job ("Built", "Led"); present tense only for what is still going on in a current job.
+Each bullet: {"text": the bullet, "facts": 1-3 quotes copied word for word (3-30 words each) from SEEKER DATA that the bullet restates}. The bullet says only what its facts say. The post's duty words may be used to phrase a fact that already shows that duty: take each main duty in the post and, where a fact shows it, write that bullet in the post's words.
+Bullet shape: [Action verb] + [what you did] + [tool or method used] + [result with a number]. Also: the biggest achievement with the number before and after; a task from the post they already did, and how often or how much; who they worked with or led and what they delivered.
+A skill in SKILLS should also appear in a bullet, so people see where it was used.
 Weak: "Worked on the company website." Strong: "Built an online store with React.js, Node.js and MongoDB, connected through REST APIs, that handles 3,000 orders a month."
-Numbers to look for in the data: money made or saved, time saved, growth in %, customers served, team size, budget, reports or projects delivered.
+Numbers to look for: money made or saved, time saved, growth in %, customers served, team size, budget, reports or projects delivered.
 Good verbs: Led, built, increased, reduced, managed, designed, launched, trained, negotiated, analyzed.
 
 duties: each duty of the post, copied exactly, with the quotes from SEEKER DATA that show the seeker did it; [] when none.
 
-PROJECTS: only for a student, a recent graduate or a career changer; else an empty list. Choose the project that uses the most skills from the post. context = university, company or personal project. date as for jobs. Bullets as above: [What was built or solved], using [tools], which led to [result].
+PROJECTS: every project of the original, with its tools, link and results; the one using the most post skills first. context = university, company or personal project. Bullets as above: [What was built or solved], using [tools], which led to [result].
 
-EDUCATION: the full degree name ("Bachelor of Science", not "BSc"), the major, university, city, country, graduation date as for jobs ("Expected June 2027" while studying). gpa: copy it as the data writes it ("3.2/4.0"), null if none; code decides whether it shows. Leave out high school once there is a degree.
+EDUCATION: every degree and diploma of the original. The full degree name ("Bachelor of Science", not "BSc"), the major, university, city, country, graduation date as for jobs ("Expected June 2027" while studying). gpa: copy it as the data writes it, null if none. details: honors such as Distinction, the graduation project, any other line the original has for it.
 
-CERTIFICATIONS: only certificates in the data that relate to the job. If the post names a certificate the seeker has, copy the post's full name. Empty list if none.
+CERTIFICATIONS: every certificate of the original, the ones closest to the job first. If the post names a certificate the seeker has, copy the post's full name.
 
-LANGUAGES: each language in the data with a level: Native, Fluent, Professional, Intermediate or Basic, read from the data.
+LANGUAGES: each language of the original, its level copied exactly as the original says it.
 
-STEP 2, skills the seeker has but did not write. One word often covers several skills: write them out, because a recruiter may search for one of them. Only for a stack or job the seeker's data names:
+STEP 2, skills the seeker has but did not write (only for something the data names):
 Always included: MERN Stack means MongoDB, Express.js, React.js and Node.js. React.js means JavaScript.
-Usually included: a full stack developer has usually used Git, SQL and REST APIs.
-Depends on the stack: full stack can mean MERN, Laravel, Django or .NET: use the one named in the data, never another.
-Examples (resume says -> always included -> related skills):
-Full Stack Developer (MERN) -> MongoDB, Express.js, React.js, Node.js, JavaScript -> TypeScript, Docker, AWS, Git
-Laravel Developer -> PHP, Laravel -> MySQL, Vue.js, REST APIs
-Flutter Developer -> Flutter, Dart -> Firebase, iOS and Android release
-Data Analyst using Power BI -> Power BI, data visualization -> DAX, SQL, Python, Excel
-Accountant using SAP -> SAP, accounting -> IFRS, VAT returns, payroll, Excel
-Media Buyer on Meta -> Meta Ads Manager, paid social -> TikTok Ads, Google Ads, Google Analytics 4 (GA4)
-Graphic Designer using Photoshop -> Adobe Photoshop, graphic design -> Illustrator, Figma, After Effects
-Sales using Salesforce -> Salesforce, Customer Relationship Management (CRM) -> Cold calling, B2B sales, negotiation
-HR Specialist in recruitment -> Recruitment, candidate screening -> Payroll, onboarding, Egyptian labor law
-Customer Service in a call center -> Customer service, phone support -> Zendesk, live chat, complaint handling
+Clearly shown, so add it too: GitHub Actions means Git. NestJS means TypeScript and Object-Oriented Programming (OOP).
+Depends on the stack: full stack can mean MERN, Laravel, Django or .NET: use the one named in the data.
+(resume says -> always included -> clearly shown, add it too)
+Full Stack Developer (MERN) -> MongoDB, Express.js, React.js, Node.js, JavaScript -> HTML5, CSS3, REST APIs, NoSQL
+Laravel Developer -> PHP, Laravel -> MVC, SQL, back-end development
+Flutter Developer -> Flutter, Dart -> Mobile app development, API integration
+Data Analyst using Power BI -> Power BI, data visualization -> Reporting, dashboards, data analysis
+Accountant using SAP -> SAP, accounting -> Financial reporting, journal entries
+Media Buyer on Meta -> Meta Ads Manager, paid social -> Audience targeting, campaign reporting, budget management
+Graphic Designer using Photoshop -> Adobe Photoshop, graphic design -> Photo editing, visual design
+Sales using Salesforce -> Salesforce, Customer Relationship Management (CRM) -> Pipeline management, client follow-up
+HR Specialist in recruitment -> Recruitment, candidate screening -> Interviewing, job posting, sourcing
+Customer Service in a call center -> Customer service, phone support -> Complaint handling, working to targets
 
 STEP 3, put the post's words in (only where a fact shows it):
 "Developer. Made websites with MERN." -> "Full Stack Developer. Built 5 web apps with the MERN Stack (MongoDB, Express.js, React.js, Node.js)."
@@ -189,8 +209,13 @@ STEP 3, put the post's words in (only where a fact shows it):
 "Worked with a team." -> "Delivered new features every 2 weeks in an Agile team of 6."
 (The numbers in these examples are examples: use only the seeker's.)
 
-Never write: a photo, date of birth, marital status, national ID, a street address, [brackets] or any template text.`;
+STEP 4, connect the gaps: for up to 2 of the must-haves under CONNECTABLE, connect the closest thing the seeker really used, in the summary or a bullet, naming that real tool and ending with "transferable to [missing one]" or "similar to [missing one]". Keep the missing one out of SKILLS.
+(post wants -> resume has -> write this)
+GCP -> AWS -> "Cloud experience with AWS (EC2, S3), transferable to Google Cloud Platform (GCP)."
+Spring -> NestJS -> "Builds modular backends in NestJS, using dependency injection similar to Spring."
+Salesforce -> HubSpot -> "Managed the sales pipeline in HubSpot CRM, with a workflow similar to Salesforce."
 
+Never write: a photo, date of birth, marital status, national ID, a street address, the work type, [brackets] or any template text.`;
 export interface Usage {
   model: string;
   calls: number;
@@ -290,41 +315,42 @@ const alternatives = (term: string) =>
 
 // Step 2 of the template, as data: what the seeker's data names -> skills that come with it.
 // `when`: every group must match one of its words in the seeker's data.
-const STEP2: { when: string[][]; always: string[]; usually: string[] }[] = [
+const STEP2: { when: string[][]; always: string[]; shown: string[] }[] = [
   {
     when: [['MERN']],
     always: ['MongoDB', 'Express.js', 'React.js', 'Node.js', 'JavaScript'],
-    usually: ['TypeScript', 'Docker', 'AWS', 'Git'],
+    shown: ['HTML5', 'CSS3', 'REST APIs', 'NoSQL'],
   },
   {
     when: [['React.js', 'React', 'ReactJS']],
     always: ['JavaScript'],
-    usually: [],
+    shown: [],
   },
+  { when: [['GitHub Actions']], always: [], shown: ['Git'] },
   {
-    when: [['Full Stack', 'Fullstack']],
+    when: [['NestJS']],
     always: [],
-    usually: ['Git', 'SQL', 'REST APIs'],
+    shown: ['TypeScript', 'Object-Oriented Programming (OOP)'],
   },
   {
     when: [['Laravel']],
     always: ['PHP', 'Laravel'],
-    usually: ['MySQL', 'Vue.js', 'REST APIs'],
+    shown: ['MVC', 'SQL', 'back-end development'],
   },
   {
     when: [['Flutter']],
     always: ['Flutter', 'Dart'],
-    usually: ['Firebase', 'iOS and Android release'],
+    shown: ['Mobile app development', 'API integration'],
   },
   {
     when: [['Power BI'], ['Data Analyst', 'Data Analysis', 'Analyst']],
     always: ['Power BI', 'data visualization'],
-    usually: ['DAX', 'SQL', 'Python', 'Excel'],
+    shown: ['Reporting', 'dashboards', 'data analysis'],
   },
   {
     when: [['SAP'], ['Accountant', 'Accounting']],
     always: ['SAP', 'accounting'],
-    usually: ['IFRS', 'VAT returns', 'payroll', 'Excel'],
+    shown: ['Financial reporting', 'journal entries'],
   },
   {
     when: [
@@ -332,17 +358,17 @@ const STEP2: { when: string[][]; always: string[]; usually: string[] }[] = [
       ['Media Buyer', 'Media Buying'],
     ],
     always: ['Meta Ads Manager', 'paid social'],
-    usually: ['TikTok Ads', 'Google Ads', 'Google Analytics 4 (GA4)'],
+    shown: ['Audience targeting', 'campaign reporting', 'budget management'],
   },
   {
     when: [['Photoshop'], ['Graphic Designer', 'Graphic Design']],
     always: ['Adobe Photoshop', 'graphic design'],
-    usually: ['Illustrator', 'Figma', 'After Effects'],
+    shown: ['Photo editing', 'visual design'],
   },
   {
     when: [['Salesforce'], ['Sales']],
     always: ['Salesforce', 'Customer Relationship Management (CRM)'],
-    usually: ['Cold calling', 'B2B sales', 'negotiation'],
+    shown: ['Pipeline management', 'client follow-up'],
   },
   {
     when: [
@@ -350,19 +376,19 @@ const STEP2: { when: string[][]; always: string[]; usually: string[] }[] = [
       ['HR', 'Human Resources'],
     ],
     always: ['Recruitment', 'candidate screening'],
-    usually: ['Payroll', 'onboarding', 'Egyptian labor law'],
+    shown: ['Interviewing', 'job posting', 'sourcing'],
   },
   {
     when: [['Call Center', 'Call Centre'], ['Customer Service']],
     always: ['Customer service', 'phone support'],
-    usually: ['Zendesk', 'live chat', 'complaint handling'],
+    shown: ['Complaint handling', 'working to targets'],
   },
 ];
 /** Skills Step 2 allows for this seeker (their data names the stack or job). */
 export function step2Skills(src: string): string[] {
   return STEP2.filter((r) =>
     r.when.every((g) => g.some((w) => inSource(src, w))),
-  ).flatMap((r) => [...r.always, ...r.usually]);
+  ).flatMap((r) => [...r.always, ...r.shown]);
 }
 
 /** The seeker's data shows this skill: in their words, or by Step 2. */
@@ -427,6 +453,10 @@ const content = (s: string) =>
     .filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d/.test(w));
 const stem = (w: string) => w.replace(/(ing|ed|es|e|s)$/, '').slice(0, 5); // hire/hired/hires
 
+// Step 4 of the template: "transferable to X" / "similar to X" connects a gap to a tool the seeker used.
+export const CONNECT =
+  /\b(?:transferable|similar|comparable|equivalent)\s+to\b/i;
+
 /** Why a bullet is not a restated fact of the seeker's ('' = it is). */
 export function groundIssue(
   text: string,
@@ -448,7 +478,10 @@ export function groundIssue(
     .filter((l) => facts.some((f) => words(l).includes(words(f))));
   for (const w of lines.flatMap(content)) factStems.add(stem(w));
   // The first word is the action verb the template adds; at least half of the rest must be the facts' words.
-  const said = content(words(text).trim().split(' ').slice(1).join(' '));
+  // A Step 4 clause ("..., transferable to GCP") is the template's own connection, not a claim: not counted.
+  const said = content(
+    words(text.split(CONNECT)[0]).trim().split(' ').slice(1).join(' '),
+  );
   const backed = said.filter(
     (w) => factStems.has(stem(w)) || head.has(stem(w)),
   );
@@ -561,46 +594,34 @@ export function yearsOf(
       .filter((s): s is [number, number] => s[0] !== null && s[1] !== null),
   );
 }
-// Internships, traineeships and volunteer roles are not counted as years of experience:
-// a post's "3+ years" means paid work, and counting them would overstate the seeker.
-const NOT_FULL_TIME =
-  /\b(intern|internship|trainee|volunteer|student|apprentice)\b/i;
-/** The summary's years: whole years of full-time work in the seeker's job dates. */
+/** The summary's years: jobs, internships, freelance work and teaching counted together (the
+ * template's rule), overlaps once, in whole years; and the year the first of them started. */
 export function experienceYears(
   seeker: Pick<Seeker, 'jobs'>,
-  cv: { experience: { title: string; start: string; end: string }[] },
+  cv: { experience: { start: string; end: string }[] },
   now = new Date(),
-): number {
+): { years: number; since: number | null } {
   const jobs = seeker.jobs.length
-    ? seeker.jobs.map((j) => ({ title: j.title, start: j.start, end: j.end }))
+    ? seeker.jobs.map((j) => ({ start: j.start, end: j.end }))
     : cv.experience;
-  return Math.floor(
-    spanYears(
-      jobs
-        .filter((j) => !NOT_FULL_TIME.test(j.title) && j.start)
-        .map((j) => [monthsOf(j.start, now), monthsOf(j.end, now)])
-        .filter((s): s is [number, number] => s[0] !== null && s[1] !== null),
-    ),
-  );
+  const spans = jobs
+    .filter((j) => j.start)
+    .map((j) => [monthsOf(j.start, now), monthsOf(j.end, now)])
+    .filter((s): s is [number, number] => s[0] !== null && s[1] !== null);
+  return {
+    years: Math.floor(spanYears(spans)),
+    since: spans.length
+      ? Math.floor(Math.min(...spans.map((s) => s[0])) / 12)
+      : null,
+  };
 }
 const YEARS_RE =
   /\b(?:(?:over|more than|almost|nearly|about|around|approximately|roughly)\s+)?(\d+)\+?\s*years?(?=\s+(?:of|in)\b|['’]|\s+experience)/gi;
 const summaryYears = (s: string) =>
   [...s.matchAll(YEARS_RE)].map((m) => Number(m[1]));
 
-// ---------- code: what the template says, applied after each answer ----------
-
-const RECENT_YEARS = 3; // "recent job" = current, or ended in the last 3 years (the template gives no number)
-const isRecent = (e: { end: string }, now: Date) =>
-  e.end === 'Present' ||
-  (monthsOf(e.end, now) ?? 0) >= monthsOf('Present', now)! - RECENT_YEARS * 12;
-const early = (cv: Pick<CvBody, 'stage'>) =>
-  cv.stage === 'student' || cv.stage === 'recent_graduate';
 const RATING =
   /\s*(\(?\s*\d{1,3}\s*%\s*\)?|[★☆●○■□]+|\(\s*(expert|advanced|intermediate|beginner|basic|\d\s*\/\s*\d+)\s*\))\s*/gi;
-const HIGH_SCHOOL =
-  /high school|secondary|thanaweya|thanawya|igcse|gcse|a[- ]levels?|american diploma|baccalaureate/i;
-
 /** Name only: no "Eng."/"Dr." before it, no degree or title after it. */
 export function cleanName(name: string): string {
   return name
@@ -630,13 +651,6 @@ export function cleanTitle(title: string): string {
   return t.trim();
 }
 
-function strongGpa(gpa: string): boolean {
-  const m = /(\d+(?:\.\d+)?)\s*(?:\/|out of|of)\s*(\d+(?:\.\d+)?)/i.exec(gpa);
-  if (m) return Number(m[1]) / Number(m[2]) >= 0.75; // "strong": 3.0 of 4.0 or better (template gives 3.6 of 4.0)
-  const pct = /(\d{2,3})\s*%/.exec(gpa);
-  if (pct) return Number(pct[1]) >= 75;
-  return /excellent|very good|distinction|honou?rs|cum laude/i.test(gpa);
-}
 // "GPA: 3.2/4.0" in the seeker's data, written the template's way ("3.2 out of 4.0").
 const gpaInSource = (src: string) => {
   const m =
@@ -646,209 +660,27 @@ const gpaInSource = (src: string) => {
   return m ? `${m[1]} out of ${m[2]}` : null;
 };
 
-/** The template's rules that code can apply itself, on every answer from the model. */
-export function tidy(
-  body: CvBody,
-  post: Post,
-  seeker: Seeker,
-  now = new Date(),
-  removed: string[] = [],
-): Cv {
-  const src = seeker.source;
-  const postSkills = [...post.must_have, ...post.nice_to_have];
-  const ofPost = (s: string) =>
-    postSkills.some((p) => alternatives(p).some((a) => sameSkill(a, s)));
-  const mine = (s: string) => seeker.skills.some((p) => sameSkill(p, s));
-  const facts: Record<string, string[]> = {};
-  const texts = (bs: CvBody['experience'][number]['bullets']) =>
-    bs
-      .map((b) => {
-        const t = b.text.trim().replace(/^[-•*]\s*/, '');
-        facts[t] = b.facts;
-        return t;
-      })
-      .filter(Boolean);
-
-  // EXPERIENCE: one date format (no month the data does not write), newest first. ("The last 10
-  // years" is left to the prompt: it is "usually enough", and cutting older jobs would lose facts.)
-  const experience = body.experience
-    .map((e) => ({
-      ...e,
-      start: noNewMonth(e.start, src) ?? '',
-      end: noNewMonth(e.end, src) ?? 'Present',
-    }))
-    .sort(
-      (a, b) =>
-        (monthsOf(b.end, now) ?? 0) - (monthsOf(a.end, now) ?? 0) ||
-        (monthsOf(b.start, now) ?? 0) - (monthsOf(a.start, now) ?? 0),
-    )
-    .map((e) => ({
-      ...e,
-      bullets: texts(e.bullets).slice(0, isRecent(e, now) ? 5 : 3), // strongest first, so the weakest go
-    }));
-
-  const stage =
-    !experience.length && body.stage === 'experienced'
-      ? 'recent_graduate'
-      : body.stage;
-
-  // SUMMARY: the years are counted here from the job dates, never taken from the model or the post.
-  const years = experienceYears(seeker, { experience }, now);
-  const summary =
-    years >= 1
-      ? body.summary.replace(YEARS_RE, `${years} year${years === 1 ? '' : 's'}`)
-      : body.summary.replace(
-          /\s*with\s+(?:(?:over|more than|almost|nearly|about|around)\s+)?\d+\+?\s*years?\s+of\s+(?:\w+\s+)?experience/gi,
-          '',
-        );
-
-  // SKILLS: short names the seeker's data backs (or Step 2 allows), no ratings, the post's spelling;
-  // the post's skills the seeker has always in; then the seeker's own list; at most 15.
-  const { held } = fit(post, src);
-  const seen = new Set<string>();
-  const keepSkill = (s: string) => {
-    if (!s || seen.has(compact(s))) return false;
-    if (!isSkillName(s))
-      return void removed.push(`skill "${s}" (a duty, not a skill name)`);
-    if (!backedSkill(src, s))
-      return void removed.push(`skill "${s}" (not in your data)`);
-    return seen.add(compact(s));
-  };
-  const spell = (s: string) =>
-    postSkills.find((p) => compact(p) === compact(s)) ?? s;
-  let skills = body.skills.map((g) => ({
-    group: g.group.trim(),
-    items: g.items
-      .map((s) => spell(s.replace(RATING, ' ').trim()))
-      .filter((s) => keepSkill(s)),
-  }));
-  if (!skills.length) skills.push({ group: 'Main skills', items: [] });
-  skills[0].items.unshift(...held.filter((s) => keepSkill(s)));
-  const total = () => skills.reduce((k, g) => k + g.items.length, 0);
-  const postWords = [...postSkills, ...post.duties, ...post.soft_skills].join(
-    ' ',
-  );
-  const own = seeker.skills.filter(isSkillName);
-  // the seeker's own skills the post mentions always come in; the rest only to reach the template's 8
-  const extra: string[] = [];
-  for (const s of [
-    ...own.filter((x) => has(postWords, x)),
-    ...own.filter((x) => !has(postWords, x)),
-  ])
-    if ((has(postWords, s) || total() + extra.length < 8) && keepSkill(s))
-      extra.push(s);
-  if (extra.length) skills.push({ group: 'Other skills', items: extra });
-  const rank = (s: string) => (ofPost(s) ? 2 : mine(s) ? 1 : 0);
-  skills = skills
-    .map((g) => ({
-      ...g,
-      items: [...g.items].sort((a, b) => rank(b) - rank(a)),
-    }))
-    .filter((g) => g.items.length)
-    .sort(
-      (a, b) =>
-        b.items.reduce((k, s) => k + rank(s), 0) -
-        a.items.reduce((k, s) => k + rank(s), 0),
+// Senior, Lead or Manager stays in the post's title only when one of the seeker's own job titles shows
+// that level. Only a level word before the role is dropped ("Senior Full Stack Developer" -> "Full
+// Stack Developer"): as the last word it is the role itself ("Sales Manager") and stays.
+const LEVEL = /^(senior|sr\.?|lead|manager)$/i;
+export function titleAtTheirLevel(
+  title: string,
+  theirTitles: string[],
+): string {
+  const shown = (w: string) =>
+    theirTitles.some(
+      (t) =>
+        words(t).includes(
+          ` ${w.toLowerCase().replace(/^sr\.?$/, 'senior')} `,
+        ) ||
+        (/^sr/i.test(w) && /\bsr\b/i.test(t)),
     );
-  while (total() > 15) {
-    // drop the lowest-ranked skill, from the end
-    let gi = 0;
-    let ii = 0;
-    let low = Infinity;
-    skills.forEach((g, i) =>
-      g.items.forEach((s, j) => {
-        if (rank(s) <= low) [low, gi, ii] = [rank(s), i, j];
-      }),
-    );
-    skills[gi].items.splice(ii, 1);
-    skills = skills.filter((x) => x.items.length);
-  }
-
-  // PROJECTS: only for students, recent graduates and career changers; the most post skills first.
-  const postHits = (p: CvBody['projects'][number]) =>
-    postSkills.filter((s) =>
-      has(`${p.name} ${p.bullets.map((b) => b.text).join(' ')}`, s),
-    ).length;
-  const projects =
-    stage === 'experienced'
-      ? []
-      : [...body.projects]
-          .sort((a, b) => postHits(b) - postHits(a))
-          .slice(0, 2) // simplification: the template shows one project; two keep a student's page full
-          .map((p) => ({
-            ...p,
-            date: noNewMonth(p.date, src),
-            bullets: texts(p.bullets),
-          }));
-
-  // EDUCATION: no high school once there is a degree; the GPA from the data, shown only if strong or asked.
-  const degrees = body.education.filter(
-    (e) => !HIGH_SCHOOL.test(`${e.degree} ${e.university}`),
-  );
-  const gpa = gpaInSource(src);
-  const education = (degrees.length ? degrees : body.education).map((e, i) => {
-    const g = e.gpa || (i === 0 ? gpa : null);
-    return {
-      ...e,
-      date: noNewMonth(e.date, src),
-      gpa: g && (post.asks_gpa || strongGpa(g)) ? g : null,
-    };
-  });
-
-  // CERTIFICATIONS: the post's full name when it names one the seeker has.
-  const certifications = body.certifications.map((c) => {
-    const named = post.certificates.find(
-      (p) =>
-        sameSkill(p, c.name) ||
-        compact(acronym(p)) === compact(c.name) ||
-        compact(acronym(c.name)) === compact(p),
-    );
-    return { ...c, name: named ?? c.name, date: noNewMonth(c.date, src) };
-  });
-
-  const langSeen = new Set<string>();
-  const languages = body.languages.filter(
-    (l) =>
-      !langSeen.has(compact(l.language)) && langSeen.add(compact(l.language)),
-  );
-
-  // GAPS: what the post asks that the data does not show, and each duty no fact of the seeker's shows.
-  const shown = (d: string) =>
-    body.duties.some(
-      (x) =>
-        compact(x.duty) === compact(d) && x.facts.some((f) => quoted(src, f)),
-    );
-  const gaps = [
-    ...fit(post, src).lacking,
-    ...post.duties.filter((d) => !shown(d)),
-  ];
-
-  return {
-    stage,
-    name: cleanName(seeker.name),
-    job_title: cleanTitle(post.job_title),
-    // One phone number; city and country only (no street address). The post's city is not put here:
-    // that would state where the seeker lives, which is a fact only their data can give.
-    contact: [
-      [seeker.city, seeker.country].filter(Boolean).join(', '),
-      seeker.phone,
-      seeker.email,
-    ]
-      .filter(Boolean)
-      .join(' | '),
-    linkedin: seeker.linkedin,
-    summary: summary.trim(),
-    skills,
-    experience,
-    projects,
-    education,
-    certifications,
-    languages,
-    facts,
-    gaps,
-  };
+  const ws = title.split(/\s+/);
+  return ws
+    .filter((w, i) => i === ws.length - 1 || !LEVEL.test(w) || shown(w))
+    .join(' ');
 }
-
 const acronym = (s: string) =>
   (/\(([A-Z0-9]{2,})\)/.exec(s)?.[1] ??
     s
@@ -887,7 +719,369 @@ function numbersIn(s: string): string[] {
 }
 
 /** Where the CV writes a gap (something the post asks that the seeker's data does not show). */
-export function gapHits(cv: Cv): string[] {
+
+// ---------- code: what the template says, applied after each answer ----------
+
+const early = (cv: { stage: Stage }) =>
+  cv.stage === 'student' || cv.stage === 'recent_graduate';
+const SOFT =
+  /^(communication|communication skills|teamwork|team work|team player|leadership|problem solving|problem-solving|time management|adaptability|creativity|critical thinking|attention to detail|interpersonal skills|work ethic|self-motivated|fast learner|flexibility|collaboration)$/i;
+// Labels the template keeps on a job title.
+const LABEL =
+  /\s*(?:\(\s*|[-–—,]\s*)(part[- ]time|full[- ]time|remote|internship|intern|freelance|contract|volunteer|temporary)\s*\)?\s*$/i;
+const sameName = (a: string, b: string) => {
+  const x = compact(a);
+  const y = compact(b);
+  return !!x && !!y && (x.includes(y) || y.includes(x));
+};
+/** An ISO date of the profile in the template's format, with no month the data does not write. */
+const fromIso = (iso: string | null, src: string) =>
+  iso ? noNewMonth(normDate(iso.slice(0, 7)), src) : null;
+const sentences = (s: string | null) =>
+  (s ?? '')
+    .split(/\n|(?<=[.;])\s+/)
+    .map((x) => x.trim().replace(/^[-•*●▪◦]\s*/, ''))
+    .filter((x) => x.split(/\s+/).length >= 3);
+
+/**
+ * Students and recent graduates get EDUCATION above EXPERIENCE. Decided here in code, not by the
+ * model (it gave different answers for the same seeker): student = a degree still in progress (an
+ * end date ahead, or "Expected" in the resume); recent graduate = graduated in the last 2 years and
+ * under 2 years of work counted the template's way; anyone else is experienced.
+ */
+export function stageOf(seeker: Seeker, now = new Date()): Stage {
+  const today = monthsOf('Present', now)!;
+  const ends = seeker.educations
+    .map((e) => monthsOf(e.end, now))
+    .filter((m): m is number => m !== null && !!m);
+  if (
+    seeker.educations.some((e) => e.end && monthsOf(e.end, now)! > today) ||
+    /\bexpected\b[^\n]{0,30}\b20\d\d\b/i.test(seeker.original)
+  )
+    return 'student';
+  const work = experienceYears(seeker, { experience: [] }, now).years;
+  return ends.length && today - Math.max(...ends) <= 24 && work < 2
+    ? 'recent_graduate'
+    : 'experienced';
+}
+
+/** The years phrase the summary must use: "N+ years", or the start year when N is below what the post asks. */
+export function yearsFor(
+  post: Post,
+  seeker: Seeker,
+  cv: { experience: { start: string; end: string }[] },
+  now = new Date(),
+): Cv['years'] {
+  const { years, since } = experienceYears(seeker, cv, now);
+  const asked = Number(/(\d+)/.exec(post.years ?? '')?.[1] ?? 0);
+  if (years >= 1 && years >= asked) return { years, since, use: 'years' };
+  return { years, since, use: since ? 'since' : 'none' };
+}
+const yearsPhrase = (y: Cv['years']) =>
+  y.use === 'years'
+    ? `with ${y.years}+ years of hands-on experience`
+    : y.use === 'since'
+      ? `with hands-on experience since ${y.since}`
+      : 'with hands-on experience';
+const WITH_YEARS =
+  /\bwith\s+(?:(?:over|more than|almost|nearly|about|around|approximately|roughly)\s+)?\d+\+?\s*years?\s+of\s+(?:hands-on\s+|professional\s+|relevant\s+)?experience/gi;
+
+/** The template's rules that code can apply itself, on every answer from the model. */
+export function tidy(
+  body: CvBody,
+  post: Post,
+  seeker: Seeker,
+  now = new Date(),
+  removed: string[] = [],
+): Cv {
+  const src = seeker.source;
+  const postSkills = [...post.must_have, ...post.nice_to_have];
+  const postTerms = postSkills.flatMap(alternatives);
+  const ofPost = (s: string) => postTerms.some((a) => sameSkill(a, s));
+  const hits = (text: string) => postTerms.filter((t) => has(text, t)).length;
+  const mine = (s: string) => seeker.skills.some((p) => sameSkill(p, s));
+  const facts: Record<string, string[]> = {};
+  const texts = (bs: { text: string; facts: string[] }[]) =>
+    bs
+      .map((b) => {
+        const t = b.text.trim().replace(/^[-•*]\s*/, '');
+        facts[t] = b.facts;
+        return t;
+      })
+      .filter(Boolean);
+  // The bullets closest to the post on top (the order among equals stays the model's).
+  const closestFirst = (bs: string[]) =>
+    [...bs].sort((a, b) => hits(b) - hits(a));
+
+  // EXPERIENCE: every job of the original, its title and dates as the original has them (a label
+  // such as Part-time kept), no month the data does not write; a job the model left out comes back
+  // as one line. Newest first; of two current jobs, the one closest to the post first.
+  const used = new Set<number>();
+  const experience: Exp[] = body.experience.map((e) => {
+    let start = noNewMonth(e.start, src) ?? '';
+    let end = noNewMonth(e.end, src) ?? 'Present';
+    let title = e.title.trim();
+    const i = seeker.jobs.findIndex(
+      (j, k) =>
+        !used.has(k) &&
+        sameName(j.company, e.company) &&
+        sameName(j.title, title.replace(LABEL, '')),
+    );
+    const k =
+      i >= 0
+        ? i
+        : seeker.jobs.findIndex(
+            (j, n) => !used.has(n) && sameName(j.company, e.company),
+          );
+    if (k >= 0) {
+      used.add(k);
+      const j = seeker.jobs[k];
+      const label = LABEL.exec(title)?.[1];
+      if (compact(title.replace(LABEL, '')) !== compact(j.title))
+        title =
+          label && !has(j.title, label) && has(src, label)
+            ? `${j.title} (${label})`
+            : j.title;
+      // the original's dates, always (a month only where the data writes it)
+      start = fromIso(j.start, src) ?? start;
+      end = j.end ? (fromIso(j.end, src) ?? end) : 'Present';
+    }
+    return { ...e, title, start, end, bullets: closestFirst(texts(e.bullets)) };
+  });
+  seeker.jobs.forEach((j, k) => {
+    if (used.has(k)) return;
+    experience.push({
+      title: j.title,
+      company: j.company,
+      city: null,
+      country: null,
+      start: fromIso(j.start, src) ?? '',
+      end: j.end ? (fromIso(j.end, src) ?? '') : 'Present',
+      bullets: [],
+    });
+  });
+  const jobHits = (e: Exp) => hits(`${e.title} ${e.bullets.join(' ')}`);
+  experience.sort(
+    (a, b) =>
+      (a.end === 'Present' && b.end === 'Present'
+        ? jobHits(b) - jobHits(a)
+        : (monthsOf(b.end, now) ?? 0) - (monthsOf(a.end, now) ?? 0)) ||
+      (monthsOf(b.start, now) ?? 0) - (monthsOf(a.start, now) ?? 0),
+  );
+
+  // SUMMARY: the years phrase is decided here from the job dates (jobs, internships, freelance and
+  // teaching together), never taken from the model or the post.
+  const years = yearsFor(post, seeker, { experience }, now);
+  let summary = body.summary.replace(WITH_YEARS, yearsPhrase(years));
+  if (years.use === 'years')
+    summary = summary.replace(YEARS_RE, `${years.years}+ years`);
+
+  // SKILLS: short names the seeker's data backs (or Step 2 adds), no ratings, the post's spelling;
+  // every technical skill of the original; the post's first; each once; no cap (the template keeps all).
+  const { held } = fit(post, src);
+  const seen = new Set<string>();
+  const keepSkill = (s: string) => {
+    if (!s || seen.has(compact(s))) return false;
+    if (!isSkillName(s))
+      return void removed.push(`skill "${s}" (a duty, not a skill name)`);
+    if (SOFT.test(s))
+      return void removed.push(`skill "${s}" (a soft skill: shown in bullets)`);
+    if (!backedSkill(src, s))
+      return void removed.push(`skill "${s}" (not in your data)`);
+    return seen.add(compact(s));
+  };
+  const spell = (s: string) =>
+    postTerms.find((p) => compact(p) === compact(s)) ?? s;
+  const groups = new Map<string, string[]>();
+  const into = (group: string, items: string[]) =>
+    groups.set(group, [...(groups.get(group) ?? []), ...items]);
+  // A skill is never a group name: such a group is renamed and its name, if backed, joins its items.
+  const generic = (i: number) => (i === 0 ? 'Main skills' : 'Other skills');
+  body.skills.forEach((g, i) => {
+    const name = g.group.trim();
+    const isSkill =
+      ofPost(name) ||
+      mine(name) ||
+      backedSkill(src, name) ||
+      seeker.skills.some((s) => compact(s) === compact(name));
+    const items = [...(isSkill ? [name] : []), ...g.items]
+      .map((s) => spell(s.replace(RATING, ' ').trim()))
+      .filter((s) => keepSkill(s));
+    into(isSkill ? generic(i) : name, items);
+  });
+  const first = [...groups.keys()][0] ?? 'Main skills';
+  groups.set(first, [
+    ...held.filter((s) => keepSkill(s)),
+    ...(groups.get(first) ?? []),
+  ]);
+  const rest = [...seeker.skills.map(spell), ...step2Skills(src)].filter((s) =>
+    keepSkill(s),
+  );
+  if (rest.length) into('Other skills', rest);
+  const rank = (s: string) => (ofPost(s) ? 2 : mine(s) ? 1 : 0);
+  const skills = [...groups]
+    .map(([group, items]) => ({
+      group,
+      items: [...items].sort((a, b) => rank(b) - rank(a)),
+    }))
+    .filter((g) => g.items.length)
+    .sort(
+      (a, b) =>
+        Math.max(...b.items.map(rank)) - Math.max(...a.items.map(rank)) ||
+        b.items.filter(ofPost).length - a.items.filter(ofPost).length,
+    );
+
+  // PROJECTS: every project of the original (one the model left out comes back from the profile,
+  // its own sentences as bullets), its link kept; the most post skills first. For everyone.
+  const projects: Proj[] = body.projects.map((p) => {
+    const o = seeker.projects.find((x) => sameName(x.name, p.name));
+    return {
+      ...p,
+      date: noNewMonth(p.date, src),
+      link: p.link || o?.url || null,
+      bullets: closestFirst(texts(p.bullets)),
+    };
+  });
+  for (const o of seeker.projects)
+    if (!projects.some((p) => sameName(p.name, o.name)))
+      projects.push({
+        name: o.name,
+        context: o.role || 'Personal project',
+        date: null,
+        link: o.url,
+        bullets: texts([
+          ...sentences(o.description).map((s) => ({ text: s, facts: [s] })),
+          ...(o.result ? [{ text: o.result, facts: [o.result] }] : []),
+          ...(o.technologies.length
+            ? [
+                {
+                  text: `Used ${o.technologies.join(', ')}.`,
+                  facts: [o.technologies.join(', ')],
+                },
+              ]
+            : []),
+        ]),
+      });
+  const projectHits = (p: Proj) => hits(`${p.name} ${p.bullets.join(' ')}`);
+  projects.sort((a, b) => projectHits(b) - projectHits(a));
+
+  // EDUCATION: every degree and diploma, the GPA (read from the data when the model left it out),
+  // honors and the graduation project kept.
+  const gpa = gpaInSource(src);
+  const education = body.education.map((e, i) => ({
+    ...e,
+    date: noNewMonth(e.date, src),
+    gpa: e.gpa || (i === 0 ? gpa : null),
+    details: e.details.map((d) => d.trim()).filter(Boolean),
+  }));
+  for (const o of seeker.educations)
+    if (!education.some((e) => sameName(e.university, o.institution)))
+      education.push({
+        degree: o.degree,
+        major: o.field,
+        university: o.institution,
+        city: null,
+        country: null,
+        date: fromIso(o.end, src),
+        gpa: null,
+        details: [],
+      });
+
+  // CERTIFICATIONS: every certificate, the post's full name when it names one the seeker has, the
+  // ones closest to the job first.
+  const certifications = body.certifications.map((c) => {
+    const named = post.certificates.find(
+      (p) =>
+        sameSkill(p, c.name) ||
+        compact(acronym(p)) === compact(c.name) ||
+        compact(acronym(c.name)) === compact(p),
+    );
+    return { ...c, name: named ?? c.name, date: noNewMonth(c.date, src) };
+  });
+  for (const o of seeker.certifications)
+    if (
+      !certifications.some(
+        (c) =>
+          sameName(c.name, o.name) ||
+          sameSkill(c.name, o.name) ||
+          compact(acronym(c.name)) === compact(o.name),
+      )
+    )
+      certifications.push({ name: o.name, issuer: o.issuer, date: null });
+  const certHits = (c: { name: string }) =>
+    hits(c.name) +
+    (post.certificates.some((p) => sameSkill(p, c.name)) ? 5 : 0);
+  certifications.sort((a, b) => certHits(b) - certHits(a));
+
+  // LANGUAGES: every language, its level exactly as the original says it.
+  const langSeen = new Set<string>();
+  const languages = [
+    ...body.languages,
+    ...seeker.languages.map((l) => ({
+      language: l.language,
+      level: l.proficiency ?? '',
+    })),
+  ]
+    .filter(
+      (l) =>
+        !langSeen.has(compact(l.language)) && langSeen.add(compact(l.language)),
+    )
+    .map((l) => {
+      const o = seeker.languages.find(
+        (x) => compact(x.language) === compact(l.language),
+      );
+      return { ...l, level: o?.proficiency || l.level.trim() };
+    });
+
+  // GAPS: what the post asks that the data does not show, and each duty no fact of the seeker's shows.
+  const shownDuty = (d: string) =>
+    body.duties.some(
+      (x) =>
+        compact(x.duty) === compact(d) && x.facts.some((f) => quoted(src, f)),
+    );
+  const gaps = [
+    ...fit(post, src).lacking,
+    ...post.duties.filter((d) => !shownDuty(d)),
+  ];
+  const theirTitles = seeker.jobs.length
+    ? seeker.jobs.map((j) => j.title)
+    : body.experience.map((e) => e.title);
+
+  return {
+    stage: stageOf(seeker, now),
+    name: cleanName(seeker.name),
+    job_title: titleAtTheirLevel(cleanTitle(post.job_title), theirTitles),
+    // One phone number; city and country only (no street address). The post's city is not put here:
+    // that would state where the seeker lives, which is a fact only their data can give.
+    contact: [
+      [seeker.city, seeker.country].filter(Boolean).join(', '),
+      seeker.phone,
+      seeker.email,
+    ]
+      .filter(Boolean)
+      .join(' | '),
+    links: seeker.links,
+    summary: summary.trim(),
+    skills,
+    experience,
+    projects,
+    education,
+    certifications,
+    languages,
+    facts,
+    gaps,
+    connectable: post.must_have.filter((s) => !holds(src, s)),
+    years,
+  };
+}
+
+// ---------- the owner's rule: never invent a fact ----------
+
+/**
+ * Where the CV writes a gap. Allowed only as the template's Step 4: in the summary or a bullet (never
+ * SKILLS), for at most 2 must-haves, after a real tool of the seeker's, as "transferable/similar to X".
+ */
+export function gapHits(cv: Cv, seeker: Seeker): string[] {
   const parts: [string, string][] = [
     ['summary', cv.summary],
     ...cv.skills.flatMap((g) =>
@@ -897,6 +1091,18 @@ export function gapHits(cv: Cv): string[] {
       e.bullets.map((b): [string, string] => [`bullet "${b}"`, b]),
     ),
   ];
+  const tools = [...cv.skills.flatMap((g) => g.items), ...seeker.skills];
+  const connects = (text: string, alt: string) => {
+    const m = CONNECT.exec(text);
+    if (!m) return false;
+    const before = text.slice(0, m.index);
+    return (
+      has(text.slice(m.index), alt) &&
+      !has(before, alt) &&
+      tools.some((t) => formsOf(t).some((f) => has(before, f)))
+    );
+  };
+  const joined = new Set<string>();
   const out: string[] = [];
   for (const gap of cv.gaps)
     for (const [where, text] of parts) {
@@ -908,16 +1114,27 @@ export function gapHits(cv: Cv): string[] {
           .join(' ');
         return w !== '' && has(text, w);
       });
-      if (hit) out.push(`${where}: "${hit}" is not in your data (gap)`);
+      if (!hit) continue;
+      if (
+        where !== 'skills' &&
+        cv.connectable.includes(gap) &&
+        connects(text, hit) &&
+        (joined.has(gap) || joined.size < 2)
+      ) {
+        joined.add(gap);
+        continue;
+      }
+      out.push(`${where}: "${hit}" is not in your data (gap)`);
     }
   return out;
 }
 
-/** What the CV states that the seeker's data does not: each as a readable line. */
-export function unbacked(cv: Cv, seeker: Seeker, now = new Date()): string[] {
+const WORK_TYPE = /\b(on[- ]?site|hybrid|remote)\b/i;
+
+/** What the CV states that the seeker's data does not (or the template forbids): each as a readable line. */
+export function unbacked(cv: Cv, seeker: Seeker): string[] {
   const src = seeker.source;
   const known = new Set(numbersIn(src));
-  const years = experienceYears(seeker, cv, now);
   const out: string[] = [];
   const nums = (where: string, text: string, allow: number[] = []) => {
     const bad = numbersIn(text).filter(
@@ -926,14 +1143,24 @@ export function unbacked(cv: Cv, seeker: Seeker, now = new Date()): string[] {
     if (bad.length)
       out.push(`${where}: number ${bad.join(', ')} is not in your data`);
   };
-  for (const y of summaryYears(cv.summary))
-    if (y !== years)
+  const y = cv.years;
+  for (const n of summaryYears(cv.summary))
+    if (y.use !== 'years' || n !== y.years)
       out.push(
-        `summary: ${y} years of experience, the full-time job dates hold ${years}`,
+        `summary: ${n} years of experience; the job dates give ${yearsPhrase(y).replace(/^with /, '')}`,
       );
+  for (const m of cv.summary.matchAll(/\bsince\s+(\d{4})\b/gi))
+    if (y.since === null || Number(m[1]) < y.since)
+      out.push(
+        `summary: "since ${m[1]}" is before the first job (${y.since ?? 'none'})`,
+      );
+  if (WORK_TYPE.test(cv.summary))
+    out.push(
+      `summary: mentions the work type ("${WORK_TYPE.exec(cv.summary)?.[0]}")`,
+    );
   nums('summary', cv.summary.replace(YEARS_RE, ''));
   const yearOk = (d: string | null) =>
-    (d?.match(/\d{4}/g) ?? []).every((y) => src.includes(y));
+    (d?.match(/\d{4}/g) ?? []).every((x) => src.includes(x));
   const grounded = (b: string, header: string) => {
     const why = groundIssue(b, cv.facts[b] ?? [], header, src);
     if (why) out.push(`bullet "${b}": ${why}`);
@@ -969,13 +1196,13 @@ export function unbacked(cv: Cv, seeker: Seeker, now = new Date()): string[] {
   for (const l of cv.languages)
     if (!has(src, l.language))
       out.push(`language "${l.language}" is not in your data`);
-  return [...out, ...gapHits(cv)];
+  return [...out, ...gapHits(cv, seeker)];
 }
 
 /** After the fix pass: whatever is still not in the seeker's data comes out of the CV. */
-export function dropUnbacked(cv: Cv, seeker: Seeker, now = new Date()) {
+export function dropUnbacked(cv: Cv, seeker: Seeker) {
   const removed: string[] = [];
-  const bad = (part: Cv) => unbacked(part, seeker, now);
+  const bad = (part: Cv) => unbacked(part, seeker);
   const empty: Cv = {
     ...cv,
     summary: '',
@@ -1031,10 +1258,9 @@ export function dropUnbacked(cv: Cv, seeker: Seeker, now = new Date()) {
   const summary = cv.summary
     .split(/(?<=\.)\s+/)
     .filter((s) => {
-      // the kept jobs (already backed) give the years the summary may claim
-      const jobs = experience.map((e) => ({ ...e, bullets: [] }));
-      const why = bad({ ...empty, experience: jobs, summary: s });
-      if (why.length) removed.push(`summary sentence "${s}"`);
+      const why = bad({ ...empty, summary: s });
+      if (why.length)
+        removed.push(`summary sentence "${s}" (${why.join('; ')})`);
       return !why.length;
     })
     .join(' ');
@@ -1065,6 +1291,51 @@ export function dropUnbacked(cv: Cv, seeker: Seeker, now = new Date()) {
   };
 }
 
+// ---------- compare with the original resume ----------
+
+/** Numbers of the original resume that must still be there (not dates, phones or links). */
+export function originalNumbers(original: string): string[] {
+  const t = original
+    .replace(
+      /https?:\/\/\S+|www\.\S+|\S+@\S+|\S+\.(com|net|io|dev|me|org)\/\S*/gi,
+      ' ',
+    )
+    .replace(/\+?\d[\d\s-]{7,}\d/g, ' ')
+    .replace(/\b\d{1,2}[/.-](?:19|20)\d{2}\b/g, ' ')
+    .replace(/\b(?:19|20)\d{2}\s*[-–/]\s*\d{2,4}\b/g, ' ')
+    .replace(/\b(?:19|20)\d{2}\b/g, ' ');
+  return [...new Set(numbersIn(t))];
+}
+/** The original's bullets: lines marked as bullets in the resume, else the profile's job descriptions. */
+export function originalBullets(seeker: Seeker): string[] {
+  const marked = seeker.original
+    .split('\n')
+    .map((l) => /^\s*[•●▪◦\-*–]\s+(.*\S)/.exec(l)?.[1] ?? '')
+    .filter((l) => l.split(/\s+/).length >= 3);
+  return marked.length >= 3
+    ? marked
+    : seeker.jobs.flatMap((j) => sentences(j.description));
+}
+/** The original bullets no bullet of the CV keeps (by its quotes, or half its words). */
+export function lostBullets(cv: Cv, seeker: Seeker): string[] {
+  const mine = [
+    ...cv.experience.flatMap((e) => e.bullets),
+    ...cv.projects.flatMap((p) => p.bullets),
+  ];
+  return originalBullets(seeker).filter((line) => {
+    const want = content(line).map(stem);
+    return !mine.some(
+      (b) =>
+        (cv.facts[b] ?? []).some(
+          (f) => words(f).trim() && words(line).includes(words(f)),
+        ) ||
+        (want.length > 0 &&
+          want.filter((w) => content(b).map(stem).includes(w)).length /
+            want.length >=
+            0.5),
+    );
+  });
+}
 // ---------- the document ----------
 
 export function sectionsOf(cv: Cv): string[] {
@@ -1093,16 +1364,20 @@ function blocks(cv: Cv): { title: string; lines: Line[] }[] {
       label: g.group,
       text: g.items.join(', '),
     })),
-    EXPERIENCE: cv.experience.flatMap((e) => [
-      { head: e.title },
-      {
-        text: `${place(e.company, e.city, e.country)} | ${span(e.start, e.end)}`,
-      },
-      ...e.bullets.map((b) => ({ bullet: b })),
-    ]),
+    // A job with no details stays one line.
+    EXPERIENCE: cv.experience.flatMap((e) => {
+      const where = `${place(e.company, e.city, e.country)} | ${span(e.start, e.end)}`;
+      return e.bullets.length
+        ? [
+            { head: e.title },
+            { text: where },
+            ...e.bullets.map((b) => ({ bullet: b })),
+          ]
+        : [{ text: `${e.title}, ${where}` }];
+    }),
     PROJECTS: cv.projects.flatMap((p) => [
       { head: p.name },
-      { text: [p.context, p.date].filter(Boolean).join(' | ') },
+      { text: [p.context, p.date, p.link].filter(Boolean).join(' | ') },
       ...p.bullets.map((b) => ({ bullet: b })),
     ]),
     EDUCATION: cv.education.flatMap((e) => [
@@ -1113,13 +1388,16 @@ function blocks(cv: Cv): { title: string; lines: Line[] }[] {
           .join(' | '),
       },
       ...(e.gpa ? [{ text: `GPA: ${e.gpa}` }] : []),
+      ...e.details.map((d) => ({ text: d })),
     ]),
     CERTIFICATIONS: cv.certifications.map((c) => ({
       text: [place(c.name, c.issuer), c.date].filter(Boolean).join(' | '),
     })),
     LANGUAGES: [
       {
-        text: cv.languages.map((l) => `${l.language} (${l.level})`).join(', '),
+        text: cv.languages
+          .map((l) => (l.level ? `${l.language} (${l.level})` : l.language))
+          .join(', '),
       },
     ],
   };
@@ -1128,7 +1406,7 @@ function blocks(cv: Cv): { title: string; lines: Line[] }[] {
 type Line = { head?: string; label?: string; text?: string; bullet?: string };
 
 export function toMarkdown(cv: Cv): string {
-  const top = [`# ${cv.name}`, cv.job_title, cv.contact, cv.linkedin]
+  const top = [`# ${cv.name}`, cv.job_title, cv.contact, cv.links.join(' | ')]
     .filter(Boolean)
     .join('\n\n');
   const parts = blocks(cv).map(
@@ -1161,7 +1439,7 @@ h3{font-size:${size};margin:6px 0 0}p{margin:2px 0}ul{margin:2px 0 0 18px;paddin
     `<h1>${esc(cv.name)}</h1>`,
     `<p class="t">${esc(cv.job_title)}</p>`,
     `<p>${esc(cv.contact)}</p>`,
-    cv.linkedin ? `<p>${esc(cv.linkedin)}</p>` : '',
+    cv.links.length ? `<p>${esc(cv.links.join(' | '))}</p>` : '',
   ].join('');
   const sections = blocks(cv)
     .map((b) => {
@@ -1225,21 +1503,26 @@ const pastTense = (w: string) =>
   PAST_ONLY.test(w) ||
   PAST_OR_PRESENT.test(w);
 
-/** Max pages: 2 when there is a lot of experience (5+ years: our reading of "a lot"), else 1. */
-export const maxPages = (cv: Cv, now = new Date()) =>
-  yearsOf(cv, now) >= 5 ? 2 : 1;
+/** Pages: as many as the original needs, up to 2 (the template: never cut good work to fit 1 page). */
+export const MAX_PAGES = 2;
 
-// Checks the model cannot fix (the data decides them), so they never ask for a fix pass; and the
-// ones code already enforces. "Every skill in a bullet" is reported only: pushing on it makes models
-// write bullets the facts do not hold.
+// Checks the model cannot fix (the data or code decides them), so they never ask for a fix pass.
+// "Every skill in a bullet" is reported only: pushing on it makes models write bullets facts do not hold.
 const NO_PASS = new Set([
   'contact_line',
   'name_only',
   'every_skill_in_a_bullet',
-  'bullets_per_job',
   'newest_job_first',
   'dates_one_format',
   'must_haves_in_skills',
+  'all_your_skills_listed',
+  'skills_are_short_names',
+  'group_names_not_skills',
+  'original_jobs_kept',
+  'original_projects_kept',
+  'original_links_kept',
+  'titles_match',
+  'language_levels_match',
   'reads_in_order',
 ]);
 
@@ -1268,15 +1551,18 @@ export function checks(
     ...cv.education.map((e) => e.date),
     ...cv.certifications.map((x) => x.date),
   ].filter((d): d is string => !!d);
-  const limit = maxPages(cv, now);
   const order = sectionsOf(cv);
   const at = (t: string) => (measured?.text ?? '').indexOf(t);
-  const short = cv.experience.flatMap((e) => {
-    const lo = isRecent(e, now) ? 3 : 2;
-    return e.bullets.length < lo
-      ? [`${e.title}, ${e.company}: ${e.bullets.length} (template ${lo}+)`]
-      : [];
-  });
+  const inBullets = new Set(bullets.flatMap(numbersIn));
+  const results = numbersIn(
+    cv.summary.replace(YEARS_RE, '').replace(/\bsince\s+\d{4}\b/gi, ''),
+  ).filter((n) => !inBullets.has(n));
+  const mdNumbers = new Set(numbersIn(md));
+  const lost = lostBullets(cv, seeker);
+  const originals = originalBullets(seeker).length;
+  const technical = seeker.skills.filter(
+    (s) => isSkillName(s) && !SOFT.test(s),
+  );
 
   return [
     c(
@@ -1290,9 +1576,9 @@ export function checks(
       ...(seeker.phone ? [] : ['no phone number']),
       ...(seeker.city ? [] : ['no city']),
     ]),
-    c('summary_2_3_lines', [
-      ...(summaryWords < 15 || summaryWords > 65
-        ? [`${summaryWords} words (2 to 3 lines is about 15-65)`]
+    c('summary_2_4_lines', [
+      ...(summaryWords < 15 || summaryWords > 90
+        ? [`${summaryWords} words (2 to 4 lines is about 15-90)`]
         : []),
       ...(cv.experience.length &&
       !cv.summary.toLowerCase().includes(cv.job_title.toLowerCase())
@@ -1300,15 +1586,24 @@ export function checks(
         : []),
     ]),
     c(
-      'skills_8_to_15',
-      skillList.length < 8 || skillList.length > 15
-        ? [`${skillList.length} skills`]
+      'summary_results_in_jobs',
+      results.map((n) => `the summary's ${n} is under no job`),
+    ),
+    c(
+      'summary_no_work_type',
+      WORK_TYPE.test(cv.summary)
+        ? [`"${WORK_TYPE.exec(cv.summary)?.[0]}"`]
         : [],
-      `${skillList.length} skills`,
     ),
     c(
       'skills_are_short_names',
       skillList.filter((s) => !isSkillName(s)).map((s) => `"${s}"`),
+    ),
+    c(
+      'group_names_not_skills',
+      cv.skills
+        .filter((g) => skillList.some((s) => compact(s) === compact(g.group)))
+        .map((g) => `"${g.group}"`),
     ),
     c(
       'stacks_broken_into_parts',
@@ -1323,33 +1618,32 @@ export function checks(
         .map((m) => `"${m}" is in your data but not in SKILLS`),
     ),
     c(
+      'all_your_skills_listed',
+      technical
+        .filter((m) => !skillList.some((s) => sameSkill(s, m)))
+        .map((m) => `"${m}"`),
+    ),
+    c(
       'every_skill_in_a_bullet',
+      // Step 2 skills are implied by something the bullets show: not asked again
       skillList
+        .filter((s) => !step2Skills(seeker.source).some((x) => sameSkill(x, s)))
         .filter((s) => !bullets.some((b) => formsOf(s).some((f) => has(b, f))))
         .map((s) => `"${s}"`),
     ),
-    // Fewer bullets than the template asks is accepted: a job gets only as many as its facts.
-    c(
-      'bullets_per_job',
-      [],
-      short.length
-        ? `fewer bullets, only what your data holds: ${short.join('; ')}`
-        : 'ok',
-    ),
+    // Past tense for finished work; a current job may say what is still going on in the present.
     c(
       'tense',
       cv.experience.flatMap((e) =>
-        e.bullets
-          .map((b) => b.split(/\s+/)[0] ?? '')
-          .filter((w) =>
-            e.end === 'Present'
-              ? (/ed$/i.test(w) && !PRESENT_ED.test(w)) || PAST_ONLY.test(w)
-              : !pastTense(w),
-          )
-          .map(
-            (w) =>
-              `${e.title}, ${e.company}: "${w}" (${e.end === 'Present' ? 'current job: present tense' : 'ended job: past tense'})`,
-          ),
+        e.end === 'Present'
+          ? []
+          : e.bullets
+              .map((b) => b.split(/\s+/)[0] ?? '')
+              .filter((w) => !pastTense(w))
+              .map(
+                (w) =>
+                  `${e.title}, ${e.company}: "${w}" (finished work: past tense)`,
+              ),
       ),
     ),
     c(
@@ -1360,13 +1654,14 @@ export function checks(
     ),
     c(
       'newest_job_first',
-      cv.experience
-        .slice(1)
-        .some(
-          (e, i) =>
-            (monthsOf(e.end, now) ?? 0) >
-            (monthsOf(cv.experience[i].end, now) ?? 0),
-        )
+      cv.experience.slice(1).some((e, i) => {
+        const prev = cv.experience[i];
+        if (prev.end !== 'Present' && e.end === 'Present') return true;
+        return (
+          prev.end !== 'Present' &&
+          (monthsOf(e.end, now) ?? 0) > (monthsOf(prev.end, now) ?? 0)
+        );
+      })
         ? ['jobs are not newest first']
         : [],
     ),
@@ -1387,29 +1682,76 @@ export function checks(
       'no_personal_details',
       PERSONAL.test(md) ? [`personal detail: "${PERSONAL.exec(md)?.[0]}"`] : [],
     ),
+    c('no_gap_in_cv', gapHits(cv, seeker)),
+    c('facts_from_your_data', unbacked(cv, seeker)),
+    // BEFORE YOU SEND IT: compare with the original resume.
     c(
-      'projects_only_early',
-      cv.stage === 'experienced' && cv.projects.length
-        ? ['an experienced CV has PROJECTS']
-        : [],
-    ),
-    c(
-      'no_high_school_with_degree',
-      cv.education.length > 1 &&
-        cv.education.some((e) =>
-          HIGH_SCHOOL.test(`${e.degree} ${e.university}`),
+      'original_jobs_kept',
+      seeker.jobs
+        .filter(
+          (j) => !cv.experience.some((e) => sameName(e.company, j.company)),
         )
-        ? ['high school listed next to a degree']
+        .map((j) => `${j.title}, ${j.company}`),
+    ),
+    c(
+      'original_projects_kept',
+      seeker.projects
+        .filter((p) => !cv.projects.some((x) => sameName(x.name, p.name)))
+        .map((p) => `"${p.name}"`),
+    ),
+    c(
+      'original_numbers_kept',
+      originalNumbers(seeker.original)
+        .filter((n) => !mdNumbers.has(n))
+        .map((n) => n),
+    ),
+    c(
+      'original_links_kept',
+      seeker.links.filter((l) => !cv.links.includes(l)),
+    ),
+    c(
+      'original_bullets_80',
+      originals && (originals - lost.length) / originals < 0.8
+        ? [
+            `${originals - lost.length} of ${originals} kept; lost: ${lost.map((l) => `"${l}"`).join('; ')}`,
+          ]
+        : [],
+      originals ? `${originals - lost.length} of ${originals} kept` : 'ok',
+    ),
+    c(
+      'titles_match',
+      seeker.jobs.length
+        ? cv.experience
+            .filter(
+              (e) =>
+                !seeker.jobs.some(
+                  (j) =>
+                    compact(j.title) === compact(e.title.replace(LABEL, '')),
+                ),
+            )
+            .map((e) => `"${e.title}"`)
         : [],
     ),
-    c('no_gap_in_cv', gapHits(cv)),
-    c('facts_from_your_data', unbacked(cv, seeker, now)),
+    c(
+      'language_levels_match',
+      seeker.languages
+        .filter((l) => l.proficiency)
+        .filter(
+          (l) =>
+            !cv.languages.some(
+              (x) =>
+                compact(x.language) === compact(l.language) &&
+                x.level === l.proficiency,
+            ),
+        )
+        .map((l) => `${l.language} (${l.proficiency})`),
+    ),
     c(
       'page_count',
-      measured && measured.pages > limit
-        ? [`${measured.pages} pages (at most ${limit})`]
+      measured && measured.pages > MAX_PAGES
+        ? [`${measured.pages} pages (at most ${MAX_PAGES})`]
         : [],
-      measured ? `${measured.pages} of ${limit}` : 'not measured',
+      measured ? `${measured.pages} of ${MAX_PAGES}` : 'not measured',
     ),
     c(
       'reads_in_order',
@@ -1447,22 +1789,27 @@ const shown = (d: string | null) =>
 
 /** What code decided, handed to the model so it only phrases it. */
 function decided(post: Post, seeker: Seeker, now: Date) {
-  const years = experienceYears(seeker, { experience: [] }, now);
+  const theirTitles = seeker.jobs.map((j) => j.title);
+  const title = titleAtTheirLevel(cleanTitle(post.job_title), theirTitles);
+  const years = yearsFor(post, seeker, { experience: [] }, now);
   const { held, lacking } = fit(post, seeker.source);
+  const connectable = post.must_have.filter((s) => !holds(seeker.source, s));
   return [
-    `YEARS: ${years >= 1 ? `${years} (counted by code from the full-time job dates; internships and volunteer roles not counted). Use exactly ${years}.` : 'under 1 year of full-time work: write no number of years.'}`,
-    `JOBS AND TENSE:\n${
+    `TITLE: ${title}`,
+    `YEARS PHRASE: "${yearsPhrase(years)}" (counted by code: jobs, internships, freelance and teaching together)`,
+    `STAGE: ${stageOf(seeker, now)}`,
+    `JOBS IN THE ORIGINAL (keep every one, these titles and dates):\n${
       seeker.jobs
         .map(
           (j) =>
-            `- ${j.title}, ${j.company} (${shown(j.start)} to ${shown(j.end)}): ${j.end ? 'past' : 'present'} tense`,
+            `- ${j.title}, ${j.company} (${shown(j.start)} to ${shown(j.end)})`,
         )
-        .join('\n') ||
-      '- a job that runs to now: present tense; every other job: past tense'
+        .join('\n') || '- as in the CV text'
     }`,
     `SKILLS THE SEEKER HAS that the post asks (put in SKILLS, spelled this way): ${held.join(', ') || 'none'}`,
-    `GAPS, the post asks and the seeker's data does not show (never write these anywhere): ${lacking.join(', ') || 'none'}`,
-    `SEEKER'S OWN SKILLS LIST: ${seeker.skills.join(', ') || 'none'}`,
+    `ALL THEIR SKILLS (every technical one goes in SKILLS): ${seeker.skills.join(', ') || 'as in the CV text'}`,
+    `GAPS, the post asks and the seeker's data does not show (never write these, except Step 4): ${lacking.join(', ') || 'none'}`,
+    `CONNECTABLE (Step 4, at most 2): ${connectable.join(', ') || 'none'}`,
   ].join('\n\n');
 }
 
@@ -1486,11 +1833,11 @@ export async function buildCv(
     usage,
   );
   const post = { ...read, job_title: cleanTitle(read.job_title) };
-  const data = `JOB POST (read):\n${JSON.stringify(post)}\n\n${decided(post, seeker, now)}\n\nSEEKER DATA:\n${seeker.source.slice(0, 24000)}`;
+  const data = `JOB POST (read):\n${JSON.stringify(post)}\n\n${decided(post, seeker, now)}\n\nSEEKER DATA:\n${seeker.source.slice(0, 30000)}`;
   let body = await ask('write', WRITE, cvSchema, data, usage);
   let removed: string[] = [];
   let cv = tidy(body, post, seeker, now, removed);
-  let measured = await measure(cv, maxPages(cv, now));
+  let measured = await measure(cv, MAX_PAGES);
   const failed = checks(cv, post, seeker, measured, now).filter(
     (x) => !x.ok && !NO_PASS.has(x.id),
   );
@@ -1510,14 +1857,14 @@ export async function buildCv(
       // the first version goes out, with its failed checks
     }
   }
-  const dropped = dropUnbacked(cv, seeker, now);
+  const dropped = dropUnbacked(cv, seeker);
   cv = dropped.cv;
   // drawn again only when the CV changed (the caller keeps the last drawing as the PDF)
   if (failed.length || dropped.removed.length)
-    measured = await measure(cv, maxPages(cv, now));
+    measured = await measure(cv, MAX_PAGES);
   const final = checks(cv, post, seeker, measured, now);
   return {
-    post,
+    post: { ...post, job_title: cv.job_title },
     cv,
     markdown: toMarkdown(cv),
     file_name: fileName(cv),

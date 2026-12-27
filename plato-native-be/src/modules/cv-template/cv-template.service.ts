@@ -24,12 +24,28 @@ export function seekerOf(p: ResumeProfile, cvText: string): Seeker {
     p.phone?.split(/[,;/]|\bor\b/)[0].trim() ||
     /\+?\d[\d\s-]{8,}\d/.exec(cvText)?.[0] ||
     null;
-  const linkedin =
-    p.links.linkedin ||
-    /(https?:\/\/)?([a-z]{2,3}\.)?linkedin\.com\/in\/[\w%-]+/i.exec(
-      cvText,
-    )?.[0] ||
-    null;
+  // Every link of the original resume and the profile, with its full address, each once.
+  const found = [
+    p.links.linkedin,
+    p.links.github,
+    p.links.portfolio,
+    ...[
+      ...cvText.matchAll(
+        /\b(?:https?:\/\/|www\.)[^\s|,;)<>]+|\b(?:[a-z]{2,3}\.)?(?:linkedin\.com|github\.com|gitlab\.com|behance\.net|dribbble\.com|medium\.com)\/[^\s|,;)<>]+/gi,
+      ),
+    ].map((m) => m[0]),
+  ]
+    .filter((u): u is string => !!u && !u.includes('@'))
+    .map((u) => u.replace(/[.)]+$/, ''))
+    .map((u) => (/^https?:\/\//i.test(u) ? u : `https://${u}`));
+  const keyOf = (u: string) =>
+    u
+      .toLowerCase()
+      .replace(/^https?:\/\/(www\.)?/, '')
+      .replace(/\/+$/, '');
+  const links = found.filter(
+    (u, i) => found.findIndex((x) => keyOf(x) === keyOf(u)) === i,
+  );
   const profile = {
     summary: p.summary,
     headline: p.headline,
@@ -49,15 +65,22 @@ export function seekerOf(p: ResumeProfile, cvText: string): Seeker {
     phone,
     city: parts[0] || null,
     country: parts.length > 1 ? parts[parts.length - 1] : null,
-    linkedin,
+    links,
     skills: p.skills,
     jobs: p.experiences.map((e) => ({
       title: e.title,
       company: e.company,
       start: e.start,
       end: e.end,
+      description: e.description,
     })),
-    source: `CV TEXT:\n${cvText}\n\nPROFILE:\n${JSON.stringify(profile)}`,
+    projects: p.projects,
+    educations: p.educations,
+    certifications: p.certifications,
+    languages: p.languages,
+    original: cvText,
+    // JSON writes a newline as the two characters \n; a space keeps two lines' words apart.
+    source: `CV TEXT:\n${cvText}\n\nPROFILE:\n${JSON.stringify(profile).replace(/\\n/g, ' ')}`,
   };
 }
 

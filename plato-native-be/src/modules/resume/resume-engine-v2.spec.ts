@@ -264,7 +264,7 @@ it('RESUME_ENGINE=template: the CV comes from the template engine, in the shared
     name: 'Sam Lee',
     job_title: 'Full Stack Developer',
     contact: 'Cairo, Egypt | +201000000000 | sam@example.com',
-    linkedin: null,
+    links: [],
     summary: 'Full Stack Developer with 3 years of experience.',
     skills: [{ group: 'Main skills', items: ['Node.js', 'React'] }],
     experience: [
@@ -286,6 +286,7 @@ it('RESUME_ENGINE=template: the CV comes from the template engine, in the shared
         university: 'Cairo University',
         date: '2021',
         gpa: '3.6 out of 4.0',
+        details: [],
       },
     ],
     certifications: [],

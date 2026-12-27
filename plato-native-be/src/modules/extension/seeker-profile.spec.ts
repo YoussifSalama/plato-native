@@ -180,7 +180,7 @@ describe('seekerProfile: every stored field reaches the model', () => {
     expect(out).toContain('Experience 40: title: Role 39');
   });
 
-  it('the form-ready lines first, then the derived facts, every onboarding answer and every earlier answer', () => {
+  it('the form-ready lines first, then the derived facts and every onboarding answer; the question bank stays out', () => {
     const answerBank = Object.fromEntries(
       Array.from({ length: 60 }, (_, i) => [`question ${i}`, `answer ${i}`]),
     );
@@ -217,10 +217,9 @@ describe('seekerProfile: every stored field reaches the model', () => {
         'Phone country code: +20 (Egypt)',
         'Seeker\'s answer for forms: "What is your nationality?": Egypt',
         'Seeker\'s answer for forms: "Whatsapp": +20 111 222 3333',
-        'Answered before: "question 0": answer 0',
-        'Answered before: "question 59": answer 59',
       ]),
     );
+    expect(out).not.toContain('question 0');
     expect(lines.find((l) => l.startsWith('Highest degree: '))).toMatch(
       /^Highest degree: Bachelor's \(the same level as: .*BSc.*University degree/,
     );

@@ -48,7 +48,7 @@ export const SKIP: Record<string, string[]> = {
     'current_document_version_id',
     'weekly_goal',
     'apply_facts', // written below with each question (the "Seeker's answer for forms" lines)
-    'apply_answers', // written below ("Answered before" lines)
+    'apply_answers', // the question bank: searched with search_saved_answers, never in the prompt
     ...Object.keys(RELATIONS),
   ],
   preferences: [
@@ -128,8 +128,9 @@ const MAX = 60_000; // a safety stop only (~15k tokens); a real profile is far b
 
 /**
  * PROFILE for the apply model: first the form-ready lines (name parts, contact, location: the CV's over the account's in
- * `c`), then the facts in the shapes forms ask for (known-facts.ts), every onboarding answer with its question, every
- * earlier form answer, and then the whole stored record. Every saved answer goes in.
+ * `c`), then the facts in the shapes forms ask for (known-facts.ts), every onboarding answer with its question, and
+ * then the whole stored record. The answers from earlier forms (the question bank, up to ~1000) are not here: the model
+ * searches them with search_saved_answers (answer-bank.ts).
  */
 export function seekerProfile(
   c: Candidate,
@@ -165,9 +166,6 @@ export function seekerProfile(
     ...Object.entries(facts)
       .filter(([k]) => !INTAKE.some((q) => q.key === k))
       .map(([k, v]) => line(`Seeker's answer for forms: "${words(k)}"`, v)),
-    ...Object.entries(c.answerBank ?? {}).map(([q, v]) =>
-      line(`Answered before: "${q}"`, v),
-    ),
     ...(record ? [STORED_HEADING, ...storedLines(record)] : []),
   ].filter(Boolean);
   return out.join('\n').slice(0, MAX);

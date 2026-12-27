@@ -234,6 +234,7 @@ export class ExtensionWebController {
       await this.answersSvc.remember(
         { jobSeekerId, deviceId: 'web', scopes: [] },
         [{ question: r.label.slice(0, 300), value: p.data.value.trim() }],
+        { itemIds: r.done },
       );
     return { sent: r.done.length };
   }
@@ -272,6 +273,7 @@ export class ExtensionWebController {
       await this.answersSvc.remember(
         { jobSeekerId, deviceId: 'web', scopes: [] },
         keep.map((x) => ({ question: x.label.slice(0, 300), value: x.value })),
+        { itemIds: keep.flatMap((x) => x.done) },
       );
     return {
       checked: true,
@@ -330,6 +332,7 @@ export class ExtensionWebController {
     await this.answersSvc.remember(
       { jobSeekerId, deviceId: 'web', scopes: [] },
       answers.map((a) => ({ question: a.label, value: a.value })),
+      { itemIds: [id] },
     );
     return { saved: answers.length };
   }

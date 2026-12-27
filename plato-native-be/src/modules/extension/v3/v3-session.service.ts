@@ -54,7 +54,17 @@ import type { Waiting } from '../stage';
 import { ExtensionBatchService } from '../batch.service';
 import { CandidateService } from '../candidate.service';
 import type { ExtensionPrincipal } from '../extension.service';
-import { seekerProfile } from '../seeker-profile';
+import { seekerProfile, valueText } from '../seeker-profile';
+import {
+  BANK_MIN_SIM,
+  BANK_SURE_SIM,
+  bankAnswer,
+  bankByWords,
+  bankKey,
+  jobLabel,
+  mergeHits,
+  type BankRow,
+} from '../answer-bank';
 import { readSettings } from '../settings';
 import { INTAKE } from '../../apply/intake';
 import type { AnswerValue } from '../../apply/apply.types';
@@ -161,6 +171,7 @@ interface Session {
   fixAsked: boolean; // a SUBMIT_READY over answered placeholders was sent back to the model once
   stepRetry: number; // an unreadable STEP note was asked again (once per note)
   stepAgain?: boolean; // ask for it with the next message
+  bankOffered?: string[]; // questions a sure saved answer was already sent back to the model for (once each)
   refs: Record<string, string>; // element ref -> its name in the page trees (read_page), to label what was typed
   ctx?: Record<string, FieldCtx>; // element ref -> what the last page tree says around that field (field-context.ts)
   focus?: string; // the ref clicked last: where a `type` goes
@@ -269,6 +280,7 @@ How to work:
   Gender, marital status, military status, driving licence, own car and the like = the seeker's own answer, mapped onto the option that means the same.
   A drop-down for such a fact: read all its options (type into a long or searchable list to find them) and pick the one that means the same as the seeker's value, even when worded differently; its source is where the fact came from (cv / profile / answer), never "placeholder". Only when no option fits the fact is it a question for the seeker.
 - The profile's "Seeker's answer for forms" lines are the seeker's own answers: use them wherever a form asks the same thing, in any wording.
+- Saved answers: the answers the seeker gave to form questions before (their question bank, which can hold hundreds) are not in PROFILE; search them with the tool search_saved_answers. Before any field becomes a question for the seeker (a placeholder or an ASK), call it with that field's question (several fields: several calls in one turn). When a result answers the same question, in any wording, use it: its source is "answer". Ask the seeker only when neither the seeker's data nor the tool has the answer.
 - A name part the seeker's data lacks (the CV gives one name only): never make one up ("Doe", the first name again); it is a question for the seeker: an optional field stays empty, a required one gets a PLACEHOLDER (below) until they answer.
 - Never invent a fact. A fact the seeker's data states (date of birth, gender, nationality, residence, marital or military status, a licence) is filled from it like any other. For what it does not state (work authorization, residence in a specific state/country, background, licences, demographics, anything else): pick "prefer not to say"/"decline" if offered; otherwise it is a question for the seeker: an optional field stays empty, a required one gets a PLACEHOLDER (below) until they answer.
 - A value no source gives is a guess: if you ever fill one (a "How did you hear about us?", a pick the seeker's data does not settle), its source is "guess" and it is listed like every other field. Never leave a filled field out of the list, and never give a guess another source.
@@ -285,9 +297,9 @@ How to work:
 - You cannot press Submit until the seeker allows it. When every required field holds a correct value (none a placeholder) and only Submit remains, stop and answer SUBMIT_READY with a one-line summary, then the list of EVERY field you typed, selected, checked or uploaded in this application (every page, not only this one), in exactly this shape:
 SUBMIT_READY <one-line summary>
 \`\`\`json
-{"fields":[{"label":"Expected salary (USD)","value":"3000","source":"answer","evidence":"Answered before: \\"Expected salary\\": 3000"},{"label":"Resume","value":"Resume.pdf","source":"cv"},{"label":"Cover letter","value":"Jane_Doe_Cover_Letter.pdf","source":"rule"}]}
+{"fields":[{"label":"Expected salary (USD)","value":"3000","source":"answer","evidence":"\\"Expected salary\\": 3000"},{"label":"Resume","value":"Resume.pdf","source":"cv"},{"label":"Cover letter","value":"Jane_Doe_Cover_Letter.pdf","source":"rule"}]}
 \`\`\`
-  label: the form's own label. value: exactly what the field holds now (the file name for an upload). source: where the value came from: "cv" (the CV), "answer" (the seeker's own answers: the "Seeker's answer for forms" and "Answered before" lines, or what they told you in this conversation), "profile" (another PROFILE line), "job" (the job post), "rule" (a fill these rules make you do yourself: the postal code, the availability date, the job's location, a cover letter or other written answer you wrote), "guess" (none of them). evidence (optional): a short quote copied exactly from that source, holding the value (for a number, the number itself) or, for a Yes / No or a value you worked out, the words it rests on. Fields the page filled itself and you left alone are not listed. Plato checks every value against its source and shows the list to the seeker.
+  label: the form's own label. value: exactly what the field holds now (the file name for an upload). source: where the value came from: "cv" (the CV), "answer" (the seeker's own answers: the "Seeker's answer for forms" lines, a saved answer search_saved_answers returned, or what they told you in this conversation), "profile" (another PROFILE line), "job" (the job post), "rule" (a fill these rules make you do yourself: the postal code, the availability date, the job's location, a cover letter or other written answer you wrote), "guess" (none of them). evidence (optional): a short quote copied exactly from that source, holding the value (for a number, the number itself) or, for a Yes / No or a value you worked out, the words it rests on. Fields the page filled itself and you left alone are not listed. Plato checks every value against its source and shows the list to the seeker.
 - The way to the form can take several pages: a board listing, its "Apply" (or "Apply on company site" / "Continue"), the company's own job page with ITS own "Apply" / "Apply now", maybe a choice like "Apply manually" or "Apply with resume", then the form. Walk it like a person: after each press, read the page you are on (read_page; the URL and title are in the tab state), work out what it is, and press the control that moves the application forward. Pages that would open in a new tab open in this same tab, so the next page is always here. Reach other sites only through the pages' own links, never by typing a URL.
 - A page that lists many jobs (a careers page, a board's search results, "Open positions") is a step on the way, not a dead end: find THIS job on it by its title and company (read_page / find; use the page's own search box or filters, scroll, or open "more jobs" if it is not in view), open it, then press its Apply. Answer CLOSED only when the page's full list, searched, does not hold it.
 - Postal / zip code: from the seeker's data when it states one. If none does and the box is REQUIRED, never ask: fill it yourself (owner 2026-11-24): 00000 in a country without postal codes (United Arab Emirates, Qatar, Hong Kong); otherwise the general postal code of the seeker's city in that country's format (Cairo: 11511); its source is "rule". An optional box stays empty.
@@ -313,6 +325,23 @@ ASK: <one line for the seeker: which form questions you cannot answer and why>
 - After you are told Submit is allowed: press the Submit control ONCE, wait, read the page, and answer exactly one of: CONFIRMED <quote the page's confirmation text> / REFUSED <quote the page's refusal> / CAPTCHA / UNCONFIRMED <what you see>. Never press it twice.
 - When the seeker asks to change fields before Submit ("Change these fields before submitting: …"), put their values into exactly those fields, check them, and answer SUBMIT_READY again with the whole fresh list; their values have source "answer". After SUBMIT_READY only the fields on the page you are on can be changed: Plato refuses Back, Next, Continue and every other step from here. For a field on an earlier page, do not navigate: change what is on this page, then answer ASK (to say which earlier-page field cannot be changed from here and what the seeker can do, such as change it in the job's tab themselves) or BLOCKED.
 - Keep going without asking for confirmation, and take the steps the application needs: there is no step limit. Every 5 minutes of work Plato asks you whether it is still moving (TIME).`;
+
+// The seeker's question bank (answer-bank.ts) is searched, never put into the prompt: it can hold ~1000 answers.
+export const SAVED_TOOL = {
+  name: 'search_saved_answers',
+  description:
+    "Searches the answers the seeker gave to form questions before (their question bank: not in PROFILE). Call it with a form field's question before that field becomes a question for the seeker. Returns the closest saved questions with the seeker's answers and how close each is; use one only when it answers the same question.",
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      question: {
+        type: 'string',
+        description: "The form's question or field label, as the form words it",
+      },
+    },
+    required: ['question'],
+  },
+};
 
 const TIME_CHECK = `TIME: 5 more minutes of this application have passed. Decide honestly from where it stands now:
 - it is moving forward (new pages, fields filling) and you can finish it: start your reply with the line RENEW <what is done, what is left, one line> and carry on with your next actions in the same reply;
@@ -501,6 +530,103 @@ export class V3SessionService {
 
   // Seekers whose saved answers are in the vector store in this process (embedded once, then on each remember).
   private readonly answersSynced = new Set<string>();
+  private readonly bankSynced = new Set<string>();
+
+  /** The seeker's question bank: its own entries, and the older apply_answers copy for questions it does not hold yet. */
+  async bankRows(seekerId: string): Promise<BankRow[]> {
+    try {
+      const [rows, seeker] = await Promise.all([
+        this.prisma.applyAnswer.findMany({
+          where: { job_seeker_id: seekerId },
+          select: {
+            key: true,
+            question: true,
+            value: true,
+            job_title: true,
+            company: true,
+          },
+          orderBy: { updated_at: 'desc' },
+          take: 5000,
+        }),
+        this.prisma.jobSeeker.findUnique({
+          where: { id: seekerId },
+          select: { apply_answers: true },
+        }),
+      ]);
+      const have = new Set(rows.map((r) => r.key));
+      const older = Object.entries(
+        (seeker?.apply_answers ?? {}) as Record<string, unknown>,
+      )
+        .map(([q, v]) => ({
+          key: bankKey(q),
+          question: q,
+          value: valueText(v),
+        }))
+        .filter((r) => r.key && r.value && !have.has(r.key));
+      return [...rows, ...older];
+    } catch (e) {
+      this.log.warn(`question bank not read: ${(e as Error).message}`);
+      return [];
+    }
+  }
+
+  /** The bank's vectors brought up to date once per process (only new or changed entries are embedded). */
+  private async syncBank(seekerId: string) {
+    if (!this.semantic?.enabled || this.bankSynced.has(seekerId)) return;
+    this.bankSynced.add(seekerId);
+    const rows = await this.bankRows(seekerId);
+    await this.semantic.rememberBank(
+      seekerId,
+      rows.map((r) => ({ ...r, job: jobLabel(r) })),
+    );
+  }
+
+  /** search_saved_answers: the bank's closest entries by meaning (the vectors) and by words; the matches it offers are
+   * also what the review checks an "answer" value against. */
+  async searchSaved(s: Session, question: string) {
+    const q = question.trim().slice(0, 300);
+    if (!q) return { text: 'Give the form question to search for.', hits: [] };
+    const rows = await this.bankRows(s.jobSeekerId);
+    const vec = (
+      (await this.semantic?.searchBank(s.jobSeekerId, q, 5)) ?? []
+    ).map((h) => ({
+      ...rows.find((r) => r.key === h.key),
+      ...h,
+      job_title: rows.find((r) => r.key === h.key)?.job_title ?? h.job,
+    }));
+    const hits = mergeHits(vec, bankByWords(rows, q, 5), 5);
+    for (const h of hits.filter((x) => x.sim >= BANK_MIN_SIM))
+      if (
+        !s.sources.saved.some(
+          (e) => e.key === h.question && e.value === h.value,
+        )
+      )
+        s.sources.saved.push({ key: h.question, value: h.value });
+    this.log.log(
+      `item ${s.itemId}: saved answers for "${q.slice(0, 60)}": ${hits.map((h) => h.sim.toFixed(2)).join(', ') || 'none'}`,
+    );
+    return { text: bankAnswer(q, hits), hits };
+  }
+
+  /** Before the seeker is asked: the questions a saved answer surely answers go back to the model once, with the answer. */
+  private async savedFor(s: Session, questions: AskQuestion[]) {
+    const found: string[] = [];
+    for (const q of questions) {
+      const key = bankKey(q.label);
+      if (!key || s.bankOffered?.includes(key)) continue;
+      const best = (await this.searchSaved(s, q.label)).hits.find(
+        (h) => h.sim >= BANK_SURE_SIM,
+      );
+      if (!best) continue;
+      s.bankOffered = [...(s.bankOffered ?? []), key];
+      found.push(
+        `- "${q.label}"${q.fields?.length ? ` (field ${q.fields.map((f) => `"${f}"`).join(', ')})` : ''}: saved "${best.question}": ${best.value}`,
+      );
+    }
+    return found.length
+      ? `Not for the seeker yet: their saved answers already answer these (search_saved_answers):\n${found.join('\n')}\nPut each answer in its field, replacing the placeholder (go Back if it is on an earlier page); its source is "answer". Write the STEP note of each page you change, then go on. Ask the seeker only what is left, and this one too if the saved answer does not fit the field.`
+      : null;
+  }
 
   private async syncAnswers(seekerId: string) {
     if (!this.semantic?.enabled || this.answersSynced.has(seekerId)) return;
@@ -816,6 +942,7 @@ export class V3SessionService {
 
   /** One model call; the calls it returns are checked and handed to the executor. A refused call is answered here and the model asked again. */
   private async advance(s: Session): Promise<TurnResponse> {
+    let lookups = 8; // model calls that only searched the saved answers: they do not count against the guard
     for (let guard = 0; guard < 4; guard++) {
       s.turns++;
       let response: Anthropic.Beta.BetaMessage;
@@ -836,6 +963,7 @@ export class V3SessionService {
               configs: { file_upload: { enabled: true } },
               cache_control: { type: 'ephemeral' },
             } as unknown as Anthropic.Beta.BetaToolUnion,
+            SAVED_TOOL,
           ],
           messages: withCache(s.messages),
           // The history is append-only: thinking blocks are bound to everything before them, and an edited history fails
@@ -1032,6 +1160,14 @@ export class V3SessionService {
               ? await this.withSuggestions(s.jobSeekerId, parsed)
               : parsed;
         if (outcome.kind === 'ask') {
+          const saved = await this.savedFor(s, outcome.questions);
+          if (saved) {
+            s.messages.push({
+              role: 'user',
+              content: [{ type: 'text', text: saved }],
+            });
+            continue;
+          }
           outcome.questions = this.placed(s, outcome.questions);
           this.noteAsk(s, outcome.questions);
         }
@@ -1054,8 +1190,18 @@ export class V3SessionService {
       // the URL policy runs here, before anything reaches the browser; a refused call stops the rest of the turn
       const calls: BrowserCall[] = [];
       const refused: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+      const local: Anthropic.Beta.BetaToolResultBlockParam[] = []; // search_saved_answers: answered here, never by the browser
       for (const u of uses) {
         const input = (u.input ?? {}) as Record<string, unknown>;
+        if (u.name === SAVED_TOOL.name) {
+          const q = typeof input.question === 'string' ? input.question : '';
+          local.push({
+            type: 'tool_result',
+            tool_use_id: u.id,
+            content: (await this.searchSaved(s, q)).text,
+          });
+          continue;
+        }
         const bad = refused.length
           ? 'Not executed: an earlier action in this turn failed.'
           : this.refuse(s, u.name, input);
@@ -1072,16 +1218,17 @@ export class V3SessionService {
       this.log.log(
         `item ${s.itemId} turn ${s.turns} [${s.page ?? '-'}]: ${uses.map((u) => u.name).join(', ')}${refused.length ? ` (${refused.length} refused)` : ''}`,
       );
-      if (refused.length && !calls.length) {
-        s.messages.push({ role: 'user', content: refused });
-        continue; // the whole turn was refused: ask the model again
+      if (!calls.length && (refused.length || local.length)) {
+        s.messages.push({ role: 'user', content: [...refused, ...local] });
+        if (!refused.length && lookups-- > 0) guard--; // only searched: the model goes on with what it found
+        continue; // the whole turn was refused (or only searched): ask the model again
       }
-      if (refused.length) {
-        // some ran, the rest refused: the executor runs the accepted ones; the refusals go back with the results
+      if (refused.length || local.length) {
+        // some ran, the rest refused or searched here: the executor runs the browser ones; the others go back with the results
         s.pending = new Map(calls.map((c) => [c.call_id, c]));
         (
           s as Session & { carry?: Anthropic.Beta.BetaToolResultBlockParam[] }
-        ).carry = refused;
+        ).carry = [...refused, ...local];
       } else s.pending = new Map(calls.map((c) => [c.call_id, c]));
       const open = openPlaceholders(s);
       return {
@@ -2200,6 +2347,7 @@ export class V3SessionService {
       this.candidates.load(p.jobSeekerId),
       this.candidates.record(p.jobSeekerId),
     ]);
+    void this.syncBank(p.jobSeekerId).catch(() => undefined);
     const settings = readSettings(
       (
         await this.prisma.jobSeeker.findUnique({
@@ -2283,7 +2431,7 @@ ${
   cv
     ? `SOURCES, in this order:
 1. CV: the seeker's resume as JSON, the main source and the basis of the application. Every fact it states comes from it: name (its "name" first / middle / last), email, phone, address, job titles, dates, education, skills. PROFILE's Name, Email and Phone lines already hold the CV's values.
-2. The seeker's own answers, for what the CV does not state: the "Seeker's answer for forms" and "Answered before" lines in PROFILE, and answers given in this conversation.
+2. The seeker's own answers, for what the CV does not state: the "Seeker's answer for forms" lines in PROFILE, the saved answers search_saved_answers returns, and answers given in this conversation.
 3. PROFILE (the account): everything else Plato keeps about the seeker, every field as saved (date of birth, gender, nationality, country and city of residence, address, phone, education and degree level, languages, preferences, salary, work authorization, relocation, onboarding answers): the source for what the CV does not state.
 A fact in none of them is not known: never invent it.
 

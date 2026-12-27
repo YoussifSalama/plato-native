@@ -1,0 +1,20 @@
+// The seeker's question bank (owner 27 Dec): every form question Plato could not answer from the profile, the onboarding,
+// the preferences or the CV, with the seeker's answer and where it was asked. It can grow to ~1000 entries, so it is not
+// put into the apply prompt: the v3 model searches it (search_saved_answers; the vectors are in Postgres, semantic.service).
+// One entry per question (normalised text); a later answer to the same question replaces the value.
+model ApplyAnswer {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  job_seeker_id String   @db.ObjectId
+  key           String // normalizeLabel(question)
+  question      String
+  value         String
+  job_title     String? // the job it was asked for (the latest one)
+  company       String?
+  item_id       String? // the apply batch item, when it came from one
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@unique([job_seeker_id, key])
+  @@index([job_seeker_id, updated_at])
+  @@map("apply_answer_bank")
+}

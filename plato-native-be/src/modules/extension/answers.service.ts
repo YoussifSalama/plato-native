@@ -3,12 +3,14 @@ import { SemanticService } from '../semantic/semantic.service';
 import { z } from 'zod';
 import { PendingQuestion } from '../apply/apply.types';
 import { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 import { ExtensionBatchService } from './batch.service';
 import { CandidateService } from './candidate.service';
 import { ExtensionPrincipal } from './extension.service';
 import { readSettings } from './settings';
 import { planBodySchema } from './page-plan.service';
 import { normalizeLabel } from '../apply/answer-mapper';
+import { bankKey, jobLabel, profileWrite } from './answer-bank';
 
 // Form questions the extension could not map from the profile. The page text is data:
 // capped, typed, and only ever turned into draft answers from the seeker's own profile.
@@ -253,14 +255,20 @@ export class AnswersService {
     }
   }
 
-  /** Remember the seeker's answers by question, for every later form (same store as the server-side apply flow). */
+  /**
+   * The seeker's answers to form questions go to three places (owner 27 Dec): the form (the caller already did that),
+   * the profile field the question is about when there is one (an onboarding answer, the date of birth, the notice
+   * period: no longer missing there), and the question bank with the job it was asked for, embedded for the apply
+   * model's search_saved_answers. apply_answers keeps its copy for the older flows that read it.
+   */
   async remember(
     p: ExtensionPrincipal,
     entries: { question: string; value: string }[],
+    meta: { itemIds?: string[] } = {},
   ) {
     const seeker = await this.prisma.jobSeeker.findUniqueOrThrow({
       where: { id: p.jobSeekerId },
-      select: { apply_answers: true },
+      select: { apply_answers: true, apply_facts: true },
     });
     const bank = {
       ...((seeker.apply_answers ?? {}) as Record<string, unknown>),
@@ -272,12 +280,79 @@ export class AnswersService {
         bank[key] = e.value.trim();
       }
     }
-    const kept = Object.fromEntries(Object.entries(bank).slice(-300)); // ponytail: cap; a real store if it grows past this
+    const kept = Object.fromEntries(Object.entries(bank).slice(-300)); // the older flows' copy; the bank below keeps all
+    // the profile fields these answers are about
+    const facts = {
+      ...((seeker.apply_facts ?? {}) as Record<string, unknown>),
+    };
+    let birth: Date | undefined;
+    let availability: string | undefined;
+    for (const e of entries) {
+      const w = profileWrite(e.question, e.value);
+      if (!w) continue;
+      Object.assign(facts, w.facts);
+      birth = w.birth_date ?? birth;
+      availability = w.availability ?? availability;
+    }
     await this.prisma.jobSeeker.update({
       where: { id: p.jobSeekerId },
-      data: { apply_answers: kept as object },
+      data: {
+        apply_answers: kept as Prisma.InputJsonValue,
+        apply_facts: facts as Prisma.InputJsonValue,
+        ...(birth && { birth_date: birth }),
+      },
     });
-    void this.semantic?.rememberAnswers(p.jobSeekerId, entries); // so the same fact asked in other words is found later
+    if (availability)
+      await this.prisma.jobSeekerPreference.updateMany({
+        where: { job_seeker_id: p.jobSeekerId },
+        data: { availability },
+      });
+    // the question bank, with the job it was asked for
+    const item = meta.itemIds?.length
+      ? await this.prisma.applyBatchItem.findFirst({
+          where: { id: { in: meta.itemIds }, job_seeker_id: p.jobSeekerId },
+          select: { id: true, job_id: true },
+        })
+      : null;
+    const job = item
+      ? await this.prisma.job.findUnique({
+          where: { id: item.job_id },
+          select: { title: true, company: true },
+        })
+      : null;
+    const rows = entries
+      .map((e) => ({
+        key: bankKey(e.question),
+        question: e.question.trim().slice(0, 300),
+        value: e.value.trim().slice(0, 1000),
+      }))
+      .filter((r) => r.key && r.value);
+    for (const r of rows) {
+      const data = {
+        question: r.question,
+        value: r.value,
+        job_title: job?.title ?? null,
+        company: job?.company ?? null,
+        item_id: item?.id ?? null,
+      };
+      await this.prisma.applyAnswer.upsert({
+        where: {
+          job_seeker_id_key: { job_seeker_id: p.jobSeekerId, key: r.key },
+        },
+        create: { job_seeker_id: p.jobSeekerId, key: r.key, ...data },
+        update: data,
+      });
+    }
+    void this.semantic?.rememberAnswers(p.jobSeekerId, entries); // pre-filled suggestions for the same fact in other words
+    void this.semantic?.rememberBank(
+      p.jobSeekerId,
+      rows.map((r) => ({
+        ...r,
+        job: job
+          ? jobLabel({ job_title: job.title, company: job.company })
+          : '',
+      })),
+    );
     return { remembered: entries.length };
   }
 

@@ -199,6 +199,8 @@ export const FEATURE_LABELS: Record<string, string> = {
   'career.voice': 'Voice interview',
   'career.voice.score': 'Voice interview scorecard',
   'resume.write': 'Writing a resume',
+  'cv_template.read_post': 'Writing a resume',
+  'cv_template.write': 'Writing a resume',
   'extension.v3.turn': 'Applying to a job',
   'extension.v3.cv': 'Reading your CV for applications',
   'resume.analyze': 'Checking a resume against a job',
@@ -227,7 +229,7 @@ export function categoryOf(feature: string | null) {
   if (/^(chat\.orchestrator|discovery\.)/.test(f)) return 'search';
   if (/^career\.voice/.test(f)) return 'voice';
   if (/^career\./.test(f)) return 'career';
-  if (/^resume\./.test(f)) return 'resume';
+  if (/^(resume|cv_template)\./.test(f)) return 'resume';
   if (/^interview\./.test(f)) return 'interview';
   if (/^(quiz|assessments)\./.test(f)) return 'practice';
   if (/^(onboarding\.|chat\.onboarding|guest\.)/.test(f)) return 'profile';

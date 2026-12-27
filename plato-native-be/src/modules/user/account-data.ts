@@ -19,6 +19,8 @@ export const ACCOUNT_DATA: [model: string, scope: Scope][] = [
   ['applySession', 'seeker'],
   ['applyBatchItem', 'seeker'],
   ['applyBatch', 'seeker'],
+  // The seeker's question bank: their answers to questions Plato could not answer from their data.
+  ['applyAnswer', 'seeker'],
   // Employers' replies found in the seeker's mailbox, and the connected mailbox itself.
   ['applicationEmail', 'seeker'],
   ['emailConnection', 'seeker'],

@@ -162,7 +162,7 @@ const WRITE = `You EDIT the seeker's original resume for one job post, following
 FACTS (most important): use only facts in SEEKER DATA. Every number, employer, job title, date, degree, university, certificate, language and skill must be there. If the data gives no number for a result, write the bullet without a number; never make one up. Never write anything listed under GAPS, except the Step 4 connection below.
 The name, the job title line, the contact line and the links are written by code: do not write them.
 
-SUMMARY: 2 to 4 lines. "[TITLE] [YEARS PHRASE] in [skill 1], [skill 2] and [skill 3]. [Best result, with a number]. [Second best result, or a strength the post asks for]." Use TITLE and YEARS PHRASE exactly as given below. The skills: the 2 or 3 the post lists first that the seeker has. Each result you put here must also appear as a bullet under its job. Never mention on-site, hybrid or remote.
+SUMMARY: 2 to 4 lines. "[TITLE] [YEARS PHRASE] in [skill 1], [skill 2] and [skill 3]. [Best result, with a number]. [Second best result, or a strength the post asks for]." Use TITLE and YEARS PHRASE exactly as given below. The skills: the 2 or 3 the post lists first that the seeker has. Each result you put here must also appear as a bullet under its job, and must say what that line of the data says: the number with the same thing it measures (if the data says throughput rose 35%, never write latency fell 35%). Never mention on-site, hybrid or remote.
 No experience yet: "Final-year [major] student at [university] with hands-on experience in [skill] from [project or internship]."
 
 SKILLS: every technical skill from the original resume (ALL THEIR SKILLS below), in clear groups ("Languages", "Frameworks", "Tools"; or "Main skills", "Tools or software", "Methods"), with the post's skills first, each skill once. Never use a skill as a group name. Short names only (1-4 words), never a duty. Every must-have under SKILLS THE SEEKER HAS, spelled that way (if the post writes React.js, do not write ReactJS). Write short forms both ways: Customer Relationship Management (CRM). Break a stack into its parts: MERN Stack (MongoDB, Express.js, React.js, Node.js). No ratings, stars or percentages. No soft skills here: show them in bullets.
@@ -490,6 +490,51 @@ export function groundIssue(
     : '';
 }
 
+// A summary result is a claim like a bullet: "latency by 35%" is not backed by "throughput about 35%".
+const noYears = (s: string) =>
+  s.replace(YEARS_RE, '').replace(/\bsince\s+\d{4}\b/gi, '');
+const afterVerb = (s: string) =>
+  content(words(s).trim().split(' ').slice(1).join(' '));
+/** The clause of a text that holds the number ('' = none). */
+const clauseWith = (text: string, n: string) =>
+  text.split(/[,;]|(?<=\.)\s+/).find((c) => numbersIn(c).includes(n)) ?? '';
+/** What a number measures: the 2 content words each side of it in its clause (stems). */
+export function claimOf(text: string, n: string, skipVerb = false): string[] {
+  const toks = words(clauseWith(text, n)).trim().split(' ');
+  const i = toks.indexOf(n);
+  const is = (w: string) => content(w).length > 0;
+  const near =
+    i < 0
+      ? toks.filter(is) // "1,200" is two words here: the whole clause
+      : [
+          ...toks
+            .slice(skipVerb ? 1 : 0, i)
+            .filter(is)
+            .slice(-2),
+          ...toks
+            .slice(i + 1)
+            .filter(is)
+            .slice(0, 2),
+        ];
+  return near.map(stem);
+}
+/** Why a summary sentence with a number is not the line that holds that number ('' = it is). */
+export function summaryIssue(sentence: string, title: string, src: string) {
+  const s = noYears(sentence);
+  const nums = numbersIn(s);
+  if (!nums.length) return '';
+  // the seeker's data cut into lines and sentences (a field of the profile JSON is its own piece)
+  const lines = src
+    .split(/\n|(?<=[.;])\s+|"/)
+    .filter((l) => numbersIn(l).some((n) => nums.includes(n)));
+  const backing = new Set([...lines, title].flatMap(content).map(stem));
+  const said = afterVerb(s.split(CONNECT)[0]);
+  const backed = said.filter((w) => backing.has(stem(w)));
+  return said.length && backed.length / said.length < 0.5
+    ? `"${sentence}" says more than the line that holds its number`
+    : '';
+}
+
 // ---------- dates and years ----------
 
 const MONTHS = [
@@ -709,8 +754,9 @@ const NUMBER_WORDS: Record<string, string> = {
   hundred: '100',
 };
 function numbersIn(s: string): string[] {
-  // a digit glued to a word before it is a name (B2B, GA4), not a number
-  const digits: string[] = s.match(/(?<!\p{L})\d[\d,]*(?:\.\d+)?/gu) ?? [];
+  // a digit glued to a word before it is a name (B2B, GA4), not a number; "Aug2022" is never "022"
+  const digits: string[] =
+    s.match(/(?<![\p{L}\p{N}])\d[\d,]*(?:\.\d+)?/gu) ?? [];
   const named: string[] = s.toLowerCase().match(/\b[a-z]+\b/g) ?? [];
   return [
     ...digits.map((n) => n.replace(/,/g, '').replace(/\.0+$/, '')),
@@ -729,6 +775,32 @@ const SOFT =
 // Labels the template keeps on a job title.
 const LABEL =
   /\s*(?:\(\s*|[-–—,]\s*)(part[- ]time|full[- ]time|remote|internship|intern|freelance|contract|volunteer|temporary)\s*\)?\s*$/i;
+// Group headings, never skills: the usual ones, and the headings the original's own skills section uses
+// ("AI & Payments: Stripe, OpenAI" or "AI & Payments" alone on its line). A label the original also
+// writes elsewhere ("Python: Django, Flask" and Python in a bullet) is a skill used as a heading: kept.
+const HEADING =
+  /^(programming |technical |soft |main |other |core )?(languages?|frameworks?|libraries|tools?|technologies|databases?|security|validation|methodolog(y|ies)|methods|platforms|others?|skills|concepts|cloud & devops|devops & cloud)$/i;
+export function headingsOf(original: string): Set<string> {
+  const out = new Set<string>();
+  const all = words(original);
+  const once = (t: string) => all.split(words(t)).length === 2;
+  for (const l of original.split('\n')) {
+    const label = /^\s*(?![•●▪◦*–-])([^:,.\n]{2,40}?)\s*:\s*\S[^\n]*,/.exec(
+      l,
+    )?.[1];
+    if (label && once(label)) out.add(compact(label));
+    if (/^\s*[^,.:\n]{1,30}\s&\s[^,.:\n]{1,30}$/.test(l)) out.add(compact(l));
+  }
+  return out;
+}
+// One skill written two ways ("OOP" / "Object-Oriented Programming (OOP)", "React" / "React.js",
+// "Agile Scrum" / "Agile/Scrum"): the same keys.
+const skillKeys = (s: string) => {
+  const m = /^(.*?)\s*\(([^,]*)\)\s*$/.exec(s);
+  return (m ? [m[1], m[2]] : [s])
+    .map((x) => plural(compact(x).replace(/js$/, '')))
+    .filter(Boolean);
+};
 const sameName = (a: string, b: string) => {
   const x = compact(a);
   const y = compact(b);
@@ -880,8 +952,13 @@ export function tidy(
   // every technical skill of the original; the post's first; each once; no cap (the template keeps all).
   const { held } = fit(post, src);
   const seen = new Set<string>();
+  const headings = headingsOf(seeker.original);
+  const isHeading = (s: string) =>
+    !ofPost(s) && (HEADING.test(s.trim()) || headings.has(compact(s)));
   const keepSkill = (s: string) => {
     if (!s || seen.has(compact(s))) return false;
+    if (isHeading(s))
+      return void removed.push(`skill "${s}" (a group heading, not a skill)`);
     if (!isSkillName(s))
       return void removed.push(`skill "${s}" (a duty, not a skill name)`);
     if (SOFT.test(s))
@@ -900,10 +977,11 @@ export function tidy(
   body.skills.forEach((g, i) => {
     const name = g.group.trim();
     const isSkill =
-      ofPost(name) ||
-      mine(name) ||
-      backedSkill(src, name) ||
-      seeker.skills.some((s) => compact(s) === compact(name));
+      !isHeading(name) &&
+      (ofPost(name) ||
+        mine(name) ||
+        backedSkill(src, name) ||
+        seeker.skills.some((s) => compact(s) === compact(name)));
     const items = [...(isSkill ? [name] : []), ...g.items]
       .map((s) => spell(s.replace(RATING, ' ').trim()))
       .filter((s) => keepSkill(s));
@@ -918,6 +996,30 @@ export function tidy(
     keepSkill(s),
   );
   if (rest.length) into('Other skills', rest);
+  // Each skill once: of two spellings, the post's, else the longer one (the long form with its
+  // abbreviation), kept where it first came.
+  const better = (s: string) =>
+    (postTerms.some((p) => compact(p) === compact(s)) ? 1000 : 0) + s.length;
+  const best = new Map<string, string>();
+  for (const s of [...groups.values()].flat())
+    for (const k of skillKeys(s)) {
+      const was = best.get(k);
+      best.set(k, was && better(was) >= better(s) ? was : s);
+    }
+  const placed = new Set<string>();
+  for (const [group, items] of groups)
+    groups.set(
+      group,
+      items.flatMap((s) => {
+        const keys = skillKeys(s);
+        if (keys.some((k) => placed.has(k))) return [];
+        const pick = keys
+          .map((k) => best.get(k) ?? s)
+          .reduce((a, b) => (better(b) > better(a) ? b : a), s);
+        for (const k of [...keys, ...skillKeys(pick)]) placed.add(k);
+        return [pick];
+      }),
+    );
   const rank = (s: string) => (ofPost(s) ? 2 : mine(s) ? 1 : 0);
   const skills = [...groups]
     .map(([group, items]) => ({
@@ -1159,6 +1261,10 @@ export function unbacked(cv: Cv, seeker: Seeker): string[] {
       `summary: mentions the work type ("${WORK_TYPE.exec(cv.summary)?.[0]}")`,
     );
   nums('summary', cv.summary.replace(YEARS_RE, ''));
+  for (const sentence of cv.summary.split(/(?<=\.)\s+/)) {
+    const why = summaryIssue(sentence, cv.job_title, src);
+    if (why) out.push(`summary: ${why}`);
+  }
   const yearOk = (d: string | null) =>
     (d?.match(/\d{4}/g) ?? []).every((x) => src.includes(x));
   const grounded = (b: string, header: string) => {
@@ -1293,11 +1399,19 @@ export function dropUnbacked(cv: Cv, seeker: Seeker) {
 
 // ---------- compare with the original resume ----------
 
-/** Numbers of the original resume that must still be there (not dates, phones or links). */
+// Lines that hold no result: the contact line (email or phone) and a skills line ("Tools: Git, Docker").
+const CONTACT_LINE = /\S+@\S+|\+?\d[\d\s-]{7,}\d/;
+// a label, then a comma list with no sentence in it ("Node.js" has a dot, a sentence ends with ". ")
+const listLine = (l: string) =>
+  /^\s*(?![•●▪◦*–-])[^:\n]{2,40}:[^\n]*,/.test(l) && !/\.(\s|$)/.test(l);
+/** Numbers of the original resume that must still be there (not dates, phones, links or skill lists). */
 export function originalNumbers(original: string): string[] {
   const t = original
+    .split('\n')
+    .filter((l) => !CONTACT_LINE.test(l) && !listLine(l))
+    .join('\n')
     .replace(
-      /https?:\/\/\S+|www\.\S+|\S+@\S+|\S+\.(com|net|io|dev|me|org)\/\S*/gi,
+      /https?:\/\/\S+|www\.\S+|\S+\.(com|net|io|dev|me|org|app|ai|co)\b\S*/gi,
       ' ',
     )
     .replace(/\+?\d[\d\s-]{7,}\d/g, ' ')
@@ -1553,15 +1667,31 @@ export function checks(
   ].filter((d): d is string => !!d);
   const order = sectionsOf(cv);
   const at = (t: string) => (measured?.text ?? '').indexOf(t);
-  const inBullets = new Set(bullets.flatMap(numbersIn));
-  const results = numbersIn(
-    cv.summary.replace(YEARS_RE, '').replace(/\bsince\s+\d{4}\b/gi, ''),
-  ).filter((n) => !inBullets.has(n));
+  // A summary result is under a job when a bullet holds the same number about the same thing.
+  const results = numbersIn(noYears(cv.summary)).filter((n) => {
+    const want = claimOf(noYears(cv.summary), n, true);
+    return !bullets.some(
+      (b) =>
+        numbersIn(b).includes(n) &&
+        (!want.length || claimOf(b, n).some((w) => want.includes(w))),
+    );
+  });
   const mdNumbers = new Set(numbersIn(md));
+  const inABullet = (s: string) =>
+    bullets.some((b) => formsOf(s).some((f) => has(b, f)));
+  const { held } = fit(post, seeker.source);
+  const notInBullets = skillList.filter(
+    (s) => !inABullet(s) && !held.some((h) => sameSkill(h, s)),
+  );
   const lost = lostBullets(cv, seeker);
   const originals = originalBullets(seeker).length;
+  const headings = headingsOf(seeker.original);
   const technical = seeker.skills.filter(
-    (s) => isSkillName(s) && !SOFT.test(s),
+    (s) =>
+      isSkillName(s) &&
+      !SOFT.test(s) &&
+      !HEADING.test(s.trim()) &&
+      !headings.has(compact(s)),
   );
 
   return [
@@ -1620,16 +1750,24 @@ export function checks(
     c(
       'all_your_skills_listed',
       technical
-        .filter((m) => !skillList.some((s) => sameSkill(s, m)))
+        .filter(
+          (m) =>
+            !skillList.some(
+              (s) =>
+                sameSkill(s, m) ||
+                skillKeys(s).some((k) => skillKeys(m).includes(k)),
+            ),
+        )
         .map((m) => `"${m}"`),
     ),
+    // The template keeps every skill of the original, so only the post's must-haves (its spelling)
+    // must show where they were used; the other skills not in a bullet are listed as information.
     c(
       'every_skill_in_a_bullet',
-      // Step 2 skills are implied by something the bullets show: not asked again
-      skillList
-        .filter((s) => !step2Skills(seeker.source).some((x) => sameSkill(x, s)))
-        .filter((s) => !bullets.some((b) => formsOf(s).some((f) => has(b, f))))
-        .map((s) => `"${s}"`),
+      held.filter((s) => !inABullet(s)).map((s) => `"${s}"`),
+      notInBullets.length
+        ? `ok; other skills not in a bullet (information): ${notInBullets.map((s) => `"${s}"`).join('; ')}`
+        : 'ok',
     ),
     // Past tense for finished work; a current job may say what is still going on in the present.
     c(

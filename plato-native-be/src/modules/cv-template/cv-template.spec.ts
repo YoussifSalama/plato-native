@@ -1194,3 +1194,191 @@ describe('groundIssue: a short quote of a longer CV line', () => {
     ).toBe('it says more than its facts');
   });
 });
+
+describe('cv-template: the real 3-job run (28 Dec)', () => {
+  const allSkills = (cv: Cv) => cv.skills.flatMap((g) => g.items);
+
+  it('a summary number is grounded like a bullet: "latency by 35%" is not "throughput about 35%"', () => {
+    const line =
+      'Kept average AI response latency under 300 ms, raised throughput about 35% with caching';
+    const src = `Sara Ali\nAI Engineer, Plato | 2025 - now\n• ${line}.\n• Built the hiring platform with OpenAI and Stripe.`;
+    const s = seeker('Sara Ali', src);
+    const p = post({ job_title: 'AI Engineer' });
+    const base = tidy(
+      body({
+        experience: [
+          exp({
+            title: 'AI Engineer',
+            company: 'Plato',
+            start: '2025',
+            bullets: [b(`${line}.`, line)],
+          }),
+        ],
+      }),
+      p,
+      s,
+      NOW,
+    );
+    const first = 'AI Engineer with hands-on experience in OpenAI and Stripe.';
+    const bad = {
+      ...base,
+      summary: `${first} Led the engineering of an AI hiring platform integrating OpenAI and Stripe, improving AI response latency by 35%.`,
+    };
+    expect(
+      checks(bad, p, s, null, NOW).find(
+        (x) => x.id === 'summary_results_in_jobs',
+      ),
+    ).toMatchObject({ ok: false, detail: "the summary's 35 is under no job" });
+    const { cv: out, removed } = dropUnbacked(bad, s);
+    expect(out.summary).toBe(first);
+    expect(removed).toEqual([
+      expect.stringContaining('says more than the line that holds its number'),
+    ]);
+
+    const good = {
+      ...base,
+      summary: `${first} Raised throughput about 35% with caching.`,
+    };
+    expect(
+      checks(good, p, s, null, NOW).find(
+        (x) => x.id === 'summary_results_in_jobs',
+      )?.ok,
+    ).toBe(true);
+    expect(dropUnbacked(good, s).cv.summary).toBe(good.summary);
+  });
+
+  it("drops the original's group headings from SKILLS and lists each skill once, the post's spelling first", () => {
+    const src = `Omar Said
+Languages: JavaScript, TypeScript
+AI & Payments: Stripe, OpenAI API
+Validation: Zod, Joi
+Methods: Agile/Scrum, Kanban
+Backend Developer, Acme | 2021 - now
+• Built REST APIs in React.js and Node.js with OOP, Stripe and Zod.`;
+    const s = seeker('Omar Said', src, {
+      skills: [
+        'Languages',
+        'AI & Payments',
+        'Validation',
+        'JavaScript',
+        'TypeScript',
+        'Stripe',
+        'Zod',
+        'React',
+        'React.js',
+        'OOP',
+        'Object-Oriented Programming (OOP)',
+        'Agile Scrum',
+        'Agile/Scrum',
+      ],
+    });
+    const p = post({
+      job_title: 'Backend Developer',
+      must_have: ['React.js', 'Agile Scrum'],
+    });
+    const removed: string[] = [];
+    const cv = tidy(
+      body({
+        skills: [
+          {
+            group: 'Languages',
+            items: ['JavaScript', 'TypeScript', 'Languages'],
+          },
+          {
+            group: 'Other',
+            items: [
+              'OOP',
+              'Object-Oriented Programming (OOP)',
+              'React',
+              'Agile/Scrum',
+              'AI & Payments',
+              'Validation',
+            ],
+          },
+        ],
+      }),
+      p,
+      s,
+      NOW,
+      removed,
+    );
+    const all = allSkills(cv);
+    for (const x of [
+      'Languages',
+      'AI & Payments',
+      'Validation',
+      'OOP',
+      'React',
+      'Agile/Scrum',
+    ])
+      expect(all).not.toContain(x);
+    expect(all).toEqual(
+      expect.arrayContaining([
+        'React.js',
+        'Agile Scrum',
+        'Object-Oriented Programming (OOP)',
+        'JavaScript',
+        'Stripe',
+      ]),
+    );
+    expect(new Set(all).size).toBe(all.length);
+    expect(removed).toEqual(
+      expect.arrayContaining([
+        'skill "AI & Payments" (a group heading, not a skill)',
+        'skill "Languages" (a group heading, not a skill)',
+      ]),
+    );
+    const c = checks(cv, p, s, null, NOW);
+    expect(c.find((x) => x.id === 'all_your_skills_listed')?.ok).toBe(true);
+    expect(c.find((x) => x.id === 'group_names_not_skills')?.ok).toBe(true);
+  });
+
+  it('counts only result numbers of the original: no phone, link, date or skill-list piece', () => {
+    const original = `Youssif Salama
+Cairo | +201556543218 | me@example.com
+https://me-portfolio-2026.vercel.app/ | linkedin.com/in/y-039506244
+Skills: Node.js 18, OAuth 2.0, HTML5
+Backend Developer, Acme | Aug2022 - now
+• Cut cloud costs by 15% across 3 services.`;
+    expect(originalNumbers(original).sort()).toEqual(['15', '3']);
+  });
+
+  it('asks only the post must-haves to appear in a bullet; other skills are information', () => {
+    const src =
+      'Backend Developer, Acme | 2020 - now\n• Shipped services with Docker.\nSkills: Docker, Redis, Prisma';
+    const s = seeker('Ali Hassan', src, {
+      skills: ['Docker', 'Redis', 'Prisma'],
+    });
+    const p = post({
+      job_title: 'Backend Developer',
+      must_have: ['Docker', 'Redis'],
+    });
+    const cvWith = (bullet: string) =>
+      tidy(
+        body({
+          experience: [
+            exp({
+              title: 'Backend Developer',
+              company: 'Acme',
+              bullets: [b(bullet, 'Shipped services with Docker')],
+            }),
+          ],
+        }),
+        p,
+        s,
+        NOW,
+      );
+    const check = (cv: Cv) =>
+      checks(cv, p, s, null, NOW).find(
+        (x) => x.id === 'every_skill_in_a_bullet',
+      );
+    expect(check(cvWith('Shipped services with Docker.'))).toMatchObject({
+      ok: false,
+      detail: '"Redis"',
+    });
+    const ok = check(cvWith('Shipped services with Docker and Redis.'));
+    expect(ok?.ok).toBe(true);
+    expect(ok?.detail).toContain('information');
+    expect(ok?.detail).toContain('"Prisma"');
+  });
+});

@@ -46,6 +46,11 @@ Searches read only the job index in the database (`SEARCH_OUTSIDE_SOURCES=off`).
 - `npm run prisma:push` in `plato-native-be`, against the production database: it creates the `form_maps` collection with its unique index on `job_id`, and the `apply_sessions` unique index on `item_id` if it is not there yet.
 - `FORM_MAP_SECRET` (a long random secret) before ever setting `FORM_MAP_ENABLED=true`; without it the map stays off in production.
 
+## One-time steps for the question bank (27 Dec 2026)
+
+- Nothing to push by hand: the API container runs `prisma db push` at start (Dockerfile CMD), which creates the `apply_answer_bank` collection and its unique index.
+- `VECTOR_DB_URL` set (it already is where semantic search runs): the API creates the `bank_vectors` table itself at boot. Without it `search_saved_answers` searches by words only.
+
 ## Known failing tests (before 2026-11-26, not caused by this work)
 
 | Test | Failing case | Why |

@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { presentableName, splitName, totalYears } from '../apply/answer-mapper';
 import { AnswerValue, Candidate } from '../apply/apply.types';
 import { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
+import { RELATIONS, type SeekerRecord } from './seeker-profile';
 
 // The seeker's application snapshot for the extension engine. A copy of the
 // legacy worker's private loader, so the legacy executor is not imported
@@ -9,6 +11,18 @@ import { PrismaService } from '../prisma/prisma.service';
 @Injectable()
 export class CandidateService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** The seeker's whole stored record with its profile relations, for the apply model's PROFILE (seeker-profile.ts). */
+  async record(jobSeekerId: string): Promise<SeekerRecord | null> {
+    const include = {
+      ...Object.fromEntries(Object.keys(RELATIONS).map((k) => [k, true])),
+      user: { omit: { password_hash: true } }, // never even read here
+    } as Prisma.JobSeekerInclude;
+    return await this.prisma.jobSeeker.findUnique({
+      where: { id: jobSeekerId },
+      include,
+    });
+  }
 
   async load(jobSeekerId: string): Promise<Candidate> {
     const seeker = await this.prisma.jobSeeker.findUniqueOrThrow({
@@ -84,6 +98,7 @@ export class CandidateService {
       })),
       hasResume: seeker.documents.length > 0,
       country: location?.country ?? '',
+      ...(seeker.birth_date && { birthDate: day(seeker.birth_date)! }),
       totalYears: totalYears(
         seeker.experiences.map((e) => ({ start: day(e.start_date) })),
       ),

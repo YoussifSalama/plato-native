@@ -234,7 +234,7 @@ export const canHaveNone = (k: string) => NONE_ANSWERS.has(k);
 // --- the lists the screen picks from (real countries and languages), and the formats it writes ---
 
 // Nationalities saved before the country list, and what chat and CVs say ("Egyptian").
-const DEMONYM: Record<string, string> = {
+export const DEMONYM: Record<string, string> = {
   egyptian: 'EG',
   saudi: 'SA',
   'saudi arabian': 'SA',

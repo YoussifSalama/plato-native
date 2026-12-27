@@ -26,6 +26,17 @@ export function jobText(j: {
 
 const hash = (t: string) => createHash('sha1').update(t).digest('hex');
 
+/** One entry of the seeker's question bank, as the vectors keep it. */
+export interface BankEntry {
+  key: string;
+  question: string;
+  value: string;
+  job?: string;
+}
+/** What a bank entry is embedded from: the question and its answer together, so either finds it. */
+export const bankText = (e: Pick<BankEntry, 'question' | 'value'>) =>
+  `Question: ${e.question.trim()}\nAnswer: ${e.value.trim()}`;
+
 // A cosine below this is "a different job": the seeker's search never shortlists it.
 // text-embedding-3-small puts unrelated roles around 0.15–0.25 and related ones above 0.35.
 export const minSimilarity = () => Number(process.env.SEMANTIC_MIN_SIM ?? 0.25);
@@ -81,6 +92,18 @@ export class SemanticService implements OnModuleInit, OnModuleDestroy {
           PRIMARY KEY (seeker_id, key)
         );
         CREATE INDEX IF NOT EXISTS answer_vectors_hnsw ON answer_vectors USING hnsw (embedding vector_cosine_ops);
+        CREATE TABLE IF NOT EXISTS bank_vectors (
+          seeker_id  text NOT NULL,
+          key        text NOT NULL,
+          text_hash  text NOT NULL,
+          question   text NOT NULL,
+          value      text NOT NULL,
+          job        text NOT NULL DEFAULT '',
+          embedding  vector(${EMBED_DIMS}) NOT NULL,
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          PRIMARY KEY (seeker_id, key)
+        );
+        CREATE INDEX IF NOT EXISTS bank_vectors_seeker ON bank_vectors (seeker_id);
         CREATE TABLE IF NOT EXISTS occupation_names (
           name      text NOT NULL,
           code      text NOT NULL,
@@ -341,6 +364,75 @@ export class SemanticService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       this.logger.warn(`similar answers failed: ${(e as Error).message}`);
       return [];
+    }
+  }
+
+  /**
+   * The seeker's question bank as vectors (question and answer together), for search_saved_answers. Only entries that
+   * are new or changed are embedded (text hash), so calling it with the whole bank costs nothing when nothing changed.
+   * Never throws; the embedding call is recorded as usage like every other.
+   */
+  async rememberBank(seekerId: string, entries: BankEntry[]) {
+    const clean = entries.filter(
+      (e) => e.key && e.question.trim() && e.value.trim(),
+    );
+    if (!this.ready || !clean.length) return 0;
+    try {
+      const text = (e: BankEntry) => bankText(e);
+      const { rows } = await this.pool!.query<{
+        key: string;
+        text_hash: string;
+      }>(
+        'SELECT key, text_hash FROM bank_vectors WHERE seeker_id = $1 AND key = ANY($2)',
+        [seekerId, clean.map((e) => e.key)],
+      );
+      const have = new Map(rows.map((r) => [r.key, r.text_hash]));
+      const todo = clean.filter((e) => have.get(e.key) !== hash(text(e)));
+      if (!todo.length) return 0;
+      const vectors = await embed(todo.map(text), 'semantic.bank');
+      await this.pool!.query(
+        `INSERT INTO bank_vectors (seeker_id, key, text_hash, question, value, job, embedding)
+         SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::vector[])
+         ON CONFLICT (seeker_id, key) DO UPDATE SET text_hash = EXCLUDED.text_hash, question = EXCLUDED.question, value = EXCLUDED.value,
+           job = EXCLUDED.job, embedding = EXCLUDED.embedding, updated_at = now()`,
+        [
+          seekerId,
+          todo.map((e) => e.key),
+          todo.map((e) => hash(text(e))),
+          todo.map((e) => e.question.trim().slice(0, 300)),
+          todo.map((e) => e.value.trim().slice(0, 1000)),
+          todo.map((e) => (e.job ?? '').slice(0, 200)),
+          vectors.map(toPgVector),
+        ],
+      );
+      return todo.length;
+    } catch (e) {
+      this.logger.warn(`question bank not embedded: ${(e as Error).message}`);
+      return 0;
+    }
+  }
+
+  /** The bank entries closest in meaning to a form question, best first. Off or failing: [] (the caller searches by words). */
+  async searchBank(seekerId: string, question: string, k = 5) {
+    if (!this.ready) return null;
+    try {
+      const v = await this.vectorOf(question);
+      if (!v) return null;
+      const { rows } = await this.pool!.query<{
+        key: string;
+        question: string;
+        value: string;
+        job: string;
+        sim: number;
+      }>(
+        `SELECT key, question, value, job, 1 - (embedding <=> $2::vector) AS sim FROM bank_vectors
+         WHERE seeker_id = $1 ORDER BY embedding <=> $2::vector LIMIT $3`,
+        [seekerId, toPgVector(v), k],
+      );
+      return rows.map((r) => ({ ...r, sim: Number(r.sim) }));
+    } catch (e) {
+      this.logger.warn(`question bank search failed: ${(e as Error).message}`);
+      return null;
     }
   }
 

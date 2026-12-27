@@ -87,6 +87,8 @@ export interface Candidate {
   certifications: { name: string; issuer: string | null }[];
   hasResume: boolean;
   country: string;
+  // JobSeeker.birth_date as yyyy-mm-dd; only the extension's candidate loader fills it, and only when set.
+  birthDate?: string;
   // Whole years between the first job's start and today; null without dates.
   totalYears: number | null;
   // Intake facts, keyed by the intake bank (current_salary, english_level...).

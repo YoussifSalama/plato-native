@@ -74,7 +74,7 @@ export interface Review {
   fields: ReviewField[];
   complete: boolean; // false: the model never sent a valid list
   hold: boolean; // stop before Submit for the seeker
-  holdReason?: 'sensitive' | 'no_list'; // Plato always sends a complete form; it holds only when it cannot vouch for one
+  holdReason?: 'sensitive' | 'upload' | 'date' | 'no_list'; // Plato always sends a complete form; it holds only when it cannot vouch for one (backend review.ts buildReview)
 }
 export type Outcome =
   | { kind: 'submit_ready'; summary: string; review?: Review } // review: absent from an older backend

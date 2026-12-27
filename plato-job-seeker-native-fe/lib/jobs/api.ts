@@ -481,7 +481,7 @@ export type FieldReview = {
   fields: { label: string; value: string; source: ReviewSource; evidence?: string; verified: boolean; status: "ok" | "unverified" | "guess"; sensitive: boolean; category?: "pay" | "work_auth" | "sponsorship" | "legal" | "demographic" }[]
   complete: boolean
   hold: boolean
-  holdReason?: "sensitive" | "no_list"
+  holdReason?: "sensitive" | "upload" | "date" | "no_list"
   approvedBy?: "user" | "auto"
   approvedAt?: string
 }

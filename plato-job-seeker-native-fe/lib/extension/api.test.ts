@@ -1,5 +1,5 @@
 // node --test lib/extension/api.test.ts (Node 24 runs the TypeScript as is; no test framework in this app).
-// What the apply modal sends: the Submit choice goes with the batch, and nothing is sent when no choice was made.
+// What Apply sends: the jobs and their CV choice, never a send choice (owner, 27 Dec: Plato always sends a complete form).
 import { register } from "node:module"
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -21,16 +21,10 @@ apiClient.post = (async (url: string, body: Record<string, unknown>) => {
   return { data: { batch_id: "b1", items: [], rejected: [] } }
 }) as typeof apiClient.post
 
-test("the apply modal's Submit choice is sent with the batch", async () => {
+test("a batch carries no send choice: no submitMode in the request", async () => {
   sent.length = 0
-  await createApplyBatch(["j1", "j2"], { j1: "tailored", j2: "tailored" }, undefined, undefined, "auto")
-  assert.deepEqual(sent, [{ url: "/extension/apply-batches", body: { jobIds: ["j1", "j2"], resumes: { j1: "tailored", j2: "tailored" }, submitMode: "auto" } }])
-  sent.length = 0
-  await createApplyBatch(["j1"], { j1: "profile" }, true, undefined, "review")
-  assert.deepEqual(sent[0]?.body, { jobIds: ["j1"], resumes: { j1: "profile" }, reapply: true, submitMode: "review" })
-})
-
-test("no choice made (the chat's tailor these): no submitMode, the server uses the seeker's last one", async () => {
+  await createApplyBatch(["j1", "j2"], { j1: "tailored", j2: "tailored" })
+  assert.deepEqual(sent, [{ url: "/extension/apply-batches", body: { jobIds: ["j1", "j2"], resumes: { j1: "tailored", j2: "tailored" } } }])
   sent.length = 0
   await createApplyBatch(["j1"], { j1: "tailored" }, false, true)
   assert.deepEqual(sent[0]?.body, { jobIds: ["j1"], resumes: { j1: "tailored" }, hold: true })

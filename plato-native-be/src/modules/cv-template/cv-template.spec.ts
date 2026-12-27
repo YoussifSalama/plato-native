@@ -13,6 +13,7 @@ import {
   fileName,
   fit,
   gapHits,
+  groundIssue,
   monthKnown,
   normDate,
   Post,
@@ -1338,5 +1339,30 @@ answered customers by phone support, logged every call in the CRM. Bachelor of A
     expect(out.cv.experience[0].bullets).toHaveLength(3);
     expect(out.cv.summary).toContain('4 years'); // May 2022 - now
     expect(out.failed).toEqual([]);
+  });
+});
+
+describe('groundIssue: a short quote of a longer CV line', () => {
+  const src =
+    'Trendlix\nBuilt about 70% of the NestJS backend across 10 modules (trips, payments, notifications, back office).\nLed the mobile team.';
+  it('keeps a bullet that restates the rest of the quoted line', () => {
+    expect(
+      groundIssue(
+        'Build about 70% of the NestJS backend across 10 modules including trips, payments, notifications and back office.',
+        ['about 70% of the NestJS backend'],
+        'Full Stack Developer Trendlix',
+        src,
+      ),
+    ).toBe('');
+  });
+  it('still refuses words from another line', () => {
+    expect(
+      groundIssue(
+        'Build about 70% of the NestJS backend and led the mobile team of engineers across products.',
+        ['about 70% of the NestJS backend'],
+        'Full Stack Developer Trendlix',
+        'Built about 70% of the NestJS backend.\nLed the mobile team.\nSomething else entirely here with words.',
+      ),
+    ).toBe('it says more than its facts');
   });
 });

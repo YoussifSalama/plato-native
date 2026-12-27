@@ -441,6 +441,12 @@ export function groundIssue(
   const factStems = new Set(facts.flatMap(content).map(stem));
   if (![...factStems].some((s) => !head.has(s)))
     return 'its fact is only the job title';
+  // The model often quotes a short piece of a CV line and restates the whole line: the rest of the
+  // line that holds the quote is the same fact, so its words count too (never words from other lines).
+  const lines = src
+    .split(/\n|(?<=[.;])\s+/)
+    .filter((l) => facts.some((f) => words(l).includes(words(f))));
+  for (const w of lines.flatMap(content)) factStems.add(stem(w));
   // The first word is the action verb the template adds; at least half of the rest must be the facts' words.
   const said = content(words(text).trim().split(' ').slice(1).join(' '));
   const backed = said.filter(

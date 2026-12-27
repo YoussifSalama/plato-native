@@ -87,6 +87,7 @@ const engine = (
   over: object = {},
   analysis: object = jd,
   cv: string | null = CV,
+  template: object = {},
 ) => {
   const prisma = {
     jobSeekerDocument: {
@@ -104,7 +105,12 @@ const engine = (
     {} as never,
     profiles as never,
   );
-  return new ResumeEngine(profiles as never, { get: () => ({}) } as never, v2);
+  return new ResumeEngine(
+    profiles as never,
+    { get: () => ({}) } as never,
+    v2,
+    template as never,
+  );
 };
 const input = {
   jobSeekerId: 's1',
@@ -251,4 +257,64 @@ it('no CV file, no job yet, no posting: still a CV', async () => {
   expect(r.doc.headline).toBe('Marketing graduate');
   expect(r.doc.skills).toEqual(['Canva', 'Market research', 'AWS']);
   expect(r.ats).toBeNull();
+});
+
+it('RESUME_ENGINE=template: the CV comes from the template engine, in the shared document', async () => {
+  const cv = {
+    name: 'Sam Lee',
+    job_title: 'Full Stack Developer',
+    contact: 'Cairo, Egypt | +201000000000 | sam@example.com',
+    linkedin: null,
+    summary: 'Full Stack Developer with 3 years of experience.',
+    skills: [{ group: 'Main skills', items: ['Node.js', 'React'] }],
+    experience: [
+      {
+        title: 'Developer',
+        company: 'Acme',
+        city: 'Cairo',
+        country: 'Egypt',
+        start: 'March 2022',
+        end: 'Present',
+        bullets: ['Built 12 REST APIs.'],
+      },
+    ],
+    projects: [],
+    education: [
+      {
+        degree: 'Bachelor of Science',
+        major: 'CS',
+        university: 'Cairo University',
+        date: '2021',
+        gpa: '3.6 out of 4.0',
+      },
+    ],
+    certifications: [],
+    languages: [{ language: 'English', level: 'Fluent' }],
+  };
+  const cvFor = jest
+    .fn()
+    .mockResolvedValue({ run: { cv, failed: [], removed: [] } });
+  process.env.RESUME_ENGINE = 'template';
+  try {
+    const r = await engine({}, jd, CV, { cvFor }).build(input);
+    if (r.status !== 'built') throw new Error(r.status);
+    expect(cvFor).toHaveBeenCalledTimes(1);
+    expect(r.doc.headline).toBe('Full Stack Developer');
+    expect(r.doc.skills).toEqual(['Node.js', 'React']);
+    expect(r.doc.experiences[0]).toMatchObject({
+      company: 'Acme, Cairo, Egypt',
+      start: 'March 2022',
+      end: null,
+    });
+    expect(r.doc.educations[0].degree).toBe(
+      'Bachelor of Science (GPA 3.6 out of 4.0)',
+    );
+    expect(r.checks).toContainEqual({
+      name: 'claims_gate',
+      ok: true,
+      detail: 'cv-template',
+    });
+  } finally {
+    delete process.env.RESUME_ENGINE;
+  }
 });

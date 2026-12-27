@@ -12,7 +12,7 @@ import { htmlPdf } from '../resume/resume-render';
 import { ResumeProfileService } from '../resume/resume-profile.service';
 import type { ResumeProfile } from '../resume/resume.types';
 import { IEnvParams } from '../../types/config/env.types';
-import { buildCv, Cv, fileName, Seeker, toHtml } from './cv-template';
+import { buildCv, Cv, fileName, JobPost, Seeker, toHtml } from './cv-template';
 
 const key = (seekerId: string, jobId: string) =>
   `cv-template/${seekerId}/${jobId}.pdf`;
@@ -132,6 +132,19 @@ export class CvTemplateService {
       },
     });
     if (!job?.description) throw new NotFoundException('Job not found');
+    const { run, pdf } = await this.cvFor(seekerId, {
+      title: job.title,
+      company: job.company,
+      description: job.description,
+      location: job.location,
+      work_type: job.work_arrangement,
+    });
+    await this.storage.putBuffer(key(seekerId, jobId), pdf, 'application/pdf');
+    return run;
+  }
+
+  /** The CV for one posting, and the PDF it measured (the resume engine uses it when RESUME_ENGINE=template). */
+  async cvFor(seekerId: string, job: JobPost) {
     const [profile, cvText] = await Promise.all([
       this.profiles.load(seekerId),
       this.cvText(seekerId),
@@ -147,23 +160,14 @@ export class CvTemplateService {
       }
       return read;
     };
-    const run = await buildCv(
-      {
-        title: job.title,
-        company: job.company,
-        description: job.description,
-        location: job.location,
-        work_type: job.work_arrangement,
+    const run = await buildCv(job, seekerOf(profile, cvText), measure).catch(
+      (e: Error) => {
+        throw new ServiceUnavailableException(
+          `The CV could not be written: ${e.message}`,
+        );
       },
-      seekerOf(profile, cvText),
-      measure,
-    ).catch((e: Error) => {
-      throw new ServiceUnavailableException(
-        `The CV could not be written: ${e.message}`,
-      );
-    });
-    await this.storage.putBuffer(key(seekerId, jobId), pdf, 'application/pdf');
-    return run;
+    );
+    return { run, pdf };
   }
 
   /** The PDF the last generate made for this job. */

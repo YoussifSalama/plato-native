@@ -10,5 +10,6 @@ import { CvTemplateService } from './cv-template.service';
   imports: [AuthModule, CreditsModule, DocumentsModule],
   controllers: [CvTemplateController],
   providers: [CvTemplateService, ResumeProfileService],
+  exports: [CvTemplateService],
 })
 export class CvTemplateModule {}

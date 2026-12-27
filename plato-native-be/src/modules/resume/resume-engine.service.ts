@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PDFParse } from 'pdf-parse';
 import { IEnvParams } from '../../types/config/env.types';
 import { rangeOf } from '../resume-v2/cv/cv.engine';
+import { CvTemplateService } from '../cv-template/cv-template.service';
 import { ResumeV2Service } from '../resume-v2/resume-v2.service';
 import { analyzeJob, writeResume } from './resume-ai';
 import { AtsReport, buildAts, chooseHeadline } from './resume-ats';
@@ -83,6 +84,7 @@ export class ResumeEngine {
     private readonly profiles: ResumeProfileService,
     config: ConfigService,
     private readonly v2: ResumeV2Service,
+    private readonly template: CvTemplateService,
   ) {
     this.env = config.get<IEnvParams>('env')!;
   }
@@ -159,6 +161,9 @@ export class ResumeEngine {
     strategy: ResumeStrategy,
     confirmed: string[],
   ): Promise<BuildResult> {
+    // RESUME_ENGINE=template: the CV comes from the manager's-template engine (cv-template); anything else: resume-v2.
+    if (process.env.RESUME_ENGINE === 'template' && input.jobDescription)
+      return this.writeTemplate(input, p, strategy);
     const made = await this.v2.tailor(
       input.jobSeekerId,
       input.targetRole || input.jobDescription
@@ -277,6 +282,88 @@ export class ResumeEngine {
       ],
       ats,
       gaps,
+    };
+  }
+
+  // The template engine's CV in the shared document, so the PDF, the review screen and edits work on it as on resume-v2's.
+  private async writeTemplate(
+    input: BuildInput,
+    p: ResumeProfile,
+    strategy: ResumeStrategy,
+  ): Promise<BuildResult> {
+    const { run } = await this.template.cvFor(input.jobSeekerId, {
+      title: input.targetRole ?? p.headline,
+      company: input.job?.company ?? '',
+      description: input.jobDescription!,
+      location: null,
+      work_type: null,
+    });
+    const { cv } = run;
+    const doc: ResumeDoc = {
+      name: cv.name || p.fullName,
+      headline: cv.job_title,
+      contact: [cv.contact, cv.linkedin].filter((x): x is string => !!x),
+      nationality: null,
+      sections: strategy.sections.filter(
+        (s) =>
+          ({
+            summary: true,
+            skills: cv.skills.length > 0,
+            experience: cv.experience.length > 0,
+            projects: cv.projects.length > 0,
+            education: cv.education.length > 0,
+            certifications: cv.certifications.length > 0,
+            languages: cv.languages.length > 0,
+          })[s],
+      ),
+      summary: cv.summary,
+      skills: cv.skills.flatMap((g) => g.items),
+      learning: [],
+      experiences: cv.experience.map((e) => ({
+        title: e.title,
+        company: [e.company, e.city, e.country].filter(Boolean).join(', '),
+        start: e.start || null,
+        end: /present/i.test(e.end) ? null : e.end || null,
+        bullets: e.bullets,
+      })),
+      projects: cv.projects.map((x) => ({
+        name: x.name,
+        role: x.context || null,
+        url: null,
+        bullets: x.bullets,
+      })),
+      educations: cv.education.map((e) => ({
+        institution: e.university,
+        degree: e.gpa ? `${e.degree} (GPA ${e.gpa})` : e.degree,
+        field: e.major ?? null,
+        end: e.date ?? null,
+      })),
+      certifications: cv.certifications.map((c) => ({
+        name: c.name,
+        issuer: c.issuer ?? null,
+      })),
+      languages: cv.languages.map((l) => ({
+        language: l.language,
+        proficiency: l.level,
+      })),
+      template: strategy.template,
+      compact: false,
+    };
+    const { pdf, checks } = await this.render(doc, strategy);
+    this.logger.log(
+      `Resume built (template engine): failed ${run.failed.join(',') || 'none'}, removed ${run.removed.length}`,
+    );
+    return {
+      status: 'built',
+      pdf,
+      doc,
+      strategy,
+      checks: [
+        ...checks,
+        { name: 'claims_gate', ok: true, detail: 'cv-template' },
+      ],
+      ats: null,
+      gaps: [],
     };
   }
 

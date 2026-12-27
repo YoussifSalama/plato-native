@@ -60,7 +60,6 @@ export interface TurnRequest {
 }
 // SUBMIT_READY's list of every field the model filled, verified and classified by the backend (the source of truth;
 // the extension never decides `hold`). Shown to the seeker before Submit, stored with the application.
-export type SubmitMode = 'auto' | 'review';
 export interface ReviewField {
   label: string;
   value: string;
@@ -75,7 +74,7 @@ export interface Review {
   fields: ReviewField[];
   complete: boolean; // false: the model never sent a valid list
   hold: boolean; // stop before Submit for the seeker
-  holdReason?: 'review_mode' | 'sensitive' | 'no_list';
+  holdReason?: 'sensitive' | 'no_list'; // Plato always sends a complete form; it holds only when it cannot vouch for one
 }
 export type Outcome =
   | { kind: 'submit_ready'; summary: string; review?: Review } // review: absent from an older backend

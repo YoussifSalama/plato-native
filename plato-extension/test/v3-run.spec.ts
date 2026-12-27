@@ -49,7 +49,7 @@ function harness(script: Step[], o: { autoSubmit?: boolean; fail?: (c: BrowserCa
 // The backend's verified list (the extension never decides `hold`).
 const field = { label: 'Expected salary (USD)', value: '3000', source: 'answer', verified: true, status: 'ok', sensitive: true, category: 'pay' } as const;
 const go: Review = { fields: [field], complete: true, hold: false };
-const held: Review = { fields: [field], complete: true, hold: true, holdReason: 'review_mode' };
+const held: Review = { fields: [{ ...field, verified: false, status: 'guess' }], complete: true, hold: true, holdReason: 'sensitive' }; // Plato can't vouch for an answer
 
 describe('runV3: the loop over the backend brain', () => {
   it('executes the calls of a turn in order, stops at the first failure, answers the rest "not executed", posts every result', async () => {
@@ -81,7 +81,7 @@ describe('runV3: the loop over the backend brain', () => {
     );
     expect(await h.run()).toEqual({ kind: 'confirmed', marker: 'page:Thank you for applying' });
     expect(h.reqs.map((r) => r.event)).toEqual(['start', 'submit', 'results']);
-    expect(h.reqs[1]!.approved).toBeUndefined(); // auto mode, no hold: Plato's own submit, never a claimed approval
+    expect(h.reqs[1]!.approved).toBeUndefined(); // no hold: Plato's own submit, never a claimed approval
     expect(h.armed()).toBe(1);
     expect(h.execd[0]).toMatchObject({ call: { call_id: 'p' }, allowed: true });
   });
@@ -99,7 +99,7 @@ describe('runV3: the loop over the backend brain', () => {
     expect(h.armed()).toBe(1);
   });
 
-  it('review before Submit: a held review stops armed with the list, even with auto-submit on; no submit event', async () => {
+  it('a held review (an answer Plato cannot vouch for) stops armed with the list, even with auto-submit on; no submit event', async () => {
     const h = harness([{ outcome: { kind: 'submit_ready', summary: 'ok', review: held } }], { autoSubmit: true });
     expect(await h.run()).toEqual({ kind: 'ready', review: held });
     expect(h.armed()).toBe(1);

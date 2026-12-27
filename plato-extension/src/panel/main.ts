@@ -1310,8 +1310,7 @@ function consent(item: ApiItem) {
   if (consented.has(item.batch_id)) return;
   consented.add(item.batch_id);
   const jobs = Math.min(50, Math.max(1, state.items.filter((i) => i.batch_id === item.batch_id).length));
-  const mode = item.batch?.submit_mode ?? state.settings?.submitMode ?? 'review';
-  void api.consent({ decision: 'allow', jobs, tabs: Math.min(10, Math.max(1, Math.min(jobs, tabLimit()))), auto_submit: autoSubmitDefault() && mode === 'auto', submit_mode: mode }).catch(() => undefined);
+  void api.consent({ decision: 'allow', jobs, tabs: Math.min(10, Math.max(1, Math.min(jobs, tabLimit()))), auto_submit: autoSubmitDefault() }).catch(() => undefined);
 }
 
 // Cancel one open job: the server records CANCELLED, the tab closes so nothing keeps running on it. A cancel the

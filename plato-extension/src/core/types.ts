@@ -1,4 +1,3 @@
-import type { SubmitMode } from '../v3/contract';
 export const ITEM_STATES = [
   'PENDING',
   'CLAIMED',
@@ -29,7 +28,7 @@ export interface ApiItem {
   detail: Record<string, unknown> | null;
   verify_reason: string | null;
   job?: { title: string; company: string; url: string; apply_url?: string | null; logo?: string | null; icon?: string | null; where?: { country: string | null; currency: string | null } } | null; // where: the job's countries and pay currency (a work-permit or salary answer holds there only)
-  batch?: { label: string | null; created_at: string; submit_mode?: SubmitMode | null } | null; // submit_mode: chosen in Plato's apply modal; null/absent = an old batch
+  batch?: { label: string | null; created_at: string } | null;
   mine?: boolean; // false = another linked browser holds it right now // which pick / search the job came from
   resume_choice?: 'profile' | 'tailored' | null; // which resume this application uploads (asked once)
   held?: 'tailoring' | 'review' | null; // not its turn yet: its CV is being made, or waits for the seeker's OK on Plato. The server refuses a claim
@@ -145,8 +144,7 @@ export interface ConsentBody {
   reason?: string;
   jobs: number;
   tabs: number;
-  auto_submit?: boolean; // the seeker let Plato press Submit for this run
-  submit_mode?: SubmitMode; // the seeker's choice on the sheet: 'auto' (Apply for me) or 'review' (check before each Submit)
+  auto_submit?: boolean; // this build presses Submit once a form is complete (Plato always sends; off only in a --submit=off build)
 }
 
 // What the apply orchestrator agent asks the panel to do (mirrors the backend).
@@ -225,7 +223,7 @@ export interface Decision {
 // How the extension applies for this seeker (GET/POST /extension/v1/settings).
 export interface RunSettings {
   name?: string | null; // the seeker's first name, for the header
-  autoSubmit: boolean;
+  autoSubmit: boolean; // always true from the server: Plato sends a complete form (the fixtures build reads it)
   coverLetter: boolean;
   speed: 'careful' | 'smart' | 'fast';
   customMessage: string;
@@ -233,5 +231,4 @@ export interface RunSettings {
   resume: string | null;
   resumeMode: 'profile' | 'tailored'; // what goes into resume upload fields
   createAccounts?: boolean; // the seeker allows job-site accounts (set on the Plato website only); absent on old backends = off
-  submitMode?: SubmitMode; // the last choice on the batch sheet; absent (never chose, old backend) = 'review'
 }

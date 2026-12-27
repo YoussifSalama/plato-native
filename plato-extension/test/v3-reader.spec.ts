@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { describeAt, describeElement, find, focusInfo, formInput, handle, readPage, ready, resolve } from '../src/content/v3-reader';
+import { describeAt, describeElement, fillCode, find, focusInfo, formInput, handle, readPage, ready, resolve } from '../src/content/v3-reader';
 import { ownCovers } from '../src/content/overlay';
 
 // A synthetic application form (not a copy of any site): labels, a select that reveals a field, a file input,
@@ -311,5 +311,38 @@ describe('what a field accepts (26 Dec): the seeker’s question about it is che
     const r = handle(document, { op: 'rect', ref: refOf(tree, 'First name *') }) as { width: number; sx: number };
     expect(r).toMatchObject({ x: 10, y: 10, width: 100, height: 20, sx: 0, sy: 0 });
     expect(handle(document, { op: 'rect', ref: 'ref_9999' })).toBeNull();
+  });
+});
+
+describe('an emailed code: the one obvious place, or nothing', () => {
+  const val = (sel: string) => [...document.querySelectorAll<HTMLInputElement>(sel)].map((i) => i.value).join('|');
+  it('one code box and its Verify button; Resend is never the button; there / clear', () => {
+    document.body.innerHTML = '<form><label for="c">Verification code</label><input id="c" /><button type="button">Resend code</button><button>Verify</button></form>';
+    const r = fillCode(document, '493817');
+    expect(val('#c')).toBe('493817');
+    expect(describeAt(document, { ref: r!.submit! })!.text).toBe('Verify');
+    expect(handle(document, { op: 'code_there' })).toBe(true);
+    handle(document, { op: 'code_clear' });
+    expect(val('#c')).toBe('');
+  });
+  it('one-digit boxes each take their digit; a code of another length is not typed', () => {
+    document.body.innerHTML = `<p>Enter the code we sent</p>${'<input maxlength="1" autocomplete="one-time-code" />'.repeat(6)}`;
+    expect(fillCode(document, '49381')).toBeNull();
+    expect(val('input')).toBe('|||||');
+    expect(fillCode(document, '493817')).toEqual({ submit: null });
+    expect(val('input')).toBe('4|9|3|8|1|7');
+  });
+  it('an application form with a code in it, or a postal code: not touched, its Submit is not offered', () => {
+    document.body.innerHTML = '<form><input name="first" /><input name="last" /><label for="c">Security code</label><input id="c" /><button>Submit application</button></form>';
+    expect(fillCode(document, '493817')).toBeNull();
+    expect(val('input')).toBe('||');
+    document.body.innerHTML = '<p>We sent you a code</p><label for="z">Postal code</label><input id="z" />';
+    expect(fillCode(document, '493817')).toBeNull();
+    document.body.innerHTML = '<form><label for="c">Security code</label><input id="c" /><button>Submit application</button></form>';
+    expect(fillCode(document, '493817')).toEqual({ submit: null });
+  });
+  it('a page that says a code was sent but only has an email box: not touched', () => {
+    document.body.innerHTML = '<p>Check your email</p><label for="e">Email</label><input id="e" type="email" />';
+    expect(fillCode(document, '493817')).toBeNull();
   });
 });

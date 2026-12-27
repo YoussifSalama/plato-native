@@ -3,7 +3,7 @@ import { REFUSE_PASSWORD, type Changed, type FocusInfo, type V3Op } from '../src
 import { createExecutor, FIELD_SHOT, REFUSE_LOCKED, REFUSE_REVIEW, NEW_PASSWORD, REFUSE_PLACEHOLDER, SAVED_PASSWORD, REFUSE_AGAIN, REFUSE_ARMED, REFUSE_ENTER, REFUSE_FILLED, REFUSE_ONE_KEY, REFUSE_SUBMIT, MAX_SIDE, type ExecDeps } from '../src/v3/executor';
 
 // A fake tab: the content script answers refs by a small table; chrome.debugger calls are recorded.
-function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; letter?: string | null; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string; state?: Record<string, unknown>; els?: Record<string, Record<string, unknown>> } = {}) {
+function tab(o: { code?: { fill: { submit: string | null } | null; there: boolean[] }; submitRef?: string; focus?: FocusInfo | null; armed?: boolean; shotFailsFirst?: boolean; resume?: boolean; letter?: string | null; formInput?: { ok: boolean; message: string; clickPoint?: { x: number; y: number } }; changed?: Changed; password?: ExecDeps['password']; viewport?: number[]; pageText?: string; state?: Record<string, unknown>; els?: Record<string, Record<string, unknown>> } = {}) {
   const cdp: { method: string; params: Record<string, unknown> }[] = [];
   const ops: V3Op[] = [];
   const nav: string[] = [];
@@ -28,6 +28,9 @@ function tab(o: { submitRef?: string; focus?: FocusInfo | null; armed?: boolean;
         case 'asked': return null as T; // no file picker the page tried to open
         case 'rect': return (msg.ref === 'ref_gone' ? null : { x: 300, y: 400, width: 200, height: 30, sx: 0, sy: 50 }) as T;
         case 'scroll_back': return undefined as T;
+        case 'code_fill': return (o.code?.fill ?? null) as T;
+        case 'code_there': return (o.code?.there.shift() ?? false) as T;
+        case 'code_clear': return true as T;
       }
     },
     cdp: async (method, params = {}) => {
@@ -436,5 +439,29 @@ describe('executor: the picture of a field for the seeker’s question (26 Dec)'
     const r = await t.run(FIELD_SHOT, { ref: 'ref_gone' });
     expect(r.ok).toBe(false);
     expect(t.counts().shots).toBe(0);
+  });
+});
+
+describe('executor: an emailed code', () => {
+  it('fills it, presses the page’s own button once, true when the box is gone; no Submit counted', async () => {
+    const t = tab({ code: { fill: { submit: 'ref_v' }, there: [true, false, false] } });
+    expect(await t.ex.enterCode('493817')).toBe(true);
+    expect(t.clicks().length).toBe(1);
+    expect(t.ex.submitPressed()).toBe(false);
+  });
+  it('a code the page keeps is cleared and counts as not taken', async () => {
+    const t = tab({ code: { fill: { submit: 'ref_v' }, there: Array(30).fill(true) } });
+    expect(await t.ex.enterCode('493817')).toBe(false);
+    expect(t.clicks().length).toBe(1);
+    expect(t.ops.at(-1)).toEqual({ op: 'code_clear' });
+  });
+  it('no obvious place, an armed form, or something that is no code: nothing pressed', async () => {
+    const t = tab({ code: { fill: null, there: [] } });
+    expect(await t.ex.enterCode('493817')).toBe(false);
+    const armed = tab({ armed: true, code: { fill: { submit: 'ref_v' }, there: [] } });
+    expect(await armed.ex.enterCode('493817')).toBe(false);
+    expect(await t.ex.enterCode('<script>')).toBe(false);
+    expect([...t.clicks(), ...armed.clicks()]).toEqual([]);
+    expect(armed.ops).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 import type { Decision } from './types';
 import type { ClientError } from './error-report';
+import type { EmailCode } from '../v3/email-step';
 import type { SubmitMode, TurnRequest, TurnResponse } from '../v3/contract';
 import { firstTurn } from '../v3/replay';
 import type { AnswerQuestion, ApiItem, Board, Candidate, ConsentBody, JobFilters, JobsPage, OrchestratorEvent, OrchestratorRequest, PolicyMap, RunSettings, SearchCard, TransitionBody } from './types';
@@ -149,6 +150,12 @@ export function createApi(cfg: ApiConfig) {
     decide: (itemId: string, body: unknown) => call<Decision>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/decide`, body),
     // engine v3: one model turn (the backend holds the conversation and the key)
     v3Turn: (itemId: string, body: TurnRequest) => call<TurnResponse>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/v3/turn`, firstTurn(itemId, body)), // a reopened tab's first turn is a replay (v3/replay.ts)
+    // the code or link a job site emailed, from the seeker's connected mailbox; a backend without the route: not connected
+    emailCode: (itemId: string, url: string, since: string) =>
+      call<EmailCode>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/v3/email-code`, { url, since }).catch((e): EmailCode => {
+        if (e instanceof ApiError && e.status === 404) return { status: 'not_connected' };
+        throw e;
+      }),
     resumeChoice: (itemId: string, choice: 'profile' | 'tailored') => call<{ resume_choice: 'profile' | 'tailored' }>('POST', `/extension/v1/items/${encodeURIComponent(itemId)}/resume`, { choice }),
     file: (itemId: string) => call<{ name: string; mime: string; data: string }>('GET', `/extension/v1/items/${encodeURIComponent(itemId)}/file`),
     coverLetterFile: (itemId: string) => call<{ name: string; mime: string; data: string }>('GET', `/extension/v1/items/${encodeURIComponent(itemId)}/cover-letter-file`), // the cover letter as a PDF, for a cover-letter upload field

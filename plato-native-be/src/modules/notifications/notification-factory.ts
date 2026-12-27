@@ -130,6 +130,43 @@ export function applicationNotification(
   };
 }
 
+interface ReplyLike {
+  id: string;
+  application_id: string;
+  kind: string;
+  received_at: Date;
+  job: { title: string; company: string };
+}
+
+// Kinds of employer email the seeker hears about; a receipt or a rejection only shows on the application.
+export const NOTIFY_REPLY_KINDS = ['interview', 'offer', 'follow_up'];
+
+/** An employer's email found in the connected mailbox. Null for the kinds that stay quiet. */
+export function replyNotification(mail: ReplyLike): SeekerNotification | null {
+  if (!NOTIFY_REPLY_KINDS.includes(mail.kind)) return null;
+  const job = `${mail.job.title} at ${mail.job.company}`;
+  const [tone, title, body]: [NotificationTone, string, string] =
+    mail.kind === 'interview'
+      ? [
+          'success',
+          'Interview invitation',
+          `You have an invitation for ${job}.`,
+        ]
+      : mail.kind === 'offer'
+        ? ['success', 'You may have an offer', `Read the email about ${job}.`]
+        : ['info', 'The employer wrote back', `New email about ${job}.`];
+  return {
+    id: `reply:${mail.id}`,
+    kind: 'application',
+    status: mail.kind.toUpperCase(),
+    tone,
+    title,
+    body,
+    href: `/applications?focus=${mail.application_id}`,
+    at: mail.received_at.toISOString(),
+  };
+}
+
 interface DigestLike {
   id: string;
   job_ids: string[];

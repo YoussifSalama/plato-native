@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { DiscoveryModule } from '../discovery/discovery.module';
+import { EmailModule } from '../email/email.module';
 import { UserModule } from '../user/user.module';
 import { ExtensionAuthGuard } from './extension-auth.guard';
 import {
@@ -58,6 +59,7 @@ import { AnswerCheckService } from './answer-check.service';
     ApplyModule,
     CareerModule,
     ResumeV2Module,
+    EmailModule,
   ],
   controllers: [
     V3Controller,

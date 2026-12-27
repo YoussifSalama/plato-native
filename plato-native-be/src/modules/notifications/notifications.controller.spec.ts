@@ -18,6 +18,7 @@ describe('notification feed', () => {
         discoveryRun: { findMany: async () => [] },
         jobApplication: { findMany: async () => [] },
         alertDigest: { findMany: async () => [digest] },
+        applicationEmail: { findMany: async () => [] },
       } as never,
       {} as never,
       { getByUserId: async () => ({ id: 's1' }) } as never,

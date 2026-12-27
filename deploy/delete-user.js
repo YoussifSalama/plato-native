@@ -7,6 +7,7 @@
 //   P=$(grep ^MONGO_ROOT_PASSWORD /opt/plato/.env | cut -d= -f2)
 //   docker cp /opt/plato/src/deploy/delete-user.js plato-mongo-1:/tmp/delete-user.js
 //   docker exec -e EMAIL=someone@example.com plato-mongo-1 mongosh -u root -p "$P" --authenticationDatabase admin plato --quiet /tmp/delete-user.js
+// It can't end Plato's access to a connected Gmail: the person removes Plato at myaccount.google.com/connections.
 // Prints what it removes per collection. Files in object storage (R2) are not touched: delete job-seeker-documents/, proofs/, resumes/ and career-resumes/ <seeker id>/ from the bucket.
 const email = (typeof process !== 'undefined' && process.env && process.env.EMAIL) || '';
 if (!email) throw new Error('set EMAIL=<address>');
@@ -15,7 +16,7 @@ if (!user) throw new Error(`no user with email ${email}`);
 const seekers = db.job_seekers.find({ user_id: { $in: [user._id, user._id.toString()] } }).toArray();
 const seekerIds = seekers.flatMap((s) => [s._id, s._id.toString()]);
 const userIds = [user._id, user._id.toString()];
-const bySeeker = ['career_threads', 'career_resumes', 'chat_threads', 'job_alerts', 'alert_matches', 'alert_settings', 'alert_digests', 'mock_interviews', 'discovery_runs', 'job_seeker_job_matches', 'job_applications', 'extension_devices', 'extension_site_accounts', 'extension_pairings', 'apply_batches', 'apply_batch_items', 'job_seeker_projects', 'job_seeker_achievements', 'job_seeker_skill_evidence', 'job_seeker_resume_settings', 'skill_credentials', 'job_seeker_document_versions', 'job_seeker_social_links', 'job_seeker_documents', 'job_seeker_experiences', 'job_seeker_educations', 'job_seeker_certifications', 'job_seeker_languages', 'job_seeker_profile_evaluations', 'job_seeker_preferences', 'quizzes', 'quiz_attempts', 'assessment_attempts', 'candidate_reports'];
+const bySeeker = ['career_threads', 'career_resumes', 'chat_threads', 'job_alerts', 'alert_matches', 'alert_settings', 'alert_digests', 'mock_interviews', 'discovery_runs', 'job_seeker_job_matches', 'application_emails', 'email_connections', 'job_applications', 'extension_devices', 'extension_site_accounts', 'extension_pairings', 'apply_batches', 'apply_batch_items', 'job_seeker_projects', 'job_seeker_achievements', 'job_seeker_skill_evidence', 'job_seeker_resume_settings', 'skill_credentials', 'job_seeker_document_versions', 'job_seeker_social_links', 'job_seeker_documents', 'job_seeker_experiences', 'job_seeker_educations', 'job_seeker_certifications', 'job_seeker_languages', 'job_seeker_profile_evaluations', 'job_seeker_preferences', 'quizzes', 'quiz_attempts', 'assessment_attempts', 'candidate_reports'];
 const byUser = ['auth_tokens', 'credit_accounts', 'credit_ledger'];
 // Mongo can't reach Stripe: a card must not go on being charged for an account that is gone.
 const paying = db.credit_accounts.findOne({ user_id: { $in: userIds }, stripe_subscription_id: { $nin: [null, ''] } });

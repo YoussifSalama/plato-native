@@ -9,6 +9,7 @@ import { AxiosError } from "axios"
 import { UserAvatar } from "@/components/user-avatar"
 import { changePassword, getMe, logout, removePhoto, reportUserChanged, requestAccountDelete, updateMe, uploadPhoto, type AuthUser } from "@/lib/auth/api"
 import { fullNameSchema, normalizePhone, passwordSchema, phoneSchema } from "@/lib/auth/schema"
+import { disconnectEmail, PROVIDER_NAME, readEmailStatus, takeConnected, useEmailStatus } from "@/lib/email/api"
 import { analyzeProfile, getDocumentFile, getProfile, listDocuments, replaceDocument, uploadDocument } from "@/lib/documents/api"
 import type { JobSeekerDocument, JobSeekerProfile } from "@/lib/documents/schema"
 import { getExtensionSettings, listDevices, removeAllDevices, saveResumeAsk, saveResumeMode, type ExtensionDevice, type ResumeMode } from "@/lib/extension/api"
@@ -20,6 +21,7 @@ import { GRAD_YEARS, answersHref, birthRange, phoneOk, urlOf } from "@/app/onboa
 import { DateSelect, isFullDate } from "@/components/date-select"
 import { useLeaveGuard } from "@/lib/use-leave-guard"
 import type { Sec } from "./sections"
+import { EmailDialog, EmailRow } from "./email-connect"
 import { AnswersGroup } from "./answers-group"
 import { CONNECT_HREF } from "@/components/extension-apply-modal"
 
@@ -30,9 +32,9 @@ import { CONNECT_HREF } from "@/components/extension-apply-modal"
 // Each section is its own page (sections.ts): its folder's page.tsx renders this view with it; /profile and
 // old ?tab= links redirect (page.tsx).
 type Modal = "" | "preview" | "pw" | "email" | "top" | "confirm"
-type Confirm = "signout" | "disconnect" | "delete"
+type Confirm = "signout" | "disconnect" | "email" | "delete"
 // What each section reads; a failed read shows "Try again" in its place instead of an empty form.
-type Res = "me" | "ans" | "docs" | "devices" | "acc" | "xs"
+type Res = "me" | "ans" | "docs" | "devices" | "acc" | "xs" | "email"
 
 const P = {
   user: "M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10",
@@ -171,6 +173,12 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
     toastTimer.current = setTimeout(() => setToast(null), bad ? 4200 : 2400)
   }, [])
 
+  // Back from connecting an email (/integrations/email/callback).
+  useEffect(() => {
+    const p = takeConnected()
+    if (p) queueMicrotask(() => say(`${PROVIDER_NAME[p]} connected. Plato will watch for replies.`))
+  }, [say])
+
   const [tried, setTried] = useState(false) // after the first Save, mistakes show as you type
   const [srvErr, setSrvErr] = useState<DraftErr>({})
   const [saved, setSaved] = useState(false)
@@ -221,12 +229,14 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
       getExtensionSettings()
         .then((s) => (setHow(s.resumeAsk !== false ? "ask" : s.resumeMode !== "profile" && s.resumeReview ? "check" : (s.resumeMode ?? "tailored")), ok("xs")))
         .catch(bad("xs")),
+    // Kept in lib/email/api.ts (the shell and the application page read the same copy).
+    email: () => void readEmailStatus(true).catch(() => undefined),
   }
   const retry = (...ks: Res[]) => ks.forEach((k) => (ok(k), loaders[k]()))
   useEffect(() => {
     // Every write here updates the state (and so the memo), so a recent read is still right. The answers are
     // the exception: their group pages (/profile/answers/<group>) save them outside this view, so they always read.
-    if (memo.user && Date.now() - readAt < FRESH_MS) return void loaders.ans()
+    if (memo.user && Date.now() - readAt < FRESH_MS) return void (loaders.ans(), readEmailStatus().catch(() => undefined))
     readAt = Date.now()
     Object.values(loaders).forEach((load) => load())
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
@@ -281,9 +291,10 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
 
   // ---- strength (the same rule and the same reads as the shell's card: lib/profile-strength.ts)
   const chromeOn = !!devices?.length
-  const strengthReady = docs !== null && ans !== null && devices !== null
+  const mail = useEmailStatus()
+  const strengthReady = docs !== null && ans !== null && devices !== null && (mail.status !== null || mail.failed)
   const strengthFailed = !strengthReady && (err.docs || err.ans || err.devices)
-  const steps = strengthSteps({ hasCv: !!cv, answers: ans, emailConnected: false, chromeLinked: chromeOn })
+  const steps = strengthSteps({ hasCv: !!cv, answers: ans, email: mail.status, chromeLinked: chromeOn })
   const strength = strengthReady ? strengthOf(steps) : 0
   const strengthColor = strength === 100 ? "#19A463" : "#0A57B8"
   const runStep = (s: Step) => {
@@ -299,7 +310,8 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
     if (s.id === "email") setModal("email")
   }
   // Which sections still miss a step: a dot beside them in the side bar.
-  const stepOf: Partial<Record<Sec, boolean>> = strengthReady ? { cv: !steps[0].ok, answers: !steps[1].ok, settings: !steps[2].ok } : {}
+  const missing = (id: Step["id"]) => steps.some((s) => s.id === id && !s.ok)
+  const stepOf: Partial<Record<Sec, boolean>> = strengthReady ? { cv: missing("cv"), answers: missing("answers"), settings: missing("email") || missing("chrome") } : {}
 
   // ---- about you
   const base = user && about ? draftOf(user, about) : null
@@ -580,11 +592,6 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
       setBusy(null)
     }
   }
-  // Reading replies needs Gmail / Outlook access Plato doesn't have yet.
-  const connectEmail = (which: string) => {
-    setModal("")
-    say(`Connecting ${which} isn't open yet. It's coming soon.`)
-  }
   const confirms: Record<Confirm, { title: string; text: string; btn: string; cls: string; go: () => Promise<void> }> = {
     signout: {
       title: "Sign out of Plato?",
@@ -607,6 +614,18 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
         setModal("")
         reportStrengthChanged()
         say("Chrome disconnected")
+      },
+    },
+    email: {
+      title: "Disconnect your email?",
+      text: "Plato won't see employer replies or sign-in codes until you connect again.",
+      btn: "Disconnect",
+      cls: "btn-d",
+      go: async () => {
+        await disconnectEmail()
+        setModal("")
+        reportStrengthChanged()
+        say("Email disconnected")
       },
     },
     delete: {
@@ -1034,20 +1053,7 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                 </div>
               </div>
               <span style={{ fontSize: 15, fontWeight: 800, paddingTop: 12, borderTop: "1px solid #EEF2F7" }}>Connected</span>
-              <div className="erow">
-                <span aria-hidden="true" className="eic">
-                  <Svg d={P.mail} style={{ width: 18, height: 18 }}>
-                    <rect x="3" y="5" width="18" height="14" rx="2" />
-                  </Svg>
-                </span>
-                <div className="rt">
-                  <span className="rtl">Connect your email</span>
-                  <span>So Plato can read employer replies and sign-in codes, and never stop to wait for you.</span>
-                </div>
-                <button type="button" className="btn btn-p" style={{ height: 40 }} onClick={() => setModal("email")}>
-                  Connect email
-                </button>
-              </div>
+              <EmailRow onConnect={() => setModal("email")} onDisconnect={() => openConfirm("email")} loading={<Sk h={66} r={14} />} failed={failCard("Your email", "email")} />
               {err.devices ? (
                 failCard("Plato Apply in Chrome", "devices")
               ) : devices === null ? (
@@ -1300,34 +1306,7 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
         </div>
       )}
 
-      {modal === "email" && (
-        <div className="ov" onClick={closeModal}>
-          <div {...modalProps("Connect your email", 460)}>
-            <div className="mh">
-              <h3>Connect your email</h3>
-              {closeX}
-            </div>
-            <span style={{ fontSize: 14.5, lineHeight: 1.5, color: "#33445C", marginTop: -4 }}>Plato reads replies from employers and the sign-in codes job sites send, so it can keep applying without waiting for you.</span>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", borderRadius: 12, background: "#F7FAFE", border: "1px solid #DCE8F7", fontSize: 13.5, color: "#0A3F86" }}>
-              <span>✓ Only emails from employers and job sites</span>
-              <span>✓ Plato never sends an email without asking you</span>
-              <span>✓ Disconnect any time</span>
-            </div>
-            <button type="button" className="btn btn-s" style={{ height: 46, justifyContent: "center" }} onClick={() => connectEmail("Gmail")}>
-              <span aria-hidden="true" style={{ fontWeight: 800, color: "#EA4335" }}>
-                G
-              </span>
-              Continue with Gmail
-            </button>
-            <button type="button" className="btn btn-s" style={{ height: 46, justifyContent: "center" }} onClick={() => connectEmail("Outlook")}>
-              <span aria-hidden="true" style={{ fontWeight: 800, color: "#0A64C9" }}>
-                O
-              </span>
-              Continue with Outlook
-            </button>
-          </div>
-        </div>
-      )}
+      {modal === "email" && <EmailDialog onClose={closeModal} closeX={closeX} />}
 
       {modal === "top" && (
         <div className="ov" onClick={closeModal}>

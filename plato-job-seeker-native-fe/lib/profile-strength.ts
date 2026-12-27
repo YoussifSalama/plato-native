@@ -1,8 +1,9 @@
 import type { ProfileAnswersState } from "@/lib/preferences/schema"
+import type { EmailStatus } from "@/lib/email/api"
 import { checkAnswers, splitGrad, splitMoney } from "@/app/onboarding/profile/questions"
 
 // Design board 4c "Profile": the questions application forms ask (22: the photo and the links are About you's, not asked twice), in board 1b's five groups (the job
-// and pay preferences live in Jobs → searches, not here), and Profile strength: three steps (the board's email step waits for email connect).
+// and pay preferences live in Jobs → searches, not here), and Profile strength: the board's four steps (the email one only where it can be done).
 // req: the same required questions as onboarding (questions.ts); a seeker who finished onboarding before
 // one became required sees it as "needs an answer" here, nothing is blocked.
 
@@ -85,16 +86,20 @@ export const answeredCount = (s: ProfileAnswersState) => ANSWER_GROUPS.reduce((n
 export const REQUIRED_ANSWER_TOTAL = REQ.size
 export const requiredMissing = (s: ProfileAnswersState) => ANSWER_GROUPS.flatMap((g) => missingOf(s, g).filter((q) => q.req))
 
-// The board's four steps minus email: owner 14 Dec, count 3 steps until email connect is built (after the new UI).
-// ponytail: add the email step back (id "email", href /profile/settings?connect=email) when connect exists.
-export type StrengthInput = { hasCv: boolean; answers: ProfileAnswersState | null; emailConnected: boolean; chromeLinked: boolean }
+// The board's four steps. Email counts only when it is connected or can be (a provider is set up on this server),
+// so nobody is held under 100% by a step they can't do.
+export type StrengthInput = { hasCv: boolean; answers: ProfileAnswersState | null; email: EmailStatus | null; chromeLinked: boolean }
 export type Step = { id: "cv" | "answers" | "email" | "chrome"; ok: boolean; cta: string; label: string; href: string }
 export function strengthSteps(x: StrengthInput): Step[] {
   // The answers step is done once every required answer is given; optional ones only add detail.
   const left = x.answers ? requiredMissing(x.answers).length : REQUIRED_ANSWER_TOTAL
+  const emailOk = x.email?.connection?.status === "active"
   return [
     { id: "cv", ok: x.hasCv, cta: "Upload your CV", label: "Upload your CV so Plato can tailor it for every job.", href: "/profile/cv" },
     { id: "answers", ok: !!x.answers && left === 0, cta: `Answer ${left} required question${left === 1 ? "" : "s"}`, label: `${left} required question${left === 1 ? " needs" : "s need"} an answer so Plato never stops to ask.`, href: "/profile/answers?answer=1" },
+    ...(emailOk || x.email?.available.length
+      ? [{ id: "email" as const, ok: emailOk, cta: x.email?.connection ? "Reconnect your email" : "Connect your email", label: x.email?.connection ? "Reconnect your email so Plato never misses an employer reply." : "Connect your email so Plato never misses an employer reply.", href: "/profile/settings?connect=email" }]
+      : []),
     { id: "chrome", ok: x.chromeLinked, cta: "Connect Chrome", label: "Add Plato Apply to Chrome so Plato can apply for you.", href: "?connect=chrome" },
   ]
 }

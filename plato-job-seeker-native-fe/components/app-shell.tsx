@@ -13,6 +13,7 @@ import { getDiscoveryStats } from "@/lib/jobs/api"
 import { getExtensionProgress } from "@/lib/extension/api"
 import { getProfileAnswers } from "@/lib/preferences/api"
 import { STRENGTH_CHANGED_EVENT, strengthSteps } from "@/lib/profile-strength"
+import { readEmailStatus } from "@/lib/email/api"
 import { listDocuments } from "@/lib/documents/api"
 import { NotificationsProvider, useNotifications } from "@/components/notifications-provider"
 import { useTokens } from "@/components/plato-tokens"
@@ -89,16 +90,16 @@ function AppShell({ children }: { children: ReactNode }) {
   )
 }
 
-// "Profile strength" (design board 4c): a CV, all 25 form answers, Plato Apply in Chrome (the email step
-// waits for email connect). The same rule as the Profile page's strip (lib/profile-strength.ts); the next
+// "Profile strength" (design board 4c): a CV, all 25 form answers, a connected email (where it can
+// be), Plato Apply in Chrome. The same rule as the Profile page's strip (lib/profile-strength.ts); the next
 // missing step is the hint.
 export function useProfileStrength() {
   const [s, setS] = useState<{ done: number; total: number; linked: boolean; next: { label: string; short: string; href: string } | null } | null>(null)
   useEffect(() => {
     const read = () =>
-      Promise.allSettled([listDocuments(), getProfileAnswers(), getExtensionProgress()]).then(([d, a, e]) => {
+      Promise.allSettled([listDocuments(), getProfileAnswers(), getExtensionProgress(), readEmailStatus()]).then(([d, a, e, m]) => {
         const linked = e.status === "fulfilled" && e.value.linked
-        const steps = strengthSteps({ hasCv: d.status === "fulfilled" && d.value.some((x) => x.type === "CV_RESUME"), answers: a.status === "fulfilled" ? a.value : null, emailConnected: false, chromeLinked: linked })
+        const steps = strengthSteps({ hasCv: d.status === "fulfilled" && d.value.some((x) => x.type === "CV_RESUME"), answers: a.status === "fulfilled" ? a.value : null, email: m.status === "fulfilled" ? m.value : null, chromeLinked: linked })
         const open = steps.find((x) => !x.ok)
         setS({ done: steps.filter((x) => x.ok).length, total: steps.length, linked, next: open ? { label: open.label, short: open.cta, href: open.href } : null })
       })

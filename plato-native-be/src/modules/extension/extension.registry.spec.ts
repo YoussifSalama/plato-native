@@ -22,6 +22,7 @@ import {
   ExtensionWebController,
 } from './extension.controllers';
 import { isExtensionRoute } from './cors';
+import { V3Controller } from './v3/v3.controller';
 
 const routes = (cls: any) =>
   Object.getOwnPropertyNames(cls.prototype)
@@ -47,7 +48,13 @@ describe('extension route registry', () => {
   });
 
   it('token routes: ExtensionAuthGuard and an explicit scope declaration on every handler', () => {
-    const r = routes(ExtensionApiController);
+    const v3 = routes(V3Controller);
+    expect(v3.map((x) => x.path).sort()).toEqual([
+      '/extension/v1/items/:id/v3/email-code', // the emailed code or link, from the connected mailbox (27 Dec)
+      '/extension/v1/items/:id/v3/status',
+      '/extension/v1/items/:id/v3/turn',
+    ]);
+    const r = [...routes(ExtensionApiController), ...v3];
     expect(r.length).toBeGreaterThan(0);
     for (const x of r) {
       expect(x.guards).toEqual([ExtensionAuthGuard]);

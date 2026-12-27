@@ -19,6 +19,9 @@ export const ACCOUNT_DATA: [model: string, scope: Scope][] = [
   ['applySession', 'seeker'],
   ['applyBatchItem', 'seeker'],
   ['applyBatch', 'seeker'],
+  // Employers' replies found in the seeker's mailbox, and the connected mailbox itself.
+  ['applicationEmail', 'seeker'],
+  ['emailConnection', 'seeker'],
   ['jobApplication', 'seeker'],
   ['extensionSiteAccount', 'seeker'],
   ['extensionPairing', 'seeker'],

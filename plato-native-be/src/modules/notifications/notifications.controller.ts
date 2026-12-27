@@ -14,6 +14,8 @@ import {
   alertNotification,
   applicationNotification,
   NOTIFY_APPLICATION_STATUSES,
+  NOTIFY_REPLY_KINDS,
+  replyNotification,
   runNotification,
 } from './notification-factory';
 import { NotificationsBus } from './notifications.bus';
@@ -45,7 +47,7 @@ export class NotificationsController {
       where: { job_seeker_id },
       select: { in_app: true },
     });
-    const [runs, applications, digests] = await Promise.all([
+    const [runs, applications, digests, replies] = await Promise.all([
       this.prisma.discoveryRun.findMany({
         where: { job_seeker_id },
         orderBy: { started_at: 'desc' },
@@ -71,7 +73,30 @@ export class NotificationsController {
             orderBy: { created_at: 'desc' },
             take: FEED_LIMIT,
           }),
+      this.prisma.applicationEmail.findMany({
+        where: { job_seeker_id, kind: { in: NOTIFY_REPLY_KINDS } },
+        orderBy: { received_at: 'desc' },
+        take: FEED_LIMIT,
+        select: {
+          id: true,
+          application_id: true,
+          kind: true,
+          received_at: true,
+        },
+      }),
     ]);
+    const replied = replies.length
+      ? await this.prisma.jobApplication.findMany({
+          where: {
+            job_seeker_id,
+            id: { in: replies.map((r) => r.application_id) },
+          },
+          select: {
+            id: true,
+            job: { select: { title: true, company: true } },
+          },
+        })
+      : [];
     return [
       ...runs.map(runNotification),
       ...applications
@@ -84,6 +109,10 @@ export class NotificationsController {
         )
         .map(applicationNotification),
       ...digests.map(alertNotification),
+      ...replies.flatMap((r) => {
+        const app = replied.find((a) => a.id === r.application_id);
+        return (app && replyNotification({ ...r, job: app.job })) || [];
+      }),
     ]
       .sort((a, b) => b.at.localeCompare(a.at))
       .slice(0, FEED_LIMIT);

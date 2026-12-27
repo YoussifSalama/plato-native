@@ -33,6 +33,7 @@ import {
   StripeModule,
 } from './modules/payments/payments.module';
 import { MailModule } from './modules/mail/mail.module';
+import { EmailModule } from './modules/email/email.module';
 import { InsightsModule } from './modules/insights/insights.module';
 import { QuizzesModule } from './modules/quizzes/quizzes.module';
 import { GuestModule } from './modules/guest/guest.module';
@@ -81,6 +82,7 @@ import { RateLimitStoreService } from './modules/extension/rate-limit-store.serv
     StripeModule,
     PaymentsModule,
     MailModule,
+    EmailModule,
     InsightsModule,
     QuizzesModule,
     GuestModule,

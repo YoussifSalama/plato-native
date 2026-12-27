@@ -1,3 +1,5 @@
+import { tokenKey } from '../../modules/email/token-crypto';
+
 // Checked once at boot (ConfigModule's validate): a missing or malformed
 // setting stops the API with one message listing every problem, instead of a
 // failure deep inside the first request that needs it. Values are never
@@ -22,6 +24,12 @@ const PAIRS: [string, string, string][] = [
   ['ADZUNA_APP_ID', 'ADZUNA_APP_KEY', 'the Adzuna feed'],
   ['SUPER_ADMIN_EMAIL', 'SUPER_ADMIN_KEY', 'the admin panel super admin'],
   ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'Stripe payments'],
+  ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'connecting Gmail'],
+  [
+    'MICROSOFT_OAUTH_CLIENT_ID',
+    'MICROSOFT_OAUTH_CLIENT_SECRET',
+    'connecting Outlook',
+  ],
 ];
 
 const URLS = [
@@ -91,6 +99,16 @@ export function envProblems(env: Env): string[] {
     else if (!set(env, 'STRIPE_SECRET_KEY'))
       out.push('PAYMENTS_PROVIDER=stripe needs STRIPE_SECRET_KEY');
   }
+
+  // Mailbox tokens are stored encrypted with it.
+  if (set(env, 'EMAIL_TOKEN_KEY')) {
+    if (!tokenKey(env.EMAIL_TOKEN_KEY as string))
+      out.push('EMAIL_TOKEN_KEY must be 32 bytes, as hex or base64');
+  } else if (
+    set(env, 'GOOGLE_OAUTH_CLIENT_ID') ||
+    set(env, 'MICROSOFT_OAUTH_CLIENT_ID')
+  )
+    out.push('EMAIL_TOKEN_KEY is missing (needed to connect Gmail or Outlook)');
 
   // Comma lists, paired by position: one key per super admin email.
   if (

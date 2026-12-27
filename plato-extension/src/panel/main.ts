@@ -12,6 +12,7 @@ import type { CallResult } from '../v3/contract';
 import type { PageState } from '../dom/page-state';
 import { createExecutor } from '../v3/executor';
 import { SAME_TAB_SOURCE } from '../v3/same-tab';
+import { hide, secretsOf } from '../v3/email-step';
 import { ALREADY_APPLIED, newCode, outOfTokens, runV3, type StopKind, type V3Result } from '../v3/run';
 import type { AskQuestion, Review, SeekerAnswer } from '../v3/contract';
 import type { TurnRequest } from '../v3/contract';
@@ -835,6 +836,8 @@ async function runV3Item(item: ApiItem) {
   state.settings = (await api.settings().catch(() => null)) ?? state.settings; // fresh: the seeker may have changed "create accounts" on the website
   let lookedAt = Date.now(); // tabs created after this are candidates for the hand-off
   let noAccess: NeedsSiteAccess | null = null;
+  const secrets = new Set<string>(); // an emailed code or a link's token: never in the journal or a stop
+  const shownUrl = async (id: number) => hide(await tabUrl(id), secrets);
   // Every page the job's tab loads (an Apply link to the company's site, the next step of a form): Plato's page reader
   // and the same-tab rule go onto it at once, so the run reads the new page instead of guessing from screenshots.
   const onLoaded = (id: number, info: { status?: string }) => {
@@ -842,9 +845,9 @@ async function runV3Item(item: ApiItem) {
     void (async () => {
       await sleep(300); // a known site's own script loads at idle, just after "complete"
       const r = await ensureReader(readerDeps, id);
-      if (r === 'no-access') noAccess ??= new NeedsSiteAccess(NO_ACCESS(await tabUrl(id)));
+      if (r === 'no-access') noAccess ??= new NeedsSiteAccess(NO_ACCESS(await shownUrl(id)));
       else if (r === 'ready') {
-        jot(item.id, `Reading the new page: ${await tabUrl(id)}`);
+        jot(item.id, `Reading the new page: ${await shownUrl(id)}`);
         if (v3Running.has(item.id)) await pageLock(id, { on: true }); // a new page lost the lock with its old script
       }
       await pinTab(id);
@@ -862,7 +865,7 @@ async function runV3Item(item: ApiItem) {
       await tabLoaded(tabId, 30_000);
       await sleep(300); // a known site's own script loads at idle, just after "complete": let it answer first
       const r = await ensureReader(readerDeps, tabId);
-      if (r === 'no-access') throw (noAccess = new NeedsSiteAccess(NO_ACCESS(await tabUrl(tabId)), { cause: e }));
+      if (r === 'no-access') throw (noAccess = new NeedsSiteAccess(NO_ACCESS(await shownUrl(tabId)), { cause: e }));
       if (r !== 'ready') throw e;
       return sendOnce<T>(msg);
     }
@@ -1041,6 +1044,12 @@ async function runV3Item(item: ApiItem) {
         pageText: () => send<string>({ op: 'page_text' }),
         page: () => send<PageState | undefined>({ op: 'state' }),
         createAccounts: !!state.settings?.createAccounts,
+        emailCode: async (url, since) => {
+          const r = await api.emailCode(item.id, url, since);
+          for (const x of secretsOf(r)) secrets.add(x);
+          return r;
+        },
+        enterCode: (code) => executor.enterCode(code),
         arm: async () => {
         if (s.item.state !== 'AWAITING_SUBMIT') await orch.armForSubmit(s);
       },

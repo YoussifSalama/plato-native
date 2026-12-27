@@ -40,6 +40,7 @@ import {
 } from './form-map';
 import {
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -2420,6 +2421,35 @@ ${profile}`;
   private evictIdle(now = Date.now()) {
     for (const [id, s] of this.sessions)
       if (now - s.lastAt > IDLE_MS) this.sessions.delete(id);
+  }
+
+  /**
+   * May this run ask the mailbox for the code of the page at `url`? Only the device that holds the job, with "Plato may
+   * create job-site accounts" on, for a page on the job's own site or one its run has been to. Returns the job's company.
+   */
+  async emailPage(p: ExtensionPrincipal, itemId: string, url: string) {
+    const item = await this.batches.assertWorking(p, itemId);
+    const seeker = await this.prisma.jobSeeker.findUnique({
+      where: { id: p.jobSeekerId },
+      select: { extension_settings: true },
+    });
+    if (!readSettings(seeker?.extension_settings).createAccounts)
+      throw new ForbiddenException('Creating site accounts is off');
+    const job = await this.prisma.job.findUniqueOrThrow({
+      where: { id: item.job_id },
+      select: { company: true, url: true, apply_url: true },
+    });
+    const s =
+      this.sessions.get(itemId) ?? (await this.load(itemId, p.jobSeekerId));
+    const run = [
+      ...(s?.hosts ?? []),
+      ...[job.url, job.apply_url, s?.url].flatMap((u) =>
+        u && URL.canParse(u) ? [new URL(u).hostname] : [],
+      ),
+    ].map(registrable);
+    if (!run.includes(registrable(new URL(url).hostname)))
+      throw new ForbiddenException('Not a page of this application');
+    return { company: job.company };
   }
 
   /** For the panel and the audit: where a session stands. Only the seeker's own items. */

@@ -8,12 +8,14 @@
 //   - CONFIRMED counts only when the quoted text is really on the page; otherwise it is "unconfirmed" (VERIFY, never a resend);
 //   - a human check seen by the page itself stops the run, whatever the model said;
 //   - before the brain acts on a page, the page's own structure is classified (dom/page-state.ts): an account to make or
-//     a sign-in (with the seeker's "create accounts" setting off) or an email code stops the run before anything is typed;
+//     a sign-in (with the seeker's "create accounts" setting off) or an email code stops the run before anything is typed
+//     (an email code: unless the seeker's connected mailbox has it, then v3/email-step.ts puts it in and the run goes on);
 //   - 3 action turns in a row that change nothing on the page (same kind, URL, fields and values) stop it too.
 //   - while the server lists form fields that still hold a placeholder value, the executor never gets the Submit gate.
 import type { PageState } from '../dom/page-state';
 import type { AskQuestion, BrowserCall, CallResult, FieldShot, Review, TurnRequest, TurnResponse } from './contract';
 import { FIELD_SHOT } from './executor';
+import { emailStep, hide, type EmailCode } from './email-step';
 
 export type V3Result =
   | { kind: 'confirmed'; marker: string }
@@ -42,6 +44,8 @@ export const SITE_WHY: Record<SitePage, string> = {
   EMAIL_VERIFICATION: 'The site sent a code or a link to your email. Enter the code (or open the link) in the job’s tab, then click Continue.',
   UNKNOWN: 'Plato is not sure what this page is and will not guess. Look at the job’s tab, move it to the application if you can, then click Continue.',
 };
+/** Added to the email card when no mailbox is connected on Plato. */
+export const CONNECT_EMAIL = 'If you connect your email on Plato (Profile, Settings), Plato can do this step for you.';
 const SITE_REASON: Record<SitePage, StopReason> = { ACCOUNT_SIGNUP: 'account-signup', LOGIN: 'login', EMAIL_VERIFICATION: 'email-verification', UNKNOWN: 'unknown-page' };
 export const SENT_LOCKED_WHY = 'The site may have received this application while some answers were still temporary placeholders. Plato stopped and did not count it as sent. Look at the job’s tab.';
 export const LOOP_WHY = 'Plato is going in circles on this page: its last 3 actions changed nothing. Look at the job’s tab; Continue picks up from the page as it is.';
@@ -63,6 +67,8 @@ export interface V3RunDeps {
   pageText(): Promise<string>; // to check a CONFIRMED quote against the page
   page(): Promise<PageState | undefined>; // what the page is now (dom/page-state.ts): kind, human check, signature
   createAccounts?: boolean; // the seeker's setting: Plato may make and sign in to job-site accounts
+  emailCode?(url: string, since: string): Promise<EmailCode>; // the code or link the site emailed, from the seeker's connected mailbox
+  enterCode?(code: string): Promise<boolean>; // executor.enterCode: puts it in the page; true when the page took it
   arm(): Promise<void>; // record "about to submit" on the server; throws if not acknowledged
   pressed?: () => boolean; // the executor really pressed Submit in this run (executor.submitPressed)
   autoSubmit: boolean; // this build may press Submit at all (off: a --submit=off live-test build, the fixtures setting)
@@ -108,18 +114,32 @@ async function shoot(d: V3RunDeps, shots: FieldShot[]) {
 
 async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V3Result> {
   let submitted = first.event === 'submit'; // the brain was allowed to press Submit (once); a run that begins at Submit (armed item, "Submit for me") counts it
+  const { emailCode, enterCode } = d;
+  const mail = d.createAccounts && emailCode && enterCode
+    ? emailStep({
+        emailCode: (url, since) => emailCode(url, since),
+        enterCode: (code) => enterCode(code),
+        open: async (url) => (await d.exec({ call_id: 'email_step', name: 'navigate', input: { url } }, false)).ok,
+        look: () => look(),
+        jot: d.jot,
+        sleep: d.sleep,
+      })
+    : null;
+  const shown = (href: string) => (mail ? hide(href, mail.secrets) : href); // a confirmation link's token is never kept
   // The page before the brain acts on it. The seeker just pressed Continue / "I solved it" on this page: the structure may
   // still look the same (a lingering banner, an optional password box), so it does not stop the run again until the
   // page moves on; the brain's own reading still can.
-  const look = async () => {
+  const look = async (): Promise<PageState | undefined> => {
     const p = await d.page().catch(() => undefined);
     if (p) {
-      seen.push(`${p.kind} ${p.href.slice(0, 200)}`);
-      d.jot(`Page: ${p.kind} ${p.href.slice(0, 120)} (${p.fields} fields)`);
+      mail?.saw(p);
+      const href = shown(p.href);
+      seen.push(`${p.kind} ${href.slice(0, 200)}`);
+      d.jot(`Page: ${p.kind} ${href.slice(0, 120)} (${p.fields} fields)`);
     }
     return p;
   };
-  const pageOf = (p?: PageState) => (p ? { kind: p.kind, url: p.href.slice(0, 4000), fields: p.fields } : undefined);
+  const pageOf = (p?: PageState) => (p ? { kind: p.kind, url: shown(p.href).slice(0, 4000), fields: p.fields } : undefined);
   let p = await look();
   const waived = first.event === 'continue' || first.event === 'solved' ? p?.href : undefined;
   const siteStop = (pg?: PageState): V3Result | null => {
@@ -130,7 +150,17 @@ async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V
     if (k === 'EMAIL_VERIFICATION' || (!d.createAccounts && (k === 'ACCOUNT_SIGNUP' || k === 'LOGIN'))) return { kind: 'needs-user', why: SITE_WHY[k], resume: 'continue', stop: 'site', reason: SITE_REASON[k] };
     return null;
   };
-  const early = siteStop(p);
+  // An emailed code or link: Plato does it when the seeker's mailbox is connected (then `p` is the page after it);
+  // anything else leaves the stop as it was. Never after the Submit press.
+  const emailed = async (stop: V3Result): Promise<V3Result | null> => {
+    if (!mail || submitted || !p || p.href === waived || stop.kind !== 'needs-user' || stop.reason !== 'email-verification') return stop;
+    const r = await mail.run(p);
+    if ('stop' in r) return r.stop === 'not_connected' ? { ...stop, why: `${stop.why} ${CONNECT_EMAIL}` } : stop;
+    p = r.page;
+    return siteStop(p);
+  };
+  let early = siteStop(p);
+  if (early) early = await emailed(early);
   if (early) return early;
   let lastSig = p?.sig;
   let same = 0;
@@ -176,8 +206,14 @@ async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V
           return { kind: 'needs-user', why: `${o.text.replace(/^CAPTCHA[:\s\-—–]*/i, '').trim() || 'A human check (captcha) appeared on the page.'} ${NO_SOLVE}`.slice(0, 400), resume: 'solved', stop: 'captcha', reason: 'captcha' };
         case 'ask':
           return { kind: 'needs-user', why: o.question, resume: 'seeker_answer', stop: 'ask', ask: o.questions?.length ? o.questions : askFallback(o.question), reason: 'ai-asked' };
-        case 'site': // the brain's own reading: an account, a sign-in, an email code, or a page it cannot place
-          return { kind: 'needs-user', why: o.page === 'UNKNOWN' && o.reason ? `Plato is not sure what this page is (${o.reason.slice(0, 160)}) and will not guess. Look at the job’s tab, move it to the application if you can, then click Continue.` : SITE_WHY[o.page], resume: 'continue', stop: 'site', reason: SITE_REASON[o.page], raw: o.reason };
+        case 'site': { // the brain's own reading: an account, a sign-in, an email code, or a page it cannot place
+          const stop = await emailed({ kind: 'needs-user', why: o.page === 'UNKNOWN' && o.reason ? `Plato is not sure what this page is (${o.reason.slice(0, 160)}) and will not guess. Look at the job’s tab, move it to the application if you can, then click Continue.` : SITE_WHY[o.page], resume: 'continue', stop: 'site', reason: SITE_REASON[o.page], raw: o.reason });
+          if (stop) return stop;
+          lastSig = p?.sig;
+          same = 0;
+          req = { event: 'continue', ...(p && { page: pageOf(p) }) };
+          continue;
+        }
         case 'closed':
           return { kind: 'skip', reason: /already/i.test(o.reason) ? 'already_applied' : 'closed', why: o.reason };
         case 'blocked':
@@ -214,7 +250,8 @@ async function loop(d: V3RunDeps, first: TurnRequest, seen: string[]): Promise<V
     // a replay opening its saved links: a sign-in behind one of them is not a stop while another link follows
     const nextLink = res.calls.some((c) => c.name === 'navigate' && c.input.plato_next_link === true);
     const stop = nextLink && (p?.kind === 'LOGIN' || p?.kind === 'ACCOUNT_SIGNUP') ? null : siteStop(p);
-    if (stop) return stop;
+    const left = stop && (await emailed(stop));
+    if (left) return left;
     // a loop: action turns that leave the page exactly as it was (read-only turns neither count nor reset it)
     if (p) {
       if (p.sig !== lastSig) same = 0;

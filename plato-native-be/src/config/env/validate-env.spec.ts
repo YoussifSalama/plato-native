@@ -57,6 +57,34 @@ describe('settings checked at boot', () => {
     ).toEqual([]);
   });
 
+  it('connecting a mailbox needs both halves of a client and a 32-byte key', () => {
+    const google = {
+      ...good,
+      GOOGLE_OAUTH_CLIENT_ID: 'id',
+      GOOGLE_OAUTH_CLIENT_SECRET: 'secret',
+    };
+    expect(
+      envProblems({ ...google, EMAIL_TOKEN_KEY: 'ab'.repeat(32) }),
+    ).toEqual([]);
+    expect(
+      envProblems({
+        ...google,
+        EMAIL_TOKEN_KEY: Buffer.alloc(32, 7).toString('base64'),
+      }),
+    ).toEqual([]);
+    expect(envProblems(google)).toEqual([
+      'EMAIL_TOKEN_KEY is missing (needed to connect Gmail or Outlook)',
+    ]);
+    expect(envProblems({ ...google, EMAIL_TOKEN_KEY: 'short' })).toEqual([
+      'EMAIL_TOKEN_KEY must be 32 bytes, as hex or base64',
+    ]);
+    expect(
+      envProblems({ ...good, MICROSOFT_OAUTH_CLIENT_SECRET: 'x' }),
+    ).toEqual([
+      'MICROSOFT_OAUTH_CLIENT_ID and MICROSOFT_OAUTH_CLIENT_SECRET go together (connecting Outlook): set both or neither',
+    ]);
+  });
+
   it('the extension origin may be a chrome-extension:// URL', () => {
     expect(
       envProblems({

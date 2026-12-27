@@ -12,6 +12,7 @@ import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { actionEmail } from '../mail/action-email';
 import { MailService } from '../mail/mail.service';
+import { revokeMailbox } from '../email/mailbox.service';
 import { StripeApi } from '../payments/stripe-api';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../documents/storage.service';
@@ -422,6 +423,8 @@ export class AccountService {
         'We could not delete your files right now. Nothing was deleted: try again in a few minutes.',
       );
     }
+    // While the token is still there to end it with.
+    if (ids.seekerId) await revokeMailbox(this.prisma, ids.seekerId);
     const counts = await deleteAccountRows(this.prisma, ids, keepUser);
     if (keepUser) {
       await this.prisma.user.update({

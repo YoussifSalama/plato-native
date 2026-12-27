@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import {
   ACCOUNT_DATA,
   deleteAccountRows,
+  exportAccountRows,
   SHARED_MODELS,
   whereFor,
 } from './account-data';
@@ -33,6 +34,8 @@ describe('account data: what "delete my account" and "download my data" cover', 
         "applySession",
         "applyBatchItem",
         "applyBatch",
+        "applicationEmail",
+        "emailConnection",
         "jobApplication",
         "extensionSiteAccount",
         "extensionPairing",
@@ -126,6 +129,26 @@ describe('account data: what "delete my account" and "download my data" cover', 
     ]);
     expect(JSON.stringify(calls)).not.toContain('null');
     expect(() => whereFor('user', { userId: '', seekerId: null })).toThrow();
+  });
+
+  it('the download has the connected mailbox without its tokens', async () => {
+    const prisma = new Proxy(
+      {},
+      {
+        get: (_t, model: string) => ({
+          findMany: async () =>
+            model === 'emailConnection'
+              ? [{ address: 'a@b.c', refresh_token: 'r', access_token: 'a' }]
+              : [],
+        }),
+      },
+    );
+    expect(
+      await exportAccountRows(prisma as never, {
+        userId: 'a'.repeat(24),
+        seekerId: 'b'.repeat(24),
+      }),
+    ).toEqual({ emailConnection: [{ address: 'a@b.c' }] });
   });
 
   it('admin "Reset" (keepUser) removes everything but the users row', async () => {

@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone", // the Docker image runs .next/standalone/server.js
+  // The email sign-in comes back here with a single-use code in the address: never pass it on as a Referer.
+  async headers() {
+    return [{ source: "/integrations/email/callback", headers: [{ key: "Referrer-Policy", value: "no-referrer" }, { key: "Cache-Control", value: "no-store" }] }];
+  },
   // The legal pages moved to the landing site; old links (the Chrome Web Store listing, emails) still work.
   async redirects() {
     return [

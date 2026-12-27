@@ -419,6 +419,34 @@ export function createExecutor(d: ExecDeps) {
         return { call_id: call.call_id, ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 500) };
       }
     },
+    /**
+     * An emailed code, not a model tool (v3/email-step.ts): into the page's code box, then its Verify / Continue button.
+     * True once the box is gone. A code the page keeps is cleared again, so no later page read carries it.
+     */
+    async enterCode(code: string): Promise<boolean> {
+      if (d.armed?.() || !/^[a-z0-9][a-z0-9 -]{2,14}$/i.test(code)) return false;
+      const there = () => d.send<boolean>({ op: 'code_there' }).then((x) => x === true, () => true); // no answer: not proven gone
+      try {
+        await human(350, 850);
+        const r = await d.send<{ submit: string | null } | null>({ op: 'code_fill', code });
+        if (!r) return false;
+        await human(500, 900);
+        await d.settle();
+        if (r.submit && (await there())) await click(await point({ type: 'ref', ref: r.submit })); // some pages go on by themselves
+        for (let i = 0; i < 10; i++) {
+          if (!(await there())) {
+            await d.settle();
+            await pace(500);
+            if (!(await there())) return true; // still gone: not a spinner over a refused code
+          }
+          await pace(1000);
+        }
+      } catch {
+        /* a press that could not be made: the same as a code not taken */
+      }
+      await d.send({ op: 'code_clear' }).catch(() => undefined);
+      return false;
+    },
     submitPressed: () => pressed,
   };
 }

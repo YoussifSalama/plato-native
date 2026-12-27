@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Privacy policy", description: "What 
 
 // Linked from the Chrome Web Store listing of the Plato Apply extension (a privacy policy URL is required there)
 // and from the app. Plain statements of what the code actually does; keep it true when the code changes.
-const UPDATED = "14 December 2026";
+const UPDATED = "27 December 2026";
 
 const sections: LegalSection[] = [
   { id: "what-plato-is", title: "What Plato is", body: <p>Plato helps a job seeker find jobs and apply to them. You create an account, build a profile, search jobs, and apply. The <b>Plato Apply</b> Chrome extension fills application forms in your own browser from that profile, for the jobs you chose. This policy covers the website (platohiring.com and jobs.platohiring.com), the API (api.platohiring.com) and the extension.</p> },
@@ -39,6 +39,19 @@ const sections: LegalSection[] = [
       <li><b>Job-site accounts (off unless you turn it on):</b> some career sites need an account before you can apply. If you allow it on the website&apos;s Browser extension page, the extension creates that account with your email and a strong password it generates in your browser. The password is encrypted there (AES-256-GCM, with a key that is created in your browser and cannot be exported) and kept in the extension&apos;s own storage. It is never sent to Plato or to an AI provider: Plato stores only which site the account is on and which browser holds it. Turning the setting off deletes those records and makes each browser delete its saved passwords; uninstalling the extension also deletes them.</li>
       <li>It stops and asks you when a form needs something your profile does not hold, and always stops for a human check (captcha). It never applies anywhere you did not choose, and never twice to the same job.</li>
     </ul>
+  ) },
+  { id: "connected-email", title: "Your connected mailbox (Gmail or Outlook)", body: (
+    <>
+      <p>Connecting a mailbox is optional and off until you do it in Profile, Settings. Plato gets read-only access: it cannot send, change or delete your email.</p>
+      <ul>
+        <li><b>What it reads:</b> the sender, subject and date of new emails, and of up to 30 days back when you first connect, to find the ones about your applications. It opens an email only when it could be about an application you sent, or when a job site you are applying on has just emailed you a code or a confirmation link.</li>
+        <li><b>What it stores:</b> employers&apos; emails matched to one of your applications (sender, subject, date, text and the meeting link), shown to you on that application. Codes and confirmation links are used once and never stored. Other emails are not stored.</li>
+        <li><b>Access tokens and your mailbox address:</b> kept so Plato can go on checking for replies. The tokens are encrypted (AES-256-GCM).</li>
+        <li><b>Who sees it:</b> only you. The content of your email is not sent to AI providers, not used to train AI models, not used for ads, and not sold or shared.</li>
+        <li><b>Stopping it:</b> disconnect any time in Settings. Plato deletes its access tokens; emails already saved on an application stay until your account is deleted. You can also remove Plato in your Google or Microsoft account.</li>
+      </ul>
+      <p>Plato&apos;s use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+    </>
   ) },
   { id: "cookies", title: "Cookies", body: <p>One session cookie keeps you signed in to the web app. The landing site sets none. No tracking cookies, no advertising cookies.</p> },
   { id: "retention", title: "How long we keep it", body: <p>As long as your account exists. Application history stays so you can see what was sent where; resume files stay until you replace or delete them. Server logs are rotated within weeks.</p> },

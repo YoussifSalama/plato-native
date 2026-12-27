@@ -1,0 +1,44 @@
+// ---- The seeker's own mailbox, connected to Plato (read only) ----
+
+// One connected mailbox per seeker. Tokens are kept encrypted (email/token-crypto.ts), never in the clear.
+model EmailConnection {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  job_seeker_id String    @unique @db.ObjectId
+  provider      String // "gmail" | "outlook"
+  address       String
+  refresh_token String // encrypted
+  access_token  String? // encrypted
+  access_expires_at DateTime?
+  // "active" | "reconnect": the provider refused the refresh token (revoked or expired), the seeker connects again.
+  status        String    @default("active")
+  // Mail received up to here was already looked at.
+  synced_to     DateTime
+  last_sync_at  DateTime?
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+
+  @@index([status, last_sync_at])
+  @@map("email_connections")
+}
+
+// An employer's email about one application. Only mail matched to an application is stored; sign-in codes never are.
+model ApplicationEmail {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  job_seeker_id  String   @db.ObjectId
+  application_id String   @db.ObjectId
+  provider       String
+  message_id     String // the provider's id
+  kind           String // email.types.ts EmailKind
+  from_name      String?
+  from_address   String
+  subject        String
+  body           String // plain text, cut to 8,000 characters
+  received_at    DateTime
+  // Interview invitations: the meeting link found in the email (Meet, Zoom, Teams, Calendly...), if any.
+  meeting_url    String?
+  created_at     DateTime @default(now())
+
+  @@unique([job_seeker_id, message_id])
+  @@index([application_id, received_at])
+  @@map("application_emails")
+}

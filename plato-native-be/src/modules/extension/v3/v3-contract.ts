@@ -356,3 +356,11 @@ export function parseAsk(body: string): Extract<Outcome, { kind: 'ask' }> {
       : [{ id: 'answer', label: question, type: 'textarea', required: true }],
   };
 }
+
+/** POST items/:id/v3/email-code: the page asking for an emailed code or link, and since when to look. */
+export const emailCodeSchema = z
+  .object({
+    url: z.url({ protocol: /^https?$/ }).max(4096),
+    since: z.iso.datetime(),
+  })
+  .strict();

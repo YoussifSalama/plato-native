@@ -1,18 +1,19 @@
 "use client"
 
 import { reasonText } from "@/lib/jobs/application-status"
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import Link from "next/link"
-import { ArrowRight, Camera, Download, ExternalLink, ImageOff, Loader2, Maximize2, MessageSquareText, ShieldAlert } from "lucide-react"
+import { ArrowRight, CalendarCheck, Camera, ChevronDown, Download, ExternalLink, ImageOff, Loader2, Maximize2, MessageSquareText, ShieldAlert } from "lucide-react"
 import { cn } from "cn"
 import { EmptyState, MetaChip, type Tone } from "@/components/plato-ui"
 import { CountUp } from "@/components/count-up"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { OutcomePicker } from "@/components/outcome-picker"
 import { InfoTip } from "@/components/info-tip"
 import { getApplicationResume, getApplicationScreenshot, SOURCE_LABEL, type AnswerValue, type ApplicationDetail, type ApplicationOutcome, type ApplyItemStep, type FieldReview, type ReviewSource } from "@/lib/jobs/api"
 import { failureLabel, isVerifySubmission } from "@/lib/jobs/application-status"
 import { threadHref } from "@/lib/jobs/links"
+import { getApplicationEmails, meetingLink, useEmailStatus, type ApplicationEmail, type EmailKind } from "@/lib/email/api"
 import type { AppRow } from "@/lib/applications/api"
 import { Steps } from "../parts"
 
@@ -311,6 +312,145 @@ function Proof({ app }: { app: ApplicationDetail }) {
   )
 }
 
+// What the employer wrote back, read from the seeker's connected mailbox. Newest first, a page at a time from the server.
+// The body is plain text and is only ever shown as text.
+const KIND: Record<EmailKind, { label: string; tone: Tone }> = {
+  received: { label: "Received", tone: "neutral" },
+  follow_up: { label: "Follow-up", tone: "info" },
+  interview: { label: "Interview invitation", tone: "primary" },
+  offer: { label: "Offer", tone: "success" },
+  rejection: { label: "Not selected", tone: "neutral" },
+}
+function Emails({ id }: { id: string }) {
+  const { status } = useEmailStatus()
+  const [items, setItems] = useState<ApplicationEmail[] | null>(null)
+  const [page, setPage] = useState(0)
+  const [more, setMore] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const load = useCallback(
+    (n: number) =>
+      getApplicationEmails(id, n).then(
+        (r) => {
+          // A new email moves the pages by one: never show the same one twice.
+          setItems((old) => (n === 1 || !old ? r.items : [...old, ...r.items.filter((x) => !old.some((o) => o.id === x.id))]))
+          setPage(n)
+          setMore(r.page * r.limit < r.total)
+          setFailed(false)
+        },
+        () => setFailed(true),
+      ),
+    [id],
+  )
+  useEffect(() => {
+    void load(1)
+  }, [load])
+  const next = async () => {
+    setBusy(true)
+    await load(page + 1)
+    setBusy(false)
+  }
+  const line = "text-sm text-text-secondary"
+  const link = "font-semibold text-primary transition-colors duration-200 hover:text-primary-hover hover:underline"
+  const again = (
+    <p role="alert" className={line}>
+      The emails could not be loaded.{" "}
+      <button type="button" className={link} disabled={busy} onClick={() => void next()}>
+        Try again
+      </button>
+    </p>
+  )
+  if (!items && !failed) return null
+  if (!items?.length) {
+    const c = status?.connection
+    // Nothing connected and nothing to connect to: this part has nothing to say.
+    if (!c && !status?.available.length) return null
+    return (
+      <Sub title="Emails from the employer" tour="application-emails">
+        {failed ? (
+          again
+        ) : c?.status === "active" ? (
+          <p className={line}>No emails from this employer yet.</p>
+        ) : (
+          <p className={line}>
+            <Link href="/profile/settings?connect=email" className={link}>
+              {c ? "Reconnect your email" : "Connect your email"}
+            </Link>{" "}
+            to see this employer&apos;s replies here.
+          </p>
+        )}
+      </Sub>
+    )
+  }
+  return (
+    <Sub title="Emails from the employer" tour="application-emails">
+      <ul className="flex flex-col gap-2">
+        {items.map((m) => (
+          <EmailItem key={m.id} mail={m} />
+        ))}
+      </ul>
+      {failed
+        ? again
+        : more && (
+            <Button variant="outline" size="sm" className="self-start" disabled={busy} onClick={() => void next()}>
+              {busy && <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />}
+              Show more
+            </Button>
+          )}
+    </Sub>
+  )
+}
+
+function EmailItem({ mail }: { mail: ApplicationEmail }) {
+  const [open, setOpen] = useState(false)
+  const kind = KIND[mail.kind] ?? KIND.follow_up
+  const interview = mail.kind === "interview"
+  const meet = interview ? meetingLink(mail.meetingUrl) : null
+  const bodyId = `mail-${mail.id}`
+  return (
+    <li className={cn("flex min-w-0 flex-col gap-2 rounded-lg border p-3 transition-colors duration-200", interview ? "border-primary-line bg-primary-soft" : "border-border hover:border-primary-line")}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        {interview ? (
+          <span className="inline-flex items-center gap-2 text-sm font-bold text-primary">
+            <CalendarCheck className="size-4" aria-hidden />
+            {kind.label}
+          </span>
+        ) : (
+          <MetaChip className="gap-1.5">
+            <Dot tone={kind.tone} />
+            {kind.label}
+          </MetaChip>
+        )}
+        <time dateTime={mail.receivedAt} className="type-meta text-text-tertiary">
+          {dayTime(mail.receivedAt)}
+        </time>
+      </div>
+      <p className="text-sm font-semibold break-words text-foreground">{mail.subject || "(no subject)"}</p>
+      <p className="type-meta break-words text-text-secondary">{mail.fromName ? `${mail.fromName} · ${mail.fromAddress}` : mail.fromAddress}</p>
+      {meet && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <a href={meet.href} target="_blank" rel="noreferrer noopener" className={buttonVariants({ size: "sm" })}>
+            <ExternalLink className="size-3.5" aria-hidden />
+            Open meeting link
+          </a>
+          <span className="type-meta break-all text-text-secondary">{meet.host}</span>
+        </div>
+      )}
+      {mail.body && (
+        <button type="button" aria-expanded={open} aria-controls={bodyId} className="inline-flex items-center gap-1 self-start text-sm font-semibold text-primary transition-colors duration-200 hover:text-primary-hover" onClick={() => setOpen(!open)}>
+          {open ? "Hide the email" : "Read the email"}
+          <ChevronDown className={cn("size-3.5 transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
+        </button>
+      )}
+      {open && (
+        <p id={bodyId} tabIndex={0} className="max-h-80 overflow-y-auto border-t border-divider pt-2 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+          {mail.body}
+        </p>
+      )}
+    </li>
+  )
+}
+
 function Resume({ app }: { app: ApplicationDetail }) {
   const [busy, setBusy] = useState<"open" | "download" | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -475,6 +615,7 @@ export function SentCard({ app }: { app: ApplicationDetail }) {
     <Card title={app.status === "SUBMITTED" ? "What was sent" : "What Plato prepared"} index={2} tour="application-sent">
       <Confirmation app={app} />
       <Proof app={app} />
+      {app.status === "SUBMITTED" && !app.evidence?.dryRun && <Emails key={app.id} id={app.id} />}
       <Resume app={app} />
       <Answers app={app} />
     </Card>

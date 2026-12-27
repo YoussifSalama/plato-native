@@ -42,9 +42,12 @@ export type V3Op =
   | { op: 'asked' } // the ref of a file input the page asked for since the last call (its picker was canceled), or null
   | { op: 'rect'; ref: string } // a field scrolled into view: its box (viewport CSS px) and the page's scroll before, for its picture
   | { op: 'scroll_back'; x: number; y: number } // the page's scroll as it was before `rect`
+  | { op: 'code_fill'; code: string } // not for the model: an emailed code into the page's code box(es); null = no obvious place
+  | { op: 'code_there' } // the box(es) filled last are still on the page
+  | { op: 'code_clear' } // empties them: a refused code is not left for the next page read
   | { op: 'info' }
   | { op: 'state' };
-export const V3_OPS = new Set(['read_page', 'find', 'page_text', 'form_input', 'resolve', 'ready', 'describe', 'set_file', 'changed', 'typed', 'focus', 'info', 'state', 'asked', 'rect', 'scroll_back']);
+export const V3_OPS = new Set(['read_page', 'find', 'page_text', 'form_input', 'resolve', 'ready', 'describe', 'set_file', 'changed', 'typed', 'focus', 'info', 'state', 'asked', 'rect', 'scroll_back', 'code_fill', 'code_there', 'code_clear']);
 // The focused element, for the Submit gate on keys. line: a single-line box inside a form, where Enter submits the form
 // (combo: a type-ahead or list box, where Enter picks an option). control: a focused button or link, which Enter presses.
 export interface FocusInfo {
@@ -484,6 +487,43 @@ export function setFile(doc: Document, ref: string, file: { name: string; mime: 
   return input.files?.[0]?.name === file.name ? { ok: true, message: `Uploaded ${file.name}` } : { ok: false, message: 'file_upload: the input did not take the file' };
 }
 
+// ---- an emailed code (v3/email-step.ts) ----
+const CODE_BOX = /\b(otp|one.?time|passcode|pin|(verification|security|confirmation|access|e-?mail).?(code|pin)|(enter|the) (\d.digit )?code|code)\b|رمز|كود/i;
+const OTHER_CODE = /zip|post(al|code)|country|area|dial|promo|coupon|referral|discount|e-?mail address/i;
+const CODE_BUTTON = /^(verify|confirm|validate|activate|continue|next|proceed|sign in|log in)( (my |your |the )?(e-?mail|code|account|address|e-?mail address))?( (and|&) (continue|proceed|sign in))?$|^(تحقق|تأكيد|تاكيد|متابعة|التالي)$/i;
+const CODE_SUBMIT = /^submit( (the )?code)?$|^إرسال$/i; // only where the code is the page's one field: never an application's own Submit
+let codeBoxes: Ctl[] = [];
+const codeShown = (doc: Document) => codeBoxes.some((b) => b.isConnected && vis(b, doc));
+/** Puts the code in and says which button takes it. Null (nothing typed) when the page has no single obvious place. */
+export function fillCode(doc: Document, code: string): { submit: string | null } | null {
+  const fields = deepQueryAll<Ctl>(doc, 'input,textarea,select', 200).filter((c) => !/^(hidden|submit|button|image|reset|checkbox|radio|file)$/.test(c.type) && !c.disabled && vis(c, doc));
+  const open = fields.filter((c) => !c.readOnly && c.tagName === 'INPUT' && /^(text|tel|number|)$/.test(c.type));
+  const text = (c: Ctl) => `${c.name} ${c.id} ${c.getAttribute('aria-label') ?? ''} ${c.getAttribute('placeholder') ?? ''} ${labelText(c, doc)}`.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+  const single = open.filter((c) => c.getAttribute('maxlength') === '1');
+  let boxes: Ctl[];
+  if (single.length >= 4) boxes = single;
+  else {
+    const auto = open.filter((c) => c.getAttribute('autocomplete') === 'one-time-code');
+    boxes = auto.length ? auto : open.filter((c) => CODE_BOX.test(text(c)) && !OTHER_CODE.test(text(c)));
+    if (!boxes.length && fields.length === 1 && !OTHER_CODE.test(text(fields[0]!)) && pageState(doc).kind === 'EMAIL_VERIFICATION') boxes = open;
+    if (boxes.length !== 1) return null;
+  }
+  const others = fields.length - boxes.length;
+  const plain = code.replace(/[\s-]/g, '');
+  if (others > 1 || (boxes.length > 1 && plain.length !== boxes.length)) return null; // a form with a code in it is the model's and the seeker's
+  codeBoxes = boxes;
+  boxes.forEach((b, i) => {
+    b.focus();
+    setNative(b, boxes.length > 1 ? plain[i]! : code);
+  });
+  const buttons = deepQueryAll<HTMLElement>(doc, 'button,input[type=submit],input[type=button],[role=button]', 200).filter((b) => vis(b, doc));
+  const says = (b: HTMLElement) => txt(inner(b) || (b as HTMLInputElement).value || b.getAttribute('aria-label'));
+  const form = boxes[0]!.closest('form');
+  const fit = buttons.filter((b) => CODE_BUTTON.test(says(b)) || (!others && CODE_SUBMIT.test(says(b))));
+  const submit = fit.find((b) => form?.contains(b)) ?? (form ? undefined : fit[0]);
+  return { submit: submit ? refOf(submit) : null };
+}
+
 export const pageInfo = (doc: Document): PageInfo => ({ url: doc.location?.href ?? '', title: txt(doc.title), width: doc.defaultView?.innerWidth ?? 0, height: doc.defaultView?.innerHeight ?? 0 });
 
 /** One entry point for the content script. */
@@ -511,6 +551,14 @@ export function handle(doc: Document, m: V3Op): unknown {
       return typed(doc);
     case 'focus':
       return focusInfo(doc);
+    case 'code_fill':
+      return fillCode(doc, m.code);
+    case 'code_there':
+      return codeShown(doc);
+    case 'code_clear':
+      for (const b of codeBoxes) if (b.isConnected) setNative(b, '');
+      codeBoxes = [];
+      return true;
     case 'info':
       return pageInfo(doc);
     case 'state':

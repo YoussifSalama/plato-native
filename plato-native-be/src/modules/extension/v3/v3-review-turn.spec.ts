@@ -5,7 +5,7 @@ import { REASK } from './review';
 // turn() around SUBMIT_READY: the field list, the re-ask, the hold, the approval, and the executor's submit_pressed.
 // The model, the database and the batch service are stubs; a session is opened by hand (open() needs the real DB).
 
-const LIST = '```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Expected salary","value":"5000","source":"guess"}]}\n```';
+const LIST = '```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Will you require visa sponsorship?","value":"No","source":"guess"}]}\n```';
 const P = { jobSeekerId: 's1', deviceId: 'd1' } as never;
 
 function setup(replies: string[]) {
@@ -48,12 +48,12 @@ const lastUserText = (create: jest.Mock) => {
 };
 
 describe('v3 turn: review before Submit', () => {
-  it('a valid list: checked, stored on the item; a guessed salary holds it', async () => {
+  it('a valid list: checked, stored on the item; a guessed visa answer holds it', async () => {
     const { svc, saved } = setup([`SUBMIT_READY all set\n${LIST}`]);
     const r = await svc.turn(P, 'i1', { event: 'continue' });
     expect('outcome' in r && r.outcome).toMatchObject({ kind: 'submit_ready', summary: 'all set', review: { complete: true, hold: true, holdReason: 'sensitive' } });
     expect(saved).toHaveLength(1);
-    expect(saved[0]).toMatchObject({ complete: true, fields: [{ status: 'ok' }, { status: 'guess', sensitive: true, category: 'pay' }] });
+    expect(saved[0]).toMatchObject({ complete: true, fields: [{ status: 'ok' }, { status: 'guess', sensitive: true, category: 'sponsorship' }] });
   });
 
   it('no list: asks once more; a list on the second try is used', async () => {
@@ -61,7 +61,7 @@ describe('v3 turn: review before Submit', () => {
     const r = await svc.turn(P, 'i1', { event: 'continue' });
     expect(create).toHaveBeenCalledTimes(2);
     expect(lastUserText(create)).toBe(REASK);
-    expect('outcome' in r && r.outcome).toMatchObject({ review: { complete: true, hold: true, holdReason: 'sensitive' } }); // the salary is a guess
+    expect('outcome' in r && r.outcome).toMatchObject({ review: { complete: true, hold: true, holdReason: 'sensitive' } }); // the visa answer is a guess
   });
 
   it('no list twice: complete false, held; the next SUBMIT_READY may be asked again', async () => {
@@ -97,6 +97,23 @@ describe('v3 turn: review before Submit', () => {
     expect('outcome' in sent && sent.outcome.kind).toBe('confirmed');
     expect(s.submitAllowed).toBe(true);
     expect(saved.at(-1)).toMatchObject({ hold: false, approvedBy: 'auto' });
+  });
+
+  it('salary is never guessed: a pay amount the seeker\'s data lacks is a question for them (needs you), not a hold, not sent', async () => {
+    const guessed = 'SUBMIT_READY x\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Expected salary (USD)","value":"3000","source":"guess"}]}\n```';
+    const { svc, s, saved } = setup([guessed]);
+    const r = await svc.turn(P, 'i1', { event: 'continue' });
+    expect('outcome' in r && r.outcome).toMatchObject({ kind: 'ask', questions: [{ id: 'salary', fields: ['Expected salary (USD)'], required: true }] });
+    expect(s.placeholders.map((p) => p.label)).toEqual(['Expected salary (USD)']); // Submit stays locked on it
+    expect(saved).toHaveLength(0); // never reviewed, never sent
+    await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(ConflictException);
+  });
+
+  it('salary from the profile\'s expected salary goes with no stop', async () => {
+    const { svc, s } = setup(['SUBMIT_READY x\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Expected salary","value":"25000","source":"profile"}]}\n```']);
+    s.sources.profile = [{ key: 'Expected salary', value: '25000-30000 EGP per month' }] as never;
+    const r = await svc.turn(P, 'i1', { event: 'continue' });
+    expect('outcome' in r && r.outcome).toMatchObject({ kind: 'submit_ready', review: { hold: false } });
   });
 
   it('the seeker\'s edits reach the model and verify as their answers', async () => {

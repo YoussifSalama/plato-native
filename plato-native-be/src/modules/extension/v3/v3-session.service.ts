@@ -69,6 +69,7 @@ import {
   phoneLabel,
   parseFieldList,
   parseStep,
+  payQuestions,
   placeholderQuestions,
   profileEntries,
   REASK,
@@ -266,6 +267,7 @@ How to work:
 - The profile's "Seeker's answer for forms" lines are the seeker's own answers: use them wherever a form asks the same thing, in any wording.
 - A name part the seeker's data lacks (the CV gives one name only): never make one up ("Doe", the first name again); it is a question for the seeker: an optional field stays empty, a required one gets a PLACEHOLDER (below) until they answer.
 - Never invent a fact. For work authorization, residence in a specific state/country, background, licences, demographics and anything not in the seeker's data: pick "prefer not to say"/"decline" if offered; otherwise it is a question for the seeker: an optional field stays empty, a required one gets a PLACEHOLDER (below) until they answer.
+- Salary (expected, desired or current salary, pay, compensation, rate): only from the seeker's data: the PROFILE's Expected salary line (the latest the seeker gave), their own answers, or what they told you here. Never guess one, never work one out (no market rate, no other currency, no other period than the data states). If none of it states the amount, it is a question for the seeker: a required field gets a PLACEHOLDER (below), an optional one stays empty. Plato never sends a salary it cannot find in the seeker's data.
 - A value no source gives is a guess: if you ever fill one (a "How did you hear about us?", a pick the seeker's data does not settle), its source is "guess" and it is listed like every other field. Never leave a filled field out of the list, and never give a guess another source.
 - Upload the resume with file_upload using document_ids: ["resume"] on the resume field (listed with its file name as the value, source "cv"); if the form asks for a typed cover letter and the settings allow it, write one (WRITTEN ANSWERS below).
 - A cover letter asked for as a FILE (an upload field named cover letter / motivation letter): when the settings allow cover letters, use file_upload with document_ids: ["cover_letter"] on that field; Plato makes the letter as a PDF (listed with its file name as the value, source "rule"). Never the resume there, and never the letter into the resume field. Any other file field (references, portfolio, transcripts, certificates, an ID, a photo): never upload the resume or the letter there and never invent a document; leave it, and if it is required, it is a question for the seeker at the end (ASK). If an upload is refused or Plato has no file for it, do not retry: leave that field and go on.
@@ -998,8 +1000,12 @@ export class V3SessionService {
             continue;
           }
           s.listAsked = false;
-          // a list only adds placeholders (STEP notes clear them); what was typed since the last note is checked too
-          const listed = (list ?? []).map((f) => this.located(s, f));
+          // a list only adds placeholders (STEP notes clear them); what was typed since the last note is checked too.
+          // A salary the seeker's data does not hold is never sent: it becomes a placeholder, asked below (payQuestions).
+          const listed = payQuestions(
+            (list ?? []).map((f) => this.located(s, f)),
+            this.reviewContext(s),
+          );
           const typed = suspectFills(s.fills, listed, this.known(s)).filter(
             (f) => !listed.some((x) => norm(x.label) === norm(f.label)),
           );
@@ -2100,18 +2106,20 @@ export class V3SessionService {
       });
   }
 
+  /** What a field's value is checked against: the sources the model was given and what the seeker said here. */
+  private reviewContext(s: Session) {
+    const { saved, ...rest } = s.sources;
+    return {
+      ...rest,
+      answers: [...saved, ...s.said],
+      resumeUploaded: s.resumeUploaded,
+      coverLetterUploaded: s.coverLetterUploaded,
+    };
+  }
+
   /** The SUBMIT_READY list checked against the sources and kept. A complete, verified form goes without a stop. */
   private async review(s: Session, list: ReturnType<typeof parseFieldList>) {
-    const { saved, ...rest } = s.sources;
-    const review = buildReview(
-      list,
-      {
-        ...rest,
-        answers: [...saved, ...s.said],
-        resumeUploaded: s.resumeUploaded,
-        coverLetterUploaded: s.coverLetterUploaded,
-      },
-    );
+    const review = buildReview(list, this.reviewContext(s));
     this.log.log(
       `item ${s.itemId}: review ${list ? `${review.fields.length} fields` : 'no list'}, ${review.fields.filter((f) => f.status !== 'ok').length} not ok, hold ${review.holdReason ?? 'none'}`,
     );

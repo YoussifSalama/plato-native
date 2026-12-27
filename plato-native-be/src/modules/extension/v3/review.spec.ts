@@ -1,4 +1,4 @@
-import { buildReview, placeholderQuestions, reformatted, checkField, dateKeys, foundIn, hardPlaceholder, looseSame, parseFieldList, parseStep, polarity, profileEntries, saidEntries, sensitivity, suspectFills, trackPlaceholders, type ClaimedField, type ReviewContext } from './review';
+import { buildReview, payQuestions, placeholderQuestions, reformatted, checkField, dateKeys, foundIn, hardPlaceholder, looseSame, parseFieldList, parseStep, polarity, profileEntries, saidEntries, sensitivity, suspectFills, trackPlaceholders, type ClaimedField, type ReviewContext } from './review';
 import { parseAsk, parseOutcome } from './v3-contract';
 
 const CV = `Youssif Salama
@@ -262,18 +262,44 @@ describe('hold', () => {
     expect(r.holdReason).toBeUndefined();
     expect(r.fields.map((x) => x.status)).toEqual(['ok', 'ok', 'guess']);
   });
-  it('a sensitive guess or an unverified sensitive field holds', () => {
-    expect(buildReview([ok, salaryGuess], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' });
-    // a made-up last name (the CV gives one name) and a resume the page never took stop before Submit
-    expect(buildReview([ok, f('Last name', 'Doe', 'guess')], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' });
-    expect(buildReview([ok, f('Resume', 'cv.pdf', 'cv')], ctx({ resumeUploaded: false }))).toMatchObject({ hold: true, holdReason: 'sensitive' });
-    expect(buildReview([ok, salaryWrong], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' });
+  it('holds only for a guessed or unfound visa / sponsorship, criminal record / background or work authorisation answer', () => {
+    expect(buildReview([ok, f('Will you require visa sponsorship?', 'No', 'guess')], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' });
+    expect(buildReview([ok, f('Have you ever been convicted of a crime?', 'No', 'guess')], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' });
+    expect(buildReview([ok, f('Do you consent to a background check?', 'Yes', 'profile')], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' }); // claimed, not in the profile
+    expect(buildReview([ok, f('Are you authorized to work in the UAE?', 'Yes', 'guess')], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' });
+    // the same kinds, found in the seeker's own answers: sent
+    expect(buildReview([ok, f('Are you legally authorized to work in Egypt?', 'Yes', 'answer')], ctx())).toMatchObject({ hold: false });
+  });
+  it('every other answer goes with no stop: a name, gender, pay (salary is asked first, payQuestions), a plain guess', () => {
+    for (const x of [f('Last name', 'Doe', 'guess'), f('Gender', 'Male', 'guess'), f('Are you a veteran?', 'No', 'guess'), salaryGuess, salaryWrong, guessPlain])
+      expect(buildReview([ok, x], ctx())).toMatchObject({ complete: true, hold: false });
+  });
+  it('technical holds stay: a CV the page never took, a cover-letter file whose upload never ran', () => {
+    expect(buildReview([ok, f('Resume', 'cv.pdf', 'cv')], ctx({ resumeUploaded: false }))).toMatchObject({ hold: true, holdReason: 'upload' });
+    expect(buildReview([ok, f('Resume', 'cv.pdf', 'cv')], ctx())).toMatchObject({ hold: false });
+    expect(buildReview([ok, f('Cover letter', 'Jane_Cover_Letter.pdf', 'rule')], ctx({ coverLetterUploaded: false }))).toMatchObject({ hold: true, holdReason: 'upload' });
   });
   it('a missing list: nothing is known, so it holds', () => {
     expect(buildReview(null, ctx())).toEqual({ fields: [], complete: false, hold: true, holdReason: 'no_list' });
   });
   it('an empty list is a complete one', () => {
     expect(buildReview([], ctx())).toEqual({ fields: [], complete: true, hold: false });
+  });
+});
+
+describe('salary is never guessed (payQuestions)', () => {
+  it('a pay amount the seeker\'s data does not hold becomes a placeholder with a question for them', () => {
+    const [name, pay] = payQuestions([f('Full name', 'Youssif Salama', 'cv'), f('Expected salary (USD)', '5000', 'guess')], ctx());
+    expect(name).toMatchObject({ source: 'cv' });
+    expect(pay).toMatchObject({ source: 'placeholder', value: '5000', ask: { id: 'salary', type: 'text', fields: ['Expected salary (USD)'] } });
+    expect(payQuestions([f('Current salary', '9000', 'profile')], ctx())[0].source).toBe('placeholder'); // claimed from the profile, not there
+    expect(payQuestions([f('Desired pay', '3000', 'rule')], ctx())[0].source).toBe('placeholder'); // worked out: never a rule
+  });
+  it('an amount from the profile\'s expected salary or the seeker\'s own answer goes as it is; other guesses are not touched', () => {
+    const profile = profileEntries('Expected salary: 25000-30000 EGP per month');
+    expect(payQuestions([f('Expected salary', '25000', 'profile')], ctx({ profile }))[0].source).toBe('profile');
+    expect(payQuestions([f('Expected salary', '3500', 'answer')], ctx())[0].source).toBe('answer');
+    expect(payQuestions([f('How did you hear about us?', 'Indeed', 'guess')], ctx())[0].source).toBe('guess');
   });
 });
 
@@ -424,7 +450,7 @@ describe('review 5: a date whose day and month could swap', () => {
   it('Y2: 01/02/2027 for the answer 2027-02-01 is not taken as the same date: the review holds with "check this date"', () => {
     const c = ctx({ answers: [{ key: 'Start date', value: '2027-02-01' }] });
     const r = buildReview([{ label: 'Start date', value: '01/02/2027', source: 'answer' }], c);
-    expect(r).toMatchObject({ hold: true, fields: [{ status: 'unverified', evidence: expect.stringContaining('Check this date') }] });
+    expect(r).toMatchObject({ hold: true, holdReason: 'date', fields: [{ status: 'unverified', evidence: expect.stringContaining('Check this date') }] });
     expect(buildReview([{ label: 'Start date', value: '15/01/2027', source: 'answer' }], ctx({ answers: [{ key: 'Start date', value: '2027-01-15' }] }))).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
   });
 });

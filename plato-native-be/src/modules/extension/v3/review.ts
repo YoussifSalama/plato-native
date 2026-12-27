@@ -446,15 +446,54 @@ export function checkField(f: ClaimedField, c: ReviewContext): ReviewField {
   };
 }
 
-/** The answers checked before Submit. Plato always sends a complete form (owner, 27 Dec: no "check each one" choice);
- * it holds only when it cannot vouch for the form: no valid list, or a sensitive / file / ambiguous-date answer not
- * found in the seeker's own details. `fields` null = the model never sent a valid list. */
+// ---- what stops a complete form (owner, 27 Dec) ---------------------------------
+// Plato always sends a complete form. It stops before Submit only for:
+// - a visa / sponsorship, criminal record / background, or work authorisation answer that is guessed or not found in
+//   the seeker's data ('sensitive');
+// - a CV upload that never took, or a cover-letter file whose upload never ran: the form would go out broken ('upload');
+// - a date the seeker gave that the form shows in an order that reads both ways (01/02/2027): it may go out as the wrong
+//   date ('date');
+// - no field list at all: none of the checks above can be made ('no_list').
+// Every other answer (name, gender, pay found in the profile, a plain guess like "How did you hear about us?") is sent.
+// Salary is never guessed and never a stop here: an amount the seeker's data does not hold is a question (payQuestions).
+export const HOLD_CATEGORIES: readonly SensitiveCategory[] = ['work_auth', 'sponsorship', 'legal'];
+
+/** The answers checked before Submit, and whether Plato stops for the seeker (above). `fields` null = no valid list. */
 export function buildReview(fields: ClaimedField[] | null, c: ReviewContext): Review {
   const checked = (fields ?? []).map((f) => checkField(f, c));
   const complete = fields !== null;
-  const holdReason: Review['holdReason'] =
-    !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f) || isLetterFile(f) || f.evidence === CHECK_DATE) && f.status !== 'ok') ? 'sensitive' : undefined;
+  const off = (f: ReviewField) => f.status !== 'ok';
+  const holdReason: Review['holdReason'] = !complete
+    ? 'no_list'
+    : checked.some((f) => off(f) && !!f.category && HOLD_CATEGORIES.includes(f.category))
+      ? 'sensitive'
+      : checked.some((f) => off(f) && (isResume(f) || isLetterFile(f)))
+        ? 'upload'
+        : checked.some((f) => off(f) && f.evidence === CHECK_DATE)
+          ? 'date'
+          : undefined;
   return { fields: checked, complete, hold: !!holdReason, ...(holdReason && { holdReason }) };
+}
+
+/** Salary is never guessed (owner, 27 Dec): it comes from the seeker's own data (the profile's expected salary, their
+ * answers). A pay field whose value none of it holds becomes a placeholder with a question for the seeker, so the form
+ * waits for their answer (needs you) and is never sent with a made-up amount. Other fields are returned as they are. */
+export function payQuestions(fields: ClaimedField[], c: ReviewContext): ClaimedField[] {
+  return fields.map((f) =>
+    f.source !== 'placeholder' && sensitivity(f.label) === 'pay' && checkField(f, c).status !== 'ok'
+      ? {
+          ...f,
+          source: 'placeholder' as const,
+          ask: f.ask ?? {
+            id: 'salary',
+            label: `What should Plato enter for "${f.label.slice(0, 200)}"?`,
+            type: 'text' as const,
+            why: 'Plato never guesses a salary, and your profile has no amount it can use for this field.',
+            fields: [f.label],
+          },
+        }
+      : f,
+  );
 }
 
 /** PROFILE text -> keyed entries: `Key: value`, or `Seeker's answer for forms: "question": value`. */

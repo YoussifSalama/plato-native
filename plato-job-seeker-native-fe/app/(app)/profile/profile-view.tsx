@@ -16,8 +16,8 @@ import { getExtensionSettings, listDevices, removeAllDevices, saveResumeAsk, sav
 import { formatTokens, getTokenPrices, getTokens, reportTokensChanged, startCheckout, type TokenAccount, type TokenMove, type TokenPrices } from "@/lib/credits/api"
 import { getAbout, getProfileAnswers, saveAbout, saveEmailMe, saveProfileAnswers, type About } from "@/lib/preferences/api"
 import type { ProfileAnswersState } from "@/lib/preferences/schema"
-import { ANSWER_GROUPS, ANSWER_TOTAL, answeredCount, missingOf, reportStrengthChanged, requiredMissing, strengthOf, strengthSteps, type Step } from "@/lib/profile-strength"
-import { GRAD_YEARS, answersHref, birthRange, phoneOk, urlOf } from "@/app/onboarding/profile/questions"
+import { ANSWER_GROUPS, ANSWER_TOTAL, aboutMissing, answeredCount, missingOf, reportStrengthChanged, strengthOf, strengthSteps, type Step } from "@/lib/profile-strength"
+import { ALL_QUESTIONS, GRAD_YEARS, answersHref, birthRange, phoneOk, urlOf } from "@/app/onboarding/profile/questions"
 import { DateSelect, isFullDate } from "@/components/date-select"
 import { useLeaveGuard } from "@/lib/use-leave-guard"
 import type { Sec } from "./sections"
@@ -70,15 +70,14 @@ const CoinIco = () => (
 const Sk = ({ w = "100%", h = 14, r }: { w?: number | string; h?: number; r?: number }) => <span className="sk" aria-hidden="true" style={{ width: w, height: h, borderRadius: r }} />
 
 // Questions Form answers can answer in a line ("Answer"); the rest open their group's own page (/profile/answers/<group>).
-// The box gets the answer's input type; the server checks the same rules as the full form. Only
-// optional questions offer "I don't have one" (required ones can't be skipped).
-const INLINE: Partial<Record<string, { ph: string; skip: boolean; type?: "url" | "date" | "number" }>> = {
-  site: { ph: "Portfolio link, e.g. https://behance.net/raef", skip: true, type: "url" },
-  linkedin: { ph: "LinkedIn link, e.g. https://linkedin.com/in/you", skip: true, type: "url" },
-  cur: { ph: "Current salary, e.g. 30000 EGP a month", skip: true },
-  grad: { ph: "Graduation year, e.g. 2024", skip: false, type: "number" },
-  pay: { ph: "Expected salary, e.g. 4500 USD a month", skip: false },
-  dob: { ph: "Date of birth", skip: false, type: "date" },
+// The box gets the answer's input type; the server checks the same rules as the full form. none: the button for
+// people who have no such answer (questions.ts).
+const NONE = Object.fromEntries(ALL_QUESTIONS.map((q) => [q.k, q.none]))
+const INLINE: Partial<Record<string, { ph: string; none?: string; type?: "date" | "number" }>> = {
+  cur: { ph: "Current salary, e.g. 30000 EGP a month", none: NONE.cur },
+  grad: { ph: "Graduation year, e.g. 2024", type: "number" },
+  pay: { ph: "Expected salary, e.g. 4500 USD a month" },
+  dob: { ph: "Date of birth", type: "date" },
 }
 const editAnswers = (focus?: string | null) => answersHref(focus)
 
@@ -107,7 +106,8 @@ type DraftErr = Partial<Record<keyof Draft, string>>
 const EMPTY: Draft = { name: "", headline: "", phone: "", city: "", linkedin: "", website: "", contactEmail: "", whatsapp: "" }
 const draftOf = (u: AuthUser, a: About): Draft => ({ name: u.full_name, phone: u.phone, headline: a.headline, city: a.city, linkedin: a.linkedin, website: a.website, contactEmail: a.contact_email, whatsapp: a.whatsapp })
 // The same rules the server checks (auth/me and preferences/about), so a mistake shows under its box before saving.
-function checkDraft(d: Draft, u: AuthUser): DraftErr {
+// skipped: the links answered "I don't have one"; null = Form answers didn't load, so an empty link can't be judged.
+function checkDraft(d: Draft, u: AuthUser, skipped: string[] | null): DraftErr {
   const e: DraftErr = {}
   const name = fullNameSchema.safeParse(d.name)
   if (!name.success) e.name = name.error.issues[0].message
@@ -119,6 +119,8 @@ function checkDraft(d: Draft, u: AuthUser): DraftErr {
   const li = d.linkedin.trim() && urlOf(d.linkedin.trim())
   if (d.linkedin.trim() && !(li && LINKEDIN.test(li.hostname))) e.linkedin = "Enter your linkedin.com link, like linkedin.com/in/you"
   if (d.website.trim() && !urlOf(d.website.trim())) e.website = "Enter a web link, like behance.net/you"
+  if (skipped && !d.linkedin.trim() && !skipped.includes("linkedin")) e.linkedin = 'Add your LinkedIn link, or press "I don\'t have one".'
+  if (skipped && !d.website.trim() && !skipped.includes("site")) e.website = 'Add a link to your work, or press "I don\'t have one".'
   if (d.contactEmail.trim() && !EMAIL.test(d.contactEmail.trim())) e.contactEmail = "Enter a valid email employers can write to"
   if (d.whatsapp.trim() && !phoneOk(d.whatsapp.trim())) e.whatsapp = "Enter a valid number, like +20 100 123 4567"
   return e
@@ -300,8 +302,9 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
   const runStep = (s: Step) => {
     if (s.id === "cv") return go("cv")
     if (s.id === "answers") {
+      if (firstAnswerable < 0) return go("about") // only the photo or a link is left
       go("answers")
-      if (firstAnswerable >= 0) startAnswer(firstAnswerable)
+      startAnswer(firstAnswerable)
       return
     }
     // Connect Chrome: the connect modal (ExtensionConnectHost in the app shell).
@@ -311,12 +314,13 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
   }
   // Which sections still miss a step: a dot beside them in the side bar.
   const missing = (id: Step["id"]) => steps.some((s) => s.id === id && !s.ok)
-  const stepOf: Partial<Record<Sec, boolean>> = strengthReady ? { cv: missing("cv"), answers: missing("answers"), settings: missing("email") || missing("chrome") } : {}
+  const stepOf: Partial<Record<Sec, boolean>> = strengthReady ? { about: !!ans && aboutMissing(ans).length > 0, cv: missing("cv"), answers: firstAnswerable >= 0, settings: missing("email") || missing("chrome") } : {}
 
   // ---- about you
   const base = user && about ? draftOf(user, about) : null
   const dirty = !!base && (Object.keys(d) as (keyof Draft)[]).some((k) => d[k].trim() !== base[k].trim())
-  const draftErr: DraftErr = user && tried ? { ...checkDraft(d, user), ...srvErr } : srvErr
+  const skippedNow = ans ? (ans.skipped ?? []) : null
+  const draftErr: DraftErr = user && tried ? { ...checkDraft(d, user, skippedNow), ...srvErr } : srvErr
   useLeaveGuard(dirty, "Your changes in About you aren't saved. Leave without saving?")
   const edit = (k: keyof Draft, v: string) => {
     setD((x) => ({ ...x, [k]: v }))
@@ -333,7 +337,7 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
     if (!user || !about || busy) return
     setTried(true)
     setSrvErr({})
-    const e = checkDraft(d, user)
+    const e = checkDraft(d, user, skippedNow)
     const first = (Object.keys(EMPTY) as (keyof Draft)[]).find((k) => e[k])
     if (first) {
       document.getElementById(`f-${first}`)?.focus()
@@ -377,6 +381,7 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
       setUser(u)
       reportUserChanged(u)
       setAns((s) => (s ? { ...s, answers: { ...s.answers, photo: true } } : s))
+      reportStrengthChanged()
       say("Photo added")
     } catch (e) {
       say(msg(e), true)
@@ -392,6 +397,7 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
       setUser(u)
       reportUserChanged(u)
       setAns((s) => (s ? { ...s, answers: { ...s.answers, photo: false } } : s))
+      reportStrengthChanged()
       say("Photo removed")
     } catch (e) {
       say(msg(e), true)
@@ -447,11 +453,11 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
 
   // ---- form answers
   const ansCount = ans ? answeredCount(ans) : 0
-  const reqLeft = ans ? requiredMissing(ans).length : 0
+  const reqLeft = ANSWER_TOTAL - ansCount
+  const aboutLeft = ans ? aboutMissing(ans) : []
   const ansColor = ansCount === ANSWER_TOTAL ? "#19A463" : "#0A57B8"
   const inlineOf = (gi: number) => {
-    // Required ones first.
-    const miss = ans ? [...missingOf(ans, ANSWER_GROUPS[gi])].sort((a, b) => Number(!!b.req) - Number(!!a.req)) : []
+    const miss = ans ? missingOf(ans, ANSWER_GROUPS[gi]) : []
     const q = miss.find((m) => INLINE[m.k])
     return q ? { ...q, ...INLINE[q.k]! } : null
   }
@@ -476,8 +482,26 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
       const done = answeredCount(merged)
       say(value === null ? "Got it. Plato will leave that field empty." : done === ANSWER_TOTAL ? `Answer saved. All ${ANSWER_TOTAL} done.` : "Answer saved.")
       reportStrengthChanged()
-      // A link answered here is About you's link too: show it there, unless the seeker is editing that form.
-      if ((q.k === "linkedin" || q.k === "site") && !dirty) getAbout().then((a) => (setAbout(a), user && setD(draftOf(user, a)))).catch(() => undefined)
+    } catch (e) {
+      say(msg(e), true)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // About you's links are onboarding's questions too: "I don't have one" saves at once, like Form answers' button.
+  const setNoLink = async (k: "linkedin" | "site", on: boolean) => {
+    if (!ans || busy) return
+    setBusy("answer")
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- changed through their own APIs
+      const { wish, photo, ...rest } = ans.answers
+      const skipped = on ? [...new Set([...(ans.skipped ?? []), k])] : (ans.skipped ?? []).filter((x) => x !== k)
+      const next = await saveProfileAnswers({ answers: { ...rest, [k]: "" }, confirm: false, skipped })
+      setAns({ ...next, answers: { ...next.answers, photo: ans.answers.photo } })
+      setAbout((a) => (a ? { ...a, [k === "site" ? "website" : k]: "" } : a))
+      if (on) say("Got it. Plato will leave that field empty.")
+      reportStrengthChanged()
     } catch (e) {
       say(msg(e), true)
     } finally {
@@ -682,8 +706,9 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
       <Svg d={P.x} style={{ width: 16, height: 16 }} />
     </button>
   )
-  const field = (k: keyof Draft, label: ReactNode, type = "text", ph?: string, max?: number) => {
+  const field = (k: keyof Draft, label: ReactNode, type = "text", ph?: string, max?: number, link?: "linkedin" | "site") => {
     const e = draftErr[k]
+    const none = !!link && !!skippedNow?.includes(link)
     const id = `f-${k}`
     return (
       <div className="fl">
@@ -692,6 +717,11 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
           <input id={id} className="inp" type={type} placeholder={ph} maxLength={max} value={d[k]} aria-invalid={!!e} aria-describedby={e ? `${id}-e` : undefined} onChange={(ev) => edit(k, ev.target.value)} onKeyDown={(ev) => ev.key === "Enter" && void saveAll()} />
         ) : (
           <Sk h={44} r={11} />
+        )}
+        {link && ans && !d[k].trim() && (
+          <button type="button" className={`chp sm${none ? " on" : ""}`} style={{ alignSelf: "flex-start" }} aria-pressed={none} disabled={!!busy} onClick={() => void setNoLink(link, !none)}>
+            {NONE[link]}
+          </button>
         )}
         {e && (
           <span id={`${id}-e`} className="ferr" role="alert">
@@ -823,7 +853,7 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                     {sized(72, 26)}
                     <div style={{ flex: "1 1 200px", display: "flex", flexDirection: "column", gap: 2 }}>
                       <span style={{ fontSize: 15, fontWeight: 700 }}>Profile photo</span>
-                      <span style={{ fontSize: 13, color: "#4A5B73" }}>{user?.has_photo ? "Looking good. Plato adds it only where a form asks for one." : "Some Gulf forms ask for one. JPG or PNG, up to 5 MB."}</span>
+                      <span style={{ fontSize: 13, color: "#4A5B73" }}>{user?.has_photo ? "Looking good. Plato adds it only where a form asks for one." : "Required. JPG or PNG, up to 5 MB."}</span>
                     </div>
                     {user?.has_photo && (
                       <button type="button" className="lk" style={{ color: "#B42318", marginRight: 6 }} disabled={!!busy} onClick={() => void dropPhoto()}>
@@ -839,8 +869,8 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                     {field("name", "Full name", "text", undefined, 100)}
                     {field("headline", "Headline", "text", undefined, 160)}
                     {field("phone", "Phone", "tel", "+20 100 123 4567", 40)}
-                    {field("linkedin", "LinkedIn", "text", "linkedin.com/in/you", 300)}
-                    {field("website", <>Portfolio or website {opt}</>, "text", "e.g. behance.net/raef", 300)}
+                    {field("linkedin", "LinkedIn", "text", "linkedin.com/in/you", 300, "linkedin")}
+                    {field("website", "Portfolio or website", "text", "e.g. behance.net/you", 300, "site")}
                     {field("contactEmail", "Email employers see", "email", undefined, 254)}
                     {field("whatsapp", <>WhatsApp {opt}</>, "tel", "Same as phone", 40)}
                   </div>
@@ -946,19 +976,24 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                     <span style={{ fontSize: 28, fontWeight: 800, color: ansColor }}>{ansCount}</span>
                     <span style={{ flex: 1, fontSize: 14.5, fontWeight: 600, color: "#33445C" }}>
                       of {ANSWER_TOTAL} questions answered
-                      {reqLeft > 0 && <span style={{ color: "#B42318", fontWeight: 700 }}> · {reqLeft} required need{reqLeft === 1 ? "s" : ""} an answer</span>}
+                      {reqLeft > 0 && <span style={{ color: "#B42318", fontWeight: 700 }}> · {reqLeft} need{reqLeft === 1 ? "s" : ""} an answer</span>}
                     </span>
                     <span className="bar" aria-hidden="true" style={{ width: 220, maxWidth: "35%", height: 8, borderRadius: 4, background: "#E1E8F0", overflow: "hidden" }}>
                       <span style={{ width: `${(ansCount / ANSWER_TOTAL) * 100}%`, background: ansColor }} />
                     </span>
                   </div>
+                  {aboutLeft.length > 0 && (
+                    <span style={{ fontSize: 13.5, color: "#B42318", fontWeight: 700 }}>
+                      Still needed in About you: {aboutLeft.map((q) => q.name).join(", ")}.{" "}
+                      <Link className="lk" href="/profile/about">
+                        Open About you
+                      </Link>
+                    </span>
+                  )}
                   <div className="stg" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                     {ANSWER_GROUPS.map((g, gi) => {
                       const miss = missingOf(ans, g)
                       const has = miss.length > 0
-                      // Required ones left read "needs an answer" (onboarding finished before they were required).
-                      const need = miss.filter((m) => m.req)
-                      const opt = miss.filter((m) => !m.req)
                       const q = answering === gi ? inlineOf(gi) : null
                       const label = q ? q.name[0].toUpperCase() + q.name.slice(1) : ""
                       return (
@@ -969,12 +1004,12 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                             </span>
                             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
                               <span style={{ fontSize: 15, fontWeight: 700 }}>{g.name}</span>
-                              {need.length > 0 && (
+                              {has && (
                                 <span style={{ fontSize: 12.5, color: "#B42318", fontWeight: 700 }}>
-                                  {need.length === 1 ? "Needs an answer" : `${need.length} need an answer`}: {need.map((m) => m.name).join(", ")}
+                                  {miss.length === 1 ? "Needs an answer" : `${miss.length} need an answer`}: {miss.map((m) => m.name).join(", ")}
                                 </span>
                               )}
-                              <span style={{ fontSize: 12.5, color: opt.length && !need.length ? "#0A57B8" : "#4A5B73", fontWeight: opt.length && !need.length ? 700 : 500 }}>{opt.length ? `${opt.length} optional left: ${opt.map((m) => m.name).join(", ")}` : need.length ? "" : g.sub}</span>
+                              {!has && <span style={{ fontSize: 12.5, color: "#4A5B73", fontWeight: 500 }}>{g.sub}</span>}
                             </div>
                             <span style={{ fontSize: 13.5, color: "#4A5B73", whiteSpace: "nowrap" }}>
                               {g.keys.length - miss.length} of {g.keys.length}
@@ -1009,9 +1044,9 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                               <button type="button" className="btn btn-p" style={{ height: 38, padding: "0 14px", fontSize: 13 }} disabled={!!busy || !ansDraft.trim() || (q.type === "date" && !isFullDate(ansDraft))} onClick={() => void writeAnswer(ansDraft.trim())}>
                                 {busy === "answer" ? spin : "Save"}
                               </button>
-                              {q.skip && (
+                              {q.none && (
                                 <button type="button" className="btn btn-s" style={{ height: 38, padding: "0 14px", fontSize: 13 }} disabled={!!busy} onClick={() => void writeAnswer(null)}>
-                                  I don&apos;t have one
+                                  {q.none}
                                 </button>
                               )}
                               <button type="button" className="lk" style={{ color: "#4A5B73" }} disabled={!!busy} onClick={() => setAnswering(null)}>

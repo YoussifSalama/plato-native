@@ -12,13 +12,14 @@ import { UserAvatar } from "@/components/user-avatar"
 import { getDiscoveryStats } from "@/lib/jobs/api"
 import { getExtensionProgress } from "@/lib/extension/api"
 import { getProfileAnswers } from "@/lib/preferences/api"
-import { STRENGTH_CHANGED_EVENT, strengthSteps } from "@/lib/profile-strength"
+import { STRENGTH_CHANGED_EVENT, missingHref, requiredMissing, strengthSteps } from "@/lib/profile-strength"
 import { readEmailStatus } from "@/lib/email/api"
 import { listDocuments } from "@/lib/documents/api"
 import { NotificationsProvider, useNotifications } from "@/components/notifications-provider"
 import { useTokens } from "@/components/plato-tokens"
 import { formatTokens } from "@/lib/credits/api"
 import { BRAND_PANEL } from "@/lib/brand"
+import { MissingAnswersBanner } from "@/components/missing-answers-banner"
 import { VerifyEmailBanner } from "@/components/verify-email-banner"
 import { BoardMark } from "@/components/board-ui"
 import { PlatoStatusPill } from "@/components/extension-progress"
@@ -94,14 +95,16 @@ function AppShell({ children }: { children: ReactNode }) {
 // be), Plato Apply in Chrome. The same rule as the Profile page's strip (lib/profile-strength.ts); the next
 // missing step is the hint.
 export function useProfileStrength() {
-  const [s, setS] = useState<{ done: number; total: number; linked: boolean; next: { label: string; short: string; href: string } | null } | null>(null)
+  const [s, setS] = useState<{ done: number; total: number; linked: boolean; next: { label: string; short: string; href: string } | null; missing: { left: number; href: string } | null } | null>(null)
   useEffect(() => {
     const read = () =>
       Promise.allSettled([listDocuments(), getProfileAnswers(), getExtensionProgress(), readEmailStatus()]).then(([d, a, e, m]) => {
         const linked = e.status === "fulfilled" && e.value.linked
         const steps = strengthSteps({ hasCv: d.status === "fulfilled" && d.value.some((x) => x.type === "CV_RESUME"), answers: a.status === "fulfilled" ? a.value : null, email: m.status === "fulfilled" ? m.value : null, chromeLinked: linked })
         const open = steps.find((x) => !x.ok)
-        setS({ done: steps.filter((x) => x.ok).length, total: steps.length, linked, next: open ? { label: open.label, short: open.cta, href: open.href } : null })
+        // Only when the answers really loaded: a failed read must not say everything is missing.
+        const left = a.status === "fulfilled" ? requiredMissing(a.value).length : 0
+        setS({ done: steps.filter((x) => x.ok).length, total: steps.length, linked, next: open ? { label: open.label, short: open.cta, href: open.href } : null, missing: a.status === "fulfilled" && left > 0 ? { left, href: missingHref(a.value) } : null })
       })
     void read()
     // Profile changed a step: read it again, so every page shows the same value (D1).
@@ -202,6 +205,8 @@ function Frame({ children }: { children: ReactNode }) {
           <AccountMenu user={user} />
         </header>
         {user && user.email_verified === false && <VerifyEmailBanner email={user.email} />}
+        {/* Still in onboarding: Home sends them back there, and the questions are asked there. Profile's own pages mark each one. */}
+        {setup?.missing && user?.onboarding_completed && !pathname.startsWith("/profile") && <MissingAnswersBanner {...setup.missing} />}
         {children}
       </div>
 

@@ -197,27 +197,39 @@ export interface ProfileAnswers {
   shifts: string;
 }
 
-// Required to finish onboarding (the final save): what most application forms ask, or what Plato needs
-// to search and apply. The rest is optional. The draft and Profile's one-answer saves skip this check.
+// Required to finish onboarding (the final save): every question the screen asks (owner, 27 Dec 2026). The draft
+// and Profile's one-answer saves skip this check, so an older account is never stuck: the app shows what is left.
 export const REQUIRED_ANSWERS = [
   ['dob', 'Date of birth'],
   ['gender', 'Gender'],
+  ['marital', 'Marital status'],
   ['nationality', 'Nationality'],
   ['address', 'Where you live'],
+  ['photo', 'Profile photo'],
   ['degree', 'Highest degree'],
   ['grad', 'Graduation year'],
   ['langs2', 'Languages'],
   ['years', 'Years of experience'],
   ['pay', 'Expected salary'],
+  ['cur', 'Current salary'],
+  ['linkedin', 'LinkedIn profile'],
+  ['site', 'Portfolio or website'],
   ['refs', 'References'],
   ['work', 'Allowed to work in'],
   ['visa', 'Visa sponsorship'],
   ['military', 'Military service'],
+  ['license', 'Driving licence'],
+  ['car', 'Own a car'],
+  ['check', 'Background check'],
   ['notice', 'Notice period'],
   ['relocate', 'Willing to relocate'],
+  ['travel', 'Work travel'],
+  ['shifts', 'Weekends or shifts'],
 ] as const;
-const REQUIRED_KEYS = new Set<string>(REQUIRED_ANSWERS.map(([k]) => k));
-export const isRequiredAnswer = (k: string) => REQUIRED_KEYS.has(k);
+// The only ones a person may truly not have ("I don't have one", "I'm not working now"): their `skipped`
+// counts as the answer. The same three as the screen's (questions.ts `none`).
+const NONE_ANSWERS = new Set(['cur', 'linkedin', 'site']);
+export const canHaveNone = (k: string) => NONE_ANSWERS.has(k);
 
 // --- the lists the screen picks from (real countries and languages), and the formats it writes ---
 
@@ -524,14 +536,20 @@ export const profileAnswersSchema = z
 export type ProfileAnswersInput = z.infer<typeof profileAnswersSchema>;
 
 /** The final save's check: every required answer given (400 when not). Messages name the question. */
-export function missingRequired(a: ProfileAnswersInput['answers']) {
+export function missingRequired(
+  a: ProfileAnswersInput['answers'],
+  given: { skipped?: string[]; hasPhoto: boolean },
+) {
   const out: { path: string[]; message: string }[] = [];
   const miss = (k: string, message: string) =>
     out.push({ path: ['answers', k], message });
   const empty = (v: unknown) =>
     Array.isArray(v) ? !v.length : !(typeof v === 'string' && v.trim());
   for (const [k, label] of REQUIRED_ANSWERS) {
-    if (k === 'address') {
+    if (k === 'photo') {
+      // Uploaded on its own, never part of this save.
+      if (!given.hasPhoto) miss(k, 'Profile photo: upload a photo');
+    } else if (k === 'address') {
       if (!a.country || !a.city || !a.address)
         miss(
           k,
@@ -544,7 +562,8 @@ export function missingRequired(a: ProfileAnswersInput['answers']) {
       else if (bare) miss(k, `Languages: pick a level for ${bare.name}`);
     } else if (k === 'grad') {
       if (!a.grad) miss(k, 'Graduation year: this answer is required');
-    } else if (empty(a[k])) miss(k, `${label}: this answer is required`);
+    } else if (empty(a[k]) && !(canHaveNone(k) && given.skipped?.includes(k)))
+      miss(k, `${label}: this answer is required`);
   }
   return out;
 }

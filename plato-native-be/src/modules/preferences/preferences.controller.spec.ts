@@ -347,6 +347,8 @@ describe('PreferencesController.saveAnswers: required answers on the final save'
               reference_people: null,
               location: { city: 'Giza', raw: 'kept' },
               languages: [],
+              skipped_questions: [],
+              user: { avatar_key: null },
             }),
           ),
         },
@@ -403,10 +405,12 @@ describe('PreferencesController.saveAnswers: required answers on the final save'
         ],
       },
       confirm: false,
+      skipped: ['site', 'car', 'cur'],
     });
     const data = (
       update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }]
     )[0].data;
+    expect(data.skipped_questions).toEqual(['site', 'cur']); // a car question has no "I don't have one"
     expect(data.reference_people).toEqual({
       people: [expect.objectContaining({ name: 'Sara Adel' })],
       legacy: 'Sara, 0100 123 4567',

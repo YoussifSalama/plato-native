@@ -5,7 +5,7 @@ import Link from "next/link"
 import { ArrowLeft, ArrowRight, Check, MapPin, Plus, Trash2, UserPlus } from "lucide-react"
 import { OptionCombobox, SearchSelect } from "@/components/option-combobox"
 import { FormSelect } from "@/components/form-select"
-import { DateSelect, isFullDate } from "@/components/date-select"
+import { DateSelect } from "@/components/date-select"
 import { saveProfileAnswers } from "@/lib/preferences/api"
 import type { ProfileAnswers, ProfileAnswersState, Reference } from "@/lib/preferences/schema"
 import { useLeaveGuard } from "@/lib/use-leave-guard"
@@ -27,7 +27,7 @@ import {
   checkAnswers,
   checkReference,
   emptyReference,
-  filled,
+  isNone,
   joinGrad,
   joinMoney,
   splitGrad,
@@ -59,17 +59,17 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 // The group tabs' short names (the full name is the title).
 const TAB = ["Personal details", "Education", "Experience and pay", "Work rights", "Availability"] // ponytail: same order as ANSWER_GROUPS
 
-type Draft = { a: ProfileAnswers; money: Record<"pay" | "cur", Money>; grad: Grad }
-const draftOf = (a: ProfileAnswers): Draft => ({ a, money: { pay: splitMoney(a.pay), cur: splitMoney(a.cur) }, grad: splitGrad(a.grad) })
+type Draft = { a: ProfileAnswers; money: Record<"pay" | "cur", Money>; grad: Grad; skipped: string[] }
+const draftOf = ({ answers: a, skipped = [] }: ProfileAnswersState): Draft => ({ a, skipped, money: { pay: splitMoney(a.pay), cur: splitMoney(a.cur) }, grad: splitGrad(a.grad) })
 // What gets saved: the answers with the salaries and graduation joined from their parts.
 const answersOf = (d: Draft): ProfileAnswers => ({ ...d.a, pay: joinMoney(d.money.pay), cur: joinMoney(d.money.cur), grad: joinGrad(d.grad) })
-const keyOf = (d: Draft) => JSON.stringify(answersOf(d))
+const keyOf = (d: Draft) => JSON.stringify([answersOf(d), d.skipped])
 
 export function AnswersGroup({ group, state, onSaved, say }: { group: number; state: ProfileAnswersState; onSaved: (s: ProfileAnswersState) => void; say: (text: string, bad?: boolean) => void }) {
   // Profile's group (lib/profile-strength.ts): onboarding's questions minus what About you owns (photo, links).
   const G = ANSWER_GROUPS[group]
   const S = { name: G.name, hint: G.sub, qs: SECTIONS[group].qs.filter((q) => G.keys.some((x) => x.k === q.k)) }
-  const [base, setBase] = useState(() => draftOf(state.answers))
+  const [base, setBase] = useState(() => draftOf(state))
   const [d, setD] = useState(base)
   const [tried, setTried] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -78,11 +78,10 @@ export function AnswersGroup({ group, state, onSaved, say }: { group: number; st
   useLeaveGuard(dirty, `Your changes in ${S.name} aren't saved. Leave without saving?`)
 
   // Only this group's answers are checked and saved; one left wrong elsewhere doesn't block it.
-  const allErrs = useMemo(() => checkAnswers(answersOf(d), d.money, d.grad), [d])
+  const allErrs = useMemo(() => checkAnswers(answersOf(d), d.money, d.grad, d.skipped), [d])
   const errs = Object.fromEntries(S.qs.filter((q) => allErrs[q.k]).map((q) => [q.k, allErrs[q.k]!])) as Partial<Record<Key, string>>
   const shown = tried ? errs : {}
-  const isDone = (q: Question) => (!allErrs[q.k] && (q.kind === "date" ? isFullDate(d.a[q.k] as string) : filled(d.a[q.k]))) || (!q.req && !!state.skipped?.includes(q.k))
-  const reqQs = S.qs.filter((q) => q.req)
+  const isDone = (q: Question) => !allErrs[q.k]
   const doneOf = (qs: Question[]) => qs.filter(isDone).length
 
   const set = <K extends keyof ProfileAnswers>(k: K, v: ProfileAnswers[K]) => {
@@ -90,6 +89,10 @@ export function AnswersGroup({ group, state, onSaved, say }: { group: number; st
     setSaved(false)
   }
   const setMoney = (k: "pay" | "cur", part: Partial<Money>) => (setD((x) => ({ ...x, money: { ...x.money, [k]: { ...x.money[k], ...part } } })), setSaved(false))
+  const setNone = (q: Question, on: boolean) => {
+    setD((x) => ({ ...x, skipped: on ? [...new Set([...x.skipped, q.k])] : x.skipped.filter((k) => k !== q.k), ...(on && q.k === "cur" && { money: { ...x.money, cur: { ...x.money.cur, amount: "", currency: "" } } }) }))
+    setSaved(false)
+  }
   const setGrad = (part: Partial<Grad>) => (setD((x) => ({ ...x, grad: { ...x.grad, ...part } })), setSaved(false))
 
   // A refused save jumps to the first wrong answer (next frame: its message is drawn by then).
@@ -110,9 +113,9 @@ export function AnswersGroup({ group, state, onSaved, say }: { group: number; st
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- changed through their own APIs
       const { wish, photo, ...answers } = answersOf(d)
       // confirm: false = this group alone; the server still checks every answer's format.
-      const next = await saveProfileAnswers({ answers, confirm: false, skipped: state.skipped ?? [] })
+      const next = await saveProfileAnswers({ answers, confirm: false, skipped: d.skipped })
       const merged = { ...next, answers: { ...next.answers, photo: state.answers.photo } }
-      const nb = draftOf(merged.answers)
+      const nb = draftOf(merged)
       setBase(nb)
       setD(nb)
       setTried(false)
@@ -142,14 +145,14 @@ export function AnswersGroup({ group, state, onSaved, say }: { group: number; st
           <h2>{S.name}</h2>
           <p>{S.hint}</p>
         </div>
-        <span className={`ag-count${reqQs.length && doneOf(reqQs) === reqQs.length ? " full" : ""}`}>
+        <span className={`ag-count${doneOf(S.qs) === S.qs.length ? " full" : ""}`}>
           {doneOf(S.qs)} of {S.qs.length} answered
         </span>
       </div>
 
       <nav className="ag-tabs" aria-label="Question groups">
         {SECTIONS.map((x, i) => {
-          const full = x.qs.filter((q) => q.req && ANSWER_GROUPS[i].keys.some((y) => y.k === q.k)).every(isDone)
+          const full = x.qs.filter((q) => ANSWER_GROUPS[i].keys.some((y) => y.k === q.k)).every(isDone)
           return (
             <Link key={x.name} href={`/profile/answers/${ANSWER_SLUGS[i]}`} scroll={false} className={`ag-tab${i === group ? " on" : ""}`} aria-current={i === group ? "page" : undefined}>
               <span className={`ag-dot${full ? " full" : ""}`} aria-hidden="true">
@@ -163,7 +166,7 @@ export function AnswersGroup({ group, state, onSaved, say }: { group: number; st
 
       <div className="ag-grid">
         {S.qs.map((q, i) => (
-          <QuestionCard key={q.k} i={i} q={q} d={d} done={isDone(q)} err={shown[q.k]} set={set} setMoney={setMoney} setGrad={setGrad} />
+          <QuestionCard key={q.k} i={i} q={q} d={d} done={isDone(q)} err={shown[q.k]} set={set} setMoney={setMoney} setGrad={setGrad} none={isNone(q, answersOf(d), d.skipped)} setNone={(on) => setNone(q, on)} />
         ))}
       </div>
 
@@ -203,10 +206,12 @@ type CardProps = {
   set: <K extends keyof ProfileAnswers>(k: K, v: ProfileAnswers[K]) => void
   setMoney: (k: "pay" | "cur", part: Partial<Money>) => void
   setGrad: (part: Partial<Grad>) => void
+  none: boolean
+  setNone: (on: boolean) => void
 }
 
-// One question as a card: its name, Required / Optional, the hint, then its control.
-function QuestionCard({ i, q, d, done, err, set, setMoney, setGrad }: CardProps) {
+// One question as a card: its name, Required, the hint, then its control.
+function QuestionCard({ i, q, d, done, err, set, setMoney, setGrad, none, setNone }: CardProps) {
   const k = q.k
   const a = d.a
   const eid = `qa-${k}-err`
@@ -255,7 +260,7 @@ function QuestionCard({ i, q, d, done, err, set, setMoney, setGrad }: CardProps)
           {done && !err && <Check size={11} strokeWidth={3.2} />}
         </span>
         <span className="qa-t">{q.label}</span>
-        <span className={`qa-tag${q.req ? " req" : ""}`}>{q.req ? "Required" : "Optional"}</span>
+        <span className="qa-tag req">Required</span>
       </div>
       <p className="qa-hint">{q.hint}</p>
 
@@ -325,6 +330,13 @@ function QuestionCard({ i, q, d, done, err, set, setMoney, setGrad }: CardProps)
               <FormSelect label={`${q.label}: per`} value={d.money[k as "pay"].period} options={PERIODS} onChange={(v) => setMoney(k as "pay", { period: v as Money["period"] })} className="ag-per h-11 rounded-[11px]" alignItemWithTrigger={false} />
             </div>
             {q.opts && chips(q.opts)}
+            {q.none && (
+              <div className="ag-chips">
+                <button type="button" className={`chp${none ? " on" : ""}`} aria-pressed={none} onClick={() => setNone(!none)}>
+                  {q.none}
+                </button>
+              </div>
+            )}
           </>
         )}
 

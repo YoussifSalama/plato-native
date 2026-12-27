@@ -109,7 +109,7 @@
 .ob .draft.saved svg { color: #19a463; }
 .ob .draft.error { color: #b42318; }
 .ob .navh { display: block; padding: 8px 12px 2px; font: 500 10.5px/1 var(--ob-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #4f6079; }
-.ob .qrow { flex: 1; display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: center; column-gap: 20px; border-top: 1px solid #eef2f7; }
+.ob .qrow { flex: 1; display: grid; grid-template-columns: 260px minmax(0, 1fr); align-items: center; column-gap: 20px; padding: 8px 0; border-top: 1px solid #eef2f7; }
 .ob .qrow:first-child { border-top: 0; }
 /* A tall answer (the reference cards): the question stays at the top beside it. */
 .ob .qrow.top { align-items: start; padding: 12px 0; }

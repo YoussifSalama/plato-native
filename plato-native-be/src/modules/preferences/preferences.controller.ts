@@ -34,7 +34,7 @@ import { checkSalary } from '../discovery/salary-sanity';
 import { metered } from '../usage/usage';
 import {
   ProfileAnswersError,
-  isRequiredAnswer,
+  canHaveNone,
   languageOf,
   missingRequired,
   profileAnswersSchema,
@@ -208,7 +208,18 @@ export class PreferencesController {
     // The real Continue / Save needs every required answer. Profile's one-answer saves (confirm: false)
     // don't, so a seeker who finished onboarding before a question became required is never stuck.
     if (parsed.data.confirm !== false) {
-      const missing = missingRequired(parsed.data.answers);
+      const { user, skipped_questions } =
+        await this.prisma.jobSeeker.findUniqueOrThrow({
+          where: { id: jobSeekerId },
+          select: {
+            skipped_questions: true,
+            user: { select: { avatar_key: true } },
+          },
+        });
+      const missing = missingRequired(parsed.data.answers, {
+        skipped: parsed.data.skipped ?? skipped_questions,
+        hasPhoto: !!user.avatar_key,
+      });
       if (missing.length) throw new BadRequestException(missing);
     }
     const current = await this.preferenceService.get(jobSeekerId);
@@ -265,20 +276,13 @@ export class PreferencesController {
       else facts[k] = v;
     }
     const home = (seeker.location ?? {}) as Record<string, unknown>;
-    // Only the optional questions this screen asks can be skipped; one answered since is no longer skipped.
-    const asked = new Set(
-      Object.keys(profileAnswersSchema.shape.answers.shape).filter(
-        (k) => !isRequiredAnswer(k),
-      ),
-    );
-    const skipped = parsed.data.skipped
-      ?.filter((k) => asked.has(k))
-      .filter((k) => {
-        const v = (parsed.data.answers as Record<string, unknown>)[k];
-        return Array.isArray(v)
-          ? !v.length
-          : !(typeof v === 'string' && v.trim());
-      });
+    // Only what a person may not have can be skipped; one answered since is no longer skipped.
+    const skipped = parsed.data.skipped?.filter(canHaveNone).filter((k) => {
+      const v = (parsed.data.answers as Record<string, unknown>)[k];
+      return Array.isArray(v)
+        ? !v.length
+        : !(typeof v === 'string' && v.trim());
+    });
     await this.prisma.jobSeeker.update({
       where: { id: jobSeekerId },
       data: {
@@ -473,10 +477,8 @@ export class PreferencesController {
         location: seeker.location as { city?: unknown; country?: unknown },
       },
     );
-    // Required questions skipped before they became required count as unanswered again.
-    const skipped = (seeker.skipped_questions ?? []).filter(
-      (k) => !isRequiredAnswer(k),
-    );
+    // Questions skipped before they became required count as unanswered again.
+    const skipped = (seeker.skipped_questions ?? []).filter(canHaveNone);
     // An autosaved draft (step 2 left half done), sent apart: only onboarding lays it over the saved
     // answers; Profile and its strength count what is really saved.
     const d = profileDraftSchema

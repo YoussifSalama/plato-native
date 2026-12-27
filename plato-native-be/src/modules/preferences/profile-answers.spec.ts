@@ -140,7 +140,16 @@ describe('profile answers (onboarding 1b)', () => {
         shifts: 'Sometimes',
       },
     });
-    expect(missingRequired(body.answers)).toEqual([]);
+    // No website: "I don't have one" answers it, nothing else can be answered that way.
+    expect(
+      missingRequired(body.answers, { skipped: ['site'], hasPhoto: true }),
+    ).toEqual([]);
+    expect(
+      missingRequired(
+        { ...body.answers, car: '', marital: '' },
+        { skipped: ['car', 'marital', 'photo'], hasPhoto: false },
+      ).map((m) => m.path[1]),
+    ).toEqual(['marital', 'photo', 'site', 'car']);
     const out = writeAnswers(body, { salary_currency: null });
     expect(out.prefs).toMatchObject({
       seniority_levels: ['mid', 'senior'],
@@ -317,28 +326,41 @@ describe('profile answers (onboarding 1b)', () => {
         { ...ctx, languages: [], degrees: [] },
       ).answers,
     }).answers;
-    const msgs = missingRequired({ ...empty, years: '' }).map((m) => m.path[1]);
+    const msgs = missingRequired(
+      { ...empty, years: '' },
+      { hasPhoto: false },
+    ).map((m) => m.path[1]);
     expect(msgs).toEqual([
       'dob',
       'gender',
+      'marital',
       'nationality',
       'address',
+      'photo',
       'degree',
       'grad',
       'langs2',
       'years',
+      'cur',
+      'linkedin',
+      'site',
       'refs',
       'work',
       'visa',
       'military',
+      'license',
+      'car',
+      'check',
       'notice',
       'relocate',
+      'travel',
+      'shifts',
     ]); // pay is read from the CV suggestion here
     expect(
-      missingRequired({
-        ...empty,
-        langs2: [{ name: 'French', level: '' }],
-      }).find((m) => m.path[1] === 'langs2')?.message,
+      missingRequired(
+        { ...empty, langs2: [{ name: 'French', level: '' }] },
+        { hasPhoto: false },
+      ).find((m) => m.path[1] === 'langs2')?.message,
     ).toMatch(/level for French/);
   });
 

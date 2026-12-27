@@ -9,17 +9,17 @@ import type { ProfileAnswers, ProfileDraft } from "@/lib/preferences/schema"
 import { getMe, removePhoto, uploadPhoto } from "@/lib/auth/api"
 import { OptionCombobox, SearchSelect } from "@/components/option-combobox"
 import { FormSelect } from "@/components/form-select"
-import { DateSelect, isFullDate } from "@/components/date-select"
+import { DateSelect } from "@/components/date-select"
 import { ALL_COUNTRIES } from "@/lib/countries"
 import { ALL_LANGUAGES } from "@/lib/languages"
 import { CURRENCIES } from "@/lib/preference-options"
-import { ALL_QUESTIONS, FOCUS_SECTION, GULF, answersHref, REQUIRED_TOTAL, SECTIONS, SPECIFIC, GRAD_YEARS, MAX_SALARY, birthRange, checkAnswers, filled, joinGrad, joinMoney, splitGrad, splitMoney, weeksOf, type Errors, type Grad, type Key, type Money, type Question } from "./questions"
+import { ALL_QUESTIONS, FOCUS_SECTION, GULF, answersHref, isNone, SECTIONS, SPECIFIC, GRAD_YEARS, MAX_SALARY, birthRange, checkAnswers, joinGrad, joinMoney, splitGrad, splitMoney, weeksOf, type Errors, type Grad, type Key, type Money, type Question } from "./questions"
 import { ReferencesEditor } from "./references"
 
 // Onboarding step 2 of 3 (/onboarding/profile), autosaved as a draft; Continue goes on to Connect. After
 // onboarding the answers are edited in Profile's own pages (/profile/answers/<group>), and a finished seeker
 // who opens this one lands there. Design board 1b "Your Plato profile": one page with a side bar, only the questions
-// application forms ask (5 groups, 25 questions; the required ones marked *, the rest "Optional").
+// application forms ask (5 groups, 25 questions, all required).
 // Next and Continue stop at the first required answer missing or wrong, with the reason under it.
 // Everything saves on Continue; the photo uploads when picked. The answers this screen no longer asks
 // (what jobs to look for) are sent back as loaded.
@@ -28,7 +28,6 @@ const FOOT_TIP = 'Plato always writes cover letters and answers "Why us?" questi
 const COUNTRY_OPTS = [...new Set(ALL_COUNTRIES.map((c) => c.name))].map((n) => ({ value: n, label: n }))
 const LANGUAGE_OPTS = ALL_LANGUAGES.map((n) => ({ value: n, label: n }))
 const NOTICE_CHIPS = ["Now", "2 weeks", "1 month"]
-const OPTIONAL_TOTAL = ALL_QUESTIONS.length - REQUIRED_TOTAL
 // The first box or chip inside a question, for "jump to the first missing answer".
 const FOCUSABLE = 'input:not([type="file"]):not([readonly]), button.fi, button.ch, [data-slot="combobox-input"]'
 // Photos the server takes: JPG, PNG or WebP up to 5 MB.
@@ -52,7 +51,7 @@ export function AnswersForm() {
   const params = useSearchParams()
   const focus = params.get("focus")
   const [ans, setAns] = useState<ProfileAnswers | null>(null)
-  // "I don't have one" on Profile → Form answers: counted as done here too, kept on save (the server
+  // The questions answered "I don't have one" (or "I'm not working now"), kept on save (the server
   // drops any answered since).
   const [skipped, setSkipped] = useState<string[]>([])
   const [sec, setSec] = useState(() => (focus && FOCUS_SECTION[focus]) || 0)
@@ -173,7 +172,7 @@ export function AnswersForm() {
   // Next: only this section's answers must be right.
   function next() {
     if (!ans) return
-    const errs = checkAnswers(ans, money, grad)
+    const errs = checkAnswers(ans, money, grad, skipped)
     if (S.qs.some((q) => errs[q.k])) return refuse([sec], errs)
     setError(null)
     setSec(sec + 1)
@@ -181,7 +180,7 @@ export function AnswersForm() {
 
   async function save() {
     if (!ans) return
-    const errs = checkAnswers(ans, money, grad)
+    const errs = checkAnswers(ans, money, grad, skipped)
     if (Object.keys(errs).length) return refuse(SECTIONS.map((_, i) => i), errs)
     setSaving(true)
     setError(null)
@@ -235,13 +234,12 @@ export function AnswersForm() {
     }
   }
 
-  // Every answer's problem, whether shown yet or not: a question is done when given and right. A required
-  // one is never done by "I don't have one" (Profile's skip, optional questions only).
-  const allErrs: Errors = ans ? checkAnswers(ans, money, grad) : {}
-  const isDone = (q: Question) => !!ans && !allErrs[q.k] && (q.req || (q.kind === "date" ? isFullDate(ans[q.k]) : filled(ans[q.k])) || skipped.includes(q.k))
-  const reqDone = ALL_QUESTIONS.filter((q) => q.req && isDone(q)).length
-  const optDone = ALL_QUESTIONS.filter((q) => !q.req && isDone(q)).length
-  const pctN = Math.round((reqDone / REQUIRED_TOTAL) * 100)
+  // Every answer's problem, whether shown yet or not: a question is done when given and right.
+  const allErrs: Errors = ans ? checkAnswers(ans, money, grad, skipped) : {}
+  const isDone = (q: Question) => !!ans && !allErrs[q.k]
+  const doneN = ALL_QUESTIONS.filter(isDone).length
+  // Rounded down: 100% only when nothing is left.
+  const pctN = Math.floor((doneN / ALL_QUESTIONS.length) * 100)
   const mcol = pctN === 100 ? "#0F7A45" : "#0A57B8"
   const last = sec === SECTIONS.length - 1
   const S = SECTIONS[sec]
@@ -298,13 +296,13 @@ export function AnswersForm() {
                 <span style={{ width: `${pctN}%`, background: mcol }} />
               </div>
               <span style={{ fontSize: 12.5, color: "#33445C" }}>
-                {reqDone} of {REQUIRED_TOTAL} required done · {optDone} of {OPTIONAL_TOTAL} optional
+                {doneN} of {ALL_QUESTIONS.length} answered
               </span>
             </div>
             <nav className="card" style={{ flex: 1, padding: 8, display: "flex", flexDirection: "column", gap: 2 }}>
               <span className="navh">Questions forms ask</span>
               {SECTIONS.map((x, i) => {
-                const r = x.qs.filter((q) => q.req)
+                const r = x.qs
                 const d = r.filter(isDone).length
                 const full = !!ans && d === r.length
                 const wrong = tried.has(i) && x.qs.some((q) => allErrs[q.k])
@@ -344,6 +342,13 @@ export function AnswersForm() {
                     q={q}
                     ans={ans}
                     done={isDone(q)}
+                    none={isNone(q, ans, skipped)}
+                    setNone={(on) => {
+                      setSkipped((cur) => (on ? [...new Set([...cur, q.k])] : cur.filter((x) => x !== q.k)))
+                      if (!on) return
+                      if (q.k === "cur") setMoneyPart("cur", { amount: "", currency: "" })
+                      else set(q.k as "linkedin", "")
+                    }}
                     err={errors[q.k]}
                     money={q.k === "pay" || q.k === "cur" ? money[q.k] : undefined}
                     grad={grad}
@@ -382,6 +387,8 @@ type RowProps = {
   q: Question
   ans: ProfileAnswers
   done: boolean
+  none: boolean
+  setNone: (on: boolean) => void
   err?: string
   money?: Money
   grad: Grad
@@ -455,8 +462,8 @@ function NoticeControl({ q, value, set, err }: { q: Question; value: string; set
   )
 }
 
-// One question: label (with * when required, "Optional" when not) and hint on the left, its control on the right.
-function Row({ q, ans, done, err, money, grad, setMoney, setGrad, photoBusy, photoMeta, set, pickPhoto, dropPhoto }: RowProps) {
+// One question: label and hint on the left, its control on the right.
+function Row({ q, ans, done, none, setNone, err, money, grad, setMoney, setGrad, photoBusy, photoMeta, set, pickPhoto, dropPhoto }: RowProps) {
   const k = q.k
   const ok = (q.optKey ?? k) as keyof ProfileAnswers
   const inv = err ? { "aria-invalid": true as const, "aria-describedby": `${k}-err` } : {}
@@ -482,6 +489,13 @@ function Row({ q, ans, done, err, money, grad, setMoney, setGrad, photoBusy, pho
     })
   // Where you live: which part is missing or wrong gets the red border.
   const homeBad = err ? (!ans.country ? "country" : !ans.city.trim() || /city/.test(err) ? "city" : "street") : null
+  const noneChip = q.none && (
+    <div className="cg">
+      <button type="button" className={`ch ${none ? "on" : ""}`} aria-pressed={none} onClick={() => setNone(!none)}>
+        {q.none}
+      </button>
+    </div>
+  )
   const errLine = err && q.kind !== "refs" && (
     <p id={`${k}-err`} className="ferr" role="alert">
       {err}
@@ -499,16 +513,11 @@ function Row({ q, ans, done, err, money, grad, setMoney, setGrad, photoBusy, pho
           )}
           <span className="qt">
             {q.label}
-            {q.req && (
-              <>
-                <span className="rq" aria-hidden="true">
-                  {" *"}
-                </span>
-                <span className="sr"> (required)</span>
-              </>
-            )}
+            <span className="rq" aria-hidden="true">
+              {" *"}
+            </span>
+            <span className="sr"> (required)</span>
           </span>
-          {!q.req && <span className="opt">Optional</span>}
         </span>
         <span className="qh">{q.hint}</span>
       </div>
@@ -606,6 +615,7 @@ function Row({ q, ans, done, err, money, grad, setMoney, setGrad, photoBusy, pho
               </span>
               <SearchSelect label={`${q.label}: currency`} placeholder="Currency" options={CURRENCIES} value={money.currency} onChange={(v) => setMoney({ currency: v })} invalid={!!err && !money.currency} describedBy={err ? `${k}-err` : undefined} className="fit fit-cur" inputClassName="fi" popupClassName={POP} />
               <FormSelect label={`${q.label}: per`} value={money.period} options={PERIODS} onChange={(v) => setMoney({ period: v as Money["period"] })} className="fi fit fit-per" contentClassName={POP} alignItemWithTrigger={false} />
+              {noneChip}
             </div>
             {q.opts && <div className="cg">{chips(q.opts)}</div>}
             {errLine}
@@ -628,12 +638,15 @@ function Row({ q, ans, done, err, money, grad, setMoney, setGrad, photoBusy, pho
         )}
         {q.kind === "url" && (
           <>
-            <span className="fx has-ico fit-line">
-              <span className="fxi" aria-hidden="true">
-                <Link2 size={16} />
+            <div className="fis">
+              <span className="fx has-ico fit-line">
+                <span className="fxi" aria-hidden="true">
+                  <Link2 size={16} />
+                </span>
+                <input className="fi" aria-label={q.label} {...inv} type="url" inputMode="url" autoComplete="url" spellCheck={false} maxLength={300} value={(ans[k] as string) ?? ""} placeholder={q.ph} onChange={(e) => set(k as "linkedin", e.target.value)} />
               </span>
-              <input className="fi" aria-label={q.label} {...inv} type="url" inputMode="url" autoComplete="url" spellCheck={false} maxLength={300} value={(ans[k] as string) ?? ""} placeholder={q.ph} onChange={(e) => set(k as "linkedin", e.target.value)} />
-            </span>
+              {noneChip}
+            </div>
             {errLine}
           </>
         )}
@@ -658,6 +671,7 @@ function Row({ q, ans, done, err, money, grad, setMoney, setGrad, photoBusy, pho
                 </button>
               </>
             )}
+            {errLine}
           </div>
         )}
         {!q.kind && (

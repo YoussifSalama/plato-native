@@ -85,7 +85,7 @@ export type ProfileAnswers = {
   travel: string
   shifts: string
 }
-// skipped: optional questions answered "I don't have one" on Profile → Form answers (counted as answered).
+// skipped: the questions answered "I don't have one" / "I'm not working now" (current salary, LinkedIn, website only).
 export type ProfileAnswersState = { answers: ProfileAnswers; skipped?: string[]; draft?: ProfileDraft }
 // Onboarding step 2 left half done: the answers as typed and the open section (autosaved, not confirmed).
 export type ProfileDraft = { answers: Partial<Omit<ProfileAnswers, "wish" | "photo">>; skipped?: string[]; section?: number; saved_at?: string }

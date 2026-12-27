@@ -113,6 +113,7 @@ export interface Cv extends Omit<CvBody, 'experience' | 'projects' | 'duties'> {
   experience: Exp[];
   projects: Proj[];
   facts: Record<string, string[]>; // bullet -> the seeker's facts it restates
+  restored: string[]; // original bullets put back word for word by code (not the model's writing)
   gaps: string[]; // what the post asks that the data does not show: never written in the CV...
   connectable: string[]; // ...except these must-haves, joined to a real tool (Step 4), at most 2
   years: {
@@ -773,8 +774,30 @@ const early = (cv: { stage: Stage }) =>
 const SOFT =
   /^(communication|communication skills|teamwork|team work|team player|leadership|problem solving|problem-solving|time management|adaptability|creativity|critical thinking|attention to detail|interpersonal skills|work ethic|self-motivated|fast learner|flexibility|collaboration)$/i;
 // Labels the template keeps on a job title.
-const LABEL =
-  /\s*(?:\(\s*|[-–—,]\s*)(part[- ]time|full[- ]time|remote|internship|intern|freelance|contract|volunteer|temporary)\s*\)?\s*$/i;
+const LABEL_WORDS =
+  'part[- ]time|full[- ]time|remote|hybrid|internship|intern|freelance|contract|volunteer|temporary';
+// The labels at the end of a title: "Engineer (Part-time, Remote)", "Developer - Intern".
+const LABEL = new RegExp(
+  `\\s*(?:\\(\\s*|[-–—,]\\s*)((?:${LABEL_WORDS})(?:\\s*,\\s*(?:${LABEL_WORDS}))*)\\s*\\)?\\s*$`,
+  'i',
+);
+/** The job title with every label its original header lines show (title, company or date line). */
+function withLabels(title: string, lines: string[]): string {
+  const base = title.replace(LABEL, '').trim();
+  const out: string[] = [];
+  for (const m of lines
+    .join(' ')
+    .matchAll(new RegExp(`\\b(${LABEL_WORDS})\\b`, 'gi'))) {
+    const key = compact(m[1]).slice(0, 6); // "intern" = "internship"
+    if (
+      compact(base).includes(key) ||
+      out.some((o) => compact(o).startsWith(key))
+    )
+      continue;
+    out.push(m[1][0].toUpperCase() + m[1].slice(1));
+  }
+  return out.length ? `${base} (${out.join(', ')})` : base;
+}
 // Group headings, never skills: the usual ones, and the headings the original's own skills section uses
 // ("AI & Payments: Stripe, OpenAI" or "AI & Payments" alone on its line). A label the original also
 // writes elsewhere ("Python: Django, Flask" and Python in a bullet) is a skill used as a heading: kept.
@@ -889,6 +912,8 @@ export function tidy(
   // such as Part-time kept), no month the data does not write; a job the model left out comes back
   // as one line. Newest first; of two current jobs, the one closest to the post first.
   const used = new Set<number>();
+  const blocks = jobBlocks(seeker);
+  const jobOf = new Map<Exp, number>();
   const experience: Exp[] = body.experience.map((e) => {
     let start = noNewMonth(e.start, src) ?? '';
     let end = noNewMonth(e.end, src) ?? 'Present';
@@ -908,30 +933,60 @@ export function tidy(
     if (k >= 0) {
       used.add(k);
       const j = seeker.jobs[k];
-      const label = LABEL.exec(title)?.[1];
-      if (compact(title.replace(LABEL, '')) !== compact(j.title))
-        title =
-          label && !has(j.title, label) && has(src, label)
-            ? `${j.title} (${label})`
-            : j.title;
+      // the original title with the labels of its header (the model's own label only with no header)
+      title = withLabels(
+        j.title,
+        blocks[k].header.length
+          ? blocks[k].header
+          : [title].filter((t) => has(src, LABEL.exec(t)?.[1] ?? '')),
+      );
       // the original's dates, always (a month only where the data writes it)
       start = fromIso(j.start, src) ?? start;
       end = j.end ? (fromIso(j.end, src) ?? end) : 'Present';
     }
-    return { ...e, title, start, end, bullets: closestFirst(texts(e.bullets)) };
+    const out = {
+      ...e,
+      title,
+      start,
+      end,
+      bullets: closestFirst(texts(e.bullets)),
+    };
+    if (k >= 0) jobOf.set(out, k);
+    return out;
   });
   seeker.jobs.forEach((j, k) => {
     if (used.has(k)) return;
-    experience.push({
-      title: j.title,
+    const e: Exp = {
+      title: withLabels(j.title, blocks[k].header),
       company: j.company,
       city: null,
       country: null,
       start: fromIso(j.start, src) ?? '',
       end: j.end ? (fromIso(j.end, src) ?? '') : 'Present',
       bullets: [],
-    });
+    };
+    jobOf.set(e, k);
+    experience.push(e);
   });
+  // Every original bullet or detail of a job that no bullet of the CV keeps comes back word for word
+  // at the end of its job (the seeker's own words: grounded as they are). A one-line job with a detail
+  // after ":" keeps that detail.
+  const restored: string[] = [];
+  for (const [e, k] of jobOf)
+    for (const d of blocks[k].details) {
+      if (
+        covers(
+          d.line,
+          experience.flatMap((x) => x.bullets),
+          facts,
+        )
+      )
+        continue;
+      const t = d.text[0].toUpperCase() + d.text.slice(1);
+      e.bullets.push(t);
+      facts[t] = d.facts;
+      restored.push(t);
+    }
   const jobHits = (e: Exp) => hits(`${e.title} ${e.bullets.join(' ')}`);
   experience.sort(
     (a, b) =>
@@ -1085,7 +1140,7 @@ export function tidy(
         city: null,
         country: null,
         date: fromIso(o.end, src),
-        gpa: null,
+        gpa: education.length ? null : gpa,
         details: [],
       });
 
@@ -1171,6 +1226,7 @@ export function tidy(
     certifications,
     languages,
     facts,
+    restored,
     gaps,
     connectable: post.must_have.filter((s) => !holds(src, s)),
     years,
@@ -1410,6 +1466,7 @@ export function originalNumbers(original: string): string[] {
     .split('\n')
     .filter((l) => !CONTACT_LINE.test(l) && !listLine(l))
     .join('\n')
+    .replace(YEARS_RE, ' ') // "6 years of experience": the template writes the years from the dates
     .replace(
       /https?:\/\/\S+|www\.\S+|\S+\.(com|net|io|dev|me|org|app|ai|co)\b\S*/gi,
       ' ',
@@ -1420,34 +1477,161 @@ export function originalNumbers(original: string): string[] {
     .replace(/\b(?:19|20)\d{2}\b/g, ' ');
   return [...new Set(numbersIn(t))];
 }
-/** The original's bullets: lines marked as bullets in the resume, else the profile's job descriptions. */
+/** The original's bullets: lines marked as bullets in the resume, and every detail line of its jobs. */
 export function originalBullets(seeker: Seeker): string[] {
   const marked = seeker.original
     .split('\n')
     .map((l) => /^\s*[•●▪◦\-*–]\s+(.*\S)/.exec(l)?.[1] ?? '')
     .filter((l) => l.split(/\s+/).length >= 3);
-  return marked.length >= 3
-    ? marked
-    : seeker.jobs.flatMap((j) => sentences(j.description));
+  const details = jobBlocks(seeker).flatMap((b) =>
+    b.details.map((d) => d.line),
+  );
+  return [
+    ...new Set([
+      ...marked,
+      ...details.filter((d) => !marked.some((m) => compact(m) === compact(d))),
+    ]),
+  ];
 }
-/** The original bullets no bullet of the CV keeps (by its quotes, or half its words). */
+/** A bullet keeps an original line: it quotes a piece of it, or has half its words. */
+function covers(line: string, bullets: string[], facts: Cv['facts']) {
+  const want = content(line).map(stem);
+  return bullets.some(
+    (b) =>
+      (facts[b] ?? []).some(
+        (f) => words(f).trim() && words(line).includes(words(f)),
+      ) ||
+      (want.length > 0 &&
+        want.filter((w) => content(b).map(stem).includes(w)).length /
+          want.length >=
+          0.5),
+  );
+}
+/** The original bullets no bullet of the CV keeps. */
 export function lostBullets(cv: Cv, seeker: Seeker): string[] {
   const mine = [
     ...cv.experience.flatMap((e) => e.bullets),
     ...cv.projects.flatMap((p) => p.bullets),
   ];
-  return originalBullets(seeker).filter((line) => {
-    const want = content(line).map(stem);
-    return !mine.some(
-      (b) =>
-        (cv.facts[b] ?? []).some(
-          (f) => words(f).trim() && words(line).includes(words(f)),
-        ) ||
-        (want.length > 0 &&
-          want.filter((w) => content(b).map(stem).includes(w)).length /
-            want.length >=
-            0.5),
-    );
+  return originalBullets(seeker).filter((l) => !covers(l, mine, cv.facts));
+}
+
+// Where each job sits in the original resume: its header lines (title, company, dates: where labels
+// such as Part-time or Remote are written) and its detail lines, up to the next job or section.
+const GLYPH = /^\s*[•●▪◦*–-]\s+/;
+const SECTION_LINE =
+  /^\s*(education|projects?|skills|technical skills|certifications?|courses|languages|summary|profile|about me|awards|volunteering|references|interests)\b\s*(:|$)/i;
+const capsLine = (l: string) =>
+  /[A-Z]{3}/.test(l) && !/\p{Ll}/u.test(l) && l.trim().split(/\s+/).length <= 5;
+const LABEL_TOKENS = new Set(
+  'part time full remote hybrid intern internship freelance contract volunteer temporary present now current to till until'.split(
+    ' ',
+  ),
+);
+export function jobBlocks(seeker: Seeker) {
+  const lines = seeker.original.split('\n');
+  const place = words(`${seeker.city ?? ''} ${seeker.country ?? ''}`);
+  // nothing but dates, places and labels: "Dec 2025 – Present", "Cairo, Egypt · Remote (Part-time)"
+  const whenWhere = (l: string) =>
+    words(l)
+      .trim()
+      .split(' ')
+      .filter(
+        (w) =>
+          w &&
+          !/^\d+$/.test(w) &&
+          !LABEL_TOKENS.has(w) &&
+          !place.includes(` ${w} `) &&
+          !(w.length >= 3 && MONTHS.some((m) => m.toLowerCase().startsWith(w))),
+      ).length < 2;
+  // another part of the resume: a school, a project or a certificate of the profile
+  const elsewhere = (l: string) =>
+    [
+      ...seeker.educations.map((e) => e.institution),
+      ...seeker.projects.map((p) => p.name),
+      ...seeker.certifications.map((c) => c.name),
+    ].some((n) => n && has(l, n));
+  const taken = new Set<number>();
+  const at = seeker.jobs.map((j) => {
+    const find = (ok: (l: string) => boolean) =>
+      lines.findIndex((l, i) => !taken.has(i) && has(l, j.company) && ok(l));
+    let i = find((l) => has(l, j.title));
+    if (i < 0) i = find((l) => l.split(/\s+/).length <= 12);
+    if (i >= 0) taken.add(i);
+    return i;
+  });
+  // the job starts at its title line when the title sits above the company (dates may be between)
+  const starts = at.map((i, k) => {
+    if (i < 0 || has(lines[i], seeker.jobs[k].title)) return i;
+    for (let n = i - 1; n >= Math.max(0, i - 3); n--) {
+      if (has(lines[n], seeker.jobs[k].title)) return n;
+      if (!whenWhere(lines[n])) break;
+    }
+    return i;
+  });
+  return seeker.jobs.map((j, k) => {
+    const i = at[k];
+    if (i < 0)
+      return {
+        header: [] as string[],
+        details: sentences(j.description).map((t) => ({
+          line: t,
+          text: t,
+          facts: [t],
+        })),
+      };
+    const header = lines.slice(starts[k], i + 1);
+    const items: { raw: string; glyph: boolean; sub: string }[] = [];
+    const colon = lines[i].indexOf(':');
+    if (colon > 0 && has(lines[i].slice(0, colon), j.company))
+      items.push({
+        raw: lines[i].slice(colon + 1).trim(),
+        glyph: false,
+        sub: '',
+      });
+    let sub = '';
+    const end = Math.min(lines.length, ...starts.filter((s) => s > i));
+    for (let n = i + 1; n < end; n++) {
+      const l = lines[n];
+      if (!l.trim()) continue;
+      if (SECTION_LINE.test(l) || capsLine(l) || elsewhere(l)) break;
+      if (whenWhere(l)) {
+        if (!items.length && !sub) header.push(l);
+        continue;
+      }
+      const glyph = GLYPH.test(l);
+      const t = l.replace(GLYPH, '').trim();
+      if (/:$/.test(t)) {
+        sub = t; // "Client projects (Next.js, Express.js, MongoDB):" heads the lines under it
+        continue;
+      }
+      // a line the PDF broke in two continues the one before it
+      const prev = items[items.length - 1];
+      if (
+        prev &&
+        !glyph &&
+        !/[.!?:]$/.test(prev.raw) &&
+        (prev.glyph || /^\p{Ll}/u.test(t))
+      ) {
+        prev.raw += ` ${t}`;
+        continue;
+      }
+      items.push({ raw: t, glyph, sub });
+    }
+    return {
+      header,
+      details: items
+        .map((x) => ({
+          ...x,
+          raw: x.raw.replace(/\s*\([^)]*\d{4}[^)]*\)/g, '').trim(), // "(2018-2019)"
+        }))
+        .filter((x) => x.raw.split(/\s+/).length >= 3)
+        .map((x) => ({
+          line: x.raw,
+          text: x.sub ? `${x.sub} ${x.raw}` : x.raw,
+          facts: x.sub ? [x.sub, x.raw] : [x.raw],
+        })),
+    };
   });
 }
 // ---------- the document ----------
@@ -1776,6 +1960,7 @@ export function checks(
         e.end === 'Present'
           ? []
           : e.bullets
+              .filter((b) => !cv.restored.includes(b)) // the seeker's own words, as they are
               .map((b) => b.split(/\s+/)[0] ?? '')
               .filter((w) => !pastTense(w))
               .map(
@@ -1787,6 +1972,7 @@ export function checks(
     c(
       'action_verb_first',
       bullets
+        .filter((b) => !cv.restored.includes(b))
         .filter((b) => /^(i |my |responsible for|worked on|duties)/i.test(b))
         .map((b) => `"${b}"`),
     ),

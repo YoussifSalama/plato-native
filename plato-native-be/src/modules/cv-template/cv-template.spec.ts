@@ -438,7 +438,7 @@ describe('cv-template: edit the original, keep everything (tidy)', () => {
       cv.experience.map((e) => `${e.title} | ${e.start} - ${e.end}`),
     ).toEqual([
       'Full Stack Developer | August 2025 - Present', // two current jobs: the one closest to the post first
-      'AI Integration Engineer | December 2025 - Present', // the model's "AI Engineer": the original title
+      'AI Integration Engineer (Part-time) | December 2025 - Present', // the model's "AI Engineer": the original title and its label
       'Backend Instructor | August 2024 - August 2025', // the model's dates: the original's
       'Backend Developer Intern | November 2023 - March 2024',
       'Front End Developer Intern | April 2023 - July 2023',
@@ -602,6 +602,7 @@ describe('cv-template: checks and the never-invent rule', () => {
       summary:
         'Full Stack Developer with 2+ years of hands-on experience in NestJS, open to hybrid work. Ranked about 500 CVs per batch.',
     };
+    cv.experience = cv.experience.map((e) => ({ ...e, bullets: [] })); // no bullet holds the 500
     const c = checks(
       cv,
       post({ job_title: 'Full Stack Developer' }),
@@ -672,7 +673,21 @@ describe('cv-template: checks and the never-invent rule', () => {
       devSeeker,
       NOW,
     );
-    const c = checks(cv, post({}), devSeeker, null, NOW);
+    // tidy put every left-out original bullet back: nothing is lost
+    const all = checks(cv, post({}), devSeeker, null, NOW);
+    expect(all.find((x) => x.id === 'original_numbers_kept')?.ok).toBe(true);
+    expect(all.find((x) => x.id === 'original_bullets_80')?.detail).toBe(
+      '6 of 6 kept',
+    );
+    // without what tidy restored, the checks see the loss
+    const lossy = {
+      ...cv,
+      experience: cv.experience.map((e) => ({
+        ...e,
+        bullets: e.bullets.filter((x) => !cv.restored.includes(x)),
+      })),
+    };
+    const c = checks(lossy, post({}), devSeeker, null, NOW);
     expect(c.find((x) => x.id === 'original_numbers_kept')?.detail).toContain(
       '58',
     );
@@ -1380,5 +1395,183 @@ Backend Developer, Acme | Aug2022 - now
     expect(ok?.ok).toBe(true);
     expect(ok?.detail).toContain('information');
     expect(ok?.detail).toContain('"Prisma"');
+  });
+});
+
+describe('cv-template: what the model leaves out of a job comes back (28 Dec rerun)', () => {
+  it('restores a dropped bullet under its sub-heading and shows the labels of the company line', () => {
+    const src = `Youssif Salama
+Cairo, Egypt | +201556543218 | me@example.com
+EXPERIENCE
+Full Stack Developer
+Trendlix · Cairo, Egypt | Aug 2025 – Present
+• Built about 70% of the NestJS backend across 10 modules.
+Client projects (Next.js, Express.js, MongoDB):
+• Delivered AMF (website, custom CMS and API), Opindoo (360° product site and admin), Hatly Store (bilingual e-commerce) and Arabtec.
+AI Integration Engineer
+Dec 2025 – Present
+Plato · Remote (Part-time)
+• Built a resume analyzer ranking about 500 CVs per batch.
+EDUCATION
+B.Sc. Computer Science, Damanhour University, 2023`;
+    const s = seeker('Youssif Salama', src, {
+      jobs: [
+        {
+          title: 'Full Stack Developer',
+          company: 'Trendlix',
+          start: '2025-08-01',
+          end: null,
+          description: null,
+        },
+        {
+          title: 'AI Integration Engineer',
+          company: 'Plato',
+          start: '2025-12-01',
+          end: null,
+          description: null,
+        },
+      ],
+      educations: [
+        {
+          institution: 'Damanhour University',
+          degree: 'B.Sc.',
+          field: 'Computer Science',
+          end: '2023-07-01',
+        },
+      ],
+    });
+    const p = post({ job_title: 'Full Stack Developer' });
+    const cv = tidy(
+      body({
+        experience: [
+          exp({
+            title: 'Full Stack Developer',
+            company: 'Trendlix',
+            bullets: [
+              b(
+                'Built about 70% of the NestJS backend across 10 modules.',
+                'Built about 70% of the NestJS backend across 10 modules',
+              ),
+            ],
+          }),
+          exp({
+            title: 'AI Integration Engineer',
+            company: 'Plato',
+            bullets: [
+              b(
+                'Built a resume analyzer ranking about 500 CVs per batch.',
+                'Built a resume analyzer ranking about 500 CVs per batch',
+              ),
+            ],
+          }),
+        ],
+      }),
+      p,
+      s,
+      NOW,
+    );
+    const trendlix = cv.experience.find((e) => e.company === 'Trendlix');
+    expect(trendlix?.bullets).toEqual([
+      'Built about 70% of the NestJS backend across 10 modules.',
+      'Client projects (Next.js, Express.js, MongoDB): Delivered AMF (website, custom CMS and API), Opindoo (360° product site and admin), Hatly Store (bilingual e-commerce) and Arabtec.',
+    ]);
+    expect(cv.experience.find((e) => e.company === 'Plato')?.title).toBe(
+      'AI Integration Engineer (Remote, Part-time)',
+    );
+    const c = checks(cv, p, s, null, NOW);
+    for (const id of [
+      'original_numbers_kept',
+      'original_bullets_80',
+      'titles_match',
+      'tense',
+    ])
+      expect(c.find((x) => x.id === id)).toMatchObject({ id, ok: true });
+    expect(dropUnbacked(cv, s).removed).toEqual([]); // the seeker's own words: grounded
+  });
+
+  it("a one-line job keeps its detail after ':' when the model drops it (category, model mocked)", async () => {
+    const src = `Nour Testa
+Cairo, Egypt | +201000000000 | nour@example.test
+Category Manager with 6 years of experience in FMCG.
+Category Manager, Example Foods [Cairo]: managed snacks portfolio, pricing and promotions, supplier negotiation. (2022-now)
+Brand Manager, Sample Beverages [Cairo]: brand plans, launches, media budgets, market research. (2019-2022)
+Key Account Executive, Demo Retail [Cairo]: modern trade accounts. (2018-2019)
+Education: Bachelor of Commerce, Cairo University (2017)`;
+    const s = seeker('Nour Testa', src, {
+      jobs: [
+        {
+          title: 'Category Manager',
+          company: 'Example Foods',
+          start: '2022-01-01',
+          end: null,
+          description: null,
+        },
+        {
+          title: 'Brand Manager',
+          company: 'Sample Beverages',
+          start: '2019-01-01',
+          end: '2022-01-01',
+          description: null,
+        },
+        {
+          title: 'Key Account Executive',
+          company: 'Demo Retail',
+          start: '2018-01-01',
+          end: '2019-01-01',
+          description: null,
+        },
+      ],
+    });
+    const p = post({
+      job_title: 'Category Manager',
+      must_have: ['Category management', 'Pricing'],
+    });
+    const written = body({
+      summary:
+        'Category Manager with 8 years of experience in pricing and promotions. Managed a snacks portfolio with pricing, promotions and supplier negotiation.',
+      skills: [{ group: 'Main skills', items: ['Pricing', 'Promotions'] }],
+      experience: [
+        exp({
+          title: 'Category Manager',
+          company: 'Example Foods',
+          start: '2022',
+          bullets: [
+            b(
+              'Managed the snacks portfolio, pricing and promotions, and supplier negotiation.',
+              'managed snacks portfolio, pricing and promotions, supplier negotiation',
+            ),
+          ],
+        }),
+        exp({
+          title: 'Brand Manager',
+          company: 'Sample Beverages',
+          start: '2019',
+          end: '2022',
+          bullets: [
+            b(
+              'Developed brand plans, launches, media budgets and market research.',
+              'brand plans, launches, media budgets, market research',
+            ),
+          ],
+        }),
+        exp({
+          title: 'Key Account Executive',
+          company: 'Demo Retail',
+          start: '2018',
+          end: '2019',
+        }),
+      ],
+    });
+    answers(p, written, written);
+    const out = await buildCv(job('Category Manager'), s, measureMd, NOW);
+    expect(
+      out.cv.experience.find((e) => e.company === 'Demo Retail')?.bullets,
+    ).toEqual(['Modern trade accounts.']);
+    for (const id of ['original_numbers_kept', 'original_bullets_80', 'tense'])
+      expect(out.checks.find((x) => x.id === id)).toMatchObject({
+        id,
+        ok: true,
+      });
+    expect(out.markdown).toContain('Modern trade accounts.');
   });
 });

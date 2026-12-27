@@ -787,6 +787,15 @@ describe('the finished batch: each question once, one answer for every form that
     expect(r.questions.items[0].asked_by.map((x: any) => x.item_id)).toEqual([a.id, b.id]);
     expect((await svc.roundQuestions('seeker1', 1, 1)).questions.items.map((q: any) => q.label)).toEqual(['Need a visa?']); // paged
   });
+  it('one job at a time: only the questions its form asked, and every job with how many it has left', async () => {
+    const { svc, a, b } = await two();
+    await svc.markLooped(A, [a.id, b.id]);
+    const one = await svc.roundQuestions('seeker1', 0, 5, b.id);
+    expect(one.questions).toMatchObject({ total: 1, items: [{ label: 'Notice period?' }] });
+    expect(one.questions.items[0].asked_by.map((x: any) => x.item_id)).toEqual([a.id, b.id]); // the answer still goes to both
+    expect(one.jobs.map((j: any) => [j.item_id, j.questions])).toEqual([[a.id, 2], [b.id, 1]]);
+    expect((await svc.roundQuestions('seeker1', 0, 5, 'not-an-id')).questions.total).toBe(0);
+  });
   it('the web answer goes to both forms: the one with all its answers carries on, the other waits for the rest', async () => {
     const { svc, prisma, a, b } = await two();
     await svc.markLooped(A, [a.id, b.id]);

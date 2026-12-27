@@ -801,15 +801,31 @@ export class ExtensionBatchService {
    * Applications: "Your batch finished: 7 sent, 3 waiting": the questions of the round, once each (paged), and
    * the jobs that need the seeker on the job site itself (an account, a sign-in, a human check).
    */
-  async roundQuestions(jobSeekerId: string, skip: number, take: number) {
+  /**
+   * `item`: only the questions that job's form asked (Applications, one job at a time); the answer still goes by key to
+   * every form that asked it. `jobs`: every job with questions left, and how many, to pick one from.
+   */
+  async roundQuestions(
+    jobSeekerId: string,
+    skip: number,
+    take: number,
+    item?: string,
+  ) {
     const { items, waiting } = await this.looped(jobSeekerId);
     const where = await this.wheres(waiting);
-    const groups = groupQuestions(waiting, (i) => where.get(i.job_id) ?? null);
+    const all = groupQuestions(waiting, (i) => where.get(i.job_id) ?? null);
+    const groups = item
+      ? all.filter((g) => g.asked.some((a) => a.item.id === item))
+      : all;
+    const asking = waiting.filter((i) =>
+      all.some((g) => g.asked.some((a) => a.item.id === i.id)),
+    );
     const site = waiting.filter((i) => wOf(i)!.kind !== 'ask');
     const page = groups.slice(skip, skip + take);
     const shown = [
       ...new Set([
         ...page.flatMap((g) => g.asked.map((a) => a.item.job_id)),
+        ...asking.map((i) => i.job_id),
         ...site.slice(0, take).map((i) => i.job_id),
       ]),
     ];
@@ -824,6 +840,8 @@ export class ExtensionBatchService {
             org_logo: true,
             company_url: true,
             raw: true,
+            url: true,
+            apply_url: true,
           },
         })
       : [];
@@ -836,6 +854,7 @@ export class ExtensionBatchService {
         company: j ? jobCompany(j) : '',
         logo: mark?.logo ?? null,
         domain: mark?.domain ?? null,
+        url: j?.url ?? j?.apply_url ?? null,
       };
     };
     return {
@@ -868,6 +887,11 @@ export class ExtensionBatchService {
         }),
         total: groups.length,
       },
+      jobs: asking.map((i) => ({
+        ...job(i),
+        questions: all.filter((g) => g.asked.some((a) => a.item.id === i.id))
+          .length,
+      })),
       site: {
         items: site.slice(0, take).map((i) => ({
           ...job(i),

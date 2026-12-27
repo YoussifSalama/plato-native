@@ -6,6 +6,9 @@ import { avatar, h } from './view';
 // (GET /extension/v1/applications = the web's board). The same jobs, counts, steps and words as Plato: In progress, Needs
 // you, Sent, Didn't go through, Skipped. Informative only: nothing here answers, decides, retries, skips or sends. A job
 // that needs the seeker links to Plato, where every answer and decision is made.
+// The look is the owner's "Plato Apply panel" board (27 Dec): "Your job applications", "N of M sent", the job being
+// applied to now, then one Job / Status table. The board's in-panel questions, "Do not apply", "Run it again" and
+// "Play the run" are decisions, so they stay on Plato and are not drawn here.
 export const SECTIONS = [
   { key: 'progress', tab: 'active', title: 'In progress' },
   { key: 'needs', tab: 'needs', title: 'Needs you' },
@@ -14,45 +17,46 @@ export const SECTIONS = [
   { key: 'skipped', tab: 'skipped', title: 'Skipped' },
 ] as const;
 type Key = (typeof SECTIONS)[number]['key'];
+// the table's order: what waits for the seeker first, then what is moving, then what is done
+const ORDER: Key[] = ['needs', 'progress', 'sent', 'failed', 'skipped'];
 
 const web = (path: string) => `${__WEB_ORIGIN__}${path}`;
 const out = { target: '_blank', rel: 'noreferrer' };
 /** Where a job is on Plato: its own page when it has an application, else the group it is in. */
 export const platoHref = (r: Pick<BoardRow, 'application_id'>, tab: string) => web(r.application_id ? `/applications/${r.application_id}` : `/applications?tab=${tab}`);
 
-/** The words on the right of the header, from the same counts Plato shows: "2 in progress · 1 needs you". */
+/** The same counts Plato shows, in words: "2 in progress · 1 needs you" (read out to screen readers as the board moves). */
 export function boardSummary(b: Board | null | undefined) {
   if (!b) return '';
   const c = b.counts;
   return [c.progress && `${c.progress} in progress`, c.needs && `${c.needs} need${c.needs === 1 ? 's' : ''} you`, c.sent && `${c.sent} sent`].filter(Boolean).join(' · ');
 }
 
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const total = (b: Board) => b.counts.progress + b.counts.needs + b.counts.sent + b.counts.failed + b.counts.skipped;
+const isEmpty = (b: Board) => total(b) === 0;
+// every job that waits is waiting on a question from its form (the board's words fit only then)
+const allAsk = (b: Board) => !b.cvs_to_check && b.needs.items.length > 0 && b.needs.items.length === b.counts.needs && b.needs.items.every((r) => r.need?.kind === 'ask');
+const questions = (b: Board) => b.needs.items.reduce((n, r) => n + Math.max(1, r.need?.questions?.length ?? 0), 0);
+
+/** The line under "N of M sent", in the board's words, for where the jobs are now. */
+export function boardLine(b: Board) {
+  const c = b.counts;
+  const need = !c.needs ? ''
+    : allAsk(b) ? `${plural(c.needs, 'job is', 'jobs are')} not sent yet. The form asked something that is not in your profile. Answer on Plato and Plato sends ${c.needs === 1 ? 'it' : 'them'}.`
+    : `${plural(c.needs, 'job is', 'jobs are')} not sent yet. ${c.needs === 1 ? 'It needs' : 'Each one needs'} one thing from you on Plato.`;
+  if (c.progress) return need ? `Plato is filling in and sending the rest for you. ${need}` : 'Plato is filling in and sending each application for you. You do not need to do anything. If a form asks something Plato does not know, you answer it on Plato.';
+  if (need) return need;
+  const off = [c.failed && `${c.failed} didn’t go through`, c.skipped && `${c.skipped} skipped`].filter(Boolean).join(' and ');
+  if (!off) return 'Every application went through. You can see them all in Applications on Plato.';
+  return c.sent ? `${off}. The rest are in Applications on Plato.` : `${off}. You can see each one in Applications on Plato.`;
+}
+
 // The company tile as on Plato (web board-ui.tsx CompanyTile): its logo, else its website's icon, else initials.
-const tile = (doc: Document, r: BoardRow) => avatar(doc, r.company, 'av', r);
-const head = (doc: Document, r: BoardRow) =>
-  h(doc, 'span', { class: 'bt' }, tile(doc, r), h(doc, 'span', { class: 't' }, h(doc, 'b', { text: r.title }), h(doc, 'span', { text: r.company })));
-
-function progressCard(doc: Document, r: BoardRow) {
-  return h(doc, 'div', { class: 'bcard', attrs: { 'data-key': r.key, ...(r.item_id && { 'data-item': r.item_id }) } },
-    head(doc, r),
-    h(doc, 'span', { class: 'bar', attrs: { 'aria-hidden': 'true' } }, h(doc, 'span', { attrs: { style: `width:${Math.max(0, Math.min(100, r.percent))}%` } })),
-    h(doc, 'span', { class: 'bstep', text: r.step }));
-}
-
-function needCard(doc: Document, r: BoardRow) {
-  return h(doc, 'div', { class: 'bcard need', attrs: { 'data-key': r.key, ...(r.item_id && { 'data-item': r.item_id }) } },
-    head(doc, r),
-    h(doc, 'p', { class: 'why', text: r.need?.text ?? 'This job needs you for one step. See it on Plato.' }),
-    h(doc, 'a', { class: 'btn primary sm', href: platoHref(r, 'needs'), attrs: out }, 'Answer on Plato'));
-}
-
-function line(doc: Document, r: BoardRow, tag: string, tone: string) {
-  const row = h(doc, 'div', { class: 'fl', attrs: { 'data-key': r.key, ...(r.item_id && { 'data-item': r.item_id }) } },
-    tile(doc, r),
-    h(doc, 'span', { class: 't' }, h(doc, 'b', { text: r.title }), h(doc, 'span', { text: ` · ${r.company}` })),
-    h(doc, 'span', { class: `ftag ${tone}`, text: tag, ...(r.error && { attrs: { title: r.error } }) }));
-  return r.code ? h(doc, 'div', { class: 'fl-wrap' }, row, ecode(doc, r.code)) : row;
-}
+const tile = (doc: Document, r: BoardRow, cls = 'av') => avatar(doc, r.company, cls, r);
+const ids = (r: BoardRow) => ({ 'data-key': r.key, ...(r.item_id && { 'data-item': r.item_id }) });
+const spinner = (doc: Document) => h(doc, 'i', { class: 'spin', attrs: { 'aria-hidden': 'true' } });
+const okMark = (doc: Document) => h(doc, 'i', { class: 'okm', attrs: { 'aria-hidden': 'true' } }, icon(doc, 'check'));
 // A server problem's code, to copy and send to Plato's support.
 const ecode = (doc: Document, code: string) => h(doc, 'p', { class: 'ecode' }, 'Error code ', h(doc, 'code', { text: code }));
 
@@ -61,38 +65,88 @@ const when = (at: string) => {
   return Number.isNaN(+d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 };
 
-function section(doc: Document, b: Board, key: Key) {
-  const s = SECTIONS.find((x) => x.key === key)!;
-  const page = b[key];
-  const total = b.counts[key];
-  const box = h(doc, 'section', { class: `bsec ${key}`, id: `sec-${key}`, attrs: { 'aria-label': s.title } },
-    h(doc, 'h2', {}, h(doc, 'span', { text: s.title }), h(doc, 'span', { class: 'n num', text: String(total) })));
-  if (key === 'needs' && b.cvs_to_check)
-    box.append(h(doc, 'div', { class: 'bcard need' },
-      h(doc, 'span', { class: 'bt' }, h(doc, 'span', { class: 'av', attrs: { 'aria-hidden': 'true' } }, icon(doc, 'file')), h(doc, 'span', { class: 't' }, h(doc, 'b', { text: b.cvs_to_check === 1 ? '1 CV is ready to check' : `${b.cvs_to_check} CVs are ready to check` }), h(doc, 'span', { text: 'Plato applies as soon as you approve' }))),
-      h(doc, 'a', { class: 'btn primary sm', href: web('/jobs/review'), attrs: out }, b.cvs_to_check === 1 ? 'Check the CV on Plato' : 'Check the CVs on Plato')));
-  for (const r of page.items)
-    box.append(
-      key === 'progress' ? progressCard(doc, r)
-      : key === 'needs' ? needCard(doc, r)
-      : key === 'sent' ? line(doc, r, when(r.at) || 'Sent', 'ok')
-      : line(doc, r, r.label || r.step, key === 'failed' ? 'err' : ''));
-  // the rest of a group is on Plato, as its "See all"
-  if (page.total > page.items.length) box.append(h(doc, 'a', { class: 'more', href: web(`/applications?tab=${s.tab}`), attrs: out }, `See all ${page.total} on Plato`));
+// "Applying now": each job Plato has open, its step and how far it is, in Plato's words.
+function nowCard(doc: Document, rows: BoardRow[]) {
+  return h(doc, 'section', { class: 'now', id: 'now', attrs: { 'aria-label': 'Applying now' } },
+    h(doc, 'p', { class: 'now-h', text: 'Applying now' }),
+    ...rows.map((r) => h(doc, 'div', { class: 'now-job', attrs: ids(r) },
+      h(doc, 'div', { class: 'who' }, tile(doc, r, 'av lg'), h(doc, 'span', { class: 't' }, h(doc, 'b', { text: r.title }), h(doc, 'span', { text: r.company }))),
+      h(doc, 'p', { class: 'now-step' }, spinner(doc), h(doc, 'span', { class: 'bstep', text: r.step }), h(doc, 'span', { class: 'pct num', text: `${Math.max(0, Math.min(100, Math.round(r.percent)))}%` })))));
+}
+
+// One line of the table: the job on the left, where it is on the right, and under it what Plato says about it.
+function row(doc: Document, group: Key, r: BoardRow) {
+  const working = group === 'progress' && r.stage === 'working';
+  const status =
+    group === 'sent' ? h(doc, 'div', { class: 'js ok', attrs: { role: 'cell' } }, okMark(doc), h(doc, 'span', { class: 'chip-t', text: 'Sent' }))
+    : group === 'needs' ? h(doc, 'div', { class: 'js need', attrs: { role: 'cell' } }, h(doc, 'span', { class: 'chip-t', text: 'Not sent yet' }))
+    : working ? h(doc, 'div', { class: 'js now', attrs: { role: 'cell' } }, spinner(doc), h(doc, 'span', { class: 'chip-t', text: 'Applying' }))
+    : group === 'progress' ? h(doc, 'div', { class: 'js', attrs: { role: 'cell' } }, h(doc, 'span', { class: 'chip-t', text: 'In line' }))
+    : h(doc, 'div', { class: `js${group === 'failed' ? ' err' : ''}`, attrs: { role: 'cell', ...(r.error && { title: r.error }) } }, h(doc, 'span', { class: 'chip-t', text: r.label || r.step }));
+  // the second line: the company, and what Plato says when the chip alone does not (the date it was sent, "CV ready")
+  const said = group === 'sent' ? when(r.at) : group === 'progress' && !working && r.step !== 'Next in line' ? r.step : '';
+  const box = h(doc, 'div', { class: `jr ${group}${working ? ' on' : ''}`, attrs: { role: 'row', 'data-group': group, ...ids(r) } },
+    h(doc, 'div', { class: 'jl' },
+      h(doc, 'div', { class: 'jc', attrs: { role: 'cell' } }, tile(doc, r), h(doc, 'span', { class: 't' }, h(doc, 'b', { text: r.title }), h(doc, 'span', { class: 'co', text: said ? `${r.company} · ${said}` : r.company }))),
+      status));
+  if (group === 'needs')
+    box.append(h(doc, 'div', { class: 'jx', attrs: { role: 'cell' } },
+      h(doc, 'p', { class: 'why', text: r.need?.text ?? 'This job needs you for one step. See it on Plato.' }),
+      h(doc, 'a', { class: 'go', href: platoHref(r, 'needs'), attrs: out }, 'Answer on Plato')));
+  else if (r.code) box.append(h(doc, 'div', { class: 'jx', attrs: { role: 'cell' } }, ecode(doc, r.code)));
   return box;
 }
 
-/** The panel's body: the counts, then each group that has jobs, in Plato's order. */
+// The CVs Plato made for jobs, waiting for the seeker's OK on Plato (counted in Needs you, as on Plato).
+function cvRow(doc: Document, n: number) {
+  return h(doc, 'div', { class: 'jr needs cv', attrs: { role: 'row', 'data-group': 'needs' } },
+    h(doc, 'div', { class: 'jl' },
+      h(doc, 'div', { class: 'jc', attrs: { role: 'cell' } }, h(doc, 'span', { class: 'av', attrs: { 'aria-hidden': 'true' } }, icon(doc, 'file')),
+        h(doc, 'span', { class: 't' }, h(doc, 'b', { text: n === 1 ? '1 CV is ready to check' : `${n} CVs are ready to check` }), h(doc, 'span', { class: 'co', text: 'Plato applies as soon as you approve' }))),
+      h(doc, 'div', { class: 'js need', attrs: { role: 'cell' } }, h(doc, 'span', { class: 'chip-t', text: 'Not sent yet' }))),
+    h(doc, 'div', { class: 'jx', attrs: { role: 'cell' } }, h(doc, 'a', { class: 'go', href: web('/jobs/review'), attrs: out }, n === 1 ? 'Check the CV on Plato' : 'Check the CVs on Plato')));
+}
+
+function table(doc: Document, b: Board) {
+  const box = h(doc, 'div', { class: 'jobs', id: 'jobs', attrs: { role: 'table', 'aria-label': 'Your job applications' } },
+    h(doc, 'div', { class: 'jh', attrs: { role: 'row' } }, h(doc, 'span', { text: 'Job', attrs: { role: 'columnheader' } }), h(doc, 'span', { text: 'Status', attrs: { role: 'columnheader' } })));
+  if (b.cvs_to_check) box.append(cvRow(doc, b.cvs_to_check));
+  for (const key of ORDER) {
+    const page = b[key];
+    for (const r of page.items) box.append(row(doc, key, r));
+    // the rest of a group is on Plato, as its "See all"
+    const s = SECTIONS.find((x) => x.key === key)!;
+    if (page.total > page.items.length) box.append(h(doc, 'a', { class: 'more', href: web(`/applications?tab=${s.tab}`), attrs: { ...out, 'data-group': key } }, `See all ${page.total} on Plato`));
+  }
+  return box;
+}
+
+/** The panel's body: "Your job applications", how many are sent, the job being applied to now, then every job. */
 export function renderBoard(doc: Document, b: Board | null | undefined): Node[] {
-  if (!b) return [h(doc, 'div', { class: 'skel' }), h(doc, 'div', { class: 'skel' })];
-  const c = b.counts;
-  if (!c.progress && !c.needs && !c.sent && !c.failed && !c.skipped)
-    return [h(doc, 'section', { class: 'bempty', id: 'board-empty' },
-      h(doc, 'p', { class: 'intro', text: 'No applications yet. Pick jobs on Plato and press Apply: Plato applies to them here, and each one shows on this page.' }),
-      h(doc, 'a', { class: 'btn primary block', id: 'open-jobs', href: web('/jobs'), attrs: out }, 'Find jobs on Plato'))];
-  const counts = h(doc, 'div', { class: 'bcounts', id: 'counts', attrs: { role: 'list' } },
-    ...SECTIONS.filter((s) => s.key === 'progress' || s.key === 'needs' || s.key === 'sent' || c[s.key] > 0).map((s) =>
-      h(doc, 'a', { class: `bcount ${s.key}`, href: web(`/applications?tab=${s.tab}`), attrs: { ...out, role: 'listitem', 'data-count': s.key } }, h(doc, 'b', { class: 'num', text: String(c[s.key]) }), h(doc, 'span', { text: s.title }))));
-  return [counts, ...SECTIONS.filter((s) => c[s.key] > 0).map((s) => section(doc, b, s.key)),
-    h(doc, 'a', { class: 'btn block', id: 'open-applications', href: web('/applications'), attrs: out }, 'Open Applications on Plato')];
+  if (!b) return [h(doc, 'section', { class: 'board', attrs: { 'aria-busy': 'true' } }, h(doc, 'p', { class: 'eyebrow', text: 'Your job applications' }), h(doc, 'div', { class: 'skel line' }), h(doc, 'div', { class: 'skel' }), h(doc, 'div', { class: 'skel' }))];
+  if (isEmpty(b))
+    return [h(doc, 'section', { class: 'board bempty', id: 'board-empty' },
+      h(doc, 'p', { class: 'eyebrow', text: 'Your job applications' }),
+      h(doc, 'h1', { class: 'headline', text: 'No applications yet' }),
+      h(doc, 'p', { class: 'sub intro', text: 'Pick jobs on Plato and press Apply. Plato applies to them here, and each one shows on this page.' }))];
+  const working = b.progress.items.filter((r) => r.stage === 'working');
+  return [h(doc, 'section', { class: 'board', id: 'board' },
+    h(doc, 'p', { class: 'eyebrow', text: 'Your job applications' }),
+    h(doc, 'h1', { class: 'headline num', id: 'headline', text: `${b.counts.sent} of ${total(b)} sent` }),
+    h(doc, 'p', { class: 'sub', id: 'board-line', text: boardLine(b) }),
+    working.length ? nowCard(doc, working) : null,
+    table(doc, b))];
+}
+
+/** The buttons pinned under the board: only links to Plato, where every answer and decision is made. */
+export function boardFooter(doc: Document, b: Board | null | undefined): HTMLElement | null {
+  if (!b) return null;
+  const link = (id: string, cls: string, href: string, text: string) => h(doc, 'a', { class: cls, id, href: web(href), attrs: out }, text);
+  if (isEmpty(b)) return h(doc, 'div', { class: 'abar col' }, link('open-jobs', 'btn primary big', '/jobs', 'Find jobs on Plato'));
+  const n = b.counts.needs;
+  if (!n) return h(doc, 'div', { class: 'abar col' }, link('open-applications', 'btn primary big', '/applications', 'See my applications'));
+  const q = questions(b);
+  return h(doc, 'div', { class: 'abar col' },
+    link('answer-on-plato', 'btn primary big', '/applications?tab=needs', allAsk(b) ? `Answer ${plural(q, 'question')} on Plato` : `See what ${n === 1 ? '1 job needs' : `${n} jobs need`} on Plato`),
+    link('open-applications', 'btn text', '/applications', 'See my applications'));
 }

@@ -201,7 +201,6 @@ export class ExtensionBatchService {
     searchId?: string,
     resumes?: Record<string, 'profile' | 'tailored'>,
     reapply?: boolean,
-    submitMode?: 'auto' | 'review',
     hold?: boolean,
     covered?: boolean, // the seeker saw the warning: start only the jobs their tokens cover
   ) {
@@ -362,11 +361,6 @@ export class ExtensionBatchService {
       data: {
         job_seeker_id: jobSeekerId,
         ...(tailored && (hold ?? prefs?.resumeReview) && { hold: true }),
-        // The choice made with this Apply; none sent (the chat's "tailor these", an old extension) = the seeker's last
-        // choice, so every new batch keeps its own mode and a later Apply with another choice never changes it.
-        ...((submitMode ?? prefs?.submitMode) && {
-          submit_mode: submitMode ?? prefs?.submitMode,
-        }),
         ...(run && {
           search_id: run.id,
           label: q.requestedTitles?.[0] ?? q.titles?.[0] ?? null,
@@ -470,13 +464,7 @@ export class ExtensionBatchService {
     const batches: any[] =
       (await this.prisma.applyBatch.findMany?.({
         where: { id: { in: [...new Set(rows.map((r) => r.batch_id))] } },
-        select: {
-          id: true,
-          created_at: true,
-          label: true,
-          hold: true,
-          submit_mode: true,
-        },
+        select: { id: true, created_at: true, label: true, hold: true },
       })) ?? [];
     const held = await holds(this.prisma, p.jobSeekerId, rows, batches);
     return rows.map((r) => {
@@ -500,15 +488,7 @@ export class ExtensionBatchService {
           !r.lease_expires_at ||
           r.lease_expires_at < now(),
         batch: bt
-          ? {
-              label: bt.label ?? null,
-              created_at: bt.created_at,
-              // the Submit choice made on Plato for this batch; null = an old batch (the seeker's last choice decides)
-              submit_mode:
-                bt.submit_mode === 'auto' || bt.submit_mode === 'review'
-                  ? bt.submit_mode
-                  : null,
-            }
+          ? { label: bt.label ?? null, created_at: bt.created_at }
           : null,
         job: j
           ? {
@@ -1543,17 +1523,6 @@ export class ExtensionBatchService {
     )
       throw new ConflictException('Not the active attempt');
     return item;
-  }
-
-  /** The batch's own Submit mode, chosen in the apply modal; null = an old batch made before batches carried one (the seeker's last choice decides). */
-  async submitModeOf(batchId: string): Promise<'auto' | 'review' | null> {
-    const b = await this.prisma.applyBatch.findUnique({
-      where: { id: batchId },
-      select: { submit_mode: true },
-    });
-    return b?.submit_mode === 'auto' || b?.submit_mode === 'review'
-      ? b.submit_mode
-      : null;
   }
 
   /** The latest review before Submit (v3 SUBMIT_READY), kept on the item; copied to the application on a confirmed submit. */

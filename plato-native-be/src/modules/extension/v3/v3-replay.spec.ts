@@ -20,7 +20,7 @@ const base = () => ({
 
 function setup() {
   process.env.ANTHROPIC_API_KEY ??= 'test';
-  const batches = { setWaiting: jest.fn(async () => undefined), assertWorking: jest.fn(() => Promise.resolve({ job_id: 'j1', batch_id: 'b1', detail: {} })), submitModeOf: jest.fn(() => Promise.resolve('auto')) };
+  const batches = { setWaiting: jest.fn(async () => undefined), assertWorking: jest.fn(() => Promise.resolve({ job_id: 'j1', batch_id: 'b1', detail: {} })) };
   const prisma = {
     job: { findUnique: jest.fn(() => Promise.resolve({ url: 'https://x.test/job', apply_url: null })) },
     applySession: { upsert: jest.fn(() => Promise.resolve()), findUnique: jest.fn(() => Promise.resolve(null)), deleteMany: jest.fn(() => Promise.resolve({ count: 0 })) },

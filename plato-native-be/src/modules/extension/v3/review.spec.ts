@@ -256,28 +256,24 @@ describe('hold', () => {
   const salaryWrong = f('Expected salary', '9000', 'answer'); // claimed, not found
   const guessPlain = f('How did you hear about us?', 'Indeed', 'guess');
 
-  it('review mode always holds, whatever the list', () => {
-    expect(buildReview([ok], ctx(), 'review')).toMatchObject({ complete: true, hold: true, holdReason: 'review_mode' });
-    expect(buildReview(null, ctx(), 'review')).toMatchObject({ complete: false, hold: true, holdReason: 'review_mode' });
-  });
-  it('auto mode: no hold when every sensitive field is ok (a plain guess does not hold)', () => {
-    const r = buildReview([ok, salaryOk, guessPlain], ctx(), 'auto');
+  it('a complete form goes with no hold when every sensitive field is ok (a plain guess does not hold)', () => {
+    const r = buildReview([ok, salaryOk, guessPlain], ctx());
     expect(r).toEqual(expect.objectContaining({ complete: true, hold: false }));
     expect(r.holdReason).toBeUndefined();
     expect(r.fields.map((x) => x.status)).toEqual(['ok', 'ok', 'guess']);
   });
-  it('auto mode: a sensitive guess or an unverified sensitive field holds', () => {
-    expect(buildReview([ok, salaryGuess], ctx(), 'auto')).toMatchObject({ hold: true, holdReason: 'sensitive' });
+  it('a sensitive guess or an unverified sensitive field holds', () => {
+    expect(buildReview([ok, salaryGuess], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' });
     // a made-up last name (the CV gives one name) and a resume the page never took stop before Submit
-    expect(buildReview([ok, f('Last name', 'Doe', 'guess')], ctx(), 'auto')).toMatchObject({ hold: true, holdReason: 'sensitive' });
-    expect(buildReview([ok, f('Resume', 'cv.pdf', 'cv')], ctx({ resumeUploaded: false }), 'auto')).toMatchObject({ hold: true, holdReason: 'sensitive' });
-    expect(buildReview([ok, salaryWrong], ctx(), 'auto')).toMatchObject({ hold: true, holdReason: 'sensitive' });
+    expect(buildReview([ok, f('Last name', 'Doe', 'guess')], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' });
+    expect(buildReview([ok, f('Resume', 'cv.pdf', 'cv')], ctx({ resumeUploaded: false }))).toMatchObject({ hold: true, holdReason: 'sensitive' });
+    expect(buildReview([ok, salaryWrong], ctx())).toMatchObject({ hold: true, holdReason: 'sensitive' });
   });
-  it('a missing list: nothing is known, so it holds in both modes', () => {
-    expect(buildReview(null, ctx(), 'auto')).toEqual({ fields: [], complete: false, hold: true, holdReason: 'no_list' });
+  it('a missing list: nothing is known, so it holds', () => {
+    expect(buildReview(null, ctx())).toEqual({ fields: [], complete: false, hold: true, holdReason: 'no_list' });
   });
   it('an empty list is a complete one', () => {
-    expect(buildReview([], ctx(), 'auto')).toEqual({ fields: [], complete: true, hold: false });
+    expect(buildReview([], ctx())).toEqual({ fields: [], complete: true, hold: false });
   });
 });
 
@@ -427,18 +423,18 @@ describe('placeholders, review 4: the answer as the site rewrote it', () => {
 describe('review 5: a date whose day and month could swap', () => {
   it('Y2: 01/02/2027 for the answer 2027-02-01 is not taken as the same date: the review holds with "check this date"', () => {
     const c = ctx({ answers: [{ key: 'Start date', value: '2027-02-01' }] });
-    const r = buildReview([{ label: 'Start date', value: '01/02/2027', source: 'answer' }], c, 'auto');
+    const r = buildReview([{ label: 'Start date', value: '01/02/2027', source: 'answer' }], c);
     expect(r).toMatchObject({ hold: true, fields: [{ status: 'unverified', evidence: expect.stringContaining('Check this date') }] });
-    expect(buildReview([{ label: 'Start date', value: '15/01/2027', source: 'answer' }], ctx({ answers: [{ key: 'Start date', value: '2027-01-15' }] }), 'auto')).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
+    expect(buildReview([{ label: 'Start date', value: '15/01/2027', source: 'answer' }], ctx({ answers: [{ key: 'Start date', value: '2027-01-15' }] }))).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
   });
 });
 
 describe('review 6: CV dates are not held', () => {
   it('Z1: a CV date written as in the CV passes with no note; one rewritten gets the note but no hold; an answer still holds', () => {
     const c = ctx({ cv: 'Initech, 01/02/2020 - 05/06/2023', answers: [] });
-    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], c, 'auto')).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
-    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], c, 'auto').fields[0].evidence).toBeUndefined();
+    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], c)).toMatchObject({ hold: false, fields: [{ status: 'ok' }] });
+    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], c).fields[0].evidence).toBeUndefined();
     const iso = ctx({ cv: 'Initech, 2020-02-01 to 2023-06-05', answers: [] });
-    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], iso, 'auto')).toMatchObject({ hold: false, fields: [{ evidence: expect.stringContaining('Check this date') }] });
+    expect(buildReview([{ label: 'Employment start date', value: '01/02/2020', source: 'cv' }], iso)).toMatchObject({ hold: false, fields: [{ evidence: expect.stringContaining('Check this date') }] });
   });
 });

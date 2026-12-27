@@ -30,7 +30,6 @@ function setup(replies: string[]) {
     assertWorking: jest.fn(() =>
       Promise.resolve({ job_id: 'j1', batch_id: 'b1', detail: {} }),
     ),
-    submitModeOf: jest.fn(() => Promise.resolve('auto')),
     saveReview: jest.fn(() => Promise.resolve()),
   };
   const prisma = {

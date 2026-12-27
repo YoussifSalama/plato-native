@@ -185,7 +185,7 @@ export interface Review {
   fields: ReviewField[];
   complete: boolean; // false when the model never sent a valid list
   hold: boolean; // the extension must stop before Submit
-  holdReason?: 'review_mode' | 'sensitive' | 'no_list';
+  holdReason?: 'sensitive' | 'no_list';
 }
 /** The Review as kept on the item (detail.review) and the application (evidence.review). */
 export type StoredReview = Review & {

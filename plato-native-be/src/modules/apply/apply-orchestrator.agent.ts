@@ -30,7 +30,7 @@ const id = z.string().min(1).max(64);
 
 export interface QueueActions {
   narrowQueue(d: { minMatch?: number; companies?: string[] }): Promise<{ dropped: number; companies: string[] }>;
-  updateSettings(p: { autoSubmit?: boolean; coverLetter?: boolean; speed?: 'careful' | 'smart' | 'fast'; customMessage?: string }): Promise<unknown>;
+  updateSettings(p: { coverLetter?: boolean; speed?: 'careful' | 'smart' | 'fast'; customMessage?: string }): Promise<unknown>;
 }
 
 function tools(events: OrchestratorEvent[], jobIds: Set<string>, fields: Map<string, string[]>, act?: QueueActions) {

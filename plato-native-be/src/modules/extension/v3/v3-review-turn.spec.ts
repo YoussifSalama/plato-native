@@ -8,13 +8,12 @@ import { REASK } from './review';
 const LIST = '```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"},{"label":"Expected salary","value":"5000","source":"guess"}]}\n```';
 const P = { jobSeekerId: 's1', deviceId: 'd1' } as never;
 
-function setup(mode: 'auto' | 'review' | null, replies: string[], setting: 'auto' | 'review' = 'auto') {
+function setup(replies: string[]) {
   process.env.ANTHROPIC_API_KEY ??= 'test';
   const saved: unknown[] = [];
   const batches = {
     setWaiting: jest.fn(async () => undefined),
     assertWorking: jest.fn(() => Promise.resolve({ job_id: 'j1', batch_id: 'b1', detail: {} })),
-    submitModeOf: jest.fn(() => Promise.resolve(mode)),
     saveReview: jest.fn((_id: string, r: unknown) => Promise.resolve(void saved.push(structuredClone(r)))),
   };
   const rows = new Map<string, { item_id: string; job_seeker_id: string; data: unknown; placeholders: string[] }>();
@@ -24,7 +23,8 @@ function setup(mode: 'auto' | 'review' | null, replies: string[], setting: 'auto
     deleteMany: jest.fn((a: { where: { item_id: string } }) => Promise.resolve({ count: Number(rows.delete(a.where.item_id)) })),
   };
   const prisma = {
-    jobSeeker: { findUnique: jest.fn(() => Promise.resolve({ extension_settings: { submitMode: setting } })) },
+    // an old saved "check each one" choice: Plato always sends now, so it changes nothing
+    jobSeeker: { findUnique: jest.fn(() => Promise.resolve({ extension_settings: { submitMode: 'review', autoSubmit: false } })) },
     job: { findUnique: jest.fn(() => Promise.resolve({ url: 'https://x.test/job', apply_url: null })) },
     applySession,
   };
@@ -48,51 +48,39 @@ const lastUserText = (create: jest.Mock) => {
 };
 
 describe('v3 turn: review before Submit', () => {
-  it('a valid list: checked, held in review mode, stored on the item', async () => {
-    const { svc, saved } = setup('review', [`SUBMIT_READY all set\n${LIST}`]);
+  it('a valid list: checked, stored on the item; a guessed salary holds it', async () => {
+    const { svc, saved } = setup([`SUBMIT_READY all set\n${LIST}`]);
     const r = await svc.turn(P, 'i1', { event: 'continue' });
-    expect('outcome' in r && r.outcome).toMatchObject({ kind: 'submit_ready', summary: 'all set', review: { complete: true, hold: true, holdReason: 'review_mode' } });
+    expect('outcome' in r && r.outcome).toMatchObject({ kind: 'submit_ready', summary: 'all set', review: { complete: true, hold: true, holdReason: 'sensitive' } });
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({ complete: true, fields: [{ status: 'ok' }, { status: 'guess', sensitive: true, category: 'pay' }] });
   });
 
   it('no list: asks once more; a list on the second try is used', async () => {
-    const { svc, create } = setup('auto', ['SUBMIT_READY done', `SUBMIT_READY done\n${LIST}`]);
+    const { svc, create } = setup(['SUBMIT_READY done', `SUBMIT_READY done\n${LIST}`]);
     const r = await svc.turn(P, 'i1', { event: 'continue' });
     expect(create).toHaveBeenCalledTimes(2);
     expect(lastUserText(create)).toBe(REASK);
     expect('outcome' in r && r.outcome).toMatchObject({ review: { complete: true, hold: true, holdReason: 'sensitive' } }); // the salary is a guess
   });
 
-  it('no list twice: complete false, held in auto mode too; the next SUBMIT_READY may be asked again', async () => {
-    const { svc, create, s } = setup('auto', ['SUBMIT_READY done', 'SUBMIT_READY done, really']);
+  it('no list twice: complete false, held; the next SUBMIT_READY may be asked again', async () => {
+    const { svc, create, s } = setup(['SUBMIT_READY done', 'SUBMIT_READY done, really']);
     const r = await svc.turn(P, 'i1', { event: 'continue' });
     expect(create).toHaveBeenCalledTimes(2);
     expect('outcome' in r && r.outcome).toMatchObject({ review: { fields: [], complete: false, hold: true, holdReason: 'no_list' } });
     expect(s.listAsked).toBe(false);
   });
 
-  it.each([
-    [null, 'review', true],
-    [null, 'auto', false],
-    ['auto', 'review', false], // the batch's own choice wins: the setting is only the seeker's last choice, for old batches
-    ['review', 'auto', true],
-    ['auto', 'auto', false],
-  ] as const)('batch %s + setting %s: held %s', async (batch, setting, held) => {
-    const { svc } = setup(batch, ['SUBMIT_READY x\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"}]}\n```'], setting);
-    const r = await svc.turn(P, 'i1', { event: 'continue' });
-    expect('outcome' in r && r.outcome).toMatchObject({ review: { hold: held, ...(held && { holdReason: 'review_mode' }) } });
-  });
-
   it('submit: refused before any SUBMIT_READY, and while a held review is not approved', async () => {
-    const { svc } = setup('auto', [`SUBMIT_READY x\n${LIST}`, 'CONFIRMED Thanks for applying']);
+    const { svc } = setup([`SUBMIT_READY x\n${LIST}`, 'CONFIRMED Thanks for applying']);
     await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(new ConflictException('submit_not_ready'));
     await svc.turn(P, 'i1', { event: 'continue' });
-    await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(new ConflictException('review_needed')); // auto mode, sensitive guess
+    await expect(svc.turn(P, 'i1', { event: 'submit' })).rejects.toThrow(new ConflictException('review_needed')); // a sensitive guess
   });
 
   it('submit with the seeker\'s approval: approvedBy user, Submit allowed', async () => {
-    const { svc, saved, s } = setup('review', [`SUBMIT_READY x\n${LIST}`, 'CONFIRMED Thanks for applying']);
+    const { svc, saved, s } = setup([`SUBMIT_READY x\n${LIST}`, 'CONFIRMED Thanks for applying']);
     await svc.turn(P, 'i1', { event: 'continue' });
     const r = await svc.turn(P, 'i1', { event: 'submit', approved: true });
     expect('outcome' in r && r.outcome.kind).toBe('confirmed');
@@ -100,22 +88,26 @@ describe('v3 turn: review before Submit', () => {
     expect(saved.at(-1)).toMatchObject({ approvedBy: 'user', approvedAt: expect.any(String) as string });
   });
 
-  it('auto mode, nothing held: approvedBy auto', async () => {
-    const { svc, saved } = setup('auto', ['SUBMIT_READY x\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"}]}\n```', 'CONFIRMED ok']);
-    await svc.turn(P, 'i1', { event: 'continue' });
-    await svc.turn(P, 'i1', { event: 'submit' });
+  it('a complete, verified form is sent with no review step: never held, Submit goes without the seeker\'s OK', async () => {
+    const { svc, saved, s } = setup(['SUBMIT_READY x\n```json\n{"fields":[{"label":"Full name","value":"Youssif Salama","source":"cv"}]}\n```', 'CONFIRMED ok']);
+    const r = await svc.turn(P, 'i1', { event: 'continue' });
+    expect('outcome' in r && r.outcome).toMatchObject({ kind: 'submit_ready', review: { complete: true, hold: false } });
+    expect('outcome' in r && r.outcome && 'review' in r.outcome && r.outcome.review.holdReason).toBeUndefined();
+    const sent = await svc.turn(P, 'i1', { event: 'submit' }); // no approved: no one has to look first
+    expect('outcome' in sent && sent.outcome.kind).toBe('confirmed');
+    expect(s.submitAllowed).toBe(true);
     expect(saved.at(-1)).toMatchObject({ hold: false, approvedBy: 'auto' });
   });
 
   it('the seeker\'s edits reach the model and verify as their answers', async () => {
-    const { svc, create } = setup('review', ['SUBMIT_READY fixed\n```json\n{"fields":[{"label":"Expected salary","value":"4200","source":"answer"}]}\n```']);
+    const { svc, create } = setup(['SUBMIT_READY fixed\n```json\n{"fields":[{"label":"Expected salary","value":"4200","source":"answer"}]}\n```']);
     const r = await svc.turn(P, 'i1', { event: 'seeker_answer', text: 'Change these fields before submitting: Expected salary: 4200', answers: [{ id: 'salary', label: 'Expected salary', value: '4200' }] });
     expect(lastUserText(create)).toContain('- Expected salary: 4200');
     expect('outcome' in r && r.outcome).toMatchObject({ review: { fields: [{ verified: true, status: 'ok', sensitive: true }] } });
   });
 
   it('submitPressed comes from the executor\'s submit_pressed, not from the result text', async () => {
-    const { svc, s } = setup('review', ['BLOCKED x', 'BLOCKED y']);
+    const { svc, s } = setup(['BLOCKED x', 'BLOCKED y']);
     s.submitAllowed = true;
     s.pending = new Map([['c1', { call_id: 'c1', name: 'left_click', input: {} }]]);
     await svc.turn(P, 'i1', { event: 'results', results: [{ call_id: 'c1', ok: true, text: 'Clicked "Submit application"' }] });
@@ -132,7 +124,7 @@ const tool = (id: string) => ({ type: 'tool_use', id, name: 'left_click', input:
 
 describe('v3 turn: placeholders', () => {
   function withTools(replies: (string | { content: unknown[] })[]) {
-    const t = setup('auto', []);
+    const t = setup([]);
     t.create.mockImplementation(() => {
       const r = replies.shift() ?? 'BLOCKED out of replies';
       return Promise.resolve({ content: (typeof r === 'string' ? [{ type: 'text', text: r }] : r.content) as { type: string; text: string }[], usage: { input_tokens: 1, output_tokens: 1 } });
@@ -240,7 +232,7 @@ describe('v3 turn: placeholders', () => {
 
 describe('v3 turn: placeholders, round 2', () => {
   function withTools(replies: (string | { content: unknown[] })[]) {
-    const t = setup('auto', []);
+    const t = setup([]);
     t.create.mockImplementation(() => {
       const r = replies.shift() ?? 'BLOCKED out of replies';
       return Promise.resolve({ content: (typeof r === 'string' ? [{ type: 'text', text: r }] : r.content) as { type: string; text: string }[], usage: { input_tokens: 1, output_tokens: 1 } });
@@ -254,7 +246,7 @@ describe('v3 turn: placeholders, round 2', () => {
     const svc2 = new V3SessionService(prisma as never, batches as never, {} as never); // a reloaded panel, a restarted backend
     const create2 = jest.fn(() => Promise.resolve({ content: [{ type: 'text', text: 'BLOCKED stop' }], usage: { input_tokens: 1, output_tokens: 1 } }));
     (svc2 as unknown as { client: unknown }).client = { beta: { messages: { create: create2 } } };
-    const fresh = { ...setup('auto', []).s, messages: [], placeholders: [], asked: [], progress: [] };
+    const fresh = { ...setup([]).s, messages: [], placeholders: [], asked: [], progress: [] };
     jest.spyOn(svc2 as unknown as { open: () => Promise<unknown> }, 'open').mockImplementation(() => {
       (svc2 as unknown as { sessions: Map<string, unknown> }).sessions.set('i1', fresh);
       return Promise.resolve(fresh);
@@ -304,7 +296,7 @@ describe('v3 turn: placeholders, round 2', () => {
 describe('v3 turn: the no-AI refill', () => {
   type Calls = { calls: { call_id: string; name: string; input: Record<string, unknown> }[] };
   function refill(pages: string[]) {
-    const t = setup('auto', ['BLOCKED handed back']);
+    const t = setup(['BLOCKED handed back']);
     t.s.progress = pages.map((step, i) => ({ at: '', url: `https://x.test/apply/${i + 1}`, step, fields: [] }));
     t.s.placeholders = [{ step: 'Screening', label: 'Notice period', value: 'Pending' }];
     t.s.asked = [{ id: 'notice', label: 'What is your notice period?', type: 'text', fields: ['Notice period'] } as never];

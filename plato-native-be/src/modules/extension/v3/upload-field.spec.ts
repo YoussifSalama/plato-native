@@ -160,13 +160,13 @@ describe('v3 review: the cover-letter file in the list', () => {
     },
   ];
   it('verified (written by Plato) only when the upload ran', () => {
-    const ok = buildReview(list, { ...ctx, coverLetterUploaded: true }, 'auto');
+    const ok = buildReview(list, { ...ctx, coverLetterUploaded: true });
     expect(ok.fields[0]).toMatchObject({
       value: 'Jane_Doe_Cover_Letter.pdf',
       source: 'rule',
       status: 'ok',
     });
-    const no = buildReview(list, ctx, 'auto');
+    const no = buildReview(list, ctx);
     expect(no.fields[0].status).not.toBe('ok');
   });
 });

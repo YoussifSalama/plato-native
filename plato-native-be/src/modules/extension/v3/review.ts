@@ -5,7 +5,6 @@ import { askQuestionSchema, REVIEW_SOURCES, type AskQuestion, type Review, type 
 // Review before Submit: the field list the model sends with SUBMIT_READY, checked against the sources the backend
 // itself gave the model. The model's claimed source is a claim; `verified` is what the backend found. Pure: no I/O.
 
-export type SubmitMode = 'auto' | 'review';
 /** A keyed source line: a saved answer ("question" -> value), a PROFILE line ("Key: value"), or the seeker's words here. */
 export interface Entry {
   key?: string;
@@ -447,12 +446,14 @@ export function checkField(f: ClaimedField, c: ReviewContext): ReviewField {
   };
 }
 
-/** The review the extension shows (or not) before Submit. `fields` null = the model never sent a valid list. */
-export function buildReview(fields: ClaimedField[] | null, c: ReviewContext, mode: SubmitMode): Review {
+/** The answers checked before Submit. Plato always sends a complete form (owner, 27 Dec: no "check each one" choice);
+ * it holds only when it cannot vouch for the form: no valid list, or a sensitive / file / ambiguous-date answer not
+ * found in the seeker's own details. `fields` null = the model never sent a valid list. */
+export function buildReview(fields: ClaimedField[] | null, c: ReviewContext): Review {
   const checked = (fields ?? []).map((f) => checkField(f, c));
   const complete = fields !== null;
   const holdReason: Review['holdReason'] =
-    mode === 'review' ? 'review_mode' : !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f) || isLetterFile(f) || f.evidence === CHECK_DATE) && f.status !== 'ok') ? 'sensitive' : undefined;
+    !complete ? 'no_list' : checked.some((f) => (f.sensitive || isResume(f) || isLetterFile(f) || f.evidence === CHECK_DATE) && f.status !== 'ok') ? 'sensitive' : undefined;
   return { fields: checked, complete, hold: !!holdReason, ...(holdReason && { holdReason }) };
 }
 

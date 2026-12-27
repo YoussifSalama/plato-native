@@ -57,7 +57,7 @@ const base = () => ({
 
 function setup(row: Record<string, unknown> | null = { job_id: 'j1', host: MAP.host, pages: MAP.pages, version: 3, confirmed_count: 1, disabled: false, misses: 0 }) {
   process.env.ANTHROPIC_API_KEY ??= 'test';
-  const batches = { setWaiting: jest.fn(async () => undefined), assertWorking: jest.fn(() => Promise.resolve({ job_id: 'j1', batch_id: 'b1', detail: {} })), submitModeOf: jest.fn(() => Promise.resolve('auto')) };
+  const batches = { setWaiting: jest.fn(async () => undefined), assertWorking: jest.fn(() => Promise.resolve({ job_id: 'j1', batch_id: 'b1', detail: {} })) };
   const formMap = {
     findUnique: jest.fn((q: { where: { job_id: string } }) => Promise.resolve(row && q.where.job_id === row.job_id ? row : null)),
     update: jest.fn(() => Promise.resolve({ misses: 1, disabled: false })),

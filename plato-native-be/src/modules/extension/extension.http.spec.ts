@@ -409,27 +409,16 @@ describe('route protection over HTTP', () => {
         .expect(201);
     });
 
-    it('the apply modal\'s Submit choice goes on the batch and is kept as the last choice; none sent = nothing saved', async () => {
+    it('a batch carries no Submit choice: an older web page\'s submitMode is ignored, nothing saved to settings', async () => {
       batches.createBatch.mockClear();
       settingsSvc.put.mockClear();
       await http()
         .post('/extension/apply-batches')
         .set('Cookie', cookie())
-        .send({ jobIds: [ID], resumes: { [ID]: 'tailored' }, submitMode: 'auto' })
+        .send({ jobIds: [ID], resumes: { [ID]: 'tailored' }, submitMode: 'review' })
         .expect(201);
-      expect(batches.createBatch).toHaveBeenCalledWith('js1', [ID], undefined, { [ID]: 'tailored' }, undefined, 'auto', undefined, undefined);
-      expect(settingsSvc.put).toHaveBeenCalledWith('js1', { submitMode: 'auto' });
-      await http()
-        .post('/extension/apply-batches')
-        .set('Cookie', cookie())
-        .send({ jobIds: [ID] })
-        .expect(201);
-      expect(settingsSvc.put).toHaveBeenCalledTimes(1);
-      await http()
-        .post('/extension/apply-batches')
-        .set('Cookie', cookie())
-        .send({ jobIds: [ID], submitMode: 'yes' })
-        .expect(400);
+      expect(batches.createBatch).toHaveBeenCalledWith('js1', [ID], undefined, { [ID]: 'tailored' }, undefined, undefined, undefined);
+      expect(settingsSvc.put).not.toHaveBeenCalled();
     });
   });
 });

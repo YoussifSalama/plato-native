@@ -2100,21 +2100,8 @@ export class V3SessionService {
       });
   }
 
-  /** The SUBMIT_READY list checked against the sources, held per the Submit mode, and kept. */
+  /** The SUBMIT_READY list checked against the sources and kept. A complete, verified form goes without a stop. */
   private async review(s: Session, list: ReturnType<typeof parseFieldList>) {
-    // The batch's own choice, made in the apply modal on Plato (owner 2026-12-26). The setting is only the seeker's last
-    // choice (not editable anywhere): it decides only for an old batch made before batches carried a mode.
-    const batch = await this.batches.submitModeOf(s.batchId);
-    const mode =
-      batch ??
-      readSettings(
-        (
-          await this.prisma.jobSeeker.findUnique({
-            where: { id: s.jobSeekerId },
-            select: { extension_settings: true },
-          })
-        )?.extension_settings,
-      ).submitMode;
     const { saved, ...rest } = s.sources;
     const review = buildReview(
       list,
@@ -2124,10 +2111,9 @@ export class V3SessionService {
         resumeUploaded: s.resumeUploaded,
         coverLetterUploaded: s.coverLetterUploaded,
       },
-      mode,
     );
     this.log.log(
-      `item ${s.itemId}: review ${list ? `${review.fields.length} fields` : 'no list'}, ${review.fields.filter((f) => f.status !== 'ok').length} not ok, hold ${review.holdReason ?? 'none'} (${mode})`,
+      `item ${s.itemId}: review ${list ? `${review.fields.length} fields` : 'no list'}, ${review.fields.filter((f) => f.status !== 'ok').length} not ok, hold ${review.holdReason ?? 'none'}`,
     );
     // once Submit is allowed the list the seeker approved stays the one on record
     if (!s.submitAllowed) {

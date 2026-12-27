@@ -182,14 +182,9 @@ export class ExtensionWebController {
       undefined,
       parsed.data.resumes,
       parsed.data.reapply,
-      parsed.data.submitMode,
       parsed.data.hold,
       parsed.data.covered,
     );
-    // The apply modal's "Send them for me" / "Let me check each one": kept as the seeker's last choice, preselected
-    // next time. Settings never edit it; the batch above carries its own copy.
-    if (parsed.data.submitMode)
-      await this.settings.put(seekerId, { submitMode: parsed.data.submitMode });
     void this.ahead.kick(seekerId); // its tailored CVs, in the background
     return made;
   }
@@ -424,10 +419,8 @@ const consentSchema = z
     reason: z.string().trim().min(3).max(500).optional(),
     jobs: z.number().int().min(1).max(50),
     tabs: z.number().int().min(1).max(10),
-    // The seeker let Plato press Submit for them (per run, recorded for audit).
+    // This build presses Submit itself once a form is complete (per run, recorded for audit). Plato always sends.
     auto_submit: z.boolean().optional(),
-    // the run's answer to "Apply for me" / "Check with me before each Submit" (auto_submit = submit_mode === 'auto')
-    submit_mode: z.enum(['auto', 'review']).optional(),
   })
   .refine((c) => c.decision === 'allow' || !!c.reason, {
     message: 'A reason is required when declining',
@@ -445,8 +438,6 @@ const batchSchema = z.object({
   reapply: z.boolean().optional(),
   // The seeker was told their tokens cover only part of these jobs, and wants that part.
   covered: z.boolean().optional(),
-  // The apply modal: "Send them for me" (auto) or "Let me check each one before it's sent" (review); unset = the seeker's last choice
-  submitMode: z.enum(['auto', 'review']).optional(),
   // "Let me check each CV first": tailored jobs wait for the OK on their CV; unset = the seeker's setting decides
   hold: z.boolean().optional(),
 });
@@ -563,7 +554,6 @@ export class ExtensionApiController {
       p.data.searchId,
       undefined,
       p.data.reapply,
-      p.data.submitMode,
       undefined,
       p.data.covered,
     );

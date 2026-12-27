@@ -5,7 +5,7 @@ import type { ReviewState } from '../core/form-review';
 import type { ApiItem, Board, PolicyMap, RunSettings } from '../core/types';
 import type { Registry } from '../providers/registry';
 import { icon, type IconName } from './icons';
-import { boardSummary, renderBoard } from './board-view';
+import { boardFooter, boardSummary, renderBoard } from './board-view';
 import { MAX_TABS, tabsFor, type Capacity } from '../core/capacity';
 
 /** Jobs at once for this seeker on this computer: their Speed, within what the computer can take. */
@@ -122,13 +122,14 @@ export function render(doc: Document, root: HTMLElement, s: PanelState, a: Actio
   }
 }
 
-// The header: the P tile, the name, and on the right the same counts Plato shows ("2 in progress · 1 needs you").
+// The header, as on the owner's board: the P tile and the name; the menu on the right. The counts Plato shows ("2 in
+// progress · 1 needs you") stay in it for screen readers; the board under it shows them as "N of M sent".
 function header(doc: Document, s: PanelState, a: Actions) {
   const linked = s.status !== 'unpaired';
   const more = h(doc, 'button', { class: 'ibtn', id: 'menu-btn', type: 'button', onclick: () => a.menu(!s.menuOpen), attrs: { 'aria-label': 'Menu', 'aria-expanded': String(!!s.menuOpen) } }, icon(doc, 'more'));
   const sum = linked && s.status === 'ready' ? boardSummary(s.board) : '';
   return h(doc, 'header', { class: 'hdr' }, h(doc, 'span', { class: `ptile${s.running ? ' live' : ''}`, text: 'P', attrs: { 'aria-hidden': 'true' } }), h(doc, 'h1', { text: 'Plato Apply' }),
-    h(doc, 'span', { class: 'sum num', id: 'summary', text: sum, attrs: { role: 'status' } }), linked ? more : null);
+    h(doc, 'span', { class: 'sum sr', id: 'summary', text: sum, attrs: { role: 'status' } }), linked ? more : null);
 }
 function menu(doc: Document, s: PanelState, a: Actions) {
   const item = (text: string, fn: () => void) => h(doc, 'button', { type: 'button', text, onclick: () => (a.menu(false), fn()), attrs: { role: 'menuitem' } });
@@ -168,7 +169,7 @@ function connect(doc: Document, s: PanelState, a: Actions) {
   return h(doc, 'div', { class: 'body connect-body' },
     h(doc, 'section', { class: 'connect' },
       s.error ? banner(doc, 'err', 'alert', null, s.error) : null,
-      h(doc, 'span', { class: 'mark big', text: 'P' }),
+      h(doc, 'span', { class: 'ptile big', text: 'P', attrs: { 'aria-hidden': 'true' } }),
       h(doc, 'h2', { text: 'Connect to your Plato account' }),
       h(doc, 'p', { text: 'Logged in to Plato in this browser? Open Plato and this links itself. Or paste the code from Plato.' }),
       h(doc, 'div', { class: 'boxes', attrs: { role: 'group', 'aria-label': 'Pairing code' } }, ...boxes.slice(0, 4), h(doc, 'span', { class: 'dash', text: '-' }), ...boxes.slice(4)),
@@ -211,6 +212,8 @@ function renderInner(doc: Document, root: HTMLElement, s: PanelState, a: Actions
   }
   stack.append(...renderBoard(doc, s.board));
   root.append(body);
+  const foot = boardFooter(doc, s.board);
+  if (foot) root.append(foot);
 
   if (s.toasts.length) root.append(h(doc, 'div', { class: 'toasts' }, ...s.toasts.map((t) => h(doc, 'div', { class: `toast${t.kind ? ` ${t.kind}` : ''}`, text: t.text, attrs: { role: 'status' } }))));
 }

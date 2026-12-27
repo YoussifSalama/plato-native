@@ -54,7 +54,7 @@ export interface BoardRow {
   stage: BoardStage;
   percent: number;
   step: string; // Plato's own words: "Filling the form", "CV ready, next in line", "Sent"
-  need: { kind: string; text: string; code?: string } | null; // what the job waits for, in the seeker's words (and the error code of a server problem)
+  need: { kind: string; text: string; code?: string; questions?: { id: string; label: string }[] } | null; // what the job waits for, in the seeker's words (and the error code of a server problem, the form's questions)
   label: string; // the chip Plato shows: the step, or what kind of problem stopped a job that did not go
   code: string | null; // the error code of a server problem
   failure_kind: string | null;

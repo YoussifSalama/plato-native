@@ -1362,6 +1362,36 @@ export function unbacked(cv: Cv, seeker: Seeker): string[] {
 }
 
 /** After the fix pass: whatever is still not in the seeker's data comes out of the CV. */
+/** A bullet removed at the end (an unbacked rewrite) leaves its original line uncovered: that line comes back, word for word. */
+export function restoreDropped(cv: Cv, seeker: Seeker): Cv {
+  const blocks = jobBlocks(seeker);
+  const facts = { ...cv.facts };
+  const restored = [...cv.restored];
+  const experience = cv.experience.map((e) => ({
+    ...e,
+    bullets: [...e.bullets],
+  }));
+  seeker.jobs.forEach((j, k) => {
+    const e = experience.find((x) => sameName(j.company, x.company));
+    if (!e || !blocks[k]) return;
+    for (const d of blocks[k].details) {
+      if (
+        covers(
+          d.line,
+          experience.flatMap((x) => x.bullets),
+          facts,
+        )
+      )
+        continue;
+      const t = d.text[0].toUpperCase() + d.text.slice(1);
+      e.bullets.push(t);
+      facts[t] = d.facts;
+      restored.push(t);
+    }
+  });
+  return { ...cv, experience, facts, restored };
+}
+
 export function dropUnbacked(cv: Cv, seeker: Seeker) {
   const removed: string[] = [];
   const bad = (part: Cv) => unbacked(part, seeker);
@@ -2182,7 +2212,7 @@ export async function buildCv(
     }
   }
   const dropped = dropUnbacked(cv, seeker);
-  cv = dropped.cv;
+  cv = restoreDropped(dropped.cv, seeker);
   // drawn again only when the CV changed (the caller keeps the last drawing as the PDF)
   if (failed.length || dropped.removed.length)
     measured = await measure(cv, MAX_PAGES);

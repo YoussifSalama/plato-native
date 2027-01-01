@@ -47,7 +47,16 @@ import {
   timeFrameFor,
   windowEnd,
 } from './ingest-budget';
-import { PULLS, monthlyJobCap, requestParams, type Pull } from './ingest-scope';
+import {
+  PULLS,
+  UAE_NIGHT_MARGIN,
+  isUaeNight,
+  monthlyJobCap,
+  requestParams,
+  takesAllItCan,
+  uaeNightPulls,
+  type Pull,
+} from './ingest-scope';
 import { postedDay } from '../discovery/posted-day';
 
 // The job-ingestion engine: pulls Fantastic Jobs into our own `jobs` table.
@@ -66,6 +75,7 @@ const backupDir = () =>
   process.env.INGEST_BACKUP_DIR?.trim() || join(process.cwd(), 'ingest-backup');
 // Jobs always left unspent, for what the headers have not caught up with yet.
 const safetyMargin = () => {
+  if (isUaeNight(new Date())) return UAE_NIGHT_MARGIN;
   const n = Number(process.env.FANTASTIC_SAFETY_MARGIN ?? '');
   return process.env.FANTASTIC_SAFETY_MARGIN && n >= 0 ? n : 3000;
 };
@@ -492,7 +502,13 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     }
 
     // Leftover pulls share what the plan can spare tonight, newest first.
-    const leftover = PULLS.filter((p) => p.enabled && p.leftover);
+    const leftover = (isUaeNight(now) ? uaeNightPulls() : PULLS).filter(
+      (p) => p.enabled && p.leftover,
+    );
+    // Read before the first pull: on the UAE night two pulls share one watermark.
+    const marks = new Map<string, Date | null>();
+    for (const p of leftover) marks.set(stateKey(p), await this.nightlyMark(p));
+    const failed = new Set<string>();
     const budget = await this.budget(now);
     const nights = nightsLeft(
       now,
@@ -509,12 +525,13 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     );
     for (const [i, p] of leftover.entries()) {
       const share = Math.min(
-        shareOf(allowance, leftover.length - i),
+        takesAllItCan(p) ? allowance : shareOf(allowance, leftover.length - i),
         p.nightlyCap,
       );
-      if (share <= 0) continue;
+      // failed: its slice is read again tomorrow, so nothing may move its watermark tonight
+      if (share <= 0 || failed.has(stateKey(p))) continue;
       // First night of a leftover pull: the last day only.
-      const from = (await this.nightlyMark(p)) ?? new Date(to.getTime() - DAY);
+      const from = marks.get(stateKey(p)) ?? new Date(to.getTime() - DAY);
       if (to <= from) continue;
       const r = await this.pull(p, {
         kind: Kind.NIGHTLY,
@@ -530,6 +547,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
       // A FAILED read leaves it, so the slice is read again.
       if (r.end !== 'failed' && (r.fetched > 0 || r.end === 'done'))
         await this.raiseWatermark(p, to);
+      if (r.end === 'failed') failed.add(stateKey(p));
       if (r.end === 'budget') return;
     }
   }

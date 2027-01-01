@@ -85,6 +85,24 @@ export const PULLS: Pull[] = [
   gulf('United Arab Emirates', 'JB'),
 ];
 
+// One night only (owner, 1 Jan 2027): on the nightly of 2 Jan 2027 (UTC) Saudi Arabia rests, the UAE takes
+// all that is left after Egypt, its remote and hybrid jobs before its on-site ones, and the safety margin is
+// 1,000. Every other night is untouched. Saudi Arabia's watermark does not move, so the next night's slice
+// starts where its last one ended. Safe to delete after that date.
+export const isUaeNight = (now: Date) =>
+  now.toISOString().startsWith('2027-01-02');
+export const UAE_NIGHT_MARGIN = 1000;
+const UAE_FIRST = 'Remote Solely,Remote OK,Hybrid';
+export const takesAllItCan = (p: Pull) =>
+  p.params.ai_work_arrangement === UAE_FIRST;
+export const uaeNightPulls = (): Pull[] =>
+  [UAE_FIRST, 'On-site'].flatMap((ai_work_arrangement) =>
+    PULLS.filter((p) => p.key === 'united-arab-emirates').map((p) => ({
+      ...p,
+      params: { ...p.params, ai_work_arrangement },
+    })),
+  );
+
 // Above the plan's 100,000 Fantastic keeps serving and bills each extra job, so the stop is ours.
 // Unset or not a number = 100,000; "0" means 0 (nothing is bought).
 export const monthlyJobCap = () => {

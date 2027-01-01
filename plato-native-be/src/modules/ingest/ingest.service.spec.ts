@@ -621,6 +621,100 @@ describe('nightly: new jobs', () => {
     expect(state('uk:JB')?.watermark).toEqual(windowEnd(NOW));
   });
 
+  // The real scope and the plan's real numbers on 1 Jan 2027 (owner's one-night change).
+  describe('the UAE night, 2 Jan 2027', () => {
+    const real =
+      jest.requireActual<typeof import('./ingest-scope')>(
+        './ingest-scope',
+      ).PULLS;
+    const left = (jobsRemaining: number, jobsThisRequest = 0) => ({
+      ...usage(jobsRemaining, jobsThisRequest),
+      nextBillingDate: '2027-01-12T20:06:28',
+    });
+    const SINCE = new Date('2026-12-31T23:00:00Z');
+    // [feed, country, arrangement, jobs got]; each feed has 100 remote / hybrid jobs and plenty on site
+    const night = async (at: string, fail?: string) => {
+      jest.setSystemTime(new Date(at));
+      PULLS.splice(0, PULLS.length, ...real);
+      // last read a day before this night's slice ends (SINCE, on 2 Jan)
+      const since = new Date(windowEnd(new Date(at)).getTime() - 86_400_000);
+      for (const p of real) mark(`${p.key}:${p.feed}`, since);
+      let remaining = 24_899;
+      let id = 1;
+      const got: unknown[][] = [];
+      api.expiredIds.mockResolvedValue({ data: [], usage: left(remaining) });
+      api.modifiedJobs.mockResolvedValue({ data: [], usage: left(remaining) });
+      api.activeJobs.mockImplementation((feed, params) => {
+        const kind = params.ai_work_arrangement;
+        if (fail && fail === `${feed}:${kind}`)
+          return Promise.reject(
+            new client.FantasticError(502, '/v1/active', 'bad gateway'),
+          );
+        const country = params.location
+          ? 'EG'
+          : params.location_advanced.startsWith("'Saudi")
+            ? 'SA'
+            : 'AE';
+        const has =
+          country === 'EG' ? 285 : kind?.startsWith('Remote') ? 100 : 5000;
+        const n = Math.min(has, Number(params.limit));
+        remaining -= n;
+        got.push([feed, country, kind, n]);
+        return Promise.resolve({
+          data: Array.from({ length: n }, () => job(id++)),
+          usage: left(remaining, n),
+        });
+      });
+      await service.runNightly();
+      return got;
+    };
+
+    it('Egypt first, no Saudi Arabia, then UAE remote and hybrid in full before on-site', async () => {
+      const got = await night('2027-01-02T01:35:00Z');
+      const ALL = 'Remote Solely,Remote OK,Hybrid';
+      // (24,899 - 570 Egypt - 1,000 margin - 23,337 / 30 x 11 reserve) / 11 = 1,342
+      expect(got).toEqual([
+        ['JB', 'EG', undefined, 285],
+        ['ATS', 'EG', undefined, 285],
+        ['ATS', 'AE', ALL, 100],
+        ['JB', 'AE', ALL, 100],
+        ['ATS', 'AE', 'On-site', 571],
+        ['JB', 'AE', 'On-site', 571],
+      ]);
+      const to = new Date('2027-01-01T23:00:00Z');
+      expect(state('united-arab-emirates:JB')?.watermark).toEqual(to);
+      // both UAE reads of a feed ask for the same new slice
+      for (const p of calls().slice(2))
+        expect(p.date_created_gte).toBe('2026-12-31T23:00:00');
+      // Saudi Arabia's slice stays open for the next night
+      expect(state('saudi-arabia:JB')?.watermark).toEqual(SINCE);
+    });
+
+    it('a failed remote read leaves that feed for the next night', async () => {
+      const got = await night(
+        '2027-01-02T01:35:00Z',
+        'JB:Remote Solely,Remote OK,Hybrid',
+      );
+      expect(got.filter((g) => g[0] === 'JB' && g[1] === 'AE')).toEqual([]);
+      expect(state('united-arab-emirates:JB')?.watermark).toEqual(SINCE);
+    });
+
+    it.each(['2027-01-01T01:35:00Z', '2027-01-03T01:35:00Z'])(
+      'any other night is as before (%s)',
+      async (at) => {
+        const got = await night(at);
+        expect(got.map((g) => g.slice(0, 3))).toEqual([
+          ['JB', 'EG', undefined],
+          ['ATS', 'EG', undefined],
+          ['ATS', 'SA', undefined],
+          ['JB', 'SA', undefined],
+          ['ATS', 'AE', undefined],
+          ['JB', 'AE', undefined],
+        ]);
+      },
+    );
+  });
+
   it('a DONE slice whose watermark write was lost is not read again', async () => {
     mark('egypt:JB');
     prisma.db.runs.push({

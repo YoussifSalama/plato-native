@@ -109,7 +109,7 @@ export const router = createBrowserRouter([
           // GET /admin/ingest/status is super admin only (@AdminPage('admin'))
           { path: 'fantastic', element: s(<Fantastic />) },
           { path: 'team', element: s(<Team />) },
-          { path: 'users/rate-limits', element: s(<RateLimits />) },
+          { path: 'rate-limits', element: s(<RateLimits />) },
         ],
       },
       { path: '*', element: <NotFound /> },

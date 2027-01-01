@@ -5,7 +5,7 @@ import { matchPath } from 'react-router';
  * the business owner. Each step spotlights the element marked `data-guide="<target>"` on that page
  * (a `guide` prop on Stat, Section, DataTable, Tabs...). A step whose element is not on screen
  * (no rows yet, a super-admin-only button) is skipped. Keyed by route pattern; the first match wins,
- * so a fixed path (/users/rate-limits) comes before a parameter (/users/:id). Edit the text freely.
+ * so a fixed path (/usage/searches) comes before a parameter (/users/:id). Edit the text freely.
  */
 export type TourStep = { target: string; title: string; text: string };
 export type Tour = { title: string; intro: string; steps: TourStep[] };
@@ -444,7 +444,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
     },
   },
   {
-    pattern: '/users/rate-limits',
+    pattern: '/rate-limits',
     tour: {
       title: 'Rate limits',
       intro: 'Plato blocks anyone sending too many requests in a row (protection against attacks and abuse). See who is blocked and unblock them. Super admin only.',
@@ -596,7 +596,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
 
 export const GENERAL_TOUR: Tour = {
   title: 'Plato admin',
-  intro: 'Follow everything from here: users, costs, plans and errors. The menu on the left has every page your role can open; Ctrl + K searches for a person or a page. The Guide button explains the page you are on.',
+  intro: 'Follow everything from here: users, costs, plans and errors. The menu on the left has the sections your role can open, and the tabs on top of a page are the other pages of its section; Ctrl + K searches for a person or a page. The Guide button explains the page you are on.',
   steps: [],
 };
 

@@ -19,6 +19,7 @@ import {
   sumBy,
   tokensSpentBy,
   FANTASTIC_FEATURES,
+  HIDDEN_FEATURES,
   usageGroups,
 } from '../usage/usage-stats';
 import { searchItems, summarize } from '../usage/search-stats';
@@ -37,6 +38,7 @@ import {
   setCatalog,
   USD_PER_TOKEN,
 } from './credit-prices';
+import { job } from '../health/jobs';
 
 // the defaults as rows, for the one-time seed
 const defaultRows = () => [
@@ -121,7 +123,7 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
     );
     // another API instance's edit reaches this one within a minute (each keeps its own copy)
     this.timer = setInterval(
-      () => void this.load().catch(() => undefined),
+      job('plans', 60_000, () => this.load()),
       60_000,
     );
     this.timer.unref();
@@ -340,6 +342,7 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
             $match: {
               kind: 'consume',
               created_at: { $gte: ejDate(range.from), $lt: ejDate(range.to) },
+              feature: { $nin: HIDDEN_FEATURES },
             },
           },
           {

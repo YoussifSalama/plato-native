@@ -64,6 +64,13 @@ export class StorageService {
     return Buffer.concat(chunks);
   }
 
+  /** One key listed: the bucket answers and the keys work (admin panel, System health). */
+  async ping() {
+    await this.client.send(
+      new ListObjectsV2Command({ Bucket: this.bucket, MaxKeys: 1 }),
+    );
+  }
+
   async delete(key: string) {
     await this.client.send(
       new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),

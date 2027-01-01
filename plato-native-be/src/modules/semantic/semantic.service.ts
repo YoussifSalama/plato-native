@@ -9,6 +9,7 @@ import { Pool } from 'pg';
 import { PrismaService } from '../prisma/prisma.service';
 import { occupationNames } from '../occupation/occupations';
 import { EMBED_DIMS, embed, toPgVector } from './embeddings';
+import { job, jobFailed } from '../health/jobs';
 
 /** What a job is embedded from: what it is, who hires, and the start of the posting. */
 export function jobText(j: {
@@ -61,6 +62,11 @@ export class SemanticService implements OnModuleInit, OnModuleDestroy {
 
   get enabled() {
     return this.ready;
+  }
+
+  /** One trivial query, for the admin panel's System health page. */
+  async ping() {
+    await this.pool!.query('SELECT 1');
   }
 
   async onModuleInit() {
@@ -121,8 +127,9 @@ export class SemanticService implements OnModuleInit, OnModuleDestroy {
     }
     if (process.env.SEMANTIC_BACKFILL === 'off') return;
     // Jobs found before this existed, and any a run could not embed: a batch soon after boot, then every 10 minutes.
-    const first = setTimeout(() => void this.backfill(), 30_000);
-    const loop = setInterval(() => void this.backfill(), 10 * 60_000);
+    const run = job('embeddings', 10 * 60_000, () => this.backfill());
+    const first = setTimeout(run, 30_000);
+    const loop = setInterval(run, 10 * 60_000);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);
@@ -184,6 +191,7 @@ export class SemanticService implements OnModuleInit, OnModuleDestroy {
       }
       return todo.length;
     } catch (e) {
+      jobFailed(e);
       this.logger.warn(`jobs not embedded: ${(e as Error).message}`);
       return 0;
     }

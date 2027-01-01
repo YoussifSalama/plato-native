@@ -22,9 +22,8 @@ const COMMANDS: Command[] = [
   { key: "saved", label: "Saved jobs", hint: "The jobs you bookmarked", icon: Briefcase, prompt: "Show my saved jobs" },
   { key: "needs", label: "What needs me", hint: "Applications Plato paused on", icon: Inbox, href: "/applications?tab=needs" },
   { key: "tailor", label: "Tailor & apply", hint: "Pick jobs, Plato writes a resume for each", icon: Wand2, href: "/jobs" },
-  { key: "score", label: "Resume score", hint: "Out of 100, with the quick fixes", icon: ClipboardCheck, href: `/career?prompt=${encodeURIComponent("Score my resume and help me fix the top issues")}` },
-  { key: "resume", label: "Build my resume", hint: "From your profile, as a PDF", icon: FileText, href: `/career?prompt=${encodeURIComponent("Build my resume")}` },
-  { key: "interview", label: "Practice an interview", hint: "For a job, a role or a tough situation", icon: Mic, href: "/career/interviews/new" },
+  { key: "score", label: "Resume score", hint: "Out of 100, with the quick fixes", icon: ClipboardCheck, prompt: "Score my resume and help me fix the top issues" },
+  { key: "resume", label: "Build my resume", hint: "From your profile, as a PDF", icon: FileText, prompt: "Build my resume" },
   { key: "follow", label: "Follow a company", hint: "Hear when they post a role that fits", icon: BellRing, href: "/following" },
 ]
 

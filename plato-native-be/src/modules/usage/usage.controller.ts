@@ -1,6 +1,13 @@
-import { BadRequestException, Controller, Get, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { AdminGuard, AdminPage } from '../admin/admin-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { HIDDEN_FEATURES } from './usage-stats';
 import { v3Summary, type V3ItemInfo } from './v3-summary';
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
@@ -19,12 +26,14 @@ export class UsageController {
     @Query('feature') feature?: string,
     @Query('userId') userId?: string,
   ) {
-
     const n = Math.min(Number(days) || 30, 365);
     const rows = await this.prisma.usageEvent.findMany({
       where: {
         created_at: { gte: new Date(Date.now() - n * 86_400_000) },
-        ...(feature && { feature }),
+        feature: {
+          ...(feature && { equals: feature }),
+          notIn: HIDDEN_FEATURES,
+        },
         ...(userId && { user_id: userId }),
       },
       orderBy: { created_at: 'desc' },
@@ -64,15 +73,6 @@ export class UsageController {
       days: n,
       totalCostUsd: round(features.reduce((s, g) => s + g.costUsd, 0)),
       features,
-      // Voice calls one by one: the numbers to report after a test.
-      voiceCalls: rows
-        .filter((r) => r.feature === 'career.voice')
-        .map((r) => ({
-          at: r.created_at,
-          userId: r.user_id,
-          costUsd: r.cost_usd,
-          ...(r.meta as object),
-        })),
     };
   }
 
@@ -120,14 +120,22 @@ export class UsageController {
     const batchItems = ids.length
       ? await this.prisma.applyBatchItem.findMany({
           where: { id: { in: ids } },
-          select: { id: true, state: true, provider: true, job_id: true, detail: true },
+          select: {
+            id: true,
+            state: true,
+            provider: true,
+            job_id: true,
+            detail: true,
+          },
         })
       : [];
     // failure reasons: every stop on these items by its reason code (plato-extension src/panel/main.ts STOP reasons)
     const stops: Record<string, number> = {};
     for (const i of batchItems)
-      for (const st of (i.detail as { stops?: { reason?: string }[] } | null)?.stops ?? [])
-        stops[st.reason ?? 'unknown'] = (stops[st.reason ?? 'unknown'] ?? 0) + 1;
+      for (const st of (i.detail as { stops?: { reason?: string }[] } | null)
+        ?.stops ?? [])
+        stops[st.reason ?? 'unknown'] =
+          (stops[st.reason ?? 'unknown'] ?? 0) + 1;
     const jobs = batchItems.length
       ? await this.prisma.job.findMany({
           where: { id: { in: [...new Set(batchItems.map((i) => i.job_id))] } },
@@ -151,7 +159,13 @@ export class UsageController {
   }
 }
 
-type Stop = { at: string; reason: string; message: string; code?: string; detail?: string };
+type Stop = {
+  at: string;
+  reason: string;
+  message: string;
+  code?: string;
+  detail?: string;
+};
 
 // Support: the seeker copies the error code from the extension panel ("Error code PL-XXXXXX") and sends it to us.
 // GET /admin/errors?code=PL-XXXXXX (admin panel, Logs page) answers with that stop: who, which job, what the panel said, the raw
@@ -163,9 +177,7 @@ export class ErrorsController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
-  async byCode(
-    @Query('code') raw = '',
-  ) {
+  async byCode(@Query('code') raw = '') {
     const code = raw.trim().toUpperCase();
     if (!/^PL-[A-Z2-9]{6}$/.test(code))
       throw new BadRequestException('code looks like PL-XXXXXX');
@@ -175,21 +187,44 @@ export class ErrorsController {
     })) as unknown as { _id: { $oid: string } }[];
     const items = await this.prisma.applyBatchItem.findMany({
       where: { id: { in: hits.map((h) => h._id.$oid) } },
-      select: { id: true, batch_id: true, job_id: true, job_seeker_id: true, provider: true, state: true, detail: true },
+      select: {
+        id: true,
+        batch_id: true,
+        job_id: true,
+        job_seeker_id: true,
+        provider: true,
+        state: true,
+        detail: true,
+      },
     });
     return Promise.all(
       items.map(async (i) => {
         const stops = (i.detail as { stops?: Stop[] } | null)?.stops ?? [];
         const [job, seeker] = await Promise.all([
-          this.prisma.job.findUnique({ where: { id: i.job_id }, select: { title: true, company: true, url: true, apply_url: true } }),
-          this.prisma.jobSeeker.findUnique({ where: { id: i.job_seeker_id }, select: { user: { select: { id: true, email: true } } } }),
+          this.prisma.job.findUnique({
+            where: { id: i.job_id },
+            select: { title: true, company: true, url: true, apply_url: true },
+          }),
+          this.prisma.jobSeeker.findUnique({
+            where: { id: i.job_seeker_id },
+            select: { user: { select: { id: true, email: true } } },
+          }),
         ]);
         return {
           code,
           stop: stops.find((st) => st.code === code),
-          seeker: { job_seeker_id: i.job_seeker_id, user_id: seeker?.user.id, email: seeker?.user.email },
+          seeker: {
+            job_seeker_id: i.job_seeker_id,
+            user_id: seeker?.user.id,
+            email: seeker?.user.email,
+          },
           job,
-          item: { id: i.id, batch_id: i.batch_id, provider: i.provider, state: i.state },
+          item: {
+            id: i.id,
+            batch_id: i.batch_id,
+            provider: i.provider,
+            state: i.state,
+          },
           stops, // the item's last 20 stops, oldest first: what happened before this one
         };
       }),

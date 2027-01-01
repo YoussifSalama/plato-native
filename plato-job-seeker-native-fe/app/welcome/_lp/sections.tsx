@@ -77,5 +77,5 @@ export const FAQ_HOME: [string, string][] = [
   ["Does Plato press Submit for me?", "Yes, once per application, in a tab you can see. Pick up to ten jobs and press Start; the Chrome extension fills each form from your profile and submits it. It stops for anything it can't answer and for human checks."],
   ["Which sites can it apply on?", "Jobs that start on Greenhouse, Lever, Ashby, Workable, SmartRecruiters, BambooHR, Recruitee, Teamtailor, Personio, JazzHR, LinkedIn, Indeed and Wuzzuf, including when the posting continues on the employer's own careers site."],
   ["Does it create accounts on job sites?", "When a site needs an account to apply, Plato can create one for you and sign in to it later. It stops and hands over to you for email codes, single sign-on, or accounts it didn't create. You can turn this off in your apply settings."],
-  ["What does it cost?", "Applying costs nothing. Searching, ranking, CVs and interviews use tokens: Free gives 1,000 a month, with every feature included. Top-ups never expire."],
+  ["What does it cost?", "Searching, ranking, CVs and applying use tokens: Free gives 1,000 a month, with every feature included. Top-ups never expire."],
 ];

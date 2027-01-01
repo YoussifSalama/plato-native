@@ -6,9 +6,6 @@ it('open_path allows only app pages', () => {
     '/',
     '/jobs',
     `/jobs/${id}`,
-    '/career/skills',
-    '/career/interviews',
-    `/career/interviews/${id}`,
     '/profile',
     '/following',
     '/tokens',
@@ -20,7 +17,6 @@ it('open_path allows only app pages', () => {
     '/applications?tab=needs',
     '/jobs?company=PwC',
     `/jobs/review?ids=${id},${id}`,
-    '/career?prompt=Score%20my%20resume',
   ])
     expect(APP_PATH.test(ok)).toBe(true);
   for (const bad of [
@@ -36,6 +32,11 @@ it('open_path allows only app pages', () => {
     '/profile/nope',
     '/extension',
     '/jobs?company=a b',
+    // Career is closed
+    '/career',
+    '/career/skills',
+    `/career/interviews/${id}`,
+    '/career?prompt=Score%20my%20resume',
   ])
     expect(APP_PATH.test(bad)).toBe(false);
 });

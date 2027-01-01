@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { ADMIN_TZ, dayStart, nextDay, tzDay } from './tz';
 import { ejDate, forgetRolledThrough, rolledThrough } from './usage-stats';
+import { job, jobFailed } from '../health/jobs';
 
 const EVERY_MS = 60 * 60_000;
 // a day is rolled up an hour after it ends (late writes from calls still finishing settle first)
@@ -34,8 +35,9 @@ export class UsageRollupService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (process.env.USAGE_ROLLUP === 'off') return;
-    const first = setTimeout(() => void this.run(), 60_000);
-    const loop = setInterval(() => void this.run(), EVERY_MS);
+    const run = job('usage-rollup', EVERY_MS, () => this.run());
+    const first = setTimeout(run, 60_000);
+    const loop = setInterval(run, EVERY_MS);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);
@@ -166,6 +168,7 @@ export class UsageRollupService implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`usage rolled up ${from} .. ${to}`);
       return { from, to };
     } catch (e) {
+      jobFailed(e);
       this.logger.warn(`usage rollup failed: ${(e as Error).message}`);
       return null;
     } finally {

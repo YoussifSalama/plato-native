@@ -328,7 +328,8 @@ export class AdminUsersService {
       threads,
       messages,
       messageDays,
-      interviews,
+      browsers,
+      mailbox,
       prefs,
       exp,
       cv,
@@ -408,10 +409,26 @@ export class AdminUsersService {
       ),
       bySeeker(
         (sid) =>
-          this.prisma.mockInterview.count({
-            where: { job_seeker_id: sid, created_at: inRange },
+          this.prisma.extensionDevice.findMany({
+            where: {
+              job_seeker_id: sid,
+              revoked_at: null,
+              expires_at: { gt: new Date() },
+              idle_expires_at: { gt: new Date() },
+            },
+            select: { label: true, ext_version: true, last_used_at: true },
+            orderBy: { last_used_at: 'desc' },
+            take: 10,
           }),
-        0,
+        [],
+      ),
+      bySeeker(
+        (sid) =>
+          this.prisma.emailConnection.findUnique({
+            where: { job_seeker_id: sid },
+            select: { provider: true, status: true, last_sync_at: true },
+          }),
+        null,
       ),
       bySeeker(
         (sid) =>
@@ -493,7 +510,17 @@ export class AdminUsersService {
         byEngine: count(apps.map((a) => a.engine ?? 'LEGACY')),
       },
       chat: { threads, messages },
-      interviews,
+      browsers: browsers.map((b) => ({
+        label: b.label,
+        version: b.ext_version,
+        lastUsedAt: b.last_used_at,
+      })),
+      // which provider and whether it still works, never the address or the mail
+      mailbox: mailbox && {
+        provider: mailbox.provider,
+        status: mailbox.status,
+        lastSyncAt: mailbox.last_sync_at,
+      },
       spentTokens: spent.get(id) ?? 0,
       costUsd,
       // minimal on purpose: the owner does not want the personal profile shown here
@@ -637,6 +664,7 @@ export class AdminUsersService {
     const byDay = new Map<string, { seconds: number; views: number }>();
     const byPage = new Map<string, { views: number; seconds: number }>();
     for (const a of activity) {
+      if (/^\/career(\/|$)/.test(a.page)) continue; // Career is closed
       const d = byDay.get(a.day) ?? { seconds: 0, views: 0 };
       d.seconds += a.seconds;
       d.views += a.views;

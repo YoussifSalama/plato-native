@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SemanticService } from '../semantic/semantic.service';
 import { metered } from '../usage/usage';
 import { OCCUPATIONS, exactCode, groupOf, titleKey } from './occupations';
+import { job, jobFailed } from '../health/jobs';
 
 // Which occupation a job title is, for every profession and language: "سواق", "Delivery Driver (Cairo)" and "Van
 // Driver" are one kind of work. The list is ESCO's (occupations.ts); a title is read once and kept (job_titles).
@@ -95,8 +96,9 @@ export class OccupationService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     if (process.env.OCCUPATION_BACKFILL === 'off') return;
     // New jobs of the night, and every job stored before this existed: soon after boot, then every 10 minutes.
-    const first = setTimeout(() => void this.backfill(), 45_000);
-    const loop = setInterval(() => void this.backfill(), 10 * 60_000);
+    const run = job('occupations', 10 * 60_000, () => this.backfill());
+    const first = setTimeout(run, 45_000);
+    const loop = setInterval(run, 10 * 60_000);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);
@@ -146,8 +148,10 @@ export class OccupationService implements OnModuleInit, OnModuleDestroy {
 
   /** Reads titles never seen before. Each answer is kept as it comes, so a restart loses only the calls in flight. */
   private async read(keys: string[]): Promise<Map<string, Linked>> {
-    const failed = (e: Error) =>
+    const failed = (e: Error) => {
+      jobFailed(e);
       this.logger.warn(`titles not read: ${e.message}`);
+    };
     const out = new Map<string, Linked>();
     const keep = async (found: [string, Linked][]) => {
       await Promise.all(
@@ -318,6 +322,7 @@ export class OccupationService implements OnModuleInit, OnModuleDestroy {
         }
       if (done) this.logger.log(`occupations: ${done} job(s) linked`);
     } catch (e) {
+      jobFailed(e);
       this.logger.warn(`occupations not linked: ${(e as Error).message}`);
     } finally {
       this.filling = false;

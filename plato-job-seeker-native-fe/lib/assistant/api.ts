@@ -1,12 +1,11 @@
 import { apiClient, handleBlocked, pageHeader } from "@/lib/api-client"
 import { isOutOfTokens, reportOutOfTokens, reportTokensChanged } from "@/lib/credits/api"
 import { createThread, getThread, listThreads, type ChatUiContext, type OrchestratorEvent, type QuestionCard } from "@/lib/jobs/api"
-import { getCareerThread, listCareerThreads, type CareerMessage } from "@/lib/career/api"
+import { getCareerThread, type CareerMessage } from "@/lib/career/api"
 
 // The one Plato AI conversation store, as the assistant panel sees it.
-// New conversations are chat threads (/chat/threads: the orchestrator, which also has the
-// career tools). Older career-coach conversations (/job-seeker/career/threads) are listed
-// and continued as they are; nothing is moved between the stores.
+// Conversations are chat threads (/chat/threads: the orchestrator, which also has the resume
+// tools). Older career-coach ones (/job-seeker/career/threads) can only be read.
 export type ConvKind = "chat" | "career"
 // A message of either store. Chat messages may carry a search question card; both may
 // carry the career cards (resume file, interview, lookups, choices).
@@ -14,13 +13,12 @@ export type AssistantMessage = Omit<CareerMessage, "ui"> & { ui?: CareerMessage[
 export type Conversation = { kind: ConvKind; id: string; title: string | null; messages: AssistantMessage[]; searches?: number }
 export type ConversationSummary = { kind: ConvKind; id: string; title: string | null; updated_at: string; search: boolean }
 
-// Both stores, newest first. One failing store still lists the other.
+// Newest first. Career is closed: its old conversations stay stored and are not listed.
 export async function listConversations(): Promise<ConversationSummary[]> {
-  const [chats, careers] = await Promise.all([listThreads().catch(() => []), listCareerThreads().catch(() => [])])
-  return [
-    ...chats.map((t) => ({ kind: "chat" as const, id: t.id, title: t.title, updated_at: t.updated_at, search: t.discovery_runs.length > 0 })),
-    ...careers.map((t) => ({ kind: "career" as const, id: t.id, title: t.title, updated_at: t.updated_at, search: false })),
-  ].sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  const chats = await listThreads().catch(() => [])
+  return chats
+    .map((t) => ({ kind: "chat" as const, id: t.id, title: t.title, updated_at: t.updated_at, search: t.discovery_runs.length > 0 }))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 }
 
 export async function getConversation(kind: ConvKind, id: string): Promise<Conversation> {

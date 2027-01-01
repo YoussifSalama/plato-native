@@ -14,6 +14,7 @@ import {
 } from '../discovery/platform-switches';
 import { PrismaService } from '../prisma/prisma.service';
 import { PLATFORMS, platformByKey } from './catalog';
+import { job } from '../health/jobs';
 
 // The admin Platforms page: which platforms a search calls. The search reads an in-memory copy
 // (platform-switches.ts), loaded at boot and every minute, so a switch applies to the next search
@@ -46,7 +47,7 @@ export class PlatformsService implements OnModuleInit, OnModuleDestroy {
       ),
     );
     const loop = setInterval(
-      () => void this.load().catch(() => undefined),
+      job('platforms', 60_000, () => this.load()),
       60_000,
     );
     loop.unref();

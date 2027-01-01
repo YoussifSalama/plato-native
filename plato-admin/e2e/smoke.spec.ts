@@ -20,6 +20,7 @@ const PAGES: [path: string, heading: RegExp][] = [
   ['/logs/extension', /Logs/],
   ['/logs/extension?view=users', /Logs/],
   [`/logs/extension/${USER_ID}`, /Logs/],
+  ['/health', /System health/],
   ['/team', /Team/],
   ['/team?tab=roles', /Team/],
   ['/team?tab=audit', /Team/],
@@ -66,9 +67,20 @@ test('Fantastic Jobs: shows the plan and the pulls, and never opens the paid pre
 test('Usage lists Fantastic Jobs and leaves the old Apify row out of By feature', async ({ page }) => {
   await mockApi(page);
   await page.goto('/usage');
-  await expect(page.getByText('discovery.ingest')).toBeVisible();
+  await expect(page.getByText('Fantastic Jobs plan')).toBeVisible();
   await expect(page.getByText('discovery.apify')).toHaveCount(0);
   await expect(page.locator('[data-guide="usage-tabs"]').getByRole('link', { name: 'Fantastic Jobs' })).toBeVisible();
+});
+
+test('System health: a broken job comes first with its reason, a refused key shows as down', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/health');
+  const jobs = page.locator('[data-guide="health-jobs"]');
+  await expect(jobs.getByText('mail server said no').first()).toBeAttached();
+  await expect(jobs.getByText('Failing').first()).toBeAttached();
+  const services = page.locator('[data-guide="health-integrations"]');
+  await expect(services.getByText('Key refused (401)').first()).toBeAttached();
+  await expect(page.getByText('1 to look at')).toBeVisible();
 });
 
 test('System cost: full application, Fantastic once, unpriced models, and cost settings saved by the super admin', async ({ page }) => {

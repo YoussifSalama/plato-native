@@ -261,7 +261,7 @@ function AuthShowcase() {
         <div className="flex flex-col items-center gap-4 text-center" style={depth(-3)}>
           <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium text-white/80 backdrop-blur">
             <Check className="size-3.5 text-sky-300" />
-            Free · No card · Applying costs nothing
+            Free · No card · 1,000 tokens a month
           </span>
           <h1 className="max-w-lg text-[30px] leading-[1.08] font-medium tracking-[-0.035em] text-balance text-white xl:text-[38px]">
             Upload your CV. <span className="bg-[linear-gradient(90deg,#7cc8ff,#3fb4ee_45%,#9fe1ff)] bg-clip-text text-transparent">See the jobs that fit you.</span>

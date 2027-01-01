@@ -42,6 +42,7 @@ const NEEDS: Record<NeedsInput["reason"], string> = {
   unsupported: "Plato can't apply on this site yet. Apply there yourself.",
   profile: "Your application details are incomplete.",
   resume: "This job asks for skills your profile doesn't show. Confirm what is true before Plato writes your resume.",
+  tokens: "You are out of Plato tokens. Plato sends this as soon as you have some.",
   verify_submission: "Plato can't tell whether this was sent. Check the site or your email for a confirmation before you apply again. Plato will not send it again by itself.",
 }
 

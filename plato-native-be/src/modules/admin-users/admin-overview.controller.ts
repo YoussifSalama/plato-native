@@ -2,6 +2,7 @@ import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { AdminGuard, AdminPage } from '../admin/admin-auth.guard';
 import { planOf } from '../credits/credit-prices';
 import { PrismaService } from '../prisma/prisma.service';
+import { paymentsMode, received } from '../payments/received';
 import { parseRange, round, unpricedModels } from '../usage/usage-stats';
 import {
   AdminInsightsService,
@@ -38,6 +39,7 @@ export class AdminOverviewController {
       funnel,
       topUsers,
       unpriced,
+      money,
     ] = await Promise.all([
       this.insights.period(range),
       this.insights.period(prev),
@@ -56,6 +58,7 @@ export class AdminOverviewController {
       this.insights.funnel(range),
       this.insights.topUsers(range, 5, now),
       unpricedModels(this.prisma, range).catch(() => []),
+      received(this.prisma, range),
     ]);
     const days = Math.max(1, (range.to.getTime() - range.from.getTime()) / DAY);
     return {
@@ -66,8 +69,8 @@ export class AdminOverviewController {
         blocked,
         activeInRange: cur.active,
       },
-      // No payment provider yet: paid plans are set by hand in Credits. This is what those plans
-      // are priced at per month, not money received.
+      // Paid plans come from Stripe or are set by hand in Credits. This is what those plans
+      // are priced at per month; netUsd is the money that came in, refunds off.
       revenue: {
         plansMonthlyUsd: round(
           paid.reduce(
@@ -77,7 +80,9 @@ export class AdminOverviewController {
           2,
         ),
         paidUsers: paid.reduce((s, p) => s + p._count._all, 0),
-        paymentsConnected: !!process.env.PAYMENTS_PROVIDER,
+        mode: paymentsMode(),
+        netUsd: round(money.netUsd, 2),
+        payments: money.payments,
       },
       // AI and other metered work + the Fantastic subscription's share of the range (counted once)
       costUsd: cur.costUsd,

@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TokensGuard } from '../credits/tokens.guard';
+import { CareerClosedGuard } from '../career/career-closed.guard';
 import {
   AssessmentsService,
   submitAssessmentSchema,
@@ -17,7 +18,7 @@ import {
 
 // Standard assessments (quiz.contract.ts). "profile" routes come before ":slug" so "profile" is never read as a slug.
 @Controller('job-seeker/assessments')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CareerClosedGuard)
 export class AssessmentsController {
   constructor(private readonly assessments: AssessmentsService) {}
 

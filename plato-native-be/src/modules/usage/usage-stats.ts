@@ -20,8 +20,31 @@ const OPENAI =
  * (costs/cost-settings.ts), so totals count the subscription and never these rows on top of it.
  */
 export const FANTASTIC_FEATURES = ['discovery.ingest', 'discovery.fantastic'];
-/** Rows no admin view shows (filtered when read, never deleted): Apify is gone, its old searches stay in the data. */
-export const HIDDEN_FEATURES = ['discovery.apify'];
+/**
+ * Career (resume chat, interviews, quizzes, tests) is closed to seekers, so its old rows are not
+ * counted. `resume.*`, `resume_v2.*` and `cv_template.*` are NOT here: applying uses them.
+ */
+export const CAREER_FEATURES = [
+  'career.chat',
+  'career.research',
+  'career.research.search',
+  'career.voice',
+  'career.voice.score',
+  'interview.plan',
+  'interview.followup',
+  'interview.score',
+  'interview.coach',
+  'quiz.understand',
+  'quiz.plan',
+  'quiz.section',
+  'quiz.summary',
+  'assessments.report',
+];
+/**
+ * Rows no admin view shows (filtered when read, never deleted): Apify is gone, Career is closed.
+ * Only the AI bills comparison (costs/ai-bill.service.ts) counts them: the providers billed them.
+ */
+export const HIDDEN_FEATURES = ['discovery.apify', ...CAREER_FEATURES];
 
 /** Which provider billed one usage event. */
 export function providerOf(r: {
@@ -497,7 +520,7 @@ export async function unpricedModels(
     }));
 }
 
-/** Plato tokens each user spent in `range` (credit_ledger consume rows). */
+/** Plato tokens each user spent in `range` (credit_ledger consume rows, hidden features left out). */
 export async function tokensSpentBy(
   prisma: PrismaService,
   range: Range,
@@ -506,6 +529,7 @@ export async function tokensSpentBy(
   const match: Ej = {
     kind: 'consume',
     created_at: { $gte: ejDate(range.from), $lt: ejDate(range.to) },
+    feature: { $nin: HIDDEN_FEATURES },
   };
   if (userIds) match.user_id = { $in: userIds.map(ejId) };
   const rows = (await prisma.creditLedger.aggregateRaw({

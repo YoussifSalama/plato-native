@@ -38,6 +38,9 @@ import { AshbyApplyAdapter } from './adapters/ashby.adapter';
 import { effectiveApplySource } from './ats-detect';
 import { ResumeV2Service } from '../resume-v2/resume-v2.service';
 import { draftAnswers } from './answer-draft.agent';
+import { userOfSeeker } from '../auth/session-state';
+import { CreditsService } from '../credits/credits.service';
+import { asUser } from '../usage/usage';
 import { ResumeEngine } from '../resume/resume-engine.service';
 import { resolveCountry } from '../discovery/countries';
 import {
@@ -73,6 +76,7 @@ import {
   SiteRejectedError,
   SkipApplicationError,
 } from './apply.types';
+import { job, jobFailed } from '../health/jobs';
 
 const POLL_MS = 5000;
 const BREAKER_PAUSE_MIN = 60;
@@ -241,7 +245,10 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
     );
     // The timer is only the safety net (retries coming due, missed kicks);
     // queueing an application kicks the worker directly.
-    this.timer = setInterval(() => void this.tick(), POLL_MS);
+    this.timer = setInterval(
+      job('apply', POLL_MS, () => this.tick()),
+      POLL_MS,
+    );
     this.kick();
   }
 
@@ -275,17 +282,29 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
           applicationId: claimed.id,
           jobSeekerId: claimed.job_seeker_id,
         };
-        await this.process(claimed);
+        // whoever's request woke the worker, this application is its own seeker's
+        await asUser(await userOfSeeker(claimed.job_seeker_id), () =>
+          this.process(claimed),
+        );
         this.current = null;
         this.durations.push((Date.now() - started) / 1000);
         if (this.durations.length > 20) this.durations.shift();
         await this.recordOutcome(claimed);
       }
     } catch (error) {
+      jobFailed(error);
       this.logger.error('Apply worker tick failed', error as Error);
     } finally {
       this.busy = false;
     }
+  }
+
+  /** Applying spends the seeker's tokens, so it starts only while they have some. */
+  private async hasTokens(jobSeekerId: string) {
+    const credits = CreditsService.instance;
+    const userId = credits && (await userOfSeeker(jobSeekerId));
+    if (!credits || !userId) return true;
+    return (await credits.account(userId)).balance > 0;
   }
 
   // Sites without an adapter would sit in QUEUED forever. Say so instead:
@@ -330,6 +349,7 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
     });
     const parked = candidates.filter((row) => effectiveApplySource(row.job));
     const ready = new Map<string, ReturnType<typeof applyReadiness>>();
+    const funded = new Map<string, boolean>();
     for (const row of parked) {
       const reason = (row.needs_input as unknown as NeedsInput | null)?.reason;
       // Left "prepared" by an earlier rehearsal: now that Plato submits for
@@ -344,6 +364,19 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
             failure_kind: null,
           },
         });
+        continue;
+      }
+      if (reason === 'tokens') {
+        if (!funded.has(row.job_seeker_id))
+          funded.set(
+            row.job_seeker_id,
+            await this.hasTokens(row.job_seeker_id),
+          );
+        if (funded.get(row.job_seeker_id))
+          await this.prisma.jobApplication.update({
+            where: { id: row.id },
+            data: { status: 'QUEUED', needs_input: null, error: null },
+          });
         continue;
       }
       // 'questions' rows wait for the seeker's answers (provideAnswers).
@@ -695,6 +728,15 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
         return await this.park(app, {
           reason: 'profile',
           message: `Before I can apply for you I need: ${readiness.missing.map((d) => d.label).join('; ')}.`,
+          questions: [],
+        });
+
+      // Before the first paid step, never in the middle of a form.
+      if (!(await this.hasTokens(app.job_seeker_id)))
+        return await this.park(app, {
+          reason: 'tokens',
+          message:
+            'You are out of Plato tokens. I will send this application as soon as you have some.',
           questions: [],
         });
 

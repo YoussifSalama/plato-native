@@ -26,7 +26,7 @@ export class CreditsReportService {
     const n = Math.min(days || 30, 365);
     const since = new Date(Date.now() - n * 86_400_000);
     const at = { $gte: ejDate(since) };
-    // every row in the range, summed in Mongo (no row cap); Apify rows hidden, Fantastic apart
+    // every row in the range, summed in Mongo (no row cap); Apify and Career rows hidden, Fantastic apart
     const usageMatch = {
       created_at: at,
       feature: { $nin: [...HIDDEN_FEATURES, ...FANTASTIC_FEATURES] },
@@ -72,7 +72,13 @@ export class CreditsReportService {
         costGroup('all'),
       ]),
       agg(this.prisma.creditLedger, [
-        { $match: { kind: 'consume', created_at: at } },
+        {
+          $match: {
+            kind: 'consume',
+            created_at: at,
+            feature: { $nin: HIDDEN_FEATURES },
+          },
+        },
         { $group: { _id: '$feature', tokens: { $sum: '$amount' } } },
       ]),
       agg(this.prisma.usageEvent, [
@@ -104,6 +110,7 @@ export class CreditsReportService {
             $match: {
               kind: 'consume',
               created_at: at,
+              feature: { $nin: HIDDEN_FEATURES },
               user_id: { $in: topIds.map(ejId) },
             },
           },

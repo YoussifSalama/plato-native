@@ -18,6 +18,7 @@ import {
   parseCsv,
   tierOf,
 } from './company-catalog';
+import { job, jobFailed } from '../health/jobs';
 
 const EVERY_MS = 6 * 3_600_000;
 // The curated sheet ships with the code; replace the file and restart to update it (idempotent).
@@ -39,9 +40,10 @@ export class CompanyCatalogService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (process.env.INSIGHTS_JOBS === 'off') return;
-    const first = setTimeout(() => void this.refresh(true), 30_000);
+    const run = job('company-catalog', EVERY_MS, () => this.refresh(true));
+    const first = setTimeout(run, 30_000);
     // the sheet is re-read every pass (idempotent), so an updated file lands without a restart
-    const loop = setInterval(() => void this.refresh(true), EVERY_MS);
+    const loop = setInterval(run, EVERY_MS);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);
@@ -62,6 +64,7 @@ export class CompanyCatalogService implements OnModuleInit, OnModuleDestroy {
         `catalogue: ${sheet} from the sheet, ${auto} boards from the index, ${followed} followed companies`,
       );
     } catch (e) {
+      jobFailed(e);
       this.logger.warn(
         `catalogue refresh failed: ${e instanceof Error ? e.message : String(e)}`,
       );

@@ -150,11 +150,11 @@ export const VOICE_USD_PER_MINUTE = Number(
 );
 
 // Applying through the extension (live engine v3: Claude's steps, reading the CV) is charged at
-// cost like everything else (decided 2 Dec 2026). The old engines (extension.* v1/v2, apply.*)
-// stay free. Nor are the sub-token AI steps that keep a form working with an empty balance:
+// cost like everything else (decided 2 Dec 2026), and so is applying from the server (apply.*,
+// owner 1 Jan 2027). The old extension engines (extension.* v1/v2) stay free. Nor are the sub-token AI steps that keep a form working with an empty balance:
 // reading the search sentence, planning its titles, the first preference suggestion, a quiz
 // attempt's summary (a 402 there would lose the form or the attempt).
-const EXEMPT = /^(apply\.|extension\.(?!v3\.))/;
+const EXEMPT = /^extension\.(?!v3\.)/;
 
 // What one application usually costs (measured 1 Dec 2026: $0.52 per application sent, Claude
 // steps + CV). An application starts only when the balance covers it, so it never stops mid-form.
@@ -203,6 +203,8 @@ export const FEATURE_LABELS: Record<string, string> = {
   'cv_template.write': 'Writing a resume',
   'extension.v3.turn': 'Applying to a job',
   'extension.v3.cv': 'Reading your CV for applications',
+  'apply.answers': 'Applying to a job',
+  'apply.doctor': 'Applying to a job (fixing the form)',
   'resume.analyze': 'Checking a resume against a job',
   'interview.plan': 'Mock interview',
   'interview.followup': 'Mock interview',

@@ -7,6 +7,7 @@ import {
 import { Job, JobSource } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MAX_POSTING_AGE_DAYS, postedCutoff } from './discovery-run.helpers';
+import { job } from '../health/jobs';
 
 // Has the posting been taken down? A listing page that is gone (404/410) or says
 // so in words is closed; anything else (blocked, error, timeout) is "don't know"
@@ -100,8 +101,9 @@ export class JobFreshnessService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     if (process.env.FRESHNESS_CHECK === 'off') return;
     // Soon after boot, then a batch every few hours.
-    const first = setTimeout(() => void this.checkBatch(), 2 * 60_000);
-    const loop = setInterval(() => void this.checkBatch(), EVERY_MS);
+    const run = job('freshness', EVERY_MS, () => this.checkBatch());
+    const first = setTimeout(run, 2 * 60_000);
+    const loop = setInterval(run, EVERY_MS);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);

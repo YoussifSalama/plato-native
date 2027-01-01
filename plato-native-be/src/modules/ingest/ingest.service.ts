@@ -58,6 +58,7 @@ import {
   type Pull,
 } from './ingest-scope';
 import { postedDay } from '../discovery/posted-day';
+import { job, jobFailed } from '../health/jobs';
 
 // The job-ingestion engine: pulls Fantastic Jobs into our own `jobs` table.
 // Every row Fantastic returns is billed, every time, so the rules here are about
@@ -154,7 +155,10 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     // The timer exists only when the flag is "on". It never starts a backfill.
     if (ingestMode() !== 'on') return;
-    this.timer = setInterval(() => void this.tick(), TICK_MS);
+    this.timer = setInterval(
+      job('ingest', TICK_MS, () => this.tick()),
+      TICK_MS,
+    );
     this.timer.unref();
   }
 
@@ -179,6 +183,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
       if (today) this.nightlyDay = utcDay(now);
       else await this.runNightly();
     } catch (e) {
+      jobFailed(e);
       this.logger.error(`nightly timer: ${(e as Error).message}`);
     }
   }
@@ -1100,10 +1105,15 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
     const usage = await this.storedUsage();
     const billing = parseUtc(usage?.nextBillingDate);
     const since = cycleStart(billing, now);
-    const [sum, lock, runs, states, counts] = await Promise.all([
+    const weekAgo = new Date(now.getTime() - 7 * DAY);
+    const [sum, week, lock, runs, states, counts] = await Promise.all([
       this.prisma.ingestRun.aggregate({
         _sum: { fetched: true },
         where: { kind: { in: PAID }, started_at: { gte: since } },
+      }),
+      this.prisma.ingestRun.aggregate({
+        _sum: { fetched: true },
+        where: { kind: Kind.NIGHTLY, started_at: { gte: weekAgo } },
       }),
       this.prisma.ingestLock.findUnique({ where: { key: LOCK_KEY } }),
       this.prisma.ingestRun.findMany({
@@ -1158,6 +1168,7 @@ export class IngestService implements OnModuleInit, OnModuleDestroy {
         monthlyCap: monthlyJobCap(),
         safetyMargin: safetyMargin(),
         fetchedThisCycle,
+        perNight: Math.round((week._sum.fetched ?? 0) / 7),
       },
       cycle: { start: since, end: cycleEnd(billing, now) },
       backfills,

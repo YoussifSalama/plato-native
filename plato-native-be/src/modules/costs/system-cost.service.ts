@@ -37,11 +37,14 @@ export const monthlyServiceSchema = z.object({
 
 // The steps of each journey, by today's features (26 Dec 2026).
 const SIGNUP = ['onboarding.extract', 'onboarding.preferences'];
-// a tailored CV (resume-v2): the posting's terms and review (kept per posting) and the bullet rewrites
+// a tailored CV, by either engine (RESUME_ENGINE): resume-v2 (the posting's terms and review, kept per
+// posting, and the bullet rewrites) or the manager's template (cv-template)
 const RESUME = [
   'resume_v2.posting_terms',
   'resume_v2.jd_review',
   'resume_v2.cv_rephrase',
+  'cv_template.read_post',
+  'cv_template.write',
 ];
 const COVER_LETTER = 'resume_v2.cover_letter';
 // what one application uses besides its Claude form steps
@@ -52,38 +55,16 @@ export const APPLY_PARTS = [
   ...RESUME,
   COVER_LETTER,
 ];
-// engines before v3; the server apply worker (apply.*) still runs when APPLY_WORKER_ENABLED is on
-const OLD_APPLY = [
-  'extension.orchestrator',
-  'extension.page_decide',
-  'apply.answers',
-  'apply.doctor',
-];
-const OLDER_RESUME = ['resume.analyze', 'resume.write'];
+// applications Plato sends from the server (the apply worker), not through the extension
+const SERVER_APPLY = ['apply.answers', 'apply.doctor'];
+// extension engines before v3
+const OLD_APPLY = ['extension.orchestrator', 'extension.page_decide'];
+// "Suggest" on a line while editing a tailored CV
+const RESUME_EDIT = ['resume.analyze', 'resume.write'];
 // Everything else a seeker (or a guest, or the background) uses, by family. A feature is listed
 // under the first family whose test it passes; anything new and unmatched lands in "other".
 const FAMILIES: { key: string; label: string; test: (f: string) => boolean }[] =
   [
-    {
-      key: 'voice',
-      label: 'Voice interviews',
-      test: (f) => f.startsWith('career.voice'),
-    },
-    {
-      key: 'career',
-      label: 'Career chat and research',
-      test: (f) => f.startsWith('career.'),
-    },
-    {
-      key: 'interview',
-      label: 'Written mock interviews',
-      test: (f) => f.startsWith('interview.'),
-    },
-    {
-      key: 'quiz',
-      label: 'Practice quizzes and reports',
-      test: (f) => f.startsWith('quiz.') || f.startsWith('assessments.'),
-    },
     { key: 'chat', label: 'Chat', test: (f) => f.startsWith('chat.') },
     {
       key: 'guest',
@@ -228,8 +209,9 @@ export class SystemCostService {
     const listed = new Set([
       ...SIGNUP,
       ...APPLY_PARTS,
+      ...SERVER_APPLY,
       ...OLD_APPLY,
-      ...OLDER_RESUME,
+      ...RESUME_EDIT,
       ...aiFeatures,
       ...NOT_AI,
     ]);
@@ -267,6 +249,7 @@ export class SystemCostService {
         ...formSteps,
         // everything one sent application uses
         full,
+        server: byFeatureSums(sums, SERVER_APPLY),
         olderEngine: byFeatureSums(sums, OLD_APPLY),
       },
       resume: {
@@ -275,7 +258,7 @@ export class SystemCostService {
         made: resumesMade,
         perResumeUsd: resumesMade ? r6(resumeTotal / resumesMade) : null,
         coverLetter: byFeatureSums(sums, [COVER_LETTER])[0],
-        older: byFeatureSums(sums, OLDER_RESUME),
+        edits: byFeatureSums(sums, RESUME_EDIT),
       },
       features: [...families, { key: 'other', label: 'Other', features: other }]
         .filter((f) => f.features.length)

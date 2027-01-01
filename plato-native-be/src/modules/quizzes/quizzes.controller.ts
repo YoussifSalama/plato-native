@@ -12,11 +12,12 @@ import {
 } from '@nestjs/common';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { TokensGuard } from '../credits/tokens.guard';
+import { CareerClosedGuard } from '../career/career-closed.guard';
 import { createSchema, QuizzesService, submitSchema } from './quizzes.service';
 
 // Quiz Builder endpoints (quiz.contract.ts). Library routes come before ":id" so "library" is never read as an id.
 @Controller('job-seeker/quizzes')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CareerClosedGuard)
 export class QuizzesController {
   constructor(private readonly quizzes: QuizzesService) {}
 

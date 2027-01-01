@@ -25,6 +25,7 @@ const FILES: Record<string, string[]> = {
   '/logs/extension/:userId': ['pages/logs/LogsLayout.tsx', 'pages/logs/ExtensionUserLogs.tsx', 'pages/logs/ExtensionLogs.tsx'],
   '/logs/extension': ['pages/logs/LogsLayout.tsx', 'pages/logs/ExtensionLogs.tsx', 'components/DateRange.tsx'],
   '/logs': ['pages/logs/LogsLayout.tsx', 'pages/logs/PlatformLogs.tsx', 'components/DateRange.tsx'],
+  '/health': ['pages/Health.tsx'],
   '/team': ['pages/Team.tsx', 'pages/AuditLog.tsx', 'components/ExportButton.tsx'],
 };
 

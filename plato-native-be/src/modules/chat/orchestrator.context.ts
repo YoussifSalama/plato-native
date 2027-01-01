@@ -10,7 +10,6 @@ export const APP_PAGES = [
   'home',
   'jobs',
   'applications',
-  'career',
   'messages',
   'notifications',
   'profile',

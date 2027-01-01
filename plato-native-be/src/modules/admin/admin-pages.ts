@@ -4,11 +4,11 @@ export const GRANTABLE_PAGES = [
   'dashboard',
   'usage',
   'plans',
-  'platforms',
   'costs',
   'credits',
   'users',
   'logs',
+  'health',
 ] as const;
 
 export const ADMIN_PAGES = [...GRANTABLE_PAGES, 'admin'] as const;
@@ -20,11 +20,11 @@ export const PAGE_LABELS: Record<AdminPageKey, string> = {
   dashboard: 'Dashboard',
   usage: 'Usage',
   plans: 'Plans',
-  platforms: 'Platforms',
   costs: 'System cost',
-  credits: 'Credits',
-  users: 'Users',
+  credits: 'Payments and credits',
+  users: 'Users and applications',
   logs: 'Logs',
+  health: 'System health',
   admin: 'Admins',
 };
 

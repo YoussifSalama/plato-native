@@ -28,8 +28,8 @@ export const SOURCES: [string, string][] = [
 // Every feature is on every plan; plans differ by tokens. Paid plans can't be bought yet (payments are off in the
 // API, credits.service.ts), so they show as coming soon.
 export const PLANS = [
-  { id: "free", name: "Free", price: 0, tokens: "1,000", items: ["Search, ranking and match scores", "The Chrome extension applies for free", "Tailored CVs and interview practice", "Job alerts"], cta: "Start free", hi: true },
-  { id: "pro", name: "Pro", price: 19, tokens: "7,000", items: ["Everything in Free", "7x the tokens for searching, CVs and interviews"], cta: "Coming soon", soon: true },
+  { id: "free", name: "Free", price: 0, tokens: "1,000", items: ["Search, ranking and match scores", "The Chrome extension applies for you", "Tailored CVs and cover letters", "Job alerts"], cta: "Start free", hi: true },
+  { id: "pro", name: "Pro", price: 19, tokens: "7,000", items: ["Everything in Free", "7x the tokens for searching, CVs and applying"], cta: "Coming soon", soon: true },
   { id: "max", name: "Max", price: 59, tokens: "25,000", items: ["Everything in Free", "Room for searching every day"], cta: "Coming soon", soon: true },
 ];
 export const PACKS = [["1,000", 5], ["3,000", 12], ["10,000", 35]] as const;

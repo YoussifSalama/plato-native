@@ -9,7 +9,7 @@ import { cn } from "cn"
 import { getMe } from "@/lib/auth/api"
 import { getPreferences } from "@/lib/preferences/api"
 import { uploadDocument } from "@/lib/documents/api"
-import { createCareerThread, streamCareerMessage, type CareerMessage, type JobRef, type ResumeCard } from "@/lib/career/api"
+import { type CareerMessage, type JobRef, type ResumeCard } from "@/lib/career/api"
 import type { OrchestratorEvent, QuestionCard } from "@/lib/jobs/api"
 import { PAGE_PATH, threadHref } from "@/lib/jobs/links"
 import { buildPageMap, CONTINUE_TEXT, MAX_STEPS, needsMore, runPageEvent, settle } from "@/lib/page-map"
@@ -25,31 +25,21 @@ import { QuestionCardView } from "@/app/(app)/jobs/components/question-card"
 import { Transcript } from "@/app/(app)/career/career-hero"
 import { ResumePreviewPanel } from "@/app/(app)/career/resume-file"
 import { ResumeEditPanel } from "@/app/(app)/career/resume-edit"
-import { VoiceInterviewPanel } from "@/app/(app)/career/voice-interview"
 
 // ---- Plato AI: ONE assistant, the same panel and abilities on every page. ----
-// Job search, applications, acting on the page AND career coaching (resumes, interviews,
-// skills) all run in one conversation (the backend orchestrator has the career tools).
+// Job search, applications, acting on the page and resume help all run in one conversation.
 // On a search page (/jobs/<id>) it works in that search's thread and drives its results.
 
 // What a caller can hand the assistant. All optional; with none it just opens.
 //  prompt: sent as the seeker's message (into the current conversation unless newConversation).
-//  jobRef: pinned as a chip above the box and sent with the next message (tailoring, mock interview).
+//  jobRef: pinned as a chip above the box and sent with the next message (tailoring).
 //  threadId: continue that conversation (threadKind defaults to "career": the ids old coach links carry).
 //  newConversation: start a fresh one first.
 export type CoachRequest = { prompt?: string; jobRef?: JobRef; threadId?: string; threadKind?: ConvKind; newConversation?: boolean }
-// Opens the voice call panel, pre-filled. Kept for old callers only: every interview in the
-// app (Career, Jobs, this panel's Voice button, Plato AI's cards) goes to /career/interviews/new.
-export type VoiceRequest = { mode?: "practice" | "mock" | "skill"; focus?: string; focusTitle?: string; role?: string; skill?: string; job?: { title: string; description: string } }
-
 // openCoach is kept for old callers: it is the same assistant now.
 export function openCoach(req: CoachRequest = {}) {
   window.dispatchEvent(new CustomEvent<CoachRequest>("plato:coach", { detail: req }))
 }
-export function openVoice(req: VoiceRequest = {}) {
-  window.dispatchEvent(new CustomEvent<VoiceRequest>("plato:voice", { detail: req }))
-}
-
 // A search page in its first-contact view shows its own full-screen chat; the panel steps aside
 // there and the command palette handles asks instead.
 export const hasOwnAssistant = (path: string) => {
@@ -65,7 +55,6 @@ const PAGE_HELP: { match: (p: string) => boolean; name: string; prompts: string[
   { match: (p) => p.startsWith("/jobs"), name: "Jobs", prompts: ["Find new jobs that fit my CV", "Show my saved jobs"] },
   { match: (p) => p.startsWith("/applications"), name: "Applications", prompts: ["What needs me right now?", "Why didn't some go through?"] },
   { match: (p) => p.startsWith("/following") || p.startsWith("/insights"), name: "Following", prompts: ["Follow companies hiring for my role", "What's new from companies I follow?"] },
-  { match: (p) => p.startsWith("/career"), name: "Career", prompts: ["Which skill should I learn next?", "How ready am I for interviews?"] },
   { match: (p) => p.startsWith("/profile"), name: "Profile", prompts: ["What is missing from my profile?", "Open my application answers"] },
   { match: (p) => p.startsWith("/plans"), name: "Plans and tokens", prompts: ["How many tokens does applying cost?", "When do my tokens refill?"] },
 ]
@@ -77,7 +66,6 @@ const pageKey = (p: string) => (p === "/" ? "home" : p.slice(1).split("/")[0])
 const CAREER_STARTERS: { icon: LucideIcon; label: string }[] = [
   { icon: Target, label: "Tailor my resume to a job" },
   { icon: ClipboardCheck, label: "Score my resume" },
-  { icon: MessagesSquare, label: "Give me a mock interview" },
 ]
 const PAGE_ICONS: LucideIcon[] = [Search, Inbox]
 
@@ -108,9 +96,7 @@ function GlobalAssistant() {
   const [pinned, setPinned] = useState<JobRef | null>(null)
   const [preview, setPreview] = useState<ResumeCard | null>(null)
   const [editing, setEditing] = useState<ResumeCard | null>(null)
-  const [voice, setVoice] = useState<{ threadId: string; req: VoiceRequest } | null>(null)
   const [firstName, setFirstName] = useState<string | null>(null)
-  const [roles, setRoles] = useState<string[]>([])
   // Bumped to remount the dock open (a request from elsewhere in the app).
   const [openKey, setOpenKey] = useState(0)
 
@@ -126,7 +112,6 @@ function GlobalAssistant() {
       .catch(() => null)
     initial.current.then((c) => !cancelled && !convRef.current && c && setConv(c))
     getMe().then((u) => !cancelled && setFirstName(titleCase(u.full_name.split(" ")[0]))).catch(() => undefined)
-    getPreferences().then((p) => !cancelled && setRoles(p.roles ?? [])).catch(() => undefined)
     return () => {
       cancelled = true
     }
@@ -220,19 +205,13 @@ function GlobalAssistant() {
       const reference = ref ? { jobId: ref.jobId, ...(ref.searchId && { searchId: ref.searchId }) } : undefined
       const onDelta = (piece: string) => patch((m) => ({ ...m, content: m.content + piece }))
       const onStatus = (s: string) => setSteps((all) => (all.at(-1) === s ? all : [...all, s]))
-      let message: AssistantMessage
-      if (c.kind === "career") {
-        // An older career-coach conversation continues with the career agent, as before.
-        message = await streamCareerMessage(c.id, text, onDelta, undefined, attachmentIds, onStatus, reference)
-      } else {
-        const h = getSearchHost()
-        const context = { ...(h && h.threadId === c.id ? h.context() : { page: pageKey(location.pathname) }), pageMap: buildPageMap(), ...(auto && { auto: true }) }
-        const out = await streamThreadMessage(c.id, text, { context, onDelta, onStatus, attachmentIds, reference })
-        message = out.message
-        await act(out.events, c.id)
-        if (h && h.threadId === c.id) h.refresh()
-        if (needsMore(out.events) && step < MAX_STEPS) next = { step: step + 1, threadId: c.id }
-      }
+      const h = getSearchHost()
+      const context = { ...(h && h.threadId === c.id ? h.context() : { page: pageKey(location.pathname) }), pageMap: buildPageMap(), ...(auto && { auto: true }) }
+      const out = await streamThreadMessage(c.id, text, { context, onDelta, onStatus, attachmentIds, reference })
+      const message = out.message
+      await act(out.events, c.id)
+      if (h && h.threadId === c.id) h.refresh()
+      if (needsMore(out.events) && step < MAX_STEPS) next = { step: step + 1, threadId: c.id }
       patch(() => ({ ...message, id: live.id, streamed: true }))
       // A resume that arrives opens beside the chat.
       if (message.ui && "type" in message.ui && message.ui.type === "resume") {
@@ -274,22 +253,10 @@ function GlobalAssistant() {
     }
   }
 
-  // The live call is saved into a career conversation (the voice service's store): the current one
-  // when it is a career chat, otherwise a fresh (or reused blank) one, shown when the call ends.
-  async function startVoice(req: VoiceRequest = {}) {
-    try {
-      const c = convRef.current
-      const threadId = c?.kind === "career" ? c.id : (await createCareerThread()).id
-      setVoice({ threadId, req })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong")
-    }
-  }
-
   // Requests from the rest of the app. The refs keep the handlers current without re-subscribing.
-  const latest = useRef({ send, show, startVoice })
+  const latest = useRef({ send, show })
   useEffect(() => {
-    latest.current = { send, show, startVoice }
+    latest.current = { send, show }
   })
   useEffect(() => {
     // openPlato(text) and the command palette (Ctrl/Cmd+K). Cancelling tells them the panel took it.
@@ -316,11 +283,6 @@ function GlobalAssistant() {
         }
       })()
     }
-    // Voice opens only its own full-screen window; the side panel stays as it was (the call is
-    // still attached to a conversation, which the panel shows the next time it is opened).
-    const onVoice = (e: Event) => {
-      void latest.current.startVoice((e as CustomEvent<VoiceRequest>).detail ?? {})
-    }
     // A search page hands over multi-step tasks here: this panel lives in the layout, so it survives page changes.
     const onContinue = (e: Event) => {
       const d = (e as CustomEvent<{ threadId: string; step: number }>).detail
@@ -328,12 +290,10 @@ function GlobalAssistant() {
     }
     window.addEventListener("plato:ask", onAsk)
     window.addEventListener("plato:coach", onCoach)
-    window.addEventListener("plato:voice", onVoice)
     window.addEventListener("plato:continue", onContinue)
     return () => {
       window.removeEventListener("plato:ask", onAsk)
       window.removeEventListener("plato:coach", onCoach)
-      window.removeEventListener("plato:voice", onVoice)
       window.removeEventListener("plato:continue", onContinue)
     }
   }, [])
@@ -344,34 +304,8 @@ function GlobalAssistant() {
   const side = editing ?? preview
   const help = helpFor(path)
   const iconBtn = "flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-primary"
-  const voiceModal =
-    voice &&
-    createPortal(
-      // The live call sits over the whole page, outside the dock, so closing the dock never ends it.
-      <div role="dialog" aria-modal="true" aria-label="Voice interview" className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/30 p-3 backdrop-blur-sm sm:p-6">
-        <div className="relative flex max-h-full w-full max-w-[560px] [&>aside]:static [&>aside]:max-h-[calc(100dvh-3rem)] [&>aside]:w-full [&>aside]:max-w-none">
-          <VoiceInterviewPanel
-            key={`${voice.threadId}:${voice.req.job?.title ?? voice.req.mode ?? "voice"}`}
-            initialJob={voice.req.job}
-            preset={{ mode: voice.req.mode, focus: voice.req.focus, focusTitle: voice.req.focusTitle, role: voice.req.role, skill: voice.req.skill }}
-            threadId={voice.threadId}
-            firstName={firstName}
-            roles={roles}
-            onClose={() => setVoice(null)}
-            onFinished={() => {
-              // The transcript is in that career conversation: show it.
-              void getConversation("career", voice.threadId).then(show, () => undefined)
-              void refreshList()
-            }}
-            onAsk={(t) => void getConversation("career", voice.threadId).then((base) => send(t, { base }), () => undefined)}
-          />
-        </div>
-      </div>,
-      document.body,
-    )
-
   // The search page's full-screen first chat is the assistant there.
-  if (host && host.view === "chat" && path.startsWith("/jobs/")) return voiceModal || null
+  if (host && host.view === "chat" && path.startsWith("/jobs/")) return null
 
   return (
     <>
@@ -412,7 +346,6 @@ function GlobalAssistant() {
                   onPreview={(card) => (setEditing(null), setPreview(card))}
                   onEdit={setEditing}
                   onChoose={(t) => void send(t)}
-                  onVoice={(job) => void startVoice({ job })}
                 />
                 {/* A search question card waits for its answers right above the box. */}
                 {openCard && (
@@ -425,7 +358,7 @@ function GlobalAssistant() {
               <div className="scroll-thin flex flex-1 flex-col justify-end gap-4 overflow-y-auto bg-background/60 p-5">
                 <div>
                   <p className="type-section-title text-foreground">{firstName ? `Hi ${firstName}, I'm Plato AI.` : "I'm Plato AI."}</p>
-                  <p className="text-sm text-text-secondary">Ask in your own words, Arabic or English. I can search and apply for jobs, open pages and act on them, build or tailor your resume, and run mock interviews. Attach your CV or paste a job description.</p>
+                  <p className="text-sm text-text-secondary">Ask in your own words, Arabic or English. I can search and apply for jobs, open pages and act on them, and build or tailor your resume. Attach your CV or paste a job description.</p>
                 </div>
                 <motion.ul variants={staggerContainer} initial="hidden" animate="show" className="flex flex-col gap-1.5">
                   {[...help.prompts.slice(0, 2).map((label, i) => ({ icon: PAGE_ICONS[i] ?? Sparkles, label })), ...CAREER_STARTERS].map((s) => (
@@ -444,13 +377,9 @@ function GlobalAssistant() {
             <div className="shrink-0 border-t p-3">
               <Composer onSend={(t, f) => void send(t, { file: f })} busy={busy} autoFocus allowFile=".pdf,.docx" chip={pinned ? { title: pinned.title, sub: pinned.company } : null} onRemoveChip={() => setPinned(null)} placeholder="Ask Plato anything, paste a job or attach your CV" />
               <div className="mt-2 flex items-center gap-2">
-                <button type="button" data-ai="assistant.voice" onClick={() => router.push("/career/interviews/new?how=voice")} className="group flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-xs font-medium text-foreground transition-colors duration-200 hover:border-primary-line hover:bg-primary-tint hover:text-primary">
-                  <Mic className="size-3.5 text-primary" />
-                  Voice interview
-                </button>
                 <span className="ml-auto flex items-center gap-1">
-                  <TokenCost action={conv?.kind === "career" ? "career_message" : "search_message"} suffix=" tokens a message" className="text-[11px] text-text-tertiary" />
-                  <InfoTip text="Plato tokens are your monthly allowance for AI work. A usual message costs about this; writing a tailored resume, looking something up on the web or running a search costs more." label="What a message costs" side="left" />
+                  <TokenCost action="search_message" suffix=" tokens a message" className="text-[11px] text-text-tertiary" />
+                  <InfoTip text="Plato tokens are your monthly allowance for AI work. A usual message costs about this; writing a tailored resume, applying or running a search costs more." label="What a message costs" side="left" />
                 </span>
               </div>
             </div>
@@ -480,7 +409,6 @@ function GlobalAssistant() {
           )}
         </div>
       </PlatoDock>
-      {voiceModal}
     </>
   )
 }

@@ -24,6 +24,7 @@ import {
   type BillRow,
   type OursRow,
 } from './ai-bills';
+import { job, jobFailed } from '../health/jobs';
 
 // AI bill check (docs/pricing/05-ai-bill-check.md). Once a day, and on demand, reads what OpenAI
 // and Anthropic billed per day and model from their admin APIs into provider_bill_days; until a key
@@ -68,8 +69,9 @@ export class AiBillService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (process.env.AI_BILL_CHECK === 'off') return;
-    const first = setTimeout(() => void this.run(), 90_000);
-    const loop = setInterval(() => void this.run(), EVERY_MS);
+    const run = job('ai-bills', EVERY_MS, () => this.run());
+    const first = setTimeout(run, 90_000);
+    const loop = setInterval(run, EVERY_MS);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);
@@ -107,6 +109,7 @@ export class AiBillService implements OnModuleInit, OnModuleDestroy {
           // the message never holds the key: we only put status codes and the provider's text in it
           const error = (e as Error).message.slice(0, 300);
           this.last[p] = { at: new Date().toISOString(), error };
+          jobFailed(`${p}: ${error}`);
           this.logger.warn(`AI bill pull: ${p} failed (${error})`);
         }
       }

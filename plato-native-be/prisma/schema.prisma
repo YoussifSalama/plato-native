@@ -561,6 +561,26 @@ model GuestSearch {
   @@map("guest_searches")
 }
 
+// ========== health.prisma ==========
+
+// The last run of each background job (src/modules/health/jobs.ts), one row per job, for the admin
+// panel's System health page. Overwritten on every run, so it never grows.
+model JobHeartbeat {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  key         String    @unique
+  started_at  DateTime
+  finished_at DateTime?
+  // the last run that ended without an error
+  ok_at       DateTime?
+  // why the last run failed; null = it did not
+  error       String?
+  // failed runs in a row
+  fails       Int       @default(0)
+  updated_at  DateTime  @updatedAt
+
+  @@map("job_heartbeats")
+}
+
 // ========== ingest.prisma ==========
 
 enum IngestRunKind {

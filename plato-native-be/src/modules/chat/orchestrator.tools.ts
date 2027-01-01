@@ -354,7 +354,7 @@ const navigateParams = z.object({
 export const navigateTool = tool<typeof navigateParams, OrchestratorContext>({
   name: 'navigate',
   description:
-    'Take the seeker to a main page of the app: home, jobs, applications, following (companies/roles they follow, alerts), career (overview), tokens (Plan & credits), extension, messages, notifications or profile. For a sub-page or a tab (an assessment, the interview flow, a profile tab, one application…) use open_path with its path instead.',
+    'Take the seeker to a main page of the app: home, jobs, applications, following (companies/roles they follow, alerts), tokens (Plan & credits), extension, messages, notifications or profile. For a sub-page or a tab (a profile tab, one application…) use open_path with its path instead.',
   parameters: navigateParams,
   execute: (input, runContext) => {
     runContext!.context.events.push({
@@ -522,13 +522,13 @@ export const proposeApplyTool = tool<
 // Paths the assistant may open. Anything else is refused.
 // A short query string is allowed for tabs and filters (?tab=answers, ?company=PwC).
 export const APP_PATH =
-  /^\/(jobs(\/review|\/[0-9a-f]{24})?|applications(\/[0-9a-f]{24})?|career(\/interviews(\/new|\/[0-9a-f]{24})?|\/skills|\/library|\/snapshot|\/assessments(\/[a-z0-9-]{1,60})?|\/proof(\/[a-z0-9-]{1,60})?|\/results\/[A-Za-z0-9-]{1,60})?|following|insights|tokens|plans|messages|notifications|profile(\/(about|cv|plan|settings|answers(\/(personal|education|experience|work-rights|availability))?))?)?(\?[A-Za-z0-9_=&%.,+:-]{1,600})?$/;
+  /^\/(jobs(\/review|\/[0-9a-f]{24})?|applications(\/[0-9a-f]{24})?|following|insights|tokens|plans|messages|notifications|profile(\/(about|cv|plan|settings|answers(\/(personal|education|experience|work-rights|availability))?))?)?(\?[A-Za-z0-9_=&%.,+:-]{1,600})?$/;
 
 const gotoParams = z.object({
   more: z
     .boolean()
     .describe(
-      'Default false. True ONLY when what the user asked for cannot be finished without one more click on the page you are opening now (e.g. open /career, then press "New conversation"). Opening a page the user asked to see, or pressing the button they asked for, is the end: false.',
+      'Default false. True ONLY when what the user asked for cannot be finished without one more click on the page you are opening now (e.g. open /following, then press "Follow"). Opening a page the user asked to see, or pressing the button they asked for, is the end: false.',
     ),
   path: z
     .string()
@@ -561,7 +561,7 @@ const clickParams = z.object({
   more: z
     .boolean()
     .describe(
-      'Default false. True ONLY when what the user asked for cannot be finished without one more click on the page you are opening now (e.g. open /career, then press "New conversation"). Opening a page the user asked to see, or pressing the button they asked for, is the end: false.',
+      'Default false. True ONLY when what the user asked for cannot be finished without one more click on the page you are opening now (e.g. open /following, then press "Follow"). Opening a page the user asked to see, or pressing the button they asked for, is the end: false.',
     ),
   elementId: z
     .string()
@@ -590,7 +590,7 @@ const typeParams = z.object({
   more: z
     .boolean()
     .describe(
-      'Default false. True ONLY when what the user asked for cannot be finished without one more click on the page you are opening now (e.g. open /career, then press "New conversation"). Opening a page the user asked to see, or pressing the button they asked for, is the end: false.',
+      'Default false. True ONLY when what the user asked for cannot be finished without one more click on the page you are opening now (e.g. open /following, then press "Follow"). Opening a page the user asked to see, or pressing the button they asked for, is the end: false.',
     ),
   elementId: z.string().describe('The id of an input from the Page map.'),
   text: z.string().max(500),

@@ -102,10 +102,14 @@ export function applicationNotification(
               'warning',
               needs?.reason === 'captcha'
                 ? 'Finish this one yourself'
-                : 'Plato needs your answers',
+                : needs?.reason === 'tokens'
+                  ? 'Out of Plato tokens'
+                  : 'Plato needs your answers',
               needs?.reason === 'captcha'
                 ? `${job} asked for a human check. Open it and submit.`
-                : `${job} asks ${needs?.questions?.length ?? 'a few'} question(s). Review the drafts to continue.`,
+                : needs?.reason === 'tokens'
+                  ? `${job} is waiting. Plato sends it as soon as you have tokens.`
+                  : `${job} asks ${needs?.questions?.length ?? 'a few'} question(s). Review the drafts to continue.`,
             ]
           : app.status === 'EXPIRED'
             ? [

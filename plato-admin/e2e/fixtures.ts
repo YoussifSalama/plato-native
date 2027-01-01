@@ -20,7 +20,7 @@ const costSettings = { fantasticSubscriptionUsd: 250, paymentFeePct: 2.9, paymen
 const period = { signups: 1, active: 1, costUsd: 3, applications: { total: 1, submitted: 1, failed: 0 }, errors: { server: 1, outOfTokens: 0, client: 2, extension: 0 }, searches: { total: 1, avgCostUsd: 0.2, avgTokens: 300, avgDurationSec: 90 }, perActiveUser: { costUsd: 3, tokens: 400 } };
 
 export const fixtures: [RegExp, unknown][] = [
-  [/^\/admin\/auth\/me$/, { id: 'a1', email: 'owner@example.com', isSuper: true, active: true, role: null, pages: ['dashboard', 'usage', 'plans', 'credits', 'users', 'logs', 'admin'] }],
+  [/^\/admin\/auth\/me$/, { id: 'a1', email: 'owner@example.com', isSuper: true, active: true, role: null, pages: ['dashboard', 'usage', 'plans', 'credits', 'users', 'logs', 'health', 'admin'] }],
   [/^\/admin\/overview$/, {
     users: { total: 5, new: 1, verified: 4, blocked: 0, activeInRange: 1 },
     revenue: { plansMonthlyUsd: 19, paidUsers: 1, paymentsConnected: false },
@@ -53,13 +53,14 @@ export const fixtures: [RegExp, unknown][] = [
           { feature: 'resume_v2.cover_letter', n: 3, totalUsd: 0.08, perSentUsd: 0.02 },
         ],
       },
-      olderEngine: [step('apply.doctor', 0, null)],
+      server: [step('apply.answers', 2, 0.01), step('apply.doctor', 0, null)],
+      olderEngine: [step('extension.page_decide', 0, null)],
     },
     resume: {
       features: [step('resume_v2.posting_terms', 4, 0.01), step('resume_v2.cv_rephrase', 4, 0.08)],
       made: 4, perResumeUsd: 0.09,
       coverLetter: step('resume_v2.cover_letter', 3, 0.027),
-      older: [step('resume.write', 0, null)],
+      edits: [step('resume.write', 0, null)],
     },
     features: [
       { key: 'voice', label: 'Voice interviews', totalUsd: 0.4, features: [step('career.voice', 4, 0.1)] },
@@ -77,7 +78,7 @@ export const fixtures: [RegExp, unknown][] = [
   [/^\/admin\/attention$/, [{ kind: 'stuck', severity: 'high', title: '1 search stuck', detail: 'x', link: '/usage/searches' }]],
   [/^\/admin\/retention$/, [{ week: day, users: 1, weeks: [1] }]],
   [/^\/admin\/usage\/overview$/, { totalCostUsd: 3, events: 4, byProvider: [{ provider: 'fantastic', costUsd: 2, events: 2 }], byFeature: [{ feature: 'discovery.ingest', costUsd: 2, events: 2 }, { feature: 'discovery.apify', costUsd: 1, events: 1 }], byDay: [{ day, costUsd: 3, byProvider: { fantastic: 2 } }] }],
-  [/^\/admin\/usage\/providers\/\w+$/, { provider: 'fantastic', totalCostUsd: 2, events: 2, byModel: [], byFeature: [{ feature: 'discovery.ingest', costUsd: 2, events: 2 }], byDay: [{ day, costUsd: 2 }], topUsers: [] }],
+  [/^\/admin\/usage\/providers\/\w+$/, { provider: 'fantastic', fantastic, totalCostUsd: 2, events: 2, byModel: [], byFeature: [{ feature: 'discovery.ingest', costUsd: 2, events: 2 }], byDay: [{ day, costUsd: 2 }], topUsers: [] }],
   [/^\/admin\/ingest\/status$/, {
     mode: 'manual', running: false, locked: false, subscriptionUsd: 250,
     usage: { jobsThisRequest: 1000, jobsRemaining: 40_073, jobsLimit: 100_000, requestsRemaining: 9_800, requestsLimit: 10_000, nextBillingDate: '2026-12-31T00:00:00.000Z', at: iso },
@@ -126,6 +127,21 @@ export const fixtures: [RegExp, unknown][] = [
     cost: { costUsd: 3, avgActiveUserCostUsd: 3, vsAverage: 1 },
   }],
   [/^\/admin\/rate-limits$/, []],
+  [/^\/admin\/health$/, {
+    at: iso,
+    jobs: [
+      { key: 'digest', label: 'Weekly email', what: 'Sends the weekly email', state: 'failing', everySec: 3600, lastRunAt: iso, lastOkAt: null, tookSec: 2, fails: 3, note: 'mail server said no' },
+      { key: 'apply', label: 'Apply worker', what: 'Sends queued applications', state: 'ok', everySec: 5, lastRunAt: iso, lastOkAt: iso, tookSec: 1, fails: 0, note: null },
+      { key: 'board-backfill', label: 'Board backfill', what: 'Fills company boards', state: 'off', everySec: null, lastRunAt: null, lastOkAt: null, tookSec: null, fails: 0, note: 'Not switched on' },
+    ],
+    integrations: [
+      { key: 'mongo', label: 'MongoDB', what: 'The main database', state: 'ok', note: 'Answers', ms: 4 },
+      { key: 'sendgrid', label: 'SendGrid', what: 'All of Plato’s email', state: 'down', note: 'Key refused (401)', ms: 210 },
+      { key: 'stripe', label: 'Stripe', what: 'Plans and top-ups', state: 'off', note: 'Not set up', lastAt: null },
+    ],
+    queues: { applications: { waiting: 3, oldestAt: iso, sending: 1 }, searches: { running: 1, stuck: 1 }, extension: { working: 2 } },
+    server: { upSec: 7300, memoryMb: 412, diskFreeGb: 61.2, diskUsed: 0.38 },
+  }],
   [/^\/admin\/logs\/groups$/, { startedAt: iso, items: [{ platform: 'web', module: 'chat', status: 502, code: null, message: 'Upstream failed', count: 3, firstAt: iso, lastAt: iso, isNew: true, sampleId: 'l1', method: 'POST', path: '/chat/x', explanation: 'An upstream provider failed.' }], total: 1 }],
   [/^\/admin\/logs\/facets$/, { modules: [{ module: 'chat', count: 3 }], statuses: [{ status: 502, count: 3 }] }],
   [/^\/admin\/logs\/extension\/users\/\w+$/, { user: { id: ID, email: user.email, name: user.name }, items: [], total: 0 }],

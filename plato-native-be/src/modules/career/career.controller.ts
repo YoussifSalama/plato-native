@@ -22,6 +22,7 @@ import {
 } from './career-voice.service';
 import { docEditsSchema } from '../resume/resume-edit';
 import { TokensGuard } from '../credits/tokens.guard';
+import { CareerClosedGuard } from './career-closed.guard';
 
 // Long enough for a pasted job description.
 const sendSchema = z.object({
@@ -62,6 +63,7 @@ export class CareerController {
   ) {}
 
   @Post('threads')
+  @UseGuards(CareerClosedGuard)
   create(@Req() req: AuthenticatedRequest) {
     return this.career.create(req.userId);
   }
@@ -77,7 +79,7 @@ export class CareerController {
   }
 
   @Post('threads/:id/messages')
-  @UseGuards(TokensGuard)
+  @UseGuards(CareerClosedGuard)
   send(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -99,7 +101,7 @@ export class CareerController {
   // Same as POST messages, but the reply streams in as it is written:
   // `delta` events with text pieces, then one `done` with the saved message.
   @Post('threads/:id/messages/stream')
-  @UseGuards(TokensGuard)
+  @UseGuards(CareerClosedGuard)
   async stream(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -136,6 +138,7 @@ export class CareerController {
 
   // Voice interview: a short-lived key for the browser's WebRTC call to OpenAI.
   @Post('threads/:id/voice/session')
+  @UseGuards(CareerClosedGuard)
   voiceSession(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

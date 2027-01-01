@@ -304,7 +304,7 @@ export class ChatThreadService {
     };
 
     const model = this.configService.get<IEnvParams>('env')!.chatModel;
-    const kit = this.career.toolkit(jobSeeker, null, known);
+    const kit = this.career.toolkit(jobSeeker, null);
     const agent = createOrchestratorAgent(
       model,
       { firstName: jobSeeker.user.full_name, snapshot },

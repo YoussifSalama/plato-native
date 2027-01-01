@@ -63,6 +63,7 @@ import {
   rankDocuments,
 } from '../discovery/matching.service';
 import { metered } from '../usage/usage';
+import { job } from '../health/jobs';
 
 /** Jobs a visitor sees before signing up. The rest never leave the server until the guest is claimed. */
 export const GUEST_OPEN = 2;
@@ -320,7 +321,7 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
   // A guest's CV is personal data held without an account: it goes after 7 days if never claimed.
   onModuleInit() {
     this.purgeTimer = setInterval(
-      () => void this.purge().catch((e) => this.logger.warn(String(e))),
+      job('guest-purge', 60 * 60_000, () => this.purge()),
       60 * 60_000,
     );
     this.purgeTimer.unref();

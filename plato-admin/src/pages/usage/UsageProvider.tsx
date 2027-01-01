@@ -9,7 +9,7 @@ import type { ProviderUsage } from '../../lib/types';
 import { useApi } from '../../lib/useApi';
 import { NotFoundState } from '../../components/RouteError';
 import { PROVIDERS, type Provider } from '../../lib/types';
-import { shownFeatures } from '../../lib/features';
+import { featureLabel, shownFeatures } from '../../lib/features';
 
 type ModelRow = ProviderUsage['byModel'][number];
 
@@ -25,17 +25,19 @@ export default function UsageProvider() {
   const tokens = data.byModel.reduce((s, m) => s + m.inputTokens + m.outputTokens, 0);
   // Fantastic Jobs bills a monthly plan, not tokens: what is logged per day is the value of the jobs pulled
   const fantastic = provider === 'fantastic';
+  // the total of Fantastic is the plan's share, so its value comes on its own
+  const cost = fantastic ? (data.fantastic?.jobsPulledValueUsd ?? null) : data.totalCostUsd;
   return (
     <>
       <ErrorNote error={error} onRetry={reload} />
       <StatGrid guide="provider-stats">
         <Stat
           label={fantastic ? 'Value of jobs pulled' : `${providerLabel(provider)} cost`}
-          value={money(data.totalCostUsd)}
+          value={money(cost)}
           hint={fantastic ? 'Inside the plan, not extra' : undefined}
         />
         <Stat label="Events" value={num(data.events)} />
-        <Stat label="Cost per event" value={money(data.events ? data.totalCostUsd / data.events : 0)} />
+        <Stat label="Cost per event" value={money(cost === null ? null : data.events ? cost / data.events : 0)} />
         <Stat guide="provider-tokens" label="Tokens" value={fantastic ? '—' : num(tokens)} hint={fantastic ? 'Billed per job, not tokens' : 'Input + output'} />
       </StatGrid>
       <Grid2>
@@ -65,7 +67,7 @@ export default function UsageProvider() {
             items={shownFeatures(data.byFeature)
               .sort((a, b) => b.costUsd - a.costUsd)
               .slice(0, 12)
-              .map((f) => ({ key: f.feature, label: f.feature, value: f.costUsd, sub: `${num(f.events)} ev.` }))}
+              .map((f) => ({ key: f.feature, label: featureLabel(f.feature), value: f.costUsd, sub: `${num(f.events)} ev.` }))}
           />
         </Section>
         <Section

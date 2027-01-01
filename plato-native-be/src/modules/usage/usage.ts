@@ -14,11 +14,17 @@ import { llmCost } from './pricing';
 
 // Request-scoped user id, so the LLM call sites don't each need a userId
 // threaded through.
-// ponytail: background work with no request (apply worker) logs user_id null; pass it explicitly there if per-user numbers are needed.
+// Background work has no request: it names its seeker with asUser() (the apply worker does), or logs user_id null.
 const als = new AsyncLocalStorage<string>();
 const logger = new Logger('Usage');
 /** The seeker this request (or the background work it started) is metered to. */
 export const meteredUser = () => als.getStore();
+/**
+ * Meters (and charges) everything `fn` does to this seeker, whoever's request started it.
+ * null = nobody: recorded, not charged.
+ */
+export const asUser = <T>(userId: string | null, fn: () => T): T =>
+  als.run(userId as string, fn);
 
 // The job search a cost belongs to. Set around a DiscoveryRun's background work, so every
 // LLM call and board fetch it makes (however deep) is tagged with the run: the admin panel

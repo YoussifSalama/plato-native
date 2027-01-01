@@ -97,7 +97,7 @@ function Choices({ options, onPick }: { options: string[]; onPick: (text: string
   )
 }
 
-function Transcript({ messages, busy, error, steps, previewId, onPreview, onEdit, onChoose, onVoice }: { messages: CareerMessage[]; busy: boolean; error: string | null; steps: string[]; previewId: string | null; onPreview: (card: ResumeCard) => void; onEdit: (card: ResumeCard) => void; onChoose: (text: string) => void; onVoice: (job: { title: string; description: string }) => void }) {
+function Transcript({ messages, busy, error, steps, previewId, onPreview, onEdit, onChoose, onVoice }: { messages: CareerMessage[]; busy: boolean; error: string | null; steps: string[]; previewId: string | null; onPreview: (card: ResumeCard) => void; onEdit: (card: ResumeCard) => void; onChoose: (text: string) => void; onVoice?: (job: { title: string; description: string }) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const arrivals = useTypedArrivals(messages)
   // A reply written live is already shown as it streams; only older kinds get the typed effect.

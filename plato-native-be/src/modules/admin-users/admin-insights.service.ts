@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { planOf } from '../credits/credit-prices';
 import { PrismaService } from '../prisma/prisma.service';
 import { searchItems, summarize } from '../usage/search-stats';
@@ -11,8 +11,12 @@ import {
   type Range,
   round,
   str,
+  tokensSpentBy,
   usageGroups,
 } from '../usage/usage-stats';
+import { REQUEST_OPEN_DAYS } from '../credits/plan-requests.service';
+import { HealthService } from '../health/health.service';
+import { jobsStatus } from '../health/jobs';
 import { memo } from './memo';
 
 type Ej = Record<string, any>;
@@ -40,7 +44,10 @@ export const change = (now: number | null, before: number | null) =>
 // The Dashboard's numbers, the funnel, retention and what needs the owner's attention.
 @Injectable()
 export class AdminInsightsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly health?: HealthService,
+  ) {}
 
   /**
    * Who did anything on which (Cairo) day: usage, chat, applications, searches and page visits.
@@ -157,10 +164,7 @@ export class AdminInsightsService {
             _count: { _all: true },
           }),
           searchItems(this.prisma, range).then(summarize),
-          this.prisma.creditLedger.aggregate({
-            where: { kind: 'consume', created_at: inRange },
-            _sum: { amount: true },
-          }),
+          tokensSpentBy(this.prisma, range),
           costSettings(this.prisma),
         ]);
         // Fantastic counted once: its subscription's share of the range, not the jobs it pulled
@@ -170,7 +174,7 @@ export class AdminInsightsService {
           errors
             .filter((e) => f(e.status))
             .reduce((s, e) => s + e._count._all, 0);
-        const tokens = -(spent._sum.amount ?? 0);
+        const tokens = [...spent.values()].reduce((s, n) => s + n, 0);
         return {
           signups,
           active,
@@ -447,6 +451,90 @@ export class AdminInsightsService {
           title: `${s24} server errors in the last 24 hours`,
           detail: `About ${Math.round(s7 / 7)} a day the week before.`,
           link: '/logs?status=5xx',
+        });
+
+      // background jobs that stopped or keep failing (one bad run of a frequent job is not news)
+      for (const j of await jobsStatus(this.prisma, now.getTime())) {
+        const broken =
+          j.state === 'late' ||
+          (j.state === 'failing' && (j.fails >= 3 || j.everySec! >= 3600));
+        if (broken)
+          items.push({
+            kind: `job:${j.key}`,
+            severity: 'high',
+            title: `${j.label} ${j.state === 'late' ? 'has stopped running' : 'keeps failing'}`,
+            detail: j.note ?? j.what,
+            link: '/health',
+          });
+      }
+
+      // an outside service that refuses us or does not answer: searches, applying or email stop with it
+      for (const i of (await this.health?.down().catch(() => [])) ?? [])
+        items.push({
+          kind: `service:${i.key}`,
+          severity: 'high',
+          title: `${i.label} is down`,
+          detail: i.note,
+          link: '/health',
+        });
+
+      // the apply worker takes a queued application within minutes
+      const late = await this.prisma.jobApplication.count({
+        where: {
+          status: 'QUEUED',
+          created_at: { lt: new Date(now.getTime() - 2 * 3_600_000) },
+          updated_at: { lt: new Date(now.getTime() - 2 * 3_600_000) },
+        },
+      });
+      if (late)
+        items.push({
+          kind: 'apply_queue',
+          severity: 'high',
+          title: `${late} application${late === 1 ? ' has' : 's have'} waited over 2 hours to be sent`,
+          detail: 'The server should pick them up within minutes.',
+          link: '/applications?status=working',
+        });
+
+      // money that waits for the team: a payment nothing was given for, or a request made by hand
+      const [review, asked] = await Promise.all([
+        this.prisma.payment.count({ where: { status: 'review' } }),
+        this.prisma.planRequest.count({
+          where: {
+            status: 'open',
+            created_at: { gte: day(REQUEST_OPEN_DAYS) },
+          },
+        }),
+      ]);
+      if (review)
+        items.push({
+          kind: 'payment_review',
+          severity: 'high',
+          title: `${review} payment${review === 1 ? '' : 's'} to decide`,
+          detail: 'Paid, but nothing was given. Refund it or add the tokens.',
+          link: '/payments?status=review',
+        });
+      if (asked)
+        items.push({
+          kind: 'plan_requests',
+          severity: 'medium',
+          title: `${asked} seeker${asked === 1 ? '' : 's'} asked to buy`,
+          detail: 'Online payment is closed for them: set it up by hand.',
+          link: '/payments',
+        });
+
+      // the nightly job pull: a failed run is kept on its row (the next check of the loop starts clean)
+      const pull = await this.prisma.ingestRun.findFirst({
+        where: { status: { not: 'RUNNING' } },
+        orderBy: { started_at: 'desc' },
+        select: { status: true, error: true },
+      });
+      if (pull?.status === 'FAILED')
+        items.push({
+          kind: 'ingest_failed',
+          severity: 'high',
+          title: 'The last Fantastic Jobs pull failed',
+          detail: pull.error ?? 'No reason saved.',
+          link: '/health',
         });
 
       // searches that never finished

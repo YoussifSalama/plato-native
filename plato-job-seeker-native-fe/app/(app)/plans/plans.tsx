@@ -28,18 +28,10 @@ const PERKS: {
     ),
   },
   {
-    action: "mock_interview",
+    action: "deep_search",
     text: (n) => (
       <>
-        About <strong>{n}</strong> mock interviews
-      </>
-    ),
-  },
-  {
-    action: "voice_minute",
-    text: (n) => (
-      <>
-        About <strong>{n}</strong> min of voice practice
+        About <strong>{n}</strong> job searches
       </>
     ),
   },

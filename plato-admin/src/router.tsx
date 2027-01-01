@@ -27,6 +27,7 @@ const LogsLayout = lazy(() => import('./pages/logs/LogsLayout'));
 const PlatformLogs = lazy(() => import('./pages/logs/PlatformLogs'));
 const ExtensionLogs = lazy(() => import('./pages/logs/ExtensionLogs'));
 const ExtensionUserLogs = lazy(() => import('./pages/logs/ExtensionUserLogs'));
+const Health = lazy(() => import('./pages/Health'));
 const Team = lazy(() => import('./pages/Team'));
 
 const s = (el: ReactNode) => <Suspense fallback={<Loading />}>{el}</Suspense>;
@@ -98,6 +99,7 @@ export const router = createBrowserRouter([
           },
         ],
       },
+      { element: <RequirePage page="health" />, children: [{ path: 'health', element: s(<Health />) }] },
       {
         element: <RequirePage page="admin" />,
         children: [

@@ -22,6 +22,7 @@ import {
   type SentApplication,
 } from './match';
 import { isAccountMail } from './verification-mail';
+import { job, jobFailed } from '../health/jobs';
 
 const TICK_MS = 60_000;
 const EVERY_MS = 10 * 60_000;
@@ -50,7 +51,10 @@ export class EmailSyncService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (!this.mailbox.available().length) return;
-    this.timer = setInterval(() => void this.tick(), TICK_MS);
+    this.timer = setInterval(
+      job('email-sync', TICK_MS, () => this.tick()),
+      TICK_MS,
+    );
     this.timer.unref();
   }
 
@@ -80,6 +84,8 @@ export class EmailSyncService implements OnModuleInit, OnModuleDestroy {
       });
       for (const c of due) await this.sync(c);
     } catch (e) {
+      // the name only: a database error's message can quote an email
+      jobFailed((e as Error).name);
       this.logger.warn(`tick failed: ${(e as Error).name}`);
     } finally {
       this.ticking = false;

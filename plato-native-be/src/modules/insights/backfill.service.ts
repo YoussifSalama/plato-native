@@ -11,6 +11,7 @@ import { DiscoveryService } from '../discovery/discovery.service';
 import { outsideSourcesOn } from '../discovery/platform-switches';
 import { PrismaService } from '../prisma/prisma.service';
 import { AlertMatcherService } from './alert-matcher.service';
+import { job, jobFailed } from '../health/jobs';
 
 const EVERY_MS = 6 * 3_600_000;
 const MAX_COMPANY_BOARDS = 40;
@@ -35,8 +36,9 @@ export class InsightsBackfillService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     // Alerts now match jobs from our own index (the ingest engine); outside sites only on request.
     if (process.env.INSIGHTS_JOBS === 'off' || !outsideSourcesOn()) return;
-    const first = setTimeout(() => void this.run(), 20 * 60_000);
-    const loop = setInterval(() => void this.run(), EVERY_MS);
+    const run = job('board-backfill', EVERY_MS, () => this.run());
+    const first = setTimeout(run, 20 * 60_000);
+    const loop = setInterval(run, EVERY_MS);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);
@@ -65,6 +67,7 @@ export class InsightsBackfillService implements OnModuleInit, OnModuleDestroy {
       await this.matcher.scan();
       return { stored };
     } catch (err) {
+      jobFailed(err);
       this.logger.warn(`Alert backfill failed: ${String(err)}`);
       return { stored: 0 };
     } finally {

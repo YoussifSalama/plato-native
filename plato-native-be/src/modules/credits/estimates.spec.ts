@@ -13,12 +13,12 @@ describe('nice (coarse figures, so exact rates cannot be read back)', () => {
 describe('buildEstimates', () => {
   it('uses the starting figures until there is real data, then real averages', () => {
     const cold = buildEstimates(new Map());
-    expect(cold.find((e) => e.action === 'career_message')).toMatchObject({
-      about: 10,
-      upTo: 20,
+    expect(cold.find((e) => e.action === 'deep_search')).toMatchObject({
+      about: 5,
+      upTo: 10,
     });
-    const warm = buildEstimates(new Map([['career.chat', 6.2]]));
-    expect(warm.find((e) => e.action === 'career_message')).toMatchObject({
+    const warm = buildEstimates(new Map([['discovery.rerank', 6.2]]));
+    expect(warm.find((e) => e.action === 'deep_search')).toMatchObject({
       about: 8,
       upTo: 15,
     });
@@ -26,27 +26,25 @@ describe('buildEstimates', () => {
 
   it('an action made of several steps adds them up (only when every step has data)', () => {
     const avg = new Map([
-      ['interview.plan', 3],
-      ['interview.followup', 2],
-      ['interview.score', 5],
+      ['resume_v2.cv_rephrase', 4],
+      ['resume_v2.posting_terms', 3],
     ]);
-    expect(
-      buildEstimates(avg).find((e) => e.action === 'mock_interview'),
-    ).toMatchObject({ about: 20, upTo: 40 }); // 3 + 6x2 + 5 = 20
-    avg.delete('interview.score');
-    expect(
-      buildEstimates(avg).find((e) => e.action === 'mock_interview')?.about,
-    ).toBe(30); // falls back
+    const resume = () =>
+      buildEstimates(avg).find((e) => e.action === 'resume')!;
+    expect(resume()).toMatchObject({ about: 15, upTo: 30 }); // 4x3 + 3 = 15
+    avg.delete('resume_v2.cv_rephrase');
+    expect(resume().about).toBe(25); // falls back
   });
 
-  it('voice is per minute; a new search has a range', () => {
+  it('nothing closed is offered, and every action has a range', () => {
     const all = buildEstimates(new Map());
-    expect(all.find((e) => e.action === 'voice_minute')).toMatchObject({
-      about: 100,
-      upTo: 100,
-    });
-    const search = all.find((e) => e.action === 'deep_search')!;
-    expect(search.about).toBeLessThan(search.upTo);
+    expect(all.map((e) => e.action)).toEqual([
+      'search_message',
+      'resume',
+      'cv_analysis',
+      'deep_search',
+    ]);
+    for (const e of all) expect(e.about).toBeLessThan(e.upTo);
   });
 });
 
@@ -71,7 +69,7 @@ describe('CreditsEstimatesService.summary (what the API and the assistants get)'
         findMany: jest.fn().mockResolvedValue([]),
         groupBy: jest.fn().mockResolvedValue([
           {
-            feature: 'career.chat',
+            feature: 'onboarding.extract',
             _avg: { amount: -9.83 },
             _count: { _all: 40 },
           },
@@ -93,9 +91,9 @@ describe('CreditsEstimatesService.summary (what the API and the assistants get)'
       refillsOn: '2099-11-01',
     });
     expect(s.plans.map((p) => p.name)).toEqual(['Free', 'Pro', 'Max']);
-    expect(
-      s.estimates.find((e) => e.action === 'career_message'),
-    ).toMatchObject({ about: 10 });
+    expect(s.estimates.find((e) => e.action === 'cv_analysis')).toMatchObject({
+      about: 10,
+    });
   });
 
   it('a balance below zero is told as it is, as /credits tells it', async () => {

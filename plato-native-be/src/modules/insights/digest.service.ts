@@ -13,6 +13,7 @@ import { alertNotification } from '../notifications/notification-factory';
 import { PrismaService } from '../prisma/prisma.service';
 import { headline, isDue, sendable, verdict } from './alert-rules';
 import { digestEmail } from './digest-email';
+import { job, jobFailed } from '../health/jobs';
 
 const EVERY_MS = 60 * 60_000;
 
@@ -42,8 +43,9 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (process.env.INSIGHTS_JOBS === 'off') return;
-    const first = setTimeout(() => void this.sendDue(), 5 * 60_000);
-    const loop = setInterval(() => void this.sendDue(), EVERY_MS);
+    const run = job('digest', EVERY_MS, () => this.sendDue());
+    const first = setTimeout(run, 5 * 60_000);
+    const loop = setInterval(run, EVERY_MS);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);
@@ -72,6 +74,7 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
         try {
           if (await this.sendOne(s.job_seeker_id, now)) sent++;
         } catch (err) {
+          jobFailed(err);
           this.logger.warn(`Digest for ${s.job_seeker_id}: ${String(err)}`);
         }
       }

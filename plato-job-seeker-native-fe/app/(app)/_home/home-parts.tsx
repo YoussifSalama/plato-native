@@ -232,6 +232,7 @@ function waitingText(w: HomeData["waiting"]["items"][number]) {
   }
   if (w.reason === "verify_submission") return <>Did your application to {c} go through? Plato can&apos;t tell</>
   if (w.reason === "human_check" || w.reason === "captcha") return <>{c} asks for a human check</>
+  if (w.reason === "tokens") return <>{c} is waiting for Plato tokens</>
   if (w.reason === "ready") return <>{c} is ready for you to submit</>
   return <>{c} needs something from you</>
 }

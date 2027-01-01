@@ -4,7 +4,7 @@ import { money, num } from '../../lib/format';
 import { useRange } from '../../lib/searchState';
 import type { UsageOverview as T } from '../../lib/types';
 import { useApi } from '../../lib/useApi';
-import { shownFeatures } from '../../lib/features';
+import { byModule, featureLabel, shownFeatures } from '../../lib/features';
 
 export default function UsageOverview() {
   const { from, to } = useRange();
@@ -33,12 +33,17 @@ export default function UsageOverview() {
               .map((p) => ({ key: p.provider, label: providerLabel(p.provider), value: p.costUsd, sub: `${num(p.events)} ev.` }))}
           />
         </Section>
-        <Section title="By feature" guide="by-feature">
+        <Section title="By part of Plato" guide="by-module">
+          <BarList
+            items={byModule(data.byFeature, data.byProvider.find((p) => p.provider === 'fantastic')).map((m) => ({ key: m.module, label: m.module, value: m.costUsd, sub: `${num(m.events)} ev.` }))}
+          />
+        </Section>
+        <Section title="By feature" guide="by-feature" wide>
           <BarList
             items={shownFeatures(data.byFeature)
               .sort((a, b) => b.costUsd - a.costUsd)
               .slice(0, 12)
-              .map((f) => ({ key: f.feature, label: f.feature, value: f.costUsd, sub: `${num(f.events)} ev.` }))}
+              .map((f) => ({ key: f.feature, label: featureLabel(f.feature), value: f.costUsd, sub: `${num(f.events)} ev.` }))}
           />
         </Section>
       </Grid2>

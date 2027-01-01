@@ -1,5 +1,9 @@
 import { retentionDays } from '../error-log/error-log.service';
-import { change, previousRange } from './admin-insights.service';
+import {
+  AdminInsightsService,
+  change,
+  previousRange,
+} from './admin-insights.service';
 import { clearMemo, memo } from './memo';
 
 describe('dashboard comparisons', () => {
@@ -47,4 +51,60 @@ describe('error log retention', () => {
     ['nonsense', 90],
     ['-5', 90],
   ])('%s -> %s days', (env, days) => expect(retentionDays(env)).toBe(days));
+});
+
+describe('needs attention', () => {
+  afterEach(clearMemo);
+  // every table empty except what a test sets
+  const prismaWith = (set: Record<string, Record<string, unknown>>) =>
+    new Proxy(
+      {},
+      {
+        get: (_t, table: string) =>
+          new Proxy(
+            {},
+            {
+              get: (_m, op: string) => () =>
+                Promise.resolve(
+                  set[table]?.[op] ??
+                    (op === 'count' ? 0 : op === 'findFirst' ? null : []),
+                ),
+            },
+          ),
+      },
+    ) as never;
+  const kinds = async (
+    set: Record<string, Record<string, unknown>>,
+    down: object[] = [],
+  ) =>
+    (
+      await new AdminInsightsService(prismaWith(set), {
+        down: () => Promise.resolve(down),
+      } as never).attention()
+    ).map((i) => `${i.kind} ${i.link}`);
+
+  it('nothing waits: none of the new items', async () => {
+    const all = (await kinds({})).join();
+    expect(all).not.toMatch(
+      /service:|apply_queue|payment_review|plan_requests/,
+    );
+  });
+  it('a service down, a stuck apply queue, a payment to decide and a request to buy', async () => {
+    const all = await kinds(
+      {
+        jobApplication: { count: 3 },
+        payment: { count: 1 },
+        planRequest: { count: 2 },
+      },
+      [{ key: 'openai', label: 'OpenAI', note: 'refused' }],
+    );
+    expect(all).toEqual(
+      expect.arrayContaining([
+        'service:openai /health',
+        'apply_queue /applications?status=working',
+        'payment_review /payments?status=review',
+        'plan_requests /payments',
+      ]),
+    );
+  });
 });

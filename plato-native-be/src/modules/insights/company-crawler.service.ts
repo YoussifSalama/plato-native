@@ -15,6 +15,7 @@ import {
   fetchSource,
   TIER_EVERY_MS,
 } from './company-crawler';
+import { job, jobFailed } from '../health/jobs';
 
 const EVERY_MS = 15 * 60_000;
 const PER_RUN = 25; // companies per pass; the next pass picks up the rest
@@ -65,8 +66,9 @@ export class CompanyCrawlerService implements OnModuleInit, OnModuleDestroy {
       !outsideSourcesOn()
     )
       return;
-    const first = setTimeout(() => void this.pass(), 2 * 60_000);
-    const loop = setInterval(() => void this.pass(), EVERY_MS);
+    const run = job('company-crawler', EVERY_MS, () => this.pass());
+    const first = setTimeout(run, 2 * 60_000);
+    const loop = setInterval(run, EVERY_MS);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);
@@ -118,6 +120,7 @@ export class CompanyCrawlerService implements OnModuleInit, OnModuleDestroy {
           `crawled ${companies.length} companies, ${jobs} open jobs indexed`,
         );
     } catch (e) {
+      jobFailed(e);
       this.logger.warn(
         `crawler pass failed: ${e instanceof Error ? e.message : String(e)}`,
       );

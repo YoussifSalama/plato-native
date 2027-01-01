@@ -90,6 +90,10 @@ function ApplicationReview({ app, live = false, onDone }: { app: JobApplication;
         <Link href="/profile/answers" className="inline-flex h-9 w-fit items-center rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors duration-200 hover:bg-primary-hover">
           Complete my application details
         </Link>
+      ) : needs.reason === "tokens" ? (
+        <Link href="/plans" className="inline-flex h-9 w-fit items-center rounded-md bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors duration-200 hover:bg-primary-hover">
+          Get more tokens
+        </Link>
       ) : app.status === "NEEDS_USER_VERIFICATION" ? (
         // A person completes the check; Plato never does. It watches the
         // window and carries on by itself, or reopens it on Continue.

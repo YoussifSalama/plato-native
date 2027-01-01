@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import "./landing.css"
 import { CONTACT, LOGIN, PRIVACY, SEARCH, SECURITY, SIGNUP, TERMS } from "./_lp/links"
-import { AlertsMock, ApplicationsMock, ApplyLogMock, AskMock, CareerMock, PaletteMock, ProfileMock, ResultsMock, SearchMock, TokensMock, VoiceMock } from "./_lp/mocks"
+import { AlertsMock, ApplicationsMock, ApplyLogMock, AskMock, CareerMock, PaletteMock, ProfileMock, ResultsMock, SearchMock, TokensMock } from "./_lp/mocks"
 import { Beams, Closing, Faq, FAQ_HOME, Marquee, Plans, Rules } from "./_lp/sections"
 import { SCard, Stack } from "./_lp/stack"
 import { Logo, Nav } from "./_lp/nav"
@@ -12,7 +12,7 @@ import { Motion } from "./_lp/motion"
 // it) or log in. Moved from plato-landing's home, which becomes the company site.
 export const metadata: Metadata = {
   title: "Plato Job Seeker · Upload your CV, see the jobs that fit you",
-  description: "Upload your CV. Plato searches the job boards for your roles, ranks every posting against your CV and applies from your own browser. Applying costs nothing; your first search needs no account.",
+  description: "Upload your CV. Plato searches the job boards for your roles, ranks every posting against your CV and applies from your own browser. Your first search needs no account.",
 }
 
 export default function Welcome() {
@@ -30,7 +30,7 @@ export default function Welcome() {
             <h1>
               Upload your CV. <span className="grad">See the jobs that fit you.</span>
             </h1>
-            <p className="sub">Plato searches the job boards for your roles, ranks every posting against your CV, and applies for you from your own browser. Applying costs nothing.</p>
+            <p className="sub">Plato searches the job boards for your roles, ranks every posting against your CV, and applies for you from your own browser.</p>
             <div className="cta">
               <a className="btn white lg" href={SEARCH}>
                 Find jobs from your CV
@@ -132,21 +132,16 @@ export default function Welcome() {
             <div className="center">
               <span className="eyebrow">Inside your account</span>
               <h2 className="h2">Everything between the search and the interview.</h2>
-              <p className="lead">Your matches, your applications, interview practice and job alerts, in one place.</p>
+              <p className="lead">Your matches, your applications, a CV for each job and job alerts, in one place.</p>
             </div>
             <div className="bento">
-              <div className="tile w3">
-                <h3>Career: a CV for each job</h3>
-                <p>Build your CV from your profile as a PDF, tailor it to a posting&apos;s keywords, and practise with hiring quizzes.</p>
+              <div className="tile w6 two">
+                <div>
+                <h3>A CV for each job</h3>
+                <p>Build your CV from your profile as a PDF, and tailor it to a posting&apos;s keywords, with a cover letter.</p>
+                </div>
                 <div className="ui">
                   <CareerMock />
-                </div>
-              </div>
-              <div className="tile w3 dark">
-                <h3>Interview practice, out loud</h3>
-                <p>A practice call with feedback after every answer, or a mock interview with a scorecard at the end. In writing too.</p>
-                <div className="ui">
-                  <VoiceMock />
                 </div>
               </div>
               <div className="tile w3">
@@ -158,7 +153,7 @@ export default function Welcome() {
               </div>
               <div className="tile w3">
                 <h3>Tokens you can see</h3>
-                <p>One balance for search, CVs and interviews, and where each token went. Applying costs none.</p>
+                <p>One balance for search, CVs and applying, and where each token went.</p>
                 <div className="ui">
                   <TokensMock />
                 </div>

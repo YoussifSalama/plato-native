@@ -9,35 +9,11 @@ import { Input } from '../components/ui/input';
 import { ErrorNote, Loading, PageHeader, Section, Spinner, Stat, StatGrid, StatGridSkeleton, StatusChip } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { featureLabel, usedEngines } from '../lib/features';
 import { money, num, num1 } from '../lib/format';
 import { useRange } from '../lib/searchState';
 import type { CostSettingKey, CostSettings, FeatureFamily, FullApplication, Measured, MonthlyService, StepCost, SystemCost as Data, UnpricedModel } from '../lib/types';
 import { useApi } from '../lib/useApi';
-
-const FEATURE_LABELS: Record<string, string> = {
-  'onboarding.extract': 'Reading the CV',
-  'onboarding.preferences': 'Setting preferences',
-  'discovery.titles': 'Planning job titles',
-  'discovery.sentence': 'Reading a search sentence',
-  'discovery.fit': 'Fit check',
-  'discovery.country': 'Country check',
-  'discovery.rerank': 'Re-rank with "why it fits"',
-  'semantic.query': 'Search meaning (embedding)',
-  'extension.v3.turn': 'Claude form steps',
-  'extension.v3.cv': 'Reading the CV to apply',
-  'extension.answer-check': 'Checking the answers',
-  'resume_v2.posting_terms': 'Reading the job posting',
-  'resume_v2.jd_review': 'Reviewing the job',
-  'resume_v2.cv_rephrase': 'Rewriting the CV lines',
-  'resume_v2.cover_letter': 'Cover letter',
-  'resume.analyze': 'Older resume: reading the job',
-  'resume.write': 'Older resume: writing',
-  'extension.orchestrator': 'Older engine: planning',
-  'extension.page_decide': 'Older engine: page steps',
-  'apply.answers': 'Older engine: answers',
-  'apply.doctor': 'Older engine: fixing a stuck form',
-};
-const label = (f: string) => FEATURE_LABELS[f] ?? f;
 
 /** "measured from N events", or "no data" (never a silent $0). */
 const from = (n: number, what = 'events') => (n ? `Measured from ${num(n)} ${what}` : 'No data in this range');
@@ -60,7 +36,7 @@ function Features({ rows }: { rows: StepCost[] }) {
       rowKey={(r) => r.feature}
       empty="No data in this range."
       columns={[
-        { key: 'f', header: 'Step', render: (r) => label(r.feature) },
+        { key: 'f', header: 'Step', render: (r) => featureLabel(r.feature) },
         { key: 'avg', header: 'Each', align: 'right', render: (r) => (r.n ? money(r.avgUsd) : '—') },
         { key: 'n', header: 'Measured from', align: 'right', render: (r) => (r.n ? `${num(r.n)} events` : 'No data') },
         { key: 't', header: 'Total', align: 'right', hideOnMobile: true, render: (r) => money(r.totalUsd) },
@@ -73,11 +49,11 @@ function Features({ rows }: { rows: StepCost[] }) {
 function FullParts({ full }: { full: FullApplication }) {
   return (
     <DataTable<FullApplication['parts'][number]>
-      rows={full.parts}
+      rows={usedEngines(full.parts)}
       rowKey={(r) => r.feature}
       empty="No data in this range."
       columns={[
-        { key: 'f', header: 'Part', render: (r) => label(r.feature) },
+        { key: 'f', header: 'Part', render: (r) => featureLabel(r.feature) },
         { key: 'n', header: 'Measured from', align: 'right', hideOnMobile: true, render: (r) => (r.n ? `${num(r.n)} events` : 'No data') },
         { key: 't', header: 'Total', align: 'right', hideOnMobile: true, render: (r) => money(r.totalUsd) },
         { key: 'p', header: 'Per sent', align: 'right', render: (r) => money(r.perSentUsd) },
@@ -100,7 +76,7 @@ function Families({ rows }: { rows: FeatureFamily[] }) {
           render: (r) => (
             <span className="block min-w-0">
               <span className="font-medium">{r.label}</span>
-              <span className="block truncate text-xs text-text-tertiary">{r.features.map((x) => label(x.feature)).join(' · ')}</span>
+              <span className="block truncate text-xs text-text-tertiary">{r.features.map((x) => featureLabel(x.feature)).join(' · ')}</span>
             </span>
           ),
         },
@@ -127,7 +103,7 @@ function Unpriced({ rows }: { rows: UnpricedModel[] }) {
         columns={[
           { key: 'm', header: 'Model', render: (r) => <span className="font-medium break-all">{r.model}</span> },
           { key: 'e', header: 'Events', align: 'right', render: (r) => num(r.events) },
-          { key: 'f', header: 'Used by', hideOnMobile: true, render: (r) => r.features.map(label).join(', ') },
+          { key: 'f', header: 'Used by', hideOnMobile: true, render: (r) => r.features.map(featureLabel).join(', ') },
         ]}
       />
     </section>
@@ -317,7 +293,7 @@ export default function SystemCost() {
               </StatGrid>
               {!!d.signup.missing?.length && d.signup.perAccountUsd !== null && (
                 <p className="mt-2 text-xs text-warning-ink">
-                  No data in this range for {d.signup.missing.map(label).join(' and ')}: the cost per account is the other steps only.
+                  No data in this range for {d.signup.missing.map(featureLabel).join(' and ')}: the cost per account is the other steps only.
                 </p>
               )}
               <Features rows={d.signup.features} />
@@ -369,8 +345,21 @@ export default function SystemCost() {
                   </StatGrid>
                 </div>
               )}
-              {d.apply.olderEngine.some((r) => r.n) && <Features rows={d.apply.olderEngine} />}
+              {d.apply.olderEngine.some((r) => r.n) && (
+                <div className="mt-3 sm:mt-4">
+                  <Section title="Older extension engines" wide>
+                    <Features rows={d.apply.olderEngine} />
+                  </Section>
+                </div>
+              )}
             </Section>
+
+            {d.apply.server && (
+              <Section title="Apply from the server" guide="cost-apply-server" wide>
+                <Features rows={d.apply.server} />
+                <p className="mt-2 text-xs text-text-tertiary">Applications Plato sends itself, without the extension. Charged to the seeker in tokens since 1 Jan 2027, like the extension.</p>
+              </Section>
+            )}
 
             <Section title="Tailored resume" guide="cost-resume">
               <StatGrid>
@@ -383,8 +372,13 @@ export default function SystemCost() {
                   <Stat label="Cover letter" value={d.resume.coverLetter.n ? money(d.resume.coverLetter.avgUsd) : '—'} hint={from(d.resume.coverLetter.n, 'letters')} />
                 )}
               </StatGrid>
-              <Features rows={d.resume.features} />
-              {d.resume.older?.some((r) => r.n) && <Features rows={d.resume.older} />}
+              <Features rows={usedEngines(d.resume.features)} />
+              {d.resume.edits?.some((r) => r.n) && (
+                <>
+                  <h3 className="mt-4 mb-2 text-xs font-semibold tracking-wide text-text-secondary uppercase">Suggestions in the CV editor</h3>
+                  <Features rows={d.resume.edits} />
+                </>
+              )}
             </Section>
 
             {d.features && (

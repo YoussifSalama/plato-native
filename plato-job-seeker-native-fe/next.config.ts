@@ -13,6 +13,8 @@ const nextConfig: NextConfig = {
       { source: "/terms", destination: "https://platohiring.com/terms/", permanent: true },
       // Plans and tokens moved from /tokens to /plans (board 4d); old links and bookmarks still land.
       { source: "/tokens", destination: "/plans", permanent: false },
+      // Career is closed (owner, 1 Jan 2027). Its pages stay in the code; the API answers 410 (career-closed.guard.ts).
+      { source: "/career/:path*", destination: "/", permanent: false },
       // The Extension page is gone: Connect Chrome is a modal. Old links and the extension's "Get my code" land on it.
       { source: "/extension", destination: "/profile/settings?connect=chrome", permanent: false },
     ];

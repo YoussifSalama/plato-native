@@ -31,7 +31,6 @@ import {
   refOf,
   withReference,
 } from './reference';
-import { research } from './research.agent';
 import { metered } from '../usage/usage';
 import { buildJobSeekerSnapshot } from '../discovery/job-seeker-snapshot';
 import { describeSeeker } from '../chat/orchestrator.agent';
@@ -44,7 +43,6 @@ const HISTORY_LIMIT = 30;
 // What the seeker sees while a tool runs.
 export const TOOL_STATUS: Record<string, string> = {
   get_profile: 'Reading your profile',
-  research: 'Looking it up on the web',
   build_resume: 'Building your resume',
   score_resume: 'Scoring your resume',
   save_project: 'Saving that to your profile',
@@ -68,7 +66,6 @@ export const careerNote = (ui: unknown) =>
     ? `\n[You showed the seeker the resume PDF "${(ui as ResumeCard).title}"]`
     : '';
 // What a message shows under it: a resume file, and/or that Plato looked something up.
-type ResearchCard = { type: 'research'; searched: Searched[] };
 export type ResumeCard = {
   searched?: Searched[];
   type: 'resume';
@@ -96,7 +93,6 @@ export type ResumeCard = {
 export class CareerService {
   private readonly logger = new Logger(CareerService.name);
   private readonly careerModel: string;
-  private readonly searchModel: string;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -109,7 +105,6 @@ export class CareerService {
   ) {
     const env = config.get<IEnvParams>('env')!;
     this.careerModel = env.careerModel;
-    this.searchModel = env.careerSearchModel;
   }
 
   // Saved preferences + what the other chat has been doing, injected every turn
@@ -248,7 +243,7 @@ export class CareerService {
           },
     );
 
-    const kit = this.toolkit(seeker, threadId, known);
+    const kit = this.toolkit(seeker, threadId);
     const agent = createCareerAgent(
       this.careerModel,
       {
@@ -416,17 +411,12 @@ export class CareerService {
 
   /**
    * The career tools' dependencies for one turn, plus what the turn produced
-   * (a resume / interview card, web lookups, tappable choices) for the reply's ui.
+   * (a resume card, tappable choices) for the reply's ui.
    * threadId: the CareerThread a resume belongs to; null when the turn runs in a
    * Plato AI (chat) conversation, whose id is not a career thread.
    */
-  toolkit(
-    seeker: { id: string; user_id: string },
-    threadId: string | null,
-    known: KnownContext,
-  ) {
+  toolkit(seeker: { id: string; user_id: string }, threadId: string | null) {
     let card = null as ResumeCard | null;
-    const searched: Searched[] = [];
     let choices: string[] = [];
     const deps: CareerDeps = {
       tokens: () => this.estimates.summary(seeker.user_id),
@@ -454,44 +444,6 @@ export class CareerService {
       confirmSkill: async (d) =>
         void (await this.profiles.upsertSkillEvidence(seeker.id, d)),
       setPreferences: (d) => this.profiles.saveSettings(seeker.id, d),
-      research: async (question) => {
-        // A few lookups per message is plenty; more is a loop.
-        if (searched.length >= 3)
-          return {
-            found: false,
-            error:
-              'Enough research for one message. Answer with what you have.',
-          };
-        try {
-          const r = await research(this.searchModel, question);
-          searched.push({ query: question.slice(0, 140), sources: r.sources });
-          return r;
-        } catch (error) {
-          this.logger.warn(`Research failed: ${(error as Error).message}`);
-          return {
-            found: false,
-            error:
-              'The web lookup failed. Say so and ask the seeker for the details.',
-          };
-        }
-      },
-      startMockInterview: (mode) => {
-        const j = known.latestRef && known.refJobs.get(known.latestRef.jobId);
-        if (!j)
-          return {
-            started: false,
-            error:
-              'No job is pinned. Ask the seeker to open the job card and press the interview button.',
-          };
-        // The UI shows a card that starts the interview the seeker chose (text page or live voice call).
-        card = {
-          type: 'interview',
-          mode,
-          job: { id: j.id, title: j.title, company: j.company },
-          description: (j.description ?? '').slice(0, 6000),
-        } as unknown as ResumeCard;
-        return { started: true, mode, job: `${j.title} at ${j.company}` };
-      },
       offerChoices: (options) => {
         choices = options
           .map((o) => o.trim())
@@ -514,18 +466,16 @@ export class CareerService {
     };
     // The ui saved with the reply: a card if one was made, the lookups and choices with it.
     const replyUi = (): Prisma.InputJsonValue | undefined =>
-      card || searched.length || choices.length
+      card || choices.length
         ? {
-            ...(card ??
-              (searched.length ? { type: 'research' } : { type: 'choices' })),
-            ...(searched.length && { searched }),
+            ...(card ?? { type: 'choices' }),
             ...(choices.length && { choices }),
           }
         : undefined;
     return {
       deps,
       replyUi,
-      made: () => !!(card || searched.length || choices.length),
+      made: () => !!(card || choices.length),
     };
   }
   // Runs the shared resume engine, stores the PDF and the strategy it used.

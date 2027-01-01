@@ -119,8 +119,9 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         {
           target: 'by-feature',
           title: 'By feature',
-          text: 'The same money split by what it was for: search, apply, resume, chat and so on.',
+          text: 'The same money split by each step it paid for.',
         },
+        { target: 'by-module', title: 'By part of Plato', text: 'The same money by part: job search, applying, tailored CV, cover letter and so on. “Closed” is Career: what it cost before it was closed.' },
       ],
     },
   },
@@ -312,6 +313,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
           title: 'Every part of an application',
           text: 'Claude’s form steps, reading the CV, checking the answers, the tailored CV and the cover letter: each part’s total, and its share per application sent.',
         },
+        { target: 'cost-apply-server', title: 'Apply from the server', text: 'The AI used when Plato sends the application itself, without the extension.' },
         { target: 'cost-resume', title: 'Tailored resume', text: 'What one tailored CV costs, how many were built, and what a cover letter costs.' },
         { target: 'cost-features', title: 'Other AI features', text: 'Voice and written interviews, career chat, quizzes, chat, guests and embeddings: what each family cost in the range.' },
         {
@@ -519,6 +521,20 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
           text: 'Starting with 5: our bug, to fix. Starting with 4: usually the user’s side (for example not enough tokens).',
         },
         { target: 'log-row', title: 'One error', text: 'Click for the details. Passwords and other sensitive data are removed.' },
+      ],
+    },
+  },
+  {
+    pattern: '/health',
+    tour: {
+      title: 'System health',
+      intro: 'Is everything behind Plato working: the background jobs, the services we depend on, and the server.',
+      steps: [
+        { target: 'health-stats', title: 'At a glance', text: 'How many jobs and services are fine, how many applications wait, and how full the server’s disk is. Red needs a look.' },
+        { target: 'health-integrations', title: 'Integrations', text: 'Every outside service: does it answer, is our key accepted, and when we last used it. Off means it is not set up.' },
+        { target: 'health-jobs', title: 'Background jobs', text: 'Work Plato does by itself. Failing: the last run ended with an error. Stopped: it has not run when it should have.' },
+        { target: 'health-queues', title: 'Work right now', text: 'Applications and searches waiting, running or stuck at this moment.' },
+        { target: 'health-server', title: 'Server', text: 'How long the API has been running since the last deploy or restart, its memory, and the free disk.' },
       ],
     },
   },

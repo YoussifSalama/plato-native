@@ -127,10 +127,10 @@ export function ApplicationsMock() {
 
 export function CareerMock() {
   return (
-    <Win url="jobs.platohiring.com/career">
-      <b>Plato Career</b>
+    <Win url="jobs.platohiring.com/profile/cv">
+      <b>Your CV</b>
       <div className="mt" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        {[["Build my resume", "From your profile, ready as a PDF"], ["Tailor to a job", "Match a posting's keywords"], ["Mock interview", "Text, on your posting"], ["Voice interview", "Talk out loud, like a real call"]].map(([t, d]) => (
+        {[["Build my resume", "From your profile, ready as a PDF"], ["Tailor to a job", "Match a posting's keywords"], ["Resume score", "Out of 100, with the quick fixes"], ["Cover letter", "For the job you picked"]].map(([t, d]) => (
           <div key={t} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 12, background: "var(--brand-tint)" }}><b style={{ fontSize: 13.5 }}>{t}</b><div className="muted" style={{ marginTop: 2 }}>{d}</div></div>
         ))}
       </div>
@@ -138,19 +138,6 @@ export function CareerMock() {
         <div className="row"><b style={{ fontSize: 13.5 }}>Keyword match for this job</b><span className="match">86%</span></div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>{["React", "TypeScript", "Next.js", "Testing"].map((k) => <span key={k} className="pill g">{k}</span>)}<span className="pill a">GraphQL</span></div>
       </div>
-    </Win>
-  );
-}
-
-export function VoiceMock() {
-  return (
-    <Win url="jobs.platohiring.com/career/interviews" dark>
-      <div className="row"><b>Voice interview · Practice</b><span className="pill v" style={{ background: "rgba(63,180,238,.15)", color: "var(--glow-2)" }}>Live</span></div>
-      <div style={{ display: "flex", gap: 4, alignItems: "end", height: 56, marginTop: 18 }}>
-        {[18, 30, 44, 26, 52, 38, 22, 46, 30, 16, 40, 54, 28, 20, 36, 48, 24].map((h, i) => <span key={i} style={{ flex: 1, height: h, borderRadius: 4, background: "linear-gradient(180deg, var(--glow-2), var(--brand))" }} />)}
-      </div>
-      <p style={{ marginTop: 16, font: "400 13.5px/1.7 var(--mono)", color: "var(--night-ink-2)" }}>&ldquo;Tell me about a performance problem you fixed in a React app.&rdquo;</p>
-      <div className="row mt2" style={{ fontSize: 13, color: "var(--night-ink-3)" }}><span>Feedback after every answer · Harder and harder questions</span><span className="btn white sm" style={{ height: 32 }}>Get my scorecard</span></div>
     </Win>
   );
 }
@@ -174,9 +161,8 @@ export function TokensMock() {
     <Win url="jobs.platohiring.com/tokens">
       <div className="row"><div><div className="muted">Balance</div><b className="num" style={{ fontSize: 30, letterSpacing: "-0.03em" }}>6,240</b><span className="muted"> tokens</span></div><span className="pill v">Pro · refills monthly</span></div>
       <div className="mt2"><b style={{ fontSize: 13 }}>Where your tokens went</b>
-        <div className="bars mt">{[["Searches", 46], ["Resumes", 22], ["Interviews", 18], ["Answers", 14]].map(([n, w]) => <div key={n}><span>{n}</span><i style={{ ["--w" as string]: `${Number(w) * 2}%` } as React.CSSProperties} /><span className="num">{w}%</span></div>)}</div>
+        <div className="bars mt">{[["Searches", 46], ["Resumes", 22], ["Applying", 18], ["Answers", 14]].map(([n, w]) => <div key={n}><span>{n}</span><i style={{ ["--w" as string]: `${Number(w) * 2}%` } as React.CSSProperties} /><span className="num">{w}%</span></div>)}</div>
       </div>
-      <div className="muted mt">Applying through the extension costs no tokens.</div>
     </Win>
   );
 }
@@ -187,10 +173,10 @@ export function PaletteMock() {
       <div className="body">
         <div className="row" style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "10px 12px" }}><span className="muted" style={{ fontSize: 14 }}>Go to a page, start something, or ask Plato…</span><span className="kbd">⌘K</span></div>
         <div className="muted mt" style={{ fontSize: 11.5, textTransform: "uppercase", fontWeight: 700 }}>Go to</div>
-        {["Applications", "Career", "Job alerts"].map((t) => <div key={t} style={{ padding: "8px 10px", fontSize: 14, borderRadius: 8 }}>{t}</div>)}
+        {["Applications", "Following", "Job alerts"].map((t) => <div key={t} style={{ padding: "8px 10px", fontSize: 14, borderRadius: 8 }}>{t}</div>)}
         <div className="muted" style={{ fontSize: 11.5, textTransform: "uppercase", fontWeight: 700, marginTop: 6 }}>Actions</div>
         <div style={{ padding: "8px 10px", fontSize: 14, borderRadius: 8, background: "var(--brand-soft)", color: "var(--brand)", fontWeight: 600 }}>Ask Plato: find remote React jobs in Europe</div>
-        <div style={{ padding: "8px 10px", fontSize: 14 }}>Start a mock interview</div>
+        <div style={{ padding: "8px 10px", fontSize: 14 }}>Build my resume</div>
       </div>
     </div>
   );

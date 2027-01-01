@@ -35,7 +35,7 @@ The only distinct responses, and only after the password is proven:
 
 `GET /admin/pages` → `[{ key, label }]`
 
-Keys: `dashboard`, `usage`, `plans`, `credits`, `users`, `logs`.
+Keys: `dashboard`, `usage`, `plans`, `costs`, `credits`, `users`, `logs`, `health`.
 `admin` (admins, roles, invites, Fantastic Jobs) is super-admin only and never grantable to a role.
 Every admin endpoint declares its page with `@AdminPage('<key>')`; super admin passes all.
 
@@ -147,7 +147,7 @@ Cost = the usage events tagged with the run (`UsageEvent.discovery_run_id`, set 
 
 ## Fantastic Jobs — page `admin` (super only)
 
-The panel page `/fantastic` (it replaced Platforms; the `/admin/platforms` endpoints are unchanged).
+The panel page `/fantastic` (it replaced Platforms; the `/admin/platforms` endpoints have no page and are super admin only).
 
 | Method | Path | Result |
 |---|---|---|
@@ -229,6 +229,14 @@ UTC day and page shape (`PageActivity`, "/applications/:id": no ids or query str
 for the current billing period: `used` = consume tokens since `periodStart`, `projected` = that pace to `periodEnd`,
 `ranOut` = 402 answers this period; short = ran out, bought a top-up, or projected > 100%; tight = projected ≥ 80%.
 
+## System health — page `health`
+
+`GET /admin/health` → `{ at, jobs, integrations, queues, server }` (types `SystemHealth` in `src/lib/types.ts`).
+`jobs`: every background loop of the API with `state` `ok|running|waiting|failing|late|off`, problems first
+(heartbeats in `job_heartbeats`; the list is `plato-native-be/src/modules/health/jobs.ts`).
+`integrations`: `state` `ok|warning|down|off`. Checks are free and read-only, cached 60 s; Fantastic is read from
+our own runs and never called.
+
 ## Logs — page `logs`
 
 `ErrorLog = { id, platform: "web" | "extension" | "api", module, page?, method, path, status, code?, message, explanation?, data?, userId?, userEmail?, ip?, userAgent?, createdAt }`
@@ -298,7 +306,7 @@ total; `jobsPulledValueUsd` is not).
 | `GET /admin/ingest/status` | + `subscriptionUsd`, `subscriptionIsDefault` (true = nobody set it yet), `jobUsd` (0.0025, value per job pulled). |
 | `GET /admin/costs/settings` | `{ fantasticSubscriptionUsd, paymentFeePct, paymentFeeFixedUsd, defaults: [keys still on default] }`. Page `costs`. |
 | `PATCH /admin/costs/settings` | body: any of the three keys (numbers) → same shape. Page `admin` (super). Defaults: 250, 2.9, 0.30 (fee = assumption until the owner sets the real one). |
-| `GET /admin/costs` | `signup.missing: string[]` (steps with no rows; `perAccountUsd` is the sum of the others, null only when none has data). `search.ai` adds `semantic.query`. `apply.stepsPerApplication` = Claude steps only; + `apply.scriptedStepsPerApplication { avg, max }`; + `apply.full { sent, perSentUsd, parts: [{ feature, n, totalUsd, perSentUsd }] }` (v3 steps + v3 CV + answer check + tailored CV + cover letter, over the applications sent). `apply.olderEngine` adds `apply.doctor`. `resume` = resume-v2: `features`, `made` (tailored CVs built), `perResumeUsd` (total ÷ made), `coverLetter { feature, n, avgUsd, totalUsd }`, `older` (resume.analyze/write). New `features: [{ key, label, totalUsd, features: [{ feature, n, avgUsd, totalUsd }] }]` for voice, career, interview, quiz, chat, guest, semantic, other. New `fantastic`, `settings`, `unpricedModels`. `monthly` + `fixedMonthlyUsd` (services + subscription; a service named like "Fantastic" is left out) + `fantasticListedAsService`. |
+| `GET /admin/costs` | `signup.missing: string[]` (steps with no rows; `perAccountUsd` is the sum of the others, null only when none has data). `search.ai` adds `semantic.query`. `apply.stepsPerApplication` = Claude steps only; + `apply.scriptedStepsPerApplication { avg, max }`; + `apply.full { sent, perSentUsd, parts: [{ feature, n, totalUsd, perSentUsd }] }` (v3 steps + v3 CV + answer check + tailored CV + cover letter, over the applications sent). `apply.server` = the server apply worker (`apply.answers`, `apply.doctor`); `apply.olderEngine` = extension engines before v3. `resume` = resume-v2 and the template engine (`cv_template.*`): `features`, `made` (tailored CVs built), `perResumeUsd` (total ÷ made), `coverLetter { feature, n, avgUsd, totalUsd }`, `edits` (resume.analyze/write: "Suggest" in the CV editor). New `features: [{ key, label, totalUsd, features: [{ feature, n, avgUsd, totalUsd }] }]` for voice, career, interview, quiz, chat, guest, semantic, other. New `fantastic`, `settings`, `unpricedModels`. `monthly` + `fixedMonthlyUsd` (services + subscription; a service named like "Fantastic" is left out) + `fantasticListedAsService`. |
 | `GET /admin/plans/calculator` | `fixedMonthlyUsd` = services + Fantastic subscription + free users' cost + no-seeker work (range scaled to 30 days); + `fixed { servicesUsd, fantasticSubscriptionUsd, freeUsersUsd, platformUsd }`, `fantasticListedAsService`, `paymentFee { pct, fixedUsd, assumed }`, `rangeDays`. `plans[]` + `avgCostUsdMonthly`, `p90CostUsdMonthly`, `usdPerTokenSpent` (recorded USD ÷ tokens charged). + `bundles: [{ key: 'application' | 'search', label, n, tokensEach, costUsdEach }]` (what tokens buy: whole sent applications incl. failed attempts, whole searches). `perFeature` no longer lists Fantastic rows. |
 | `GET /admin/credits/report` | no 50,000-row cap: summed and ordered in Mongo. `features` leave out Apify and Fantastic rows; + `fantastic { subscriptionUsd, jobsPulledValueUsd, pulls }`. `users` = top 50 by cost. |
 

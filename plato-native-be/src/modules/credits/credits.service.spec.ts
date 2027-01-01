@@ -19,7 +19,7 @@ describe('tokensFor (1,000 Plato tokens = $1 of cost)', () => {
     expect(tokensFor({ feature: 'resume.write', cost_usd: null })).toBe(0); // unknown price: not charged
   });
 
-  it('applying through the extension (live engine v3) is charged at cost; the old engines stay free', () => {
+  it('applying through the extension (live engine v3) and from the server is charged at cost; the old engines stay free', () => {
     expect(tokensFor({ feature: 'extension.v3.turn', cost_usd: 0.3 })).toBe(
       300,
     );
@@ -27,7 +27,8 @@ describe('tokensFor (1,000 Plato tokens = $1 of cost)', () => {
     expect(
       tokensFor({ feature: 'extension.page_decide', cost_usd: 0.01 }),
     ).toBe(0);
-    expect(tokensFor({ feature: 'apply.answers', cost_usd: 0.01 })).toBe(0);
+    expect(tokensFor({ feature: 'apply.answers', cost_usd: 0.01 })).toBe(10);
+    expect(tokensFor({ feature: 'apply.doctor', cost_usd: 0.01 })).toBe(10);
     expect(toTokens(0.0011)).toBe(1.1);
   });
 });
@@ -271,7 +272,10 @@ describe('CreditsService.charge', () => {
 
   it('free usage writes nothing; a database error never throws into the feature', async () => {
     const { ledger, db } = fakeDb();
-    await svc.charge('u1', { feature: 'apply.answers', cost_usd: 0.3 });
+    await svc.charge('u1', {
+      feature: 'extension.page_decide',
+      cost_usd: 0.3,
+    });
     expect(ledger).toHaveLength(0);
     db.creditAccount.findUnique.mockRejectedValueOnce(new Error('down'));
     await expect(

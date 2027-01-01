@@ -5,6 +5,8 @@ import { CreditsModule } from '../credits/credits.module';
 import { ProfileExtractionModule } from '../profile-extraction/profile-extraction.module';
 import { UserModule } from '../user/user.module';
 import { CvRereadService } from './cv-reread.service';
+import { HealthModule } from '../health/health.module';
+import { AdminApplicationsController } from './admin-applications.controller';
 import { AdminOverviewController } from './admin-overview.controller';
 import {
   AdminRateLimitsController,
@@ -19,6 +21,7 @@ import { AdminUsersService } from './admin-users.service';
     AdminModule,
     AuthModule,
     CreditsModule,
+    HealthModule,
     ProfileExtractionModule,
     UserModule,
   ],
@@ -26,6 +29,7 @@ import { AdminUsersService } from './admin-users.service';
     AdminUsersController,
     AdminRateLimitsController,
     AdminOverviewController,
+    AdminApplicationsController,
   ],
   providers: [
     AdminUsersService,

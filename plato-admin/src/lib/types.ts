@@ -1,6 +1,6 @@
 // Types from API_CONTRACT.md. Keep in step with that file (and the backend).
 
-export type PageKey = 'dashboard' | 'usage' | 'plans' | 'platforms' | 'costs' | 'credits' | 'users' | 'logs' | 'admin';
+export type PageKey = 'dashboard' | 'usage' | 'plans' | 'costs' | 'credits' | 'users' | 'logs' | 'health' | 'admin';
 
 export type Me = {
   id: string;
@@ -187,6 +187,8 @@ export type UsageOverview = {
 };
 export type ProviderUsage = {
   provider: string;
+  /** Fantastic only: totalCostUsd is the plan's share of the range; this has the value of the jobs pulled. */
+  fantastic?: FantasticCost;
   totalCostUsd: number;
   events: number;
   byModel: { model: string; costUsd: number; inputTokens: number; outputTokens: number; events: number }[];
@@ -454,6 +456,8 @@ export type SystemCost = {
     sent: number;
     perSentUsd: number | null;
     full?: FullApplication;
+    /** The server apply worker (apply.*). */
+    server?: StepCost[];
     olderEngine: StepCost[];
   };
   resume: {
@@ -462,7 +466,8 @@ export type SystemCost = {
     made?: number;
     perResumeUsd: number | null;
     coverLetter?: StepCost;
-    older?: StepCost[];
+    /** "Suggest" in the CV editor (resume.analyze / resume.write). */
+    edits?: StepCost[];
   };
   features?: FeatureFamily[];
   fantastic?: FantasticCost;
@@ -473,6 +478,40 @@ export type SystemCost = {
     fixedMonthlyUsd?: number;
     fantasticListedAsService?: boolean;
   };
+};
+
+// ---------- System health ----------
+export type HealthJob = {
+  key: string;
+  label: string;
+  what: string;
+  state: 'ok' | 'running' | 'waiting' | 'failing' | 'late' | 'off';
+  everySec: number | null;
+  lastRunAt: string | null;
+  lastOkAt: string | null;
+  tookSec: number | null;
+  fails: number;
+  note: string | null;
+};
+export type HealthIntegration = {
+  key: string;
+  label: string;
+  what: string;
+  state: 'ok' | 'warning' | 'down' | 'off';
+  note: string;
+  ms?: number | null;
+  lastAt?: string | null;
+};
+export type SystemHealth = {
+  at: string;
+  jobs: HealthJob[];
+  integrations: HealthIntegration[];
+  queues: {
+    applications: { waiting: number; oldestAt: string | null; sending: number };
+    searches: { running: number; stuck: number };
+    extension: { working: number };
+  };
+  server: { upSec: number; memoryMb: number; diskFreeGb: number | null; diskUsed: number | null };
 };
 
 // ---------- AI bills (docs/pricing/05-ai-bill-check.md) ----------

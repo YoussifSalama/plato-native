@@ -79,6 +79,9 @@ it('a full application: every part over the applications sent', () => {
   expect(r.perSentUsd).toBe(0.56);
   expect(r.parts[1]).toMatchObject({ perSentUsd: 0.05 });
   expect(fullApplication([], 0).perSentUsd).toBeNull();
+  // the template CV engine counts too (RESUME_ENGINE=template)
+  const template = { feature: 'cv_template.write', totalUsd: 0.5, n: 2 };
+  expect(fullApplication([template], 2).perSentUsd).toBe(0.25);
 });
 
 it('signup is the steps with data, naming the ones without (not blank)', () => {

@@ -10,6 +10,7 @@ import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { tzDay } from '../usage/tz';
 import { AdminInsightsService } from './admin-insights.service';
+import { job, jobFailed } from '../health/jobs';
 
 const EVERY_MS = 60 * 60_000;
 
@@ -33,8 +34,9 @@ export class AdminAlertsService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     if (process.env.ADMIN_ALERTS === 'off' || !process.env.SUPER_ADMIN_EMAIL)
       return;
-    const first = setTimeout(() => void this.run(), 10 * 60_000);
-    const loop = setInterval(() => void this.run(), EVERY_MS);
+    const run = job('admin-alerts', EVERY_MS, () => this.run());
+    const first = setTimeout(run, 10 * 60_000);
+    const loop = setInterval(run, EVERY_MS);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);
@@ -105,6 +107,7 @@ export class AdminAlertsService implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`alerted ${to}: ${fresh.map((i) => i.kind).join(', ')}`);
       return { sent: fresh.length };
     } catch (e) {
+      jobFailed(e);
       this.logger.warn(`alerts not sent: ${(e as Error).message}`);
       return { sent: 0 };
     }

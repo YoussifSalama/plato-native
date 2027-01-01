@@ -15,9 +15,10 @@ import {
   startSchema,
 } from './interview.service';
 import { TokensGuard } from '../credits/tokens.guard';
+import { CareerClosedGuard } from '../career/career-closed.guard';
 
 @Controller('job-seeker/interviews')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, CareerClosedGuard)
 export class InterviewController {
   constructor(private readonly interviews: InterviewService) {}
 

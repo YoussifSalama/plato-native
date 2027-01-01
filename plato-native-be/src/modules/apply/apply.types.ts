@@ -128,8 +128,15 @@ export interface NeedsInput {
   // ready: everything is prepared, the seeker presses submit (dry run).
   // resume: the job asks for skills the profile doesn't show; confirm them
   // before a resume is written, so nothing is claimed that isn't true.
+  // tokens: the balance is empty; goes back in line by itself once it is not.
   reason:
-    'questions' | 'captcha' | 'unsupported' | 'profile' | 'ready' | 'resume';
+    | 'questions'
+    | 'captcha'
+    | 'unsupported'
+    | 'profile'
+    | 'ready'
+    | 'resume'
+    | 'tokens';
   message: string;
   questions: PendingQuestion[];
 }

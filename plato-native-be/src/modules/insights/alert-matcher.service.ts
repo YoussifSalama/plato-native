@@ -21,6 +21,7 @@ import {
 } from './alert-rules';
 import { Work, sameOccupation, wantedWork } from './seeker-work';
 import { SERVED_COUNTRIES } from '../discovery/countries';
+import { job } from '../health/jobs';
 
 const EVERY_MS = 15 * 60_000;
 // Each scan looks at the jobs the index got in the last few days at the followed companies, so a job whose
@@ -74,8 +75,9 @@ export class AlertMatcherService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (process.env.INSIGHTS_JOBS === 'off') return;
-    const first = setTimeout(() => void this.scan(), 60_000);
-    const loop = setInterval(() => void this.scan(), EVERY_MS);
+    const run = job('alert-matcher', EVERY_MS, () => this.scan());
+    const first = setTimeout(run, 60_000);
+    const loop = setInterval(run, EVERY_MS);
     first.unref();
     loop.unref();
     this.timers.push(first, loop);

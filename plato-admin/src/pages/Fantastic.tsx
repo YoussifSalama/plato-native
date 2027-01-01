@@ -77,7 +77,7 @@ export default function Fantastic() {
             <Stat
               guide="fantastic-value"
               label="Value of jobs pulled"
-              value={value.data ? money(value.data.totalCostUsd) : '—'}
+              value={money(value.data?.fantastic?.jobsPulledValueUsd)}
               hint="Inside the plan, not extra"
             />
           </StatGrid>

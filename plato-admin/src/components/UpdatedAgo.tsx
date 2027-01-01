@@ -1,13 +1,6 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-
-const ago = (ms: number) => {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 10) return 'just now';
-  if (s < 60) return `${s} s ago`;
-  const m = Math.round(s / 60);
-  return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
-};
+import { ago } from '../lib/format';
 
 /** "Updated 1 min ago" with a refresh button: what the page shows is live, and how live. */
 export function UpdatedAgo({ at, loading, onRefresh, every }: { at: number | null; loading?: boolean; onRefresh: () => void; every?: number }) {

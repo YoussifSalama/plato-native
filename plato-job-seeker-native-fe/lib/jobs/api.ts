@@ -120,7 +120,7 @@ export type ChatThread = ThreadSummary & { messages: ThreadMessage[] }
 
 // What the agent asked the app to do this turn. `navigate` moves pages; the
 // rest drive the results list and are applied by ResultsView as UiCommand.
-export type AppPage = "home" | "jobs" | "applications" | "career" | "messages" | "notifications" | "profile" | "following" | "tokens"
+export type AppPage = "home" | "jobs" | "applications" | "messages" | "notifications" | "profile" | "following" | "tokens"
 export type FilterKey = "remoteType" | "jobType" | "level" | "location" | "salaryMin" | "hasSalary" | "postedWithinDays" | "acceptsCountry" | "salaryCurrency"
 export type OrchestratorEvent =
   | { type: "search_started"; runId: string }
@@ -258,7 +258,7 @@ export type PendingQuestion = {
   // Personal / demographic: yours to answer or not.
   sensitive?: boolean
 }
-export type NeedsInput = { reason: "questions" | "captcha" | "unsupported" | "profile" | "ready" | "resume" | "verify_submission"; message: string; questions: PendingQuestion[] }
+export type NeedsInput = { reason: "questions" | "captcha" | "unsupported" | "profile" | "ready" | "resume" | "tokens" | "verify_submission"; message: string; questions: PendingQuestion[] }
 export type ApplyEvent = { applicationId: string; jobId: string; status: ApplicationStatus; step: string; message: string; attempt: number; at: string }
 
 export type ApplicationOutcome = "VIEWED" | "INTERVIEW" | "OFFER" | "REJECTED"

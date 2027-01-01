@@ -24,6 +24,11 @@ export const JOBS = {
     what: 'Reminds seekers of interviews and of what they left waiting.',
     off: 'Runs in production only (or REMINDERS=on)',
   },
+  news: {
+    label: 'News emails',
+    what: 'Tells seekers how their applications, plan and tokens moved.',
+    off: 'Runs in production only (or REMINDERS=on)',
+  },
   'extension-sweep': {
     label: 'Extension clean-up',
     what: 'Frees applications whose browser stopped answering.',

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { AccountService } from '../auth/account.service';
 import { planOf } from '../credits/credit-prices';
+import { job, jobFailed } from '../health/jobs';
 import { type Notice, NoticesService } from '../notifications/notices.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -51,7 +52,10 @@ export class NewsService implements OnModuleInit, OnModuleDestroy {
     // Like the reminders: never from a developer's machine by accident.
     if (process.env.NODE_ENV !== 'production' && process.env.REMINDERS !== 'on')
       return;
-    this.timer = setInterval(() => void this.run(), EVERY_MS);
+    this.timer = setInterval(
+      job('news', EVERY_MS, () => this.run()),
+      EVERY_MS,
+    );
     this.timer.unref();
   }
 
@@ -71,9 +75,10 @@ export class NewsService implements OnModuleInit, OnModuleDestroy {
         () => this.rounds(now),
         () => this.unconfirmed(now),
       ])
-        await part().catch((e: Error) =>
-          this.logger.warn(`failed: ${e.message}`),
-        );
+        await part().catch((e: Error) => {
+          jobFailed(e);
+          this.logger.warn(`failed: ${e.message}`);
+        });
     } finally {
       this.running = false;
     }

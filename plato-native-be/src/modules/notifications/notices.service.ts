@@ -14,9 +14,11 @@ export interface NoticeMail {
   subject: string;
   lines: string[];
   button: string;
-  /** A path inside the app. */
+  /** A path inside the app, or a full https address (Stripe's invoice page). */
   href: string;
   category?: string;
+  /** Money: goes out whatever the "Email me" switch says, confirmed address or not. */
+  always?: boolean;
 }
 
 export type Notice = Omit<SeekerNotification, 'id' | 'at'> & {
@@ -75,9 +77,11 @@ export class NoticesService {
         },
       });
       if (
-        !seeker?.user.email_verified_at ||
+        !seeker ||
         seeker.user.blocked_at ||
-        seeker.preferences?.email_notifications === false
+        (!m.always &&
+          (!seeker.user.email_verified_at ||
+            seeker.preferences?.email_notifications === false))
       )
         return false;
       return await this.mail.send({
@@ -88,10 +92,14 @@ export class NoticesService {
           name: seeker.user.full_name,
           lines: m.lines,
           button: m.button,
-          url: `${appUrl()}${m.href}`,
-          footer:
-            'You get this because "Email me when something needs me" is on.',
-          settingsUrl: `${appUrl()}/profile/settings`,
+          url: m.href.startsWith('https://') ? m.href : `${appUrl()}${m.href}`,
+          ...(m.always
+            ? { footer: 'This is about your Plato plan or tokens.' }
+            : {
+                footer:
+                  'You get this because "Email me when something needs me" is on.',
+                settingsUrl: `${appUrl()}/profile/settings`,
+              }),
         }),
       });
     } catch (e) {

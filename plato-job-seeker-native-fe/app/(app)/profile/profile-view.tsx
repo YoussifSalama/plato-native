@@ -1,5 +1,6 @@
 "use client"
 
+import { SUPPORT_EMAIL } from "@/lib/support"
 import "./profile.css"
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react"
 import Link from "next/link"
@@ -1155,6 +1156,17 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                 </div>
                 {user ? <input type="checkbox" role="switch" className="sw" checked={emailMe} disabled={busy === "email"} onChange={() => void toggleEmail()} aria-labelledby="email-me" /> : <Sk w={44} h={26} r={13} />}
               </div>
+              {SUPPORT_EMAIL && (
+                <div style={{ display: "flex", alignItems: "center", gap: 14, paddingTop: 14, borderTop: "1px solid #EEF2F7" }}>
+                  <div className="rt">
+                    <span className="rtl">Help</span>
+                    <span>{SUPPORT_EMAIL}</span>
+                  </div>
+                  <a href={`mailto:${SUPPORT_EMAIL}`} className="lk">
+                    Contact us
+                  </a>
+                </div>
+              )}
               <div style={{ marginTop: "auto", display: "flex", alignItems: "center", gap: 14, paddingTop: 14, borderTop: "1px solid #EEF2F7" }}>
                 <div className="rt">
                   <span className="rtl">Delete account</span>

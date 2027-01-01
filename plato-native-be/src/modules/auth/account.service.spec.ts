@@ -172,7 +172,7 @@ describe('change password (signed in)', () => {
 
 describe('change email', () => {
   it('the link goes to the new address and the email changes only when it is opened', async () => {
-    const { svc, users, sent, linkToken } = setup();
+    const { mail, svc, users, sent, linkToken } = setup();
     users[0].password_hash = await bcrypt.hash('pass-word-1', 4);
     await expect(
       svc.requestEmailChange('u1', 'new@example.com', 'nope'),
@@ -185,6 +185,13 @@ describe('change email', () => {
       email: 'new@example.com',
     });
     expect(users[0].email).toBe('new@example.com');
+    // the old address hears of it: the owner's only warning when it was someone else
+    expect(mail.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        to: 'mona@example.com',
+        subject: 'Your Plato email was changed',
+      }),
+    );
     expect(users[0].email_verified_at).toBeInstanceOf(Date);
   });
 });

@@ -36,6 +36,11 @@ const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 const appUrl = () =>
   (process.env.FRONTEND_URL ?? 'http://localhost:3001').replace(/\/$/, '');
 
+const help = () =>
+  process.env.SUPPORT_EMAIL
+    ? ` Need help? Write to ${process.env.SUPPORT_EMAIL}.`
+    : '';
+
 // Password reset and email confirmation: one-time links by email. The link
 // carries a random secret; only its hash is stored, it expires, and it works once.
 @Injectable()
@@ -49,6 +54,87 @@ export class AccountService {
     @Optional() private readonly stripe?: StripeApi,
     @Optional() private readonly semantic?: SemanticService,
   ) {}
+
+  /** News about the account itself, after it happened. Never holds up or fails what it is about. */
+  private tellOwner(
+    to: { email: string; full_name: string },
+    m: {
+      subject: string;
+      lines: string[];
+      button: string;
+      path: string;
+      footer?: string;
+    },
+  ) {
+    void this.mail
+      .send({
+        to: to.email,
+        category: 'account',
+        ...actionEmail({
+          subject: m.subject,
+          name: to.full_name,
+          lines: m.lines,
+          button: m.button,
+          url: `${appUrl()}${m.path}`,
+          footer:
+            m.footer ?? `You get this to keep your account safe.${help()}`,
+        }),
+      })
+      .catch(() => false);
+  }
+
+  private passwordChanged(user: { email: string; full_name: string }) {
+    this.tellOwner(user, {
+      subject: 'Your Plato password was changed',
+      lines: [
+        'Your password was just changed, and every other device was signed out.',
+        "If this was you, there is nothing to do. If it wasn't, choose a new password now.",
+      ],
+      button: "It wasn't me",
+      path: '/forgot-password',
+    });
+  }
+
+  /** First sign-in with Google: no confirmation email goes out, so this is their first word from Plato. */
+  welcome(user: { email: string; full_name: string }) {
+    this.tellOwner(user, {
+      subject: 'Welcome to Plato',
+      lines: [
+        'Your account is ready. You sign in with Google, so there is no password to remember.',
+        'Add your CV and Plato finds the jobs that fit you.',
+      ],
+      button: 'Add my CV',
+      path: '/onboarding',
+      footer: `You get this because you signed up for Plato with Google.${help()}`,
+    });
+  }
+
+  /** An admin paused the account or opened it again. The admin's reason stays internal. */
+  async tellBlocked(userId: string, blocked: boolean) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return;
+    this.tellOwner(
+      user,
+      blocked
+        ? {
+            subject: 'Your Plato account is paused',
+            lines: [
+              "We paused your account, so you can't sign in and Plato won't apply to jobs for you.",
+              'Your profile and applications are still saved.',
+            ],
+            button: 'Open Plato',
+            path: '/login',
+            footer: `This is about your Plato account.${help()}`,
+          }
+        : {
+            subject: 'Your Plato account is open again',
+            lines: ['You can sign in again. Everything is where you left it.'],
+            button: 'Sign in',
+            path: '/login',
+            footer: `This is about your Plato account.${help()}`,
+          },
+    );
+  }
 
   private async issue(
     userId: string,
@@ -126,6 +212,7 @@ export class AccountService {
    * the old password and every session stop working; the owner can set a new password by email.
    */
   async claimByGoogle(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
     await this.endSessions(userId, {
       password_hash: await bcrypt.hash(
         randomBytes(32).toString('base64url'),
@@ -134,6 +221,16 @@ export class AccountService {
       no_password: true,
       email_verified_at: new Date(),
     });
+    if (user)
+      this.tellOwner(user, {
+        subject: 'You now sign in to Plato with Google',
+        lines: [
+          'You signed in with Google, which confirmed your email.',
+          "The account's old password no longer works. Keep using Google, or choose a new password.",
+        ],
+        button: 'Choose a password',
+        path: '/profile/settings',
+      });
   }
 
   private async checkPassword(userId: string, password: string) {
@@ -156,16 +253,19 @@ export class AccountService {
       to: user.email,
       category: 'account',
       ...actionEmail({
-        subject: 'Reset your Plato password',
+        subject: user.no_password
+          ? 'Choose a password for Plato'
+          : 'Reset your Plato password',
         name: user.full_name,
         lines: [
-          'Someone asked to reset the password for your Plato account. If it was you, choose a new one below.',
+          user.no_password
+            ? 'You sign in to Plato with Google, so you have no password yet. Keep using Google, or choose a password below.'
+            : 'Someone asked to reset the password for your Plato account. If it was you, choose a new one below.',
           'The link works once and expires in an hour.',
         ],
         button: 'Choose a new password',
         url: `${appUrl()}/reset-password?token=${secret}`,
-        footer:
-          "Didn't ask for this? Ignore this email: your password stays the same.",
+        footer: "Didn't ask for this? Ignore this email: nothing changes.",
       }),
     });
     if (!sent) this.logger.warn(`Reset email not sent for user ${user.id}`);
@@ -192,16 +292,19 @@ export class AccountService {
         used_at: null,
       },
     });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (user) this.passwordChanged(user);
     return { ok: true };
   }
 
   /** Settings → Security. Every other session and linked browser is signed out; the caller re-issues this one's cookie. */
   async changePassword(userId: string, current: string, next: string) {
-    await this.checkPassword(userId, current);
+    const user = await this.checkPassword(userId, current);
     await this.endSessions(userId, {
       password_hash: await bcrypt.hash(next, SALT_ROUNDS),
       password_changed_at: new Date(),
     });
+    this.passwordChanged(user);
     return { ok: true };
   }
 
@@ -329,10 +432,28 @@ export class AccountService {
     const email = row.kind === AuthTokenKind.CHANGE_EMAIL ? row.email : null;
     if (email && (await this.prisma.user.findUnique({ where: { email } })))
       throw new ConflictException('Email is already registered');
+    const before = email
+      ? await this.prisma.user.findUnique({ where: { id: row.user_id } })
+      : null;
+    // a copy: what the old address needs, whatever the update does
+    const old = before && { email: before.email, full_name: before.full_name };
     await this.prisma.user.update({
       where: { id: row.user_id },
       data: { email_verified_at: new Date(), ...(email && { email }) },
     });
+    // To the old address: the only place its owner would hear of it if someone else did this.
+    if (old)
+      this.tellOwner(old, {
+        subject: 'Your Plato email was changed',
+        lines: [
+          `Your Plato account now uses ${email} to sign in and on your applications. This address is no longer used.`,
+          process.env.SUPPORT_EMAIL
+            ? `If this wasn't you, write to ${process.env.SUPPORT_EMAIL} now.`
+            : "If this wasn't you, reply to this email now.",
+        ],
+        button: 'Open Plato',
+        path: '/login',
+      });
     return email ? { ok: true, email } : { ok: true };
   }
 
@@ -422,11 +543,11 @@ export class AccountService {
           })
         ).map((d) => d.storage_key)
       : [];
-    const { avatar_key } = await this.prisma.user.findUniqueOrThrow({
+    const owner = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { avatar_key: true },
+      select: { avatar_key: true, email: true, full_name: true },
     });
-    if (avatar_key) keys.push(avatar_key);
+    if (owner.avatar_key) keys.push(owner.avatar_key);
     try {
       // A CV brought from the guest search keeps its guests/ key; the rest sit under the seeker's folders.
       for (const key of keys) await this.storage.delete(key);
@@ -457,6 +578,17 @@ export class AccountService {
       });
     }
     forgetSessions(userId);
+    if (!keepUser)
+      this.tellOwner(owner, {
+        subject: 'Your Plato account was deleted',
+        lines: [
+          'Your profile, CV, answers and application history are gone from Plato, and nothing more will be charged.',
+          'You can sign up again any time with the same email.',
+        ],
+        button: 'Go to Plato',
+        path: '/',
+        footer: `This is the last email about this account.${help()}`,
+      });
     this.logger.log(
       `Account ${userId} ${keepUser ? 'reset' : 'deleted'}: ${JSON.stringify(counts)}`,
     );

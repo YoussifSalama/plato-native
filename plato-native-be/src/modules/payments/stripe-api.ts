@@ -215,6 +215,8 @@ export class StripeApi {
       ],
       metadata,
       payment_intent_data: { metadata },
+      // A plan has invoices by itself; a one-time payment gets one only when asked (Stripe: 0.4% of it, 2 USD at most).
+      invoice_creation: { enabled: true, invoice_data: { metadata } },
     });
   }
 
@@ -324,6 +326,34 @@ export class StripeApi {
         return_url: `${webUrl()}/plans`,
       });
       return { url: s.url };
+    });
+  }
+
+  /** Stripe's page for one payment of theirs, with the PDF. A top-up from before invoices has its card receipt. */
+  async invoiceUrl(userId: string, paymentId: string): Promise<string | null> {
+    const p = await this.prisma.payment.findFirst({
+      where: { id: paymentId, user_id: userId },
+      select: { id: true },
+    });
+    if (!p || !stripeReady()) return null;
+    return this.friendly(async () => {
+      let invoice: string | null = p.id;
+      if (!p.id.startsWith('in_')) {
+        const s = await this.client.checkout.sessions.retrieve(p.id, {
+          expand: ['payment_intent.latest_charge'],
+        });
+        invoice = idOf(s.invoice);
+        if (!invoice) {
+          const pi = s.payment_intent as Stripe.PaymentIntent | null;
+          return (
+            (pi?.latest_charge as Stripe.Charge | null)?.receipt_url ?? null
+          );
+        }
+      }
+      return (
+        (await this.client.invoices.retrieve(invoice)).hosted_invoice_url ??
+        null
+      );
     });
   }
 

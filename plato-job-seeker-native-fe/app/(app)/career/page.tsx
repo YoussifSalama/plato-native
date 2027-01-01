@@ -248,6 +248,11 @@ function PrepCard() {
   const [list, setList] = useState<PrepList | "error" | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    const on = () => setAttempt((n) => n + 1)
+    window.addEventListener("plato:applications-changed", on)
+    return () => window.removeEventListener("plato:applications-changed", on)
+  }, [])
+  useEffect(() => {
     let alive = true
     const ok = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : null)
     Promise.allSettled([listApplications({ status: ["SUBMITTED"] }), ...MATCH_TABS.map((t) => getMatches({ tab: t, sort: "best", take: 3 }))]).then(([apps, ...rs]) => {

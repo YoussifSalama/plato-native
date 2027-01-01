@@ -177,9 +177,13 @@ describe('finding replies', () => {
       meeting_url: 'https://meet.google.com/abc',
     });
     expect(s.bus.publish).toHaveBeenCalledTimes(1);
-    expect(s.db.outcomes).toHaveLength(1);
-    expect(s.db.outcomes[0].data.outcome).toBe('INTERVIEW');
-    expect(s.db.outcomes[0].where.OR).toEqual([
+    // the meeting link is kept on the application, then the outcome is marked
+    expect(s.db.outcomes).toHaveLength(2);
+    expect(s.db.outcomes[0].data).toEqual({
+      interview_url: 'https://meet.google.com/abc',
+    });
+    expect(s.db.outcomes[1].data.outcome).toBe('INTERVIEW');
+    expect(s.db.outcomes[1].where.OR).toEqual([
       { outcome: null },
       { outcome: { isSet: false } },
       { outcome: 'VIEWED' },

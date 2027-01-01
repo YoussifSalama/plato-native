@@ -3,6 +3,7 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import {
   Prisma,
@@ -10,9 +11,11 @@ import {
   type EmailConnection,
 } from '@prisma/client';
 import { replyNotification } from '../notifications/notification-factory';
+import { NoticesService } from '../notifications/notices.service';
 import { NotificationsBus } from '../notifications/notifications.bus';
 import { PrismaService } from '../prisma/prisma.service';
 import { classify, meetingUrl } from './classify';
+import { inviteStart, timeInText, zoneOf } from './interview-time';
 import { MailAuthError, type MailMessage } from './email.types';
 import { MailboxService } from './mailbox.service';
 import {
@@ -31,6 +34,7 @@ const MAX_APPS = 1000;
 const MAX_BODY = 8000;
 // Mail can show up a little after its own date; saving is idempotent, so looking twice is free.
 const OVERLAP_MS = 10 * 60_000;
+const FRESH_MS = 2 * 86_400_000;
 
 // Finds employers' replies in connected mailboxes. Logs carry ids and counts, never mail.
 @Injectable()
@@ -46,6 +50,7 @@ export class EmailSyncService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly mailbox: MailboxService,
     private readonly bus: NotificationsBus,
+    @Optional() private readonly notices?: NoticesService,
   ) {}
 
   onModuleInit() {
@@ -139,6 +144,7 @@ export class EmailSyncService implements OnModuleInit, OnModuleDestroy {
             company: true,
             company_url: true,
             org_domain: true,
+            country_codes: true,
           },
         },
       },
@@ -171,12 +177,19 @@ export class EmailSyncService implements OnModuleInit, OnModuleDestroy {
       if (known.has(h.id)) continue;
       const m = await this.mailbox.use(c, (a, token) => a.read(token, h.id));
       const app = matchApplication(m, apps);
-      if (app && (await this.save(c, m, app))) saved++;
+      if (!app) continue;
+      const zone = zoneOf(rows.find((r) => r.id === app.id)?.job.country_codes);
+      if (await this.save(c, m, app, zone)) saved++;
     }
     return saved;
   }
 
-  private async save(c: EmailConnection, m: MailMessage, app: SentApplication) {
+  private async save(
+    c: EmailConnection,
+    m: MailMessage,
+    app: SentApplication,
+    zone = zoneOf(null),
+  ) {
     if (isAccountMail(m.subject)) return false;
     // Disconnected, or the account deleted, while this was reading: nothing more is kept.
     const still = await this.prisma.emailConnection.count({
@@ -209,7 +222,20 @@ export class EmailSyncService implements OnModuleInit, OnModuleDestroy {
         return false; // saved by an earlier look
       throw e;
     }
-    if (kind === 'interview')
+    if (kind === 'interview') {
+      const at =
+        (m.invite && inviteStart(m.invite, zone)) ||
+        timeInText(`${m.subject}\n${m.body}`, m.receivedAt, zone);
+      const url = row.meeting_url;
+      // The newest email wins (a new time is news); one that names no time leaves what is there.
+      if (at || url)
+        await this.prisma.jobApplication.updateMany({
+          where: { id: app.id },
+          data: {
+            ...(at && { interview_at: at }),
+            ...(url && { interview_url: url }),
+          },
+        });
       // Only over nothing or "viewed": the seeker's own mark always wins.
       await this.prisma.jobApplication.updateMany({
         where: {
@@ -223,8 +249,23 @@ export class EmailSyncService implements OnModuleInit, OnModuleDestroy {
         },
         data: { outcome: 'INTERVIEW', outcome_at: m.receivedAt },
       });
+    }
     const note = replyNotification({ ...row, job: app });
-    if (note) this.bus.publish(c.job_seeker_id, note);
+    if (!note) return true;
+    this.bus.publish(c.job_seeker_id, note);
+    // The first look goes 30 days back: an old email is in the feed, not in their inbox again.
+    if (kind !== 'follow_up' && Date.now() - m.receivedAt.getTime() < FRESH_MS)
+      await this.notices?.email(c.job_seeker_id, {
+        subject: `${note.title}: ${app.title} at ${app.company}`,
+        lines: [
+          `${app.company} wrote to you about ${app.title}.`,
+          kind === 'interview'
+            ? 'Open it in Plato to read the invitation, check the time and prepare.'
+            : 'Open it in Plato to read the email.',
+        ],
+        button: kind === 'interview' ? 'See the invitation' : 'Read the email',
+        href: `/applications/${app.id}`,
+      });
     return true;
   }
 }

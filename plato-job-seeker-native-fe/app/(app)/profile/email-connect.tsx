@@ -7,6 +7,9 @@ import { emailError, PROVIDER_NAME, readEmailStatus, startEmailConnect, useEmail
 
 const LETTER: Record<EmailProvider, { text: string; color: string }> = { gmail: { text: "G", color: "#EA4335" }, outlook: { text: "O", color: "#0A64C9" } }
 
+// Outlook is hidden for now (owner, 1 Jan 2027); a mailbox already connected keeps its row. Add it back here.
+const SHOWN: EmailProvider[] = ["gmail"]
+
 export function EmailRow({ onConnect, onDisconnect, loading, failed }: { onConnect: () => void; onDisconnect: () => void; loading: ReactNode; failed: ReactNode }) {
   const { status, failed: bad } = useEmailStatus()
   if (!status) return bad ? failed : loading
@@ -93,7 +96,7 @@ export function EmailDialog({ onClose, closeX }: { onClose: () => void; closeX: 
           <span>✓ Plato never sends an email without asking you</span>
           <span>✓ Disconnect any time</span>
         </div>
-        {(["gmail", "outlook"] as const).map((p) => {
+        {SHOWN.map((p) => {
           const off = !!status && !status.available.includes(p)
           return (
             <div key={p} style={{ display: "flex", flexDirection: "column", gap: 6 }}>

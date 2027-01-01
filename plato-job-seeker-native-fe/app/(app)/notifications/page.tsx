@@ -17,8 +17,10 @@ const FILTERS = [
   { key: "unread", label: "Unread", test: null },
   { key: "application", label: "Applications", test: (n: SeekerNotification) => n.kind === "application" || n.kind === "queue" },
   { key: "run", label: "Searches", test: (n: SeekerNotification) => n.kind === "run" },
+  { key: "reminder", label: "Reminders", test: (n: SeekerNotification) => n.kind === "reminder" },
   { key: "alert", label: "Job alerts", test: (n: SeekerNotification) => n.kind === "alert" },
 ] as const
+const KIND_LABEL: Record<SeekerNotification["kind"], string> = { run: "Search", queue: "Apply queue", alert: "Job alerts", application: "Application", reminder: "Reminder", account: "Account" }
 type FilterKey = (typeof FILTERS)[number]["key"]
 
 // Same live feed as the bell, with room to filter. New items appear on
@@ -36,7 +38,7 @@ export default function NotificationsPage() {
       <PageHeader
         section="Account"
         title="Notifications"
-        description="Searches that finished, applications that moved and new jobs from your alerts. Updates arrive live."
+        description="Searches that finished, applications that moved, new jobs from companies you follow, and reminders of what is waiting. Updates arrive live."
         bell={false}
         actions={
           <button type="button" data-ai="notifications.mark-all-read" disabled={!unread} onClick={markAllRead} className="h-9 rounded-full border bg-card px-4 text-sm font-medium text-foreground transition-colors duration-200 hover:border-primary-line hover:bg-primary-tint disabled:opacity-50">
@@ -66,7 +68,7 @@ export default function NotificationsPage() {
             icon={BellOff}
             className="my-4 border-0 py-10"
             title={filter === "unread" ? "You're all caught up" : "Nothing here yet"}
-            hint={filter === "alert" ? "Follow a company and new jobs from it show up here." : filter === "unread" ? "New updates appear here as they arrive." : "Start a search or apply to a few jobs. Plato will tell you here when something needs you."}
+            hint={filter === "reminder" ? "An interview coming up, or something left waiting, shows up here." : filter === "alert" ? "Follow a company and new jobs from it show up here." : filter === "unread" ? "New updates appear here as they arrive." : "Start a search or apply to a few jobs. Plato will tell you here when something needs you."}
             action={
               filter === "alert" ? (
                 <Link href="/following" className="group inline-flex items-center gap-1.5 rounded-lg bg-primary-soft px-3 py-1.5 text-[13px] font-semibold text-primary transition-colors duration-200 hover:bg-primary hover:text-primary-foreground">
@@ -90,7 +92,7 @@ export default function NotificationsPage() {
                   </span>
                   <span className="line-clamp-2 block text-sm text-text-secondary">{n.body}</span>
                   <span className="type-meta mt-0.5 block text-text-tertiary">
-                    {n.kind === "run" ? "Search" : n.kind === "queue" ? "Apply queue" : n.kind === "alert" ? "Job alerts" : "Application"} · {timeAgo(n.at)}
+                    {KIND_LABEL[n.kind]} · {timeAgo(n.at)}
                   </span>
                 </span>
                 <ArrowRight className="size-4 shrink-0 text-lavender transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-primary" />

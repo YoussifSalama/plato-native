@@ -17,6 +17,12 @@ import { corsFor } from './modules/extension/cors';
 import { STRIPE_WEBHOOK_PATH } from './modules/payments/payments.controller';
 import { ErrorLogService } from './modules/error-log/error-log.service';
 
+// A background loop that hit a short database or network failure is logged and tries again on its next turn; without
+// this, Node ends the whole API (every running search and live stream) for it.
+process.on('unhandledRejection', (reason) =>
+  console.error('Unhandled rejection:', reason),
+);
+
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   // First in the chain: every response >= 400 (even a body-parser 413 or a CORS refusal) is logged.

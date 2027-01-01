@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { map } from 'rxjs';
+import { live } from '../notifications/live';
 import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JobSeekerService } from '../user/job-seeker.service';
@@ -29,6 +29,7 @@ const answersSchema = z.object({
   ),
 });
 
+const interviewSchema = z.object({ at: z.coerce.date().nullable() });
 const outcomeSchema = z.object({
   outcome: z.enum(OUTCOMES).nullable(),
 });
@@ -97,9 +98,7 @@ export class ApplyController {
   @Sse('events')
   async events(@Req() req: AuthenticatedRequest) {
     const jobSeekerId = await this.requireJobSeekerId(req.userId);
-    return this.applyService
-      .events(jobSeekerId)
-      .pipe(map((data) => ({ data })));
+    return live(req, this.applyService.events(jobSeekerId));
   }
 
   // The Applications page (4a): the first page of every column.
@@ -286,6 +285,19 @@ export class ApplyController {
     if (!parsed.success) throw new BadRequestException(parsed.error.issues);
     const jobSeekerId = await this.requireJobSeekerId(req.userId);
     return this.applyService.setOutcome(jobSeekerId, id, parsed.data.outcome);
+  }
+
+  /** When the interview is, set or corrected by the seeker; null clears it. Reminders follow it (reminders.service.ts). */
+  @Post(':id/interview')
+  async interview(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = interviewSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues);
+    const jobSeekerId = await this.requireJobSeekerId(req.userId);
+    return this.applyService.setInterview(jobSeekerId, id, parsed.data.at);
   }
 
   // Declared last: static GET routes above (queue, readiness, events) must

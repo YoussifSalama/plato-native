@@ -1,12 +1,15 @@
 import {
+  BadRequestException,
+  Body,
   Controller,
   Get,
   NotFoundException,
+  Post,
   Req,
   Sse,
   UseGuards,
 } from '@nestjs/common';
-import { map } from 'rxjs';
+import { z } from 'zod';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { JobSeekerService } from '../user/job-seeker.service';
@@ -18,9 +21,14 @@ import {
   replyNotification,
   runNotification,
 } from './notification-factory';
+import { live } from './live';
+import { noticeNotification, NoticesService } from './notices.service';
 import { NotificationsBus } from './notifications.bus';
 
 const FEED_LIMIT = 60;
+const readSchema = z.object({
+  ids: z.array(z.string().min(1).max(200)).max(500),
+});
 
 @Controller('job-seeker/notifications')
 @UseGuards(JwtAuthGuard)
@@ -29,6 +37,7 @@ export class NotificationsController {
     private readonly prisma: PrismaService,
     private readonly bus: NotificationsBus,
     private readonly jobSeekerService: JobSeekerService,
+    private readonly notices: NoticesService,
   ) {}
 
   private async requireJobSeekerId(userId: string) {
@@ -37,8 +46,7 @@ export class NotificationsController {
     return jobSeeker.id;
   }
 
-  // The feed is derived from runs, applications and job-alert digests, not stored separately:
-  // ponytail: no notifications collection — add one when a notification needs to outlive its source row or be dismissed server-side.
+  // Runs, applications, replies and job-alert digests are read from their own rows; what has none is a seeker_notices row.
   @Get()
   async list(@Req() req: AuthenticatedRequest) {
     const job_seeker_id = await this.requireJobSeekerId(req.userId);
@@ -47,7 +55,7 @@ export class NotificationsController {
       where: { job_seeker_id },
       select: { in_app: true },
     });
-    const [runs, applications, digests, replies] = await Promise.all([
+    const [runs, applications, digests, replies, notices] = await Promise.all([
       this.prisma.discoveryRun.findMany({
         where: { job_seeker_id },
         orderBy: { started_at: 'desc' },
@@ -84,6 +92,11 @@ export class NotificationsController {
           received_at: true,
         },
       }),
+      this.prisma.seekerNotice.findMany({
+        where: { job_seeker_id },
+        orderBy: { created_at: 'desc' },
+        take: FEED_LIMIT,
+      }),
     ]);
     const replied = replies.length
       ? await this.prisma.jobApplication.findMany({
@@ -109,6 +122,7 @@ export class NotificationsController {
         )
         .map(applicationNotification),
       ...digests.map(alertNotification),
+      ...notices.map(noticeNotification),
       ...replies.flatMap((r) => {
         const app = replied.find((a) => a.id === r.application_id);
         return (app && replyNotification({ ...r, job: app.job })) || [];
@@ -121,6 +135,24 @@ export class NotificationsController {
   @Sse('events')
   async events(@Req() req: AuthenticatedRequest) {
     const jobSeekerId = await this.requireJobSeekerId(req.userId);
-    return this.bus.stream(jobSeekerId).pipe(map((data) => ({ data })));
+    return live(req, this.bus.stream(jobSeekerId));
+  }
+
+  /** Ids already read, on any browser; null = this account was never asked. */
+  @Get('read')
+  async read(@Req() req: AuthenticatedRequest) {
+    return {
+      ids: await this.notices.read(await this.requireJobSeekerId(req.userId)),
+    };
+  }
+
+  @Post('read')
+  async markRead(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    const p = readSchema.safeParse(body);
+    if (!p.success) throw new BadRequestException(p.error.issues);
+    return this.notices.markRead(
+      await this.requireJobSeekerId(req.userId),
+      p.data.ids,
+    );
   }
 }

@@ -28,6 +28,8 @@ export const ACCOUNT_DATA: [model: string, scope: Scope][] = [
   ['extensionSiteAccount', 'seeker'],
   ['extensionPairing', 'seeker'],
   ['extensionDevice', 'seeker'],
+  ['seekerNotice', 'seeker'],
+  ['notificationRead', 'seeker'],
   ['alertMatch', 'seeker'],
   ['alertDigest', 'seeker'],
   ['alertSettings', 'seeker'],

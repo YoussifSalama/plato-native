@@ -7,7 +7,7 @@ import { Settings } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { AxiosError } from "axios"
 import { UserAvatar } from "@/components/user-avatar"
-import { changePassword, getMe, logout, removePhoto, reportUserChanged, requestAccountDelete, updateMe, uploadPhoto, type AuthUser } from "@/lib/auth/api"
+import { changePassword, forgotPassword, getMe, logout, removePhoto, reportUserChanged, requestAccountDelete, updateMe, uploadPhoto, type AuthUser } from "@/lib/auth/api"
 import { fullNameSchema, normalizePhone, passwordSchema, phoneSchema } from "@/lib/auth/schema"
 import { disconnectEmail, PROVIDER_NAME, readEmailStatus, takeConnected, useEmailStatus } from "@/lib/email/api"
 import { analyzeProfile, getDocumentFile, getProfile, listDocuments, replaceDocument, uploadDocument } from "@/lib/documents/api"
@@ -559,6 +559,19 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
 
   // ---- settings
   const openPw = () => (setPw1(""), setPw2(""), setPwErr(""), setModal("pw"))
+  const mailPw = async () => {
+    if (busy || !user) return
+    setBusy("pw")
+    try {
+      await forgotPassword(user.email)
+      setModal("")
+      say("Link sent. Check your email.")
+    } catch (e) {
+      setPwErr(msg(e))
+    } finally {
+      setBusy(null)
+    }
+  }
   const savePw = async () => {
     if (busy) return
     if (!pw1) return setPwErr("Enter your current password.")
@@ -1082,8 +1095,8 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
                 <div className="fl">
                   <span className="flab">Password</span>
                   <button type="button" className="inp pwb" onClick={openPw}>
-                    <span style={{ letterSpacing: ".2em", color: "#4A5B73" }}>••••••••</span>
-                    <span style={{ color: "#0A57B8", fontWeight: 700, fontSize: 13.5 }}>Change</span>
+                    {user?.no_password ? <span style={{ color: "#4A5B73" }}>None, you use Google</span> : <span style={{ letterSpacing: ".2em", color: "#4A5B73" }}>••••••••</span>}
+                    <span style={{ color: "#0A57B8", fontWeight: 700, fontSize: 13.5 }}>{user?.no_password ? "Set" : "Change"}</span>
                   </button>
                 </div>
               </div>
@@ -1307,7 +1320,33 @@ export function ProfileView({ sec, group }: { sec: Sec; group?: number }) {
         </div>
       )}
 
-      {modal === "pw" && (
+      {modal === "pw" && user?.no_password && (
+        <div className="ov" onClick={closeModal}>
+          <form {...modalProps("Set a password", 440)} onSubmit={(e) => (e.preventDefault(), void mailPw())}>
+            <div className="mh">
+              <h3>Set a password</h3>
+              {closeX}
+            </div>
+            <span style={{ fontSize: 14.5, lineHeight: 1.5, color: "#33445C" }}>You sign in with Google, so there is no password yet. We&apos;ll email a link to {user.email} where you can choose one.</span>
+            {pwErr && (
+              <span className="ferr" role="alert" style={{ fontSize: 13 }}>
+                {pwErr}
+              </span>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, paddingTop: 4 }}>
+              <button type="button" className="btn btn-s" onClick={closeModal}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-p" autoFocus disabled={!!busy}>
+                {busy === "pw" && spin}
+                Email me the link
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {modal === "pw" && !user?.no_password && (
         <div className="ov" onClick={closeModal}>
           <form {...modalProps("Change password", 440)} onSubmit={(e) => (e.preventDefault(), void savePw())}>
             <div className="mh">

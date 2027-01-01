@@ -34,5 +34,9 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Password is required"),
 })
 
+// "Continue with Google", a new account: the rest comes from Google.
+export const googlePhoneSchema = z.object({ fullName: fullNameSchema, phone: phoneSchema })
+
+export type GooglePhoneValues = z.infer<typeof googlePhoneSchema>
 export type SignupFormValues = z.infer<typeof signupSchema>
 export type LoginFormValues = z.infer<typeof loginSchema>

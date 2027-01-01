@@ -117,7 +117,9 @@ describe('one running search per seeker', () => {
       .mockResolvedValue({ id: 'run1', thread_id: 'th1' });
     const svc = new (
       DiscoveryService as unknown as new (...a: unknown[]) => DiscoveryService
-    )({ discoveryRun: { findFirst } });
+    )({
+      discoveryRun: { findFirst, updateMany: () => Promise.resolve() },
+    });
     const buildQuery = jest.spyOn(svc, 'buildQuery');
     const err = (await svc
       .startRun('s1', { titles: ['x'] }, 'th2')

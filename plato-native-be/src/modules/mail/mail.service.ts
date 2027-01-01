@@ -29,6 +29,9 @@ export class MailService implements OnModuleInit {
       );
   }
 
+  // Waits before the second and third try.
+  protected retryMs = [1_000, 5_000];
+
   async send(mail: Mail): Promise<boolean> {
     if (!this.enabled) {
       this.logger.debug(
@@ -55,6 +58,16 @@ export class MailService implements OnModuleInit {
         },
       }),
     };
+    for (let attempt = 0; ; attempt++) {
+      const { sent, again } = await this.post(body);
+      if (sent) return true;
+      if (!again || attempt >= this.retryMs.length) return false;
+      await new Promise((r) => setTimeout(r, this.retryMs[attempt]));
+    }
+  }
+
+  /** again: SendGrid was busy, down or unreachable, so the same request may work in a moment. */
+  private async post(body: object): Promise<{ sent: boolean; again: boolean }> {
     try {
       const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
         method: 'POST',
@@ -65,13 +78,14 @@ export class MailService implements OnModuleInit {
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(10_000),
       });
-      if (res.ok) return true;
+      if (res.ok) return { sent: true, again: false };
       this.logger.warn(
         `SendGrid ${res.status}: ${(await res.text()).slice(0, 300)}`,
       );
+      return { sent: false, again: res.status === 429 || res.status >= 500 };
     } catch (err) {
       this.logger.warn(`SendGrid failed: ${String(err)}`);
+      return { sent: false, again: true };
     }
-    return false;
   }
 }

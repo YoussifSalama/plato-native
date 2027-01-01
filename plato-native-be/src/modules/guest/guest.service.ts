@@ -319,6 +319,10 @@ export class GuestService implements OnModuleInit, OnModuleDestroy {
 
   // A guest's CV is personal data held without an account: it goes after 7 days if never claimed.
   onModuleInit() {
+    // Searches run in this process: one a restart cut off would spin on the visitor's page for good.
+    void this.prisma.guestSearch
+      .updateMany({ where: { status: 'RUNNING' }, data: { status: 'FAILED' } })
+      .catch((e) => this.logger.warn(String(e)));
     this.purgeTimer = setInterval(
       () => void this.purge().catch((e) => this.logger.warn(String(e))),
       60 * 60_000,

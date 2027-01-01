@@ -15,6 +15,8 @@ model User {
   blocked_reason String?
   // Settings → Account (owner's design, 4 Dec 2026). Null password_changed_at: never changed since sign-up.
   password_changed_at DateTime?
+  // Made with "Continue with Google" and no password chosen yet (password_hash is then a random one). Cleared by a password reset.
+  no_password         Boolean?
   avatar_key          String? // the profile photo in storage (avatars/<user id>/...), served by GET /auth/me/photo
   language            String? // the app's language; "en" when unset (the only one so far)
 

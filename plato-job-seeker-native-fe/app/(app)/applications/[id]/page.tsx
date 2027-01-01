@@ -224,7 +224,7 @@ export default function ApplicationPage() {
             <SentCard app={app} />
           </div>
           <aside>
-            <OutcomeCard app={app} onChange={(outcome) => setApp((prev) => (prev ? { ...prev, outcome } : prev))} />
+            <OutcomeCard app={app} onChange={(outcome) => setApp((prev) => (prev ? { ...prev, outcome } : prev))} onInterview={(interview_at) => setApp((prev) => (prev ? { ...prev, interview_at } : prev))} />
             <JobCard app={app} />
             <DetailsCard app={app} />
           </aside>

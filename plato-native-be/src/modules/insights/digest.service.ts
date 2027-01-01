@@ -4,7 +4,12 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { AlertCadence, JobRemoteType } from '@prisma/client';
+import {
+  AlertCadence,
+  type AlertDigest,
+  type AlertSettings,
+  JobRemoteType,
+} from '@prisma/client';
 import { jobCompany } from '../discovery/company';
 import { probeListing } from '../discovery/job-freshness.service';
 import { MailService } from '../mail/mail.service';
@@ -59,6 +64,9 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     let sent = 0;
     try {
+      await this.resend(now).catch((err) =>
+        this.logger.warn(`resend: ${String(err)}`),
+      );
       const pending = await this.prisma.alertMatch.findMany({
         where: { sent_at: null, dropped: null },
         select: { job_seeker_id: true },
@@ -194,53 +202,88 @@ export class DigestService implements OnModuleInit, OnModuleDestroy {
     if (settings.in_app)
       this.bus.publish(jobSeekerId, alertNotification(digest));
 
-    if (settings.email && this.mail.enabled) {
-      const seeker = await this.prisma.jobSeeker.findUnique({
-        where: { id: jobSeekerId },
-        select: {
-          user: {
-            select: { email: true, full_name: true, email_verified_at: true },
-          },
-        },
-      });
-      // Only to an address its owner confirmed: never mail a typo'd or borrowed one.
-      if (seeker?.user.email && seeker.user.email_verified_at) {
-        const unsubscribeUrl = `${appUrl()}/unsubscribe?token=${settings.unsubscribe_token}`;
-        const mail = digestEmail({
-          name: seeker.user.full_name,
-          headline: line,
-          jobs: send.map((j) => ({
-            title: j.title,
-            company: jobCompany(j),
-            location: j.location,
-            remote: j.remote_type === JobRemoteType.REMOTE,
-            posted_at: j.posted_at,
-            fit: fitOf.get(j.id) ?? null,
-            url: j.apply_url || j.url,
-          })),
-          appUrl: appUrl(),
-          unsubscribeUrl,
-          cadenceLabel: CADENCE_LABEL[settings.cadence],
-          now,
-        });
-        // One-click unsubscribe straight to the API when its public URL is known.
-        const api = process.env.API_PUBLIC_URL?.replace(/\/$/, '');
-        const emailed = await this.mail.send({
-          to: seeker.user.email,
-          ...mail,
-          category: 'job-alerts',
-          unsubscribeUrl: api
-            ? `${api}/insights/unsubscribe?token=${settings.unsubscribe_token}`
-            : undefined,
-        });
-        if (emailed)
-          await this.prisma.alertDigest.update({
-            where: { id: digest.id },
-            data: { emailed: true },
-          });
-      }
-    }
+    if (settings.email) await this.email(digest, settings, now);
     return digest.id;
+  }
+
+  /** Digests whose email didn't go out (SendGrid down for longer than a send keeps trying), for a day after. */
+  private async resend(now: Date) {
+    if (!this.mail.enabled) return;
+    const missed = await this.prisma.alertDigest.findMany({
+      where: {
+        emailed: false,
+        created_at: {
+          gte: new Date(now.getTime() - 86_400_000),
+          lt: new Date(now.getTime() - 10 * 60_000),
+        },
+      },
+    });
+    for (const d of missed) {
+      const settings = await this.prisma.alertSettings.findUnique({
+        where: { job_seeker_id: d.job_seeker_id },
+      });
+      if (settings?.email) await this.email(d, settings, now);
+    }
+  }
+
+  private async email(digest: AlertDigest, settings: AlertSettings, now: Date) {
+    if (!this.mail.enabled) return;
+    const seeker = await this.prisma.jobSeeker.findUnique({
+      where: { id: digest.job_seeker_id },
+      select: {
+        user: {
+          select: { email: true, full_name: true, email_verified_at: true },
+        },
+      },
+    });
+    // Only to an address its owner confirmed: never mail a typo'd or borrowed one.
+    if (!seeker?.user.email || !seeker.user.email_verified_at) return;
+    const [rows, matches] = await Promise.all([
+      this.prisma.job.findMany({ where: { id: { in: digest.job_ids } } }),
+      this.prisma.alertMatch.findMany({
+        where: {
+          job_seeker_id: digest.job_seeker_id,
+          job_id: { in: digest.job_ids },
+        },
+      }),
+    ]);
+    const fitOf = new Map(matches.map((m) => [m.job_id, m.fit_score ?? null]));
+    const mail = digestEmail({
+      name: seeker.user.full_name,
+      headline: digest.headline,
+      // in the digest's own order: the best match first
+      jobs: digest.job_ids
+        .map((id) => rows.find((r) => r.id === id))
+        .filter((j) => !!j)
+        .map((j) => ({
+          title: j.title,
+          company: jobCompany(j),
+          location: j.location,
+          remote: j.remote_type === JobRemoteType.REMOTE,
+          posted_at: j.posted_at,
+          fit: fitOf.get(j.id) ?? null,
+          url: j.apply_url || j.url,
+        })),
+      appUrl: appUrl(),
+      unsubscribeUrl: `${appUrl()}/unsubscribe?token=${settings.unsubscribe_token}`,
+      cadenceLabel: CADENCE_LABEL[settings.cadence],
+      now,
+    });
+    // One-click unsubscribe straight to the API when its public URL is known.
+    const api = process.env.API_PUBLIC_URL?.replace(/\/$/, '');
+    const emailed = await this.mail.send({
+      to: seeker.user.email,
+      ...mail,
+      category: 'job-alerts',
+      unsubscribeUrl: api
+        ? `${api}/insights/unsubscribe?token=${settings.unsubscribe_token}`
+        : undefined,
+    });
+    if (emailed)
+      await this.prisma.alertDigest.update({
+        where: { id: digest.id },
+        data: { emailed: true },
+      });
   }
 }
 

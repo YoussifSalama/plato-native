@@ -7,6 +7,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { FieldShotsService, shotKeysOf } from './field-shots.service';
@@ -18,6 +20,7 @@ import {
 import { checkLocal } from './answer-rules';
 import { randomUUID } from 'crypto';
 import { applicationNotification } from '../notifications/notification-factory';
+import { NoticesService } from '../notifications/notices.service';
 import { NotificationsBus } from '../notifications/notifications.bus';
 import { ApplyEventsBus, ApplyStep } from '../apply/apply-events.bus';
 import { NOTIFY_APPLICATION_STATUSES } from '../notifications/notification-factory';
@@ -63,6 +66,8 @@ import {
 } from './round-questions';
 
 const OBJECT_ID = /^[0-9a-f]{24}$/;
+// A browser that is only slow to renew settles its own job first.
+const RECOVER_GRACE_MS = 2 * 60_000;
 const whereOf = (j: {
   country_codes?: string[] | null;
   salary_currency?: string | null;
@@ -139,7 +144,24 @@ const now = () => new Date();
 const inMs = (ms: number) => new Date(Date.now() + ms);
 
 @Injectable()
-export class ExtensionBatchService {
+export class ExtensionBatchService implements OnModuleInit, OnModuleDestroy {
+  private sweep?: NodeJS.Timeout;
+
+  onModuleInit() {
+    this.sweep = setInterval(
+      () =>
+        void this.recoverAll().catch((e: Error) =>
+          this.logger.warn(`sweep failed: ${e.message}`),
+        ),
+      60_000,
+    );
+    this.sweep.unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.sweep);
+  }
+
   private readonly logger = new Logger('ExtensionBatch');
   // ponytail: policy lookup is a field so tests can enable a fixture
   // provider; production always uses the real gate (provider-policy.ts).
@@ -184,6 +206,7 @@ export class ExtensionBatchService {
     private readonly events: ApplyEventsBus,
     @Optional() private readonly shots?: FieldShotsService,
     @Optional() private readonly checker?: AnswerCheckService,
+    @Optional() private readonly notices?: NoticesService,
   ) {}
 
   /** The seeker's queue changed: the web pages and the extension panel read again now (ApplyEventsBus.queueChanged). */
@@ -765,8 +788,39 @@ export class ExtensionBatchService {
       });
       n++;
     }
-    if (n) this.changed(p.jobSeekerId);
+    if (n) {
+      this.changed(p.jobSeekerId);
+      await this.tellWaiting(p.jobSeekerId, n);
+    }
     return { looped: n };
+  }
+
+  /** The batch is through and some jobs need the seeker, who has often left by now: once, in the bell and by email. */
+  private async tellWaiting(jobSeekerId: string, n: number) {
+    if (!this.notices) return;
+    const { items } = await currentRound(this.prisma, jobSeekerId);
+    const sent = items.filter((i) => i.state.startsWith('SUBMITTED')).length;
+    const title =
+      n === 1 ? '1 application needs you' : `${n} applications need you`;
+    const done = sent ? `Plato sent ${sent}. ` : '';
+    await this.notices.tell(jobSeekerId, {
+      key: `waiting:${Date.now()}`,
+      kind: 'application',
+      status: 'NEEDS_YOU',
+      tone: 'warning',
+      title,
+      body: `${done}Do your part and Plato carries on with ${n === 1 ? 'it' : 'them'}.`,
+      href: '/applications?tab=needs',
+      mail: {
+        subject: title,
+        lines: [
+          `${done}${n === 1 ? 'One job is' : `${n} jobs are`} waiting for something only you can answer or do.`,
+          'It usually takes a minute or two, and Plato carries on from there.',
+        ],
+        button: 'See what Plato needs',
+        href: '/applications?tab=needs',
+      },
+    });
   }
 
   /** The round's open items that wait for the seeker, once the extension said its batch looped them. */
@@ -1605,8 +1659,22 @@ export class ExtensionBatchService {
 
   // ---- recovery ---------------------------------------------------------
 
+  /** A browser that was closed never calls again, and the seeker has to hear that an application may have gone out. */
+  async recoverAll() {
+    const stuck = await this.prisma.applyBatchItem.findMany({
+      where: {
+        state: { in: [...PRE_ARMED, 'AWAITING_SUBMIT'] },
+        lease_expires_at: { lt: new Date(Date.now() - RECOVER_GRACE_MS) },
+      },
+      select: { job_seeker_id: true },
+      distinct: ['job_seeker_id'],
+      take: 200,
+    });
+    for (const s of stuck) await this.recover(s.job_seeker_id);
+  }
+
   /**
-   * Lazy sweep (no timers; runs on list/claim/transition):
+   * Sweep (on list/claim/transition, and every minute through recoverAll):
    *  - lease lost BEFORE the page was armed: nothing could be sent -> release
    *    the item and the duplicate lock;
    *  - lease lost AFTER arming: the outcome is unknown -> VERIFY, lock kept.
@@ -1808,6 +1876,7 @@ export class ExtensionBatchService {
         where,
         data: {
           status: 'SUBMITTED',
+          notified_at: new Date(),
           submitted_at: new Date(),
           needs_input: null,
           // Machine evidence and the person's word stay distinguishable.
@@ -1829,6 +1898,7 @@ export class ExtensionBatchService {
         where,
         data: {
           status: 'FAILED',
+          notified_at: new Date(),
           failure_kind: String(last.failure_kind ?? 'site_error'),
           error: last.message ? String(last.message) : null,
           needs_input: null,

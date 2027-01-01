@@ -35,6 +35,7 @@
     "@prisma/client": "^6.19.3",
     "@sentry/nestjs": "11.7.0",
     "bcryptjs": "^3.0.3",
+    "chrono-node": "^2.10.4",
     "cloakbrowser": "^0.5.12",
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.4.2",

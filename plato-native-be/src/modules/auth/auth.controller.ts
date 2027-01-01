@@ -25,6 +25,7 @@ import {
   changeEmailSchema,
   changePasswordSchema,
   forgotSchema,
+  googleSchema,
   loginSchema,
   passwordConfirmSchema,
   resetSchema,
@@ -131,6 +132,25 @@ export class AuthController {
     await authLimiter.reset(strict);
     this.setAccessTokenCookie(res, token);
     return user;
+  }
+
+  /** "Continue with Google" (Firebase ID token). `{ needs_phone }` when the email has no account yet. */
+  @Post('google')
+  async google(
+    @Req() req: Request,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await allow(`google-ip:${req.ip}`, 30, 10 * MINUTE);
+    const r = await this.authService.google(parse(googleSchema, body));
+    if ('needs_phone' in r) return r;
+    if (r.unproven) {
+      await this.account.claimByGoogle(r.user.id);
+      // after the old sessions ended, so this one counts
+      r.token = await this.authService.issueToken(r.user.id);
+    }
+    this.setAccessTokenCookie(res, r.token);
+    return { user: r.user, created: !!r.created };
   }
 
   @Post('logout')

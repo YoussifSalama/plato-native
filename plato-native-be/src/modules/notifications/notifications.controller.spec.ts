@@ -19,9 +19,11 @@ describe('notification feed', () => {
         jobApplication: { findMany: async () => [] },
         alertDigest: { findMany: async () => [digest] },
         applicationEmail: { findMany: async () => [] },
+        seekerNotice: { findMany: async () => [] },
       } as never,
       {} as never,
       { getByUserId: async () => ({ id: 's1' }) } as never,
+      {} as never,
     ).list({ userId: 'u1' } as never);
 
   it('leaves job-alert digests out when "In Plato" is off', async () => {

@@ -20,7 +20,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { extname } from 'path';
 import type { Response } from 'express';
 import { JobRemoteType, JobSource } from '@prisma/client';
-import { concat, map, of } from 'rxjs';
+import { concat, of } from 'rxjs';
+import { live } from '../notifications/live';
 import { z } from 'zod';
 import { RunProgress } from './discovery-run.helpers';
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -305,13 +306,11 @@ export class DiscoveryController {
     const run = await this.discoveryService.getRun(jobSeekerId, id);
     if (!run) throw new NotFoundException('Discovery run not found');
     const current = run.progress as unknown as RunProgress | null;
-    const live =
+    const updates =
       run.status === 'RUNNING'
         ? this.discoveryService.progressStream(id)
         : of();
-    return concat(current ? of(current) : of(), live).pipe(
-      map((p) => ({ data: p })),
-    );
+    return live(req, concat(current ? of(current) : of(), updates), true);
   }
 
   @Get('discovered-jobs')

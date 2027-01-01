@@ -1158,6 +1158,11 @@ model JobApplication {
   submitted_at DateTime?
   outcome      ApplicationOutcome?
   outcome_at   DateTime?
+  // When the interview is and where it happens: read from the employer's email (email/interview-time.ts) or set by the seeker.
+  interview_at  DateTime?
+  interview_url String?
+  // When the seeker was last told about this status: a second failure is news again, not the one they already read.
+  notified_at  DateTime?
 
   @@unique([job_seeker_id, job_id])
   @@index([job_seeker_id, status])
@@ -1331,6 +1336,39 @@ model FormMap {
   updated_at      DateTime @updatedAt
 
   @@map("form_maps")
+}
+
+// ========== notifications.prisma ==========
+
+// A notification with no row of its own to be read from (reminders, "3 applications need you", a mailbox to reconnect,
+// money). Searches, applications, employers' replies and job alerts are still derived from their own rows.
+model SeekerNotice {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  job_seeker_id String   @db.ObjectId
+  key           String // the feed id; one per seeker, so the same news is never told twice
+  kind          String // notifications.bus.ts SeekerNotification.kind
+  status        String
+  tone          String
+  title         String
+  body          String
+  href          String
+  // What it was about (application, job or item ids): a thing is reminded about twice at most.
+  refs          String[] @default([])
+  created_at    DateTime @default(now())
+
+  @@unique([job_seeker_id, key])
+  @@index([job_seeker_id, created_at])
+  @@map("seeker_notices")
+}
+
+// Which notifications the seeker has read, the same on every browser. Feed ids, the newest 500.
+model NotificationRead {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  job_seeker_id String   @unique @db.ObjectId
+  ids           String[] @default([])
+  updated_at    DateTime @updatedAt
+
+  @@map("notification_reads")
 }
 
 // ========== plan.prisma ==========
@@ -1755,6 +1793,8 @@ model User {
   blocked_reason String?
   // Settings → Account (owner's design, 4 Dec 2026). Null password_changed_at: never changed since sign-up.
   password_changed_at DateTime?
+  // Made with "Continue with Google" and no password chosen yet (password_hash is then a random one). Cleared by a password reset.
+  no_password         Boolean?
   avatar_key          String? // the profile photo in storage (avatars/<user id>/...), served by GET /auth/me/photo
   language            String? // the app's language; "en" when unset (the only one so far)
 

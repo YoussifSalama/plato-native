@@ -193,6 +193,9 @@ export function sortOrder(
   }
 }
 
+// Well past the longest search.
+const STUCK_RUN_MS = 20 * 60_000;
+
 @Injectable()
 export class DiscoveryService implements OnModuleInit {
   private readonly logger = new Logger(DiscoveryService.name);
@@ -451,6 +454,19 @@ export class DiscoveryService implements OnModuleInit {
   ) {
     // One search at a time per seeker: two at once would plan against the same tokens.
     // The DB check covers every instance; the lock covers this one's window until the row exists.
+    // A run this old died without saying so (its last write failed): it must not block every search after it.
+    await this.prisma.discoveryRun.updateMany({
+      where: {
+        job_seeker_id: jobSeekerId,
+        status: 'RUNNING',
+        started_at: { lt: new Date(Date.now() - STUCK_RUN_MS) },
+      },
+      data: {
+        status: 'FAILED',
+        error: 'This search stopped before it finished. Start it again.',
+        finished_at: new Date(),
+      },
+    });
     const running =
       this.starting.has(jobSeekerId) ||
       (await this.prisma.discoveryRun.findFirst({
@@ -541,6 +557,7 @@ export class DiscoveryService implements OnModuleInit {
       this.bus.publish(runId, progress);
     };
 
+    let saved = false;
     try {
       // Phase 0: our own index. Only index jobs that fit the search count: the index matches by
       // title worldwide (plus every remote job).
@@ -692,6 +709,7 @@ export class DiscoveryService implements OnModuleInit {
           finished_at: new Date(),
         },
       });
+      saved = true;
       await this.narrate(
         threadId,
         filtered
@@ -701,6 +719,13 @@ export class DiscoveryService implements OnModuleInit {
       await publish({ stage: 'done', ranked: filtered });
       await this.notifyRun(jobSeekerId, runId);
     } catch (err) {
+      // The results are saved: a message or a live update that failed after that doesn't undo the search.
+      if (saved) {
+        this.logger.warn(
+          `run ${runId} finished; telling about it failed: ${String(err)}`,
+        );
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Unknown error';
       await this.prisma.discoveryRun.update({
         where: { id: runId },

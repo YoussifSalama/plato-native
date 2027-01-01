@@ -10,6 +10,8 @@ export interface CreateUserInput {
   email: string;
   phone: string;
   password_hash: string;
+  no_password?: boolean;
+  email_verified_at?: Date;
   gender?: Gender;
 }
 

@@ -149,6 +149,7 @@ export class AuthController {
       // after the old sessions ended, so this one counts
       r.token = await this.authService.issueToken(r.user.id);
     }
+    if (r.created) this.account.welcome(r.user);
     this.setAccessTokenCookie(res, r.token);
     return { user: r.user, created: !!r.created };
   }

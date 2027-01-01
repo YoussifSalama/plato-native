@@ -541,6 +541,7 @@ export class AdminUsersService {
       data: { blocked_at: new Date(), blocked_reason: reason },
     });
     forgetSessions(id); // this instance refuses the sessions at once
+    await this.account.tellBlocked(id, true);
     return this.row(id);
   }
 
@@ -551,6 +552,7 @@ export class AdminUsersService {
       data: { blocked_at: null, blocked_reason: null },
     });
     forgetSessions(id);
+    await this.account.tellBlocked(id, false);
     return this.row(id);
   }
 

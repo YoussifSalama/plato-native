@@ -78,6 +78,7 @@ services:
       FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
       VECTOR_DB_URL: postgresql://plato:${VECTOR_DB_PASSWORD}@vectors:5432/plato_vectors
       FRONTEND_URL: https://${WEB_DOMAIN:?set WEB_DOMAIN in .env}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-raefalwani06@gmail.com} # named in account emails, same as the web app
       API_PUBLIC_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
       ADMIN_URL: https://${ADMIN_DOMAIN:?set ADMIN_DOMAIN in .env}
       SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:?set SUPER_ADMIN_EMAIL in .env}

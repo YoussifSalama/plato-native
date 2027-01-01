@@ -112,3 +112,114 @@ export const timeWords = (at: Date, zone: string) =>
     minute: '2-digit',
     hour12: true,
   }).format(at)} (${zone.split('/')[1]} time)`;
+
+/** "5 January 2027". */
+export const dayWords = (d: Date) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Cairo',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(d);
+
+export interface News {
+  status: string;
+  tone: 'success' | 'info' | 'warning';
+  title: string;
+  lines: string[];
+  button: string;
+}
+
+const count = (n: number) => Math.round(Math.abs(n)).toLocaleString('en-US');
+
+/** What a token movement means to the seeker; null for the ones they made themselves or are told of elsewhere. */
+export function ledgerNews(
+  r: { kind: string; amount: number; meta: unknown },
+  label: (plan: string) => string,
+): News | null {
+  const m = (r.meta ?? {}) as Record<string, string | undefined>;
+  const n = count(r.amount);
+  if (r.kind === 'grant' && m.reason === 'plan_lapsed')
+    return {
+      status: 'PLAN_ENDED',
+      tone: 'warning',
+      title: `Your ${label(m.from_plan ?? '')} plan has ended`,
+      lines: [
+        'You are on the Free plan now. Your applications, CV and any tokens you bought are still here.',
+      ],
+      button: 'See plans',
+    };
+  if (r.kind === 'grant' && m.reason === 'plan_change' && m.admin) {
+    const until = m.paid_until
+      ? ` It runs until ${dayWords(new Date(m.paid_until))}.`
+      : '';
+    return {
+      status: 'PLAN_CHANGED',
+      tone: 'success',
+      title: `You are on the ${label(m.plan ?? 'free')} plan now`,
+      lines: [`The Plato team set up your plan.${until}`],
+      button: 'See my plan',
+    };
+  }
+  // Only what the team did by hand: the reason they wrote is for the team.
+  if ((r.kind === 'topup' || r.kind === 'adjust') && m.admin && n !== '0')
+    return r.amount > 0
+      ? {
+          status: 'TOKENS_ADDED',
+          tone: 'success',
+          title: `${n} tokens were added`,
+          lines: [`The Plato team added ${n} tokens to your account.`],
+          button: 'See my tokens',
+        }
+      : {
+          status: 'TOKENS_REMOVED',
+          tone: 'info',
+          title: `${n} tokens were removed`,
+          lines: [`The Plato team removed ${n} tokens from your account.`],
+          button: 'See my tokens',
+        };
+  return null;
+}
+
+/** Out of tokens, or under 15% of the plan's month; null while there is enough. */
+export function tokensNews(balance: number, monthly: number): News | null {
+  if (balance < 1)
+    return {
+      status: 'TOKENS_OUT',
+      tone: 'warning',
+      title: 'You are out of tokens',
+      lines: [
+        "Plato can't search or apply for you until you have more.",
+        'Add tokens or change your plan, and it carries on.',
+      ],
+      button: 'Get more tokens',
+    };
+  if (monthly > 0 && balance < monthly * 0.15)
+    return {
+      status: 'TOKENS_LOW',
+      tone: 'info',
+      title: `${count(Math.floor(balance))} tokens left`,
+      lines: [
+        'Your tokens are running low. When they run out, Plato stops searching and applying.',
+      ],
+      button: 'See plans and top-ups',
+    };
+  return null;
+}
+
+/** A finished round of applications, in one line; null when nothing in it was sent or failed. */
+export function batchNews(states: string[]) {
+  const sent = states.filter((s) => s.startsWith('SUBMITTED')).length;
+  const failed = states.filter((s) => s === 'FAILED').length;
+  if (states.length < 2 || !(sent + failed)) return null;
+  return {
+    title: sent
+      ? `Plato sent ${sent} application${sent === 1 ? '' : 's'}`
+      : 'Your applications are done',
+    body: failed
+      ? `${sent ? `${sent} sent. ` : ''}${failed} didn't go through: open Applications to see why.`
+      : 'Everything in this round was sent.',
+    tab: failed ? (sent ? null : 'problems') : 'applied',
+    sent: sent > 0,
+  };
+}

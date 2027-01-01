@@ -23,6 +23,7 @@ import {
 } from "@/lib/credits/api";
 import { History } from "./activity";
 import { Overview } from "./overview";
+import { Payments } from "./payments";
 import { Plans, PlansSkeleton, TopUps, type Ask } from "./plans";
 import "./plans.css";
 
@@ -402,6 +403,9 @@ export default function PlansPage() {
             </>
           )}
         </section>
+
+        {/* read again once a payment lands */}
+        <Payments key={paid && paid !== "wait" ? "paid" : "list"} />
 
         <div ref={historyRef} style={{ scrollMarginTop: 90 }}>
           <History

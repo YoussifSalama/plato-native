@@ -2,7 +2,10 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Get,
   Headers,
+  Query,
+  Param,
   HttpCode,
   Logger,
   NotFoundException,
@@ -79,6 +82,22 @@ export class PaymentsController {
     if (!p.success || !stripeReady())
       throw new NotFoundException('No such payment');
     return this.payments.confirm(req.userId, p.data.session);
+  }
+
+  /** What they paid so far. Works with payments switched off too: old invoices stay theirs. */
+  @Get('payments')
+  list(@Req() req: AuthenticatedRequest, @Query('before') before?: string) {
+    const d = before ? new Date(before) : undefined;
+    if (d && Number.isNaN(d.getTime()))
+      throw new BadRequestException('Bad date');
+    return this.payments.list(req.userId, d);
+  }
+
+  @Get('payments/:id/invoice')
+  async invoice(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const url = await this.stripe.invoiceUrl(req.userId, id);
+    if (!url) throw new NotFoundException('There is no invoice for this yet.');
+    return { url };
   }
 
   /** Stripe's page for the card, the invoices and cancelling. */

@@ -339,6 +339,33 @@ describe('StripeApi.checkout', () => {
     return { api, client, user: `u${++n}` };
   };
 
+  it('a top-up is sold with an invoice', async () => {
+    const { api, client, user } = setup({});
+    await api.checkout(user, { pack: 'small' });
+    expect(client.checkout.sessions.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'payment',
+        invoice_creation: expect.objectContaining({ enabled: true }) as object,
+      }),
+    );
+  });
+
+  it("an invoice opens for the one who paid, and never for someone else's payment", async () => {
+    const retrieve = jest.fn(() =>
+      Promise.resolve({ hosted_invoice_url: 'https://inv.test' }),
+    );
+    const api = new StripeApi({
+      payment: {
+        findFirst: ({ where }: { where: { id: string; user_id: string } }) =>
+          Promise.resolve(where.user_id === 'u1' ? { id: where.id } : null),
+      },
+    } as never);
+    (api as unknown as { stripe: unknown }).stripe = { invoices: { retrieve } };
+    expect(await api.invoiceUrl('u1', 'in_1')).toBe('https://inv.test');
+    expect(await api.invoiceUrl('u2', 'in_1')).toBeNull();
+    expect(retrieve).toHaveBeenCalledTimes(1);
+  });
+
   it('a first plan opens the payment page and closes an older open one', async () => {
     const { api, client, user } = setup({});
     expect(await api.checkout(user, { plan: 'pro' })).toEqual({

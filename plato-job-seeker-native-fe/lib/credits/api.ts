@@ -47,6 +47,11 @@ export type PaymentConfirmed = { status: "done" | "processing"; kind: "plan" | "
 export const confirmPayment = async (session: string) => (await apiClient.post<PaymentConfirmed>("/job-seeker/credits/confirm", { session })).data
 // Stripe's page for the card, the invoices and cancelling.
 export const openPortal = async () => (await apiClient.post<{ url: string }>("/job-seeker/credits/portal")).data
+// What the seeker paid, newest first. amount and refunded are in cents. review: paid, and the team is looking at it.
+export type PaymentRow = { id: string; label: string; amount: number; refunded: number; currency: string; status: "applied" | "review" | "refunded"; at: string }
+export const getPayments = async (before?: string) => (await apiClient.get<{ items: PaymentRow[]; nextBefore: string | null }>("/job-seeker/credits/payments", { params: { before } })).data
+// Stripe's page for one payment, with the PDF. Asked for when it is opened, so the link never goes stale.
+export const getInvoiceUrl = async (id: string) => (await apiClient.get<{ url: string }>(`/job-seeker/credits/payments/${encodeURIComponent(id)}/invoice`)).data.url
 export const getPlanRequests = async () => (await apiClient.get<{ items: PlanRequest[] }>("/job-seeker/credits/requests")).data.items
 export const cancelPlanRequest = async (id: string) => (await apiClient.delete<{ ok: true }>(`/job-seeker/credits/requests/${id}`)).data
 

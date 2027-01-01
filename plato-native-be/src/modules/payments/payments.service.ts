@@ -11,6 +11,7 @@ import { actionEmail } from '../mail/action-email';
 import { MailService } from '../mail/mail.service';
 import { type Notice, NoticesService } from '../notifications/notices.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { dayWords } from '../reminders/reminder-rules';
 import { StripeApi } from './stripe-api';
 
 const idOf = (x: string | { id: string } | null | undefined) =>
@@ -90,6 +91,7 @@ export class PaymentsService {
         button: 'Update my card',
         href: '/plans',
         category: 'payments',
+        always: true,
       },
     });
   }
@@ -127,6 +129,31 @@ export class PaymentsService {
     };
   }
 
+  /** What the seeker paid, newest first, ten a page; `before` = the last one's date. */
+  async list(userId: string, before?: Date) {
+    const rows = await this.prisma.payment.findMany({
+      where: { user_id: userId, ...(before && { created_at: { lt: before } }) },
+      orderBy: { created_at: 'desc' },
+      take: 11,
+    });
+    const page = rows.slice(0, 10);
+    return {
+      items: page.map((p) => ({
+        id: p.id,
+        label:
+          p.kind === 'plan'
+            ? `${planOf(p.key).label} plan, one month`
+            : `${p.tokens.toLocaleString('en-US')} tokens`,
+        amount: p.amount,
+        refunded: p.refunded,
+        currency: p.currency,
+        status: p.status,
+        at: p.created_at,
+      })),
+      nextBefore: rows.length > 10 ? page[9].created_at : null,
+    };
+  }
+
   /** True once the session's payment is applied; false while the money is on its way. */
   private async fulfil(s: Stripe.Checkout.Session): Promise<boolean> {
     const m = s.metadata ?? {};
@@ -136,15 +163,24 @@ export class PaymentsService {
       const invoice = idOf(s.invoice);
       return invoice ? this.invoicePaid(invoice) : false;
     }
-    await this.apply(m.user_id, {
-      id: s.id,
-      kind: 'topup',
-      key: m.key,
-      tokens: Number(m.tokens),
-      amount: s.amount_total ?? 0,
-      currency: s.currency ?? 'usd',
-      paymentIntent: idOf(s.payment_intent),
-    });
+    const invoiceId = idOf(s.invoice);
+    const inv = invoiceId
+      ? await this.stripe.client.invoices.retrieve(invoiceId).catch(() => null)
+      : null;
+    await this.apply(
+      m.user_id,
+      {
+        id: s.id,
+        kind: 'topup',
+        key: m.key,
+        tokens: Number(m.tokens),
+        amount: s.amount_total ?? 0,
+        currency: s.currency ?? 'usd',
+        paymentIntent: idOf(s.payment_intent),
+      },
+      false,
+      inv,
+    );
     return true;
   }
 
@@ -183,6 +219,7 @@ export class PaymentsService {
       },
       // stopped before this payment arrived (replaced, refunded): nothing to give it to
       sub.status === 'canceled' || sub.status === 'incomplete_expired',
+      inv,
     );
     // Both are safe to repeat, so a retry finishes what an earlier attempt could not.
     if (inv.billing_reason === 'subscription_create' && sub.status === 'active')
@@ -191,7 +228,12 @@ export class PaymentsService {
     return true;
   }
 
-  private async apply(userId: string, p: PaymentIn, orphan = false) {
+  private async apply(
+    userId: string,
+    p: PaymentIn,
+    orphan = false,
+    inv: Stripe.Invoice | null = null,
+  ) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true },
@@ -212,6 +254,26 @@ export class PaymentsService {
         title: plan ? `Your ${plan} plan is paid` : 'Your tokens are here',
         body: `${tokens} tokens were added to your account.`,
         href: '/plans',
+        mail: {
+          subject: plan
+            ? `Your Plato ${plan} plan is paid`
+            : 'Your Plato tokens are here',
+          lines: [
+            `Thank you. We received your payment of ${(p.amount / 100).toFixed(2)} ${p.currency.toUpperCase()}.`,
+            `What you bought: ${plan ? `${plan} plan, one month, ${tokens} tokens` : `${tokens} tokens, they never expire`}.`,
+            `Date: ${dayWords(new Date())}.`,
+            ...(inv?.number ? [`Invoice number: ${inv.number}.`] : []),
+            ...(p.periodEnd
+              ? [
+                  `Your plan renews on ${dayWords(p.periodEnd)}. You can change or cancel it any time.`,
+                ]
+              : []),
+          ],
+          button: 'View and download invoice',
+          href: inv?.hosted_invoice_url ?? '/plans#payments',
+          category: 'payments',
+          always: true,
+        },
       });
     }
     if (result === 'review')
@@ -241,6 +303,36 @@ export class PaymentsService {
     const stop = await this.credits.refunded(id, c.amount_refunded, c.refunded);
     // the refunded month was the running one: no next month either
     if (stop) await this.stripe.stop(stop);
+    // last, and never in the way of stopping the subscription above
+    const p = await this.prisma.payment
+      .findFirst({ where: { id } })
+      .catch(() => null);
+    if (p?.user_id) {
+      const money = `${(c.amount_refunded / 100).toFixed(2)} ${c.currency.toUpperCase()}`;
+      await this.tell(p.user_id, {
+        // the amount is in the key: a second partial refund is news again
+        key: `refund:${c.id}:${c.amount_refunded}`,
+        kind: 'account',
+        status: 'REFUNDED',
+        tone: 'info',
+        title: 'Your payment was refunded',
+        body: `${money} is on its way back to your card.`,
+        href: '/plans',
+        mail: {
+          subject: 'Your Plato payment was refunded',
+          lines: [
+            `${money} is on its way back to the card you paid with. Banks usually take 5 to 10 days to show it.`,
+            ...(c.refunded
+              ? ['What was left of the tokens from that payment was removed.']
+              : []),
+          ],
+          button: 'See my plan',
+          href: '/plans',
+          category: 'payments',
+          always: true,
+        },
+      });
+    }
   }
 
   // One email to the super admins, like a plan request. Mail off only logs.

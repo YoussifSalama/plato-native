@@ -1,5 +1,12 @@
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} })); // ESM-only
 jest.mock('@nestjs/jwt', () => ({ JwtService: class {} }));
+jest.mock('natural', () => ({
+  TfIdf: class {
+    addDocument() {}
+  },
+  WordTokenizer: class {},
+  stopwords: [],
+}));
 import { AssessmentsController } from '../quizzes/assessments.controller';
 import { QuizzesController } from '../quizzes/quizzes.controller';
 import { InterviewController } from '../interview/interview.controller';

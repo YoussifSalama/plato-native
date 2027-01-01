@@ -1,4 +1,4 @@
-import { BarChart3, BrainCircuit, CreditCard, FileWarning, HeartPulse, LayoutDashboard, Receipt, Rss, Shield, Tags, Users, type LucideIcon } from 'lucide-react';
+import { BarChart3, BrainCircuit, CreditCard, FileWarning, HeartPulse, LayoutDashboard, Receipt, Rss, Send, Shield, Tags, Users, Wallet, type LucideIcon } from 'lucide-react';
 
 export type NavItem = { to: string; label: string; page: string; icon: LucideIcon };
 
@@ -10,8 +10,10 @@ export const NAV: NavItem[] = [
   { to: '/fantastic', label: 'Fantastic Jobs', page: 'admin', icon: Rss },
   { to: '/costs', label: 'System cost', page: 'costs', icon: Receipt },
   { to: '/ai-bills', label: 'AI bills', page: 'costs', icon: BrainCircuit },
+  { to: '/payments', label: 'Payments', page: 'credits', icon: Wallet },
   { to: '/credits', label: 'Credits', page: 'credits', icon: CreditCard },
   { to: '/users', label: 'Users', page: 'users', icon: Users },
+  { to: '/applications', label: 'Applications', page: 'users', icon: Send },
   { to: '/logs', label: 'Logs', page: 'logs', icon: FileWarning },
   { to: '/health', label: 'System health', page: 'health', icon: HeartPulse },
   { to: '/team', label: 'Team', page: 'admin', icon: Shield },

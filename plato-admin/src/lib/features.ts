@@ -43,23 +43,6 @@ const MODULES: Record<string, Record<string, string>> = {
     'occupation.pick': 'Choosing the occupation',
     'occupation.plain': 'Reading a job title',
   },
-  // closed on 1 Jan 2027: only older costs
-  'Career (closed)': {
-    'career.chat': 'Career chat',
-    'career.research': 'Career research',
-    'career.research.search': 'Career research: web search',
-    'career.voice': 'Voice interview',
-    'career.voice.score': 'Voice interview: scoring',
-    'interview.plan': 'Interview: planning',
-    'interview.followup': 'Interview: follow-up question',
-    'interview.score': 'Interview: scoring',
-    'interview.coach': 'Interview: coaching',
-    'quiz.understand': 'Quiz: reading the topic',
-    'quiz.plan': 'Quiz: planning',
-    'quiz.section': 'Quiz: writing questions',
-    'quiz.summary': 'Quiz: summary',
-    'assessments.report': 'Assessment report',
-  },
   Retired: {
     'chat.onboarding': 'Old onboarding chat',
     'extension.orchestrator': 'Older engine: planning',
@@ -67,19 +50,18 @@ const MODULES: Record<string, Record<string, string>> = {
     'discovery.fantastic': 'Old live Fantastic search',
   },
 };
-const CAREER = /^(career|interview|quiz|assessments)\./;
 
 const LABEL = new Map(Object.values(MODULES).flatMap((m) => Object.entries(m)));
 const MODULE = new Map(Object.entries(MODULES).flatMap(([name, m]) => Object.keys(m).map((f) => [f, name] as const)));
 
 export const featureLabel = (f: string) => LABEL.get(f) ?? f;
-export const moduleOf = (f: string) => MODULE.get(f) ?? (CAREER.test(f) ? 'Career (closed)' : 'Other');
+export const moduleOf = (f: string) => MODULE.get(f) ?? 'Other';
 
-// Feature rows kept in the history but never listed: Apify was removed (owner, Dec 2026); its old
-// rows stay in the data and in the totals, only the "By feature" lists leave them out.
-const HIDDEN = new Set(['discovery.apify']);
+// Feature rows kept in the history but never listed or counted: Apify was removed (Dec 2026) and Career is
+// closed (Jan 2027). The server leaves them out too (HIDDEN_FEATURES, usage-stats.ts).
+const HIDDEN = /^(discovery\.apify$|career\.|interview\.|quiz\.|assessments\.)/;
 
-export const shownFeatures = <T extends { feature: string }>(rows: T[]) => rows.filter((r) => !HIDDEN.has(r.feature));
+export const shownFeatures = <T extends { feature: string }>(rows: T[]) => rows.filter((r) => !HIDDEN.test(r.feature));
 
 /** The template CV engine's steps show only once it has run (RESUME_ENGINE=template). */
 export const usedEngines = <T extends { feature: string; n: number }>(rows: T[]) => rows.filter((r) => r.n || !r.feature.startsWith('cv_template.'));

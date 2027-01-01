@@ -20,6 +20,8 @@ const Fantastic = lazy(() => import('./pages/Fantastic'));
 const SystemCost = lazy(() => import('./pages/SystemCost'));
 const AiBills = lazy(() => import('./pages/AiBills'));
 const Credits = lazy(() => import('./pages/Credits'));
+const Payments = lazy(() => import('./pages/Payments'));
+const Applications = lazy(() => import('./pages/Applications'));
 const UsersList = lazy(() => import('./pages/users/UsersList'));
 const UserDetail = lazy(() => import('./pages/users/UserDetail'));
 const RateLimits = lazy(() => import('./pages/users/RateLimits'));
@@ -77,12 +79,13 @@ export const router = createBrowserRouter([
           { path: 'ai-bills', element: s(<AiBills />) },
         ],
       },
-      { element: <RequirePage page="credits" />, children: [{ path: 'credits', element: s(<Credits />) }] },
+      { element: <RequirePage page="credits" />, children: [{ path: 'credits', element: s(<Credits />) }, { path: 'payments', element: s(<Payments />) }] },
       {
         element: <RequirePage page="users" />,
         children: [
           { path: 'users', element: s(<UsersList />) },
           { path: 'users/:id', element: s(<UserDetail />) },
+          { path: 'applications', element: s(<Applications />) },
         ],
       },
       {

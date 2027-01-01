@@ -206,11 +206,11 @@ export default function Dashboard() {
             />
             <Stat
               guide="revenue"
-              // the list price of the plans accounts are on (hand-set ones too), not money received
-              label="Paid plans (list price) / month"
-              to={to('credits', '/credits')}
-              value={money(data.revenue.plansMonthlyUsd)}
-              hint={`${num(data.revenue.paidUsers)} on paid plans · not money received`}
+              // what Stripe collected, refunds off; the hint is the list price of the plans accounts are on
+              label="Money received"
+              to={to('credits', `/payments?${q}`)}
+              value={money(data.revenue.netUsd)}
+              hint={`${data.revenue.mode === 'live' ? '' : data.revenue.mode === 'test' ? 'Test · ' : 'Off · '}plans worth ${money(data.revenue.plansMonthlyUsd)} / month`}
             />
           </StatGrid>
           <div className="mt-3 sm:mt-4">
@@ -245,9 +245,10 @@ export default function Dashboard() {
           </div>
           <div className="mt-3 sm:mt-4">
             <StatGrid guide="stats-apply">
-              <Stat label="Applications" value={num(data.applications.total)} change={c?.applications} hint={`${num(data.applications.submitted)} went through`} />
+              <Stat label="Applications" to={to('users', `/applications?${q}`)} value={num(data.applications.total)} change={c?.applications} hint={`${num(data.applications.submitted)} went through`} />
               <Stat
                 label="Failed applications"
+                to={to('users', `/applications?status=failed&${q}`)}
                 value={num(data.applications.failed)}
                 hint={data.applications.total ? `${pct(data.applications.failed / data.applications.total)} of all` : undefined}
                 tone={data.applications.failed > 0 ? 'warning' : undefined}

@@ -20,7 +20,6 @@ it('groups the money by part of Plato, and counts the Fantastic plan once', () =
     ['Job index (background)', 8],
     ['Apply: extension', 5],
     ['Job search', 2],
-    ['Career (closed)', 0.5],
     ['Other', 0.1],
   ]);
   expect(byModule([row('discovery.ingest', 8)], fantastic)[0].costUsd).toBe(8);

@@ -4,9 +4,10 @@ import { DataTable } from '../components/DataTable';
 import { Amount, LedgerDetail } from '../components/UserCredits';
 import { DateRange } from '../components/DateRange';
 import { ErrorNote, Filters, PageHeader, SearchInput, Section, Stat, StatGrid, Tabs } from '../components/ui';
-import { dateTime, num, num1 } from '../lib/format';
+import { dateTime, money, num, num1 } from '../lib/format';
 import { useRange, useSearchState } from '../lib/searchState';
-import type { LedgerPage, LedgerRow } from '../lib/types';
+import { featureLabel, shownFeatures } from '../lib/features';
+import type { CreditsReport, LedgerPage, LedgerRow } from '../lib/types';
 import { useApi } from '../lib/useApi';
 
 const KINDS = [
@@ -34,6 +35,7 @@ export default function Credits() {
     to,
     page,
   });
+  const report = useApi<CreditsReport>(s.user ? null : '/admin/credits/report', { days: 30 });
   // old links (/credits?user=...) go to the seeker's page, where their tokens are now
   if (s.user) return /^[a-f0-9]{24}$/i.test(s.user) ? <Navigate to={`/users/${s.user}`} replace /> : <Navigate to={`/users?q=${encodeURIComponent(s.user)}`} replace />;
   const total = (k: string) => data?.totals.find((t) => t.kind === k);
@@ -51,6 +53,24 @@ export default function Credits() {
         <Stat label="Topped up" value={num1(total('topup')?.amount ?? 0)} hint={`${num(total('topup')?.count ?? 0)} packs recorded`} />
         <Stat label="Adjusted by admins" value={num1(total('adjust')?.amount ?? 0)} hint={`${num(total('adjust')?.count ?? 0)} adjustments`} />
       </StatGrid>
+      <div className="mt-4">
+        <Section title="Cost and charge, by feature · last 30 days" guide="credits-margin">
+          <ErrorNote error={report.error} onRetry={report.reload} />
+          <DataTable<CreditsReport['features'][number]>
+            rows={report.data ? shownFeatures(report.data.features) : undefined}
+            loading={report.loading}
+            rowKey={(r) => r.feature}
+            empty="Nothing used in the last 30 days."
+            columns={[
+              { key: 'f', header: 'Feature', render: (r) => featureLabel(r.feature) },
+              { key: 'n', header: 'Uses', align: 'right', hideOnMobile: true, render: (r) => num(r.calls) },
+              { key: 'cost', header: 'Our cost', align: 'right', render: (r) => money(r.costUsd) },
+              { key: 'tokens', header: 'Tokens charged', align: 'right', render: (r) => num1(r.tokens) },
+              { key: 'worth', header: 'Charged, at cost', align: 'right', hideOnMobile: true, render: (r) => money(r.tokensAtCostUsd) },
+            ]}
+          />
+        </Section>
+      </div>
       <div className="mt-4">
         <Section
           guide="ledger"

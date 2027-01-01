@@ -30,6 +30,8 @@ const STATUS: Record<IngestRunStatus | 'NOT_STARTED', string> = {
   NOT_STARTED: 'Not started',
 };
 const Status = ({ s }: { s: IngestRunStatus | 'NOT_STARTED' }) => <StatusChip tone={TONE[s]}>{STATUS[s]}</StatusChip>;
+// stopping at the budget is the plan working, not an error
+const noteTone = (r: IngestRun) => (r.status === 'FAILED' ? 'text-destructive' : 'text-text-secondary');
 const MODE: Record<IngestStatus['mode'], string> = { on: 'On (runs every night)', manual: 'Manual (runs only when started)', off: 'Off' };
 
 const ofLimit = (left: number | null, limit: number | null) => (left === null ? '—' : limit === null ? num(left) : `${num(left)} of ${num(limit)}`);
@@ -43,6 +45,7 @@ export default function Fantastic() {
   const b = data?.budget;
   const leftTone = !b ? undefined : b.left <= 0 ? 'danger' : b.left < b.monthlyCap * 0.1 ? 'warning' : undefined;
   const u = data?.usage;
+  const nightsLeft = data ? Math.max(0, Math.ceil((new Date(data.cycle.end).getTime() - Date.now()) / 86_400_000)) : 0;
 
   return (
     <>
@@ -73,7 +76,7 @@ export default function Fantastic() {
               hint="Fixed, this month"
             />
             <Stat label="Jobs left this cycle" value={num(b.left)} tone={leftTone} hint={`Of a ${num(b.monthlyCap)} cap`} />
-            <Stat label="Pulled this cycle" value={num(b.fetchedThisCycle)} hint={`${date(data.cycle.start)} – ${date(data.cycle.end)}`} />
+            <Stat label="Pulled this cycle" value={num(b.fetchedThisCycle)} hint={`${num(b.perNight)} a night this week · ${num(nightsLeft)} nights left`} />
             <Stat
               guide="fantastic-value"
               label="Value of jobs pulled"
@@ -173,11 +176,11 @@ export default function Fantastic() {
                   { key: 'updated', header: 'Updated', align: 'right', hideOnMobile: true, render: (r) => num(r.updated) },
                   {
                     key: 'error',
-                    header: 'Error',
+                    header: 'Note',
                     hideOnMobile: true,
                     render: (r) =>
                       r.error ? (
-                        <span className="block max-w-xs truncate text-destructive" title={r.error}>
+                        <span className={`block max-w-xs truncate ${noteTone(r)}`} title={r.error}>
                           {r.error}
                         </span>
                       ) : (
@@ -194,7 +197,7 @@ export default function Fantastic() {
                       <span className="text-xs text-text-tertiary">
                         {dateTime(r.started_at)} · {num(r.created)} new, {num(r.updated)} updated
                       </span>
-                      {r.error && <span className="block truncate text-xs text-destructive">{r.error}</span>}
+                      {r.error && <span className={`block truncate text-xs ${noteTone(r)}`}>{r.error}</span>}
                     </span>
                     <Status s={r.status} />
                   </span>

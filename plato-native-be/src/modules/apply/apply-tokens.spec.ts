@@ -1,6 +1,13 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-assignment */
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} })); // ESM-only
 jest.mock('@nestjs/jwt', () => ({ JwtService: class {} }));
+jest.mock('natural', () => ({
+  TfIdf: class {
+    addDocument() {}
+  },
+  WordTokenizer: class {},
+  stopwords: [],
+}));
 jest.mock('../auth/session-state', () => ({
   userOfSeeker: (id: string) => Promise.resolve(id.replace('seeker', 'user')),
 }));

@@ -1,14 +1,16 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Ban, CheckCheck, Eraser, LogOut, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useConfirm } from '../../components/ConfirmDialog';
+import { ApplicationsTable, statusLabel } from '../../components/ApplicationsTable';
 import { BarList } from '../../components/charts';
 import { DateRange } from '../../components/DateRange';
 import { Empty, ErrorNote, Grid2, KeyValues, PageSkeleton, PageHeader, Section, Stat, StatGrid } from '../../components/ui';
 import { api, errorMessage } from '../../lib/api';
 import { date, dateTime, money, num, num1 } from '../../lib/format';
 import { useRange } from '../../lib/searchState';
-import type { UserAnalytics } from '../../lib/types';
+import type { ApplicationsPage, UserAnalytics } from '../../lib/types';
 import { useApi } from '../../lib/useApi';
 import { NotFoundState } from '../../components/RouteError';
 import { UserEngagement } from './UserEngagement';
@@ -16,7 +18,7 @@ import { UserCredits } from '../../components/UserCredits';
 import { useAuth } from '../../lib/auth';
 import { canSee } from '../../lib/nav';
 import { UserStatusChip } from './UsersList';
-import { shownFeatures } from '../../lib/features';
+import { featureLabel, shownFeatures } from '../../lib/features';
 
 const entries = (o: Record<string, number> | undefined) =>
   Object.entries(o ?? {})
@@ -27,6 +29,8 @@ export default function UserDetail() {
   const { id = '' } = useParams();
   const { from, to, setRange } = useRange();
   const { data, error, loading, reload } = useApi<UserAnalytics>(`/admin/users/${id}/analytics`, { from, to });
+  const [appsPage, setAppsPage] = useState(1);
+  const apps = useApi<ApplicationsPage>('/admin/applications', { userId: id, from, to, page: appsPage });
   const confirm = useConfirm();
   const { me } = useAuth();
   const u = data?.user;
@@ -128,7 +132,10 @@ export default function UserDetail() {
       />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-text-secondary">Activity</h2>
-        <DateRange from={from} to={to} onChange={setRange} />
+        <DateRange from={from} to={to} onChange={(r) => {
+          setAppsPage(1);
+          setRange(r);
+        }} />
       </div>
       <ErrorNote error={error} onRetry={reload} />
       {!data ? (
@@ -147,7 +154,7 @@ export default function UserDetail() {
           <Grid2>
             <Section title="Features used" guide="user-features">
               <BarList
-                items={shownFeatures(data.features).sort((a, b) => b.costUsd - a.costUsd).map((f) => ({ key: f.feature, label: f.feature, value: f.costUsd, sub: `${num(f.events)} ev.` }))}
+                items={shownFeatures(data.features).sort((a, b) => b.costUsd - a.costUsd).map((f) => ({ key: f.feature, label: featureLabel(f.feature), value: f.costUsd, sub: `${num(f.events)} ev.` }))}
               />
             </Section>
             <Section title={`Applications · ${num(data.applications.total)}`} guide="user-applications">
@@ -157,11 +164,11 @@ export default function UserDetail() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <p className="label">By status</p>
-                    <BarList format={num} items={entries(data.applications.byStatus)} />
+                    <BarList format={num} items={entries(data.applications.byStatus).map((e) => ({ ...e, label: statusLabel(e.key) }))} />
                   </div>
                   <div>
                     <p className="label">By engine</p>
-                    <BarList format={num} items={entries(data.applications.byEngine)} />
+                    <BarList format={num} items={entries(data.applications.byEngine).map((e) => ({ ...e, label: e.key === 'EXTENSION' ? 'Extension' : 'Server' }))} />
                   </div>
                 </div>
               )}
@@ -171,7 +178,8 @@ export default function UserDetail() {
                 rows={[
                   ['Joined', dateTime(data.user.createdAt)],
                   ['Chat', `${num(data.chat.threads)} threads · ${num(data.chat.messages)} messages`],
-                  ['Interviews', num(data.interviews)],
+                  ['Extension', data.browsers.length ? data.browsers.map((b) => `${b.label || 'Browser'}${b.version ? ` v${b.version}` : ''}, used ${date(b.lastUsedAt)}`).join(' · ') : 'Not linked'],
+                  ['Mailbox', data.mailbox ? `${data.mailbox.provider}: ${data.mailbox.status.toLowerCase()}, read ${dateTime(data.mailbox.lastSyncAt)}` : 'Not connected'],
                   ['Headline', data.profile.headline || '—'],
                   ['Experience', data.profile.yearsExperience != null ? `${num1(data.profile.yearsExperience)} years` : '—'],
                   ['CV', data.profile.cvFile || '—'],
@@ -179,6 +187,12 @@ export default function UserDetail() {
               />
             </Section>
           </Grid2>
+          <div className="mt-4">
+            <Section title="Applications, one by one" guide="user-applications-list">
+              <ErrorNote error={apps.error} onRetry={apps.reload} />
+              <ApplicationsTable who={false} data={apps.data} loading={apps.loading} page={appsPage} onPage={setAppsPage} />
+            </Section>
+          </div>
           {canSee(me?.pages, me?.isSuper, 'credits') && <UserCredits user={id} onChanged={reload} />}
           <UserEngagement id={id} from={from} to={to} />
         </>

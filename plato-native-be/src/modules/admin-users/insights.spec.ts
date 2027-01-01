@@ -1,3 +1,4 @@
+jest.mock('@nestjs/config', () => ({ ConfigService: class {} })); // ESM-only
 import { retentionDays } from '../error-log/error-log.service';
 import {
   AdminInsightsService,

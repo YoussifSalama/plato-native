@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, usePathname } from "next/navigation"
-import { Award, Bell, BellRing, BookOpen, Briefcase, ClipboardCheck, Coins, Compass, FileCheck2, FileText, GraduationCap, Home, MessageCircle, MessagesSquare, Mic, Plus, Puzzle, Search, Sparkles, Target, User, UserRound } from "lucide-react"
+import { Bell, BellRing, Briefcase, Coins, Compass, FileCheck2, FileText, Home, MessageCircle, Plus, Puzzle, Search, Sparkles, User } from "lucide-react"
 import { listApplications, listThreads } from "@/lib/jobs/api"
 import { PAGE_PATH, searchHref } from "@/lib/jobs/links"
 import { hasOwnAssistant } from "@/components/global-assistant"

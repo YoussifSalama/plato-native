@@ -1,6 +1,7 @@
 /* eslint-disable */
 // ESM-only packages jest can't parse; the loader under test never touches them.
 jest.mock('@nestjs/config', () => ({ ConfigService: class {} }));
+jest.mock('natural', () => ({ TfIdf: class { addDocument() {} }, WordTokenizer: class {}, stopwords: [] }));
 import { ApplyService } from '../apply/apply.service';
 import { CandidateService } from './candidate.service';
 

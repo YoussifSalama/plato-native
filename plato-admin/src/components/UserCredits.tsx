@@ -7,10 +7,20 @@ import { Dialog } from './Dialog';
 import { ErrorNote, Section, Skeleton, Spinner, Stat, StatGrid, StatusChip } from './ui';
 import { api, errorMessage } from '../lib/api';
 import { date, dateTime, num, num1 } from '../lib/format';
-import type { CreditLedger, CreditView, Paged, Plan, PlansResponse } from '../lib/types';
+import type { CreditAccount, CreditLedger, CreditView, Paged, Plan, PlansResponse } from '../lib/types';
 import { useApi } from '../lib/useApi';
 import { Input } from './ui/input';
 import { SimpleSelect } from './ui/select';
+
+/** What Stripe says about the subscription, in words. */
+const subscription = (a: CreditAccount) =>
+  !a.stripe_status
+    ? a.plan === 'free'
+      ? undefined
+      : 'Set by hand, not Stripe'
+    : a.stripe_cancel_at
+      ? `Stripe: ends ${date(a.stripe_cancel_at)}`
+      : `Stripe: ${a.stripe_status.replace(/_/g, ' ')}`;
 
 type Action = 'adjust' | 'topup' | 'plan' | null;
 
@@ -63,7 +73,7 @@ export function UserCredits({ user, onChanged }: { user: string; onChanged?: () 
         <>
           <StatGrid guide="credits-balance">
             <Stat label="Balance" value={num1(acc.balance)} hint={`${num1(Math.min(acc.topup, acc.balance))} from top-ups (never expire)`} tone={acc.balance < 0 ? 'danger' : undefined} />
-            <Stat label="Plan" value={acc.plan} hint={acc.unverified ? 'Grant waits for a confirmed email' : undefined} />
+            <Stat label="Plan" value={acc.plan} hint={acc.unverified ? 'Grant waits for a confirmed email' : subscription(acc)} tone={acc.stripe_status && !['active', 'trialing'].includes(acc.stripe_status) ? 'warning' : undefined} />
             <Stat label="Paid until" value={acc.paid_until ? date(acc.paid_until) : '—'} hint={acc.plan === 'free' ? 'Free plan' : 'Lapses to Free after'} />
             <Stat label="Period resets" value={date(acc.period_end)} hint={`Started ${date(acc.period_start)}`} />
           </StatGrid>

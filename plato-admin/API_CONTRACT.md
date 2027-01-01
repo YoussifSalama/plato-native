@@ -90,7 +90,7 @@ bare `from`/`to` date is that whole day there, and every `byDay` / `day` is buck
 `GET /admin/overview?from&to` →
 ```
 { users: { total, new, verified, blocked, activeInRange },
-  revenue: { plansMonthlyUsd, paidUsers, paymentsConnected },   // list price of paid plans (hand-set ones too), not money received: shown as "Paid plans (list price) / month", never "Revenue"
+  revenue: { plansMonthlyUsd, paidUsers, mode, netUsd, payments },   // netUsd = money received through Stripe, refunds off; plansMonthlyUsd = list price of the plans accounts are on (hand-set ones too)
   costUsd, costMonthlyRunRateUsd,                               // the range's cost, and scaled to 30 days
   byProvider: [{ provider, costUsd }],
   applications: { total, submitted, failed },
@@ -208,7 +208,7 @@ and every existing session is refused (`403 { code: "BLOCKED", message: "Your ac
 | Method | Path | Result |
 |---|---|---|
 | GET | `/admin/users?q&status=all\|verified\|unverified\|blocked&plan&joined=<days>&active=1&loss=1&page&sort` | `{ items: [{ id, name, email, createdAt, verified, blocked, plan, balance, lastActiveAt, costUsd }], total }` |
-| GET | `/admin/users/:id/analytics?from&to` | `{ user: { id, name, email, createdAt, verified, blocked, blockedReason, plan, balance }, activity: { lastActiveAt, activeDays, activeDaysByWeek: [{ week, days }], events }, features: [{ feature, events, costUsd }], searches: { total }, applications: { total, byStatus: {...}, byEngine: {...} }, chat: { threads, messages }, interviews: number, spentTokens, costUsd, profile: { headline?, yearsExperience?, cvFile? } }` |
+| GET | `/admin/users/:id/analytics?from&to` | `{ user: { id, name, email, createdAt, verified, blocked, blockedReason, plan, balance }, activity: { lastActiveAt, activeDays, activeDaysByWeek: [{ week, days }], events }, features: [{ feature, events, costUsd }], searches: { total }, applications: { total, byStatus: {...}, byEngine: {...} }, chat: { threads, messages }, browsers: [{ label, version, lastUsedAt }], mailbox: { provider, status, lastSyncAt } \| null, spentTokens, costUsd, profile: { headline?, yearsExperience?, cvFile? } }` |
 | GET | `/admin/users/:id/engagement?from&to` | `{ user: { id }, trackedSince, timeInApp: { seconds, activeDays, avgSecondsPerActiveDay, byDay: [{ day, seconds, views }] }, pages: [{ page, views, seconds }], planFit: PlanFit \| null, cost: { costUsd, avgActiveUserCostUsd, vsAverage } }` |
 | POST | `/admin/users/:id/block` | `{ reason }` → user row |
 | POST | `/admin/users/:id/unblock` | user row |
@@ -306,10 +306,21 @@ total; `jobsPulledValueUsd` is not).
 | `GET /admin/ingest/status` | + `subscriptionUsd`, `subscriptionIsDefault` (true = nobody set it yet), `jobUsd` (0.0025, value per job pulled). |
 | `GET /admin/costs/settings` | `{ fantasticSubscriptionUsd, paymentFeePct, paymentFeeFixedUsd, defaults: [keys still on default] }`. Page `costs`. |
 | `PATCH /admin/costs/settings` | body: any of the three keys (numbers) → same shape. Page `admin` (super). Defaults: 250, 2.9, 0.30 (fee = assumption until the owner sets the real one). |
-| `GET /admin/costs` | `signup.missing: string[]` (steps with no rows; `perAccountUsd` is the sum of the others, null only when none has data). `search.ai` adds `semantic.query`. `apply.stepsPerApplication` = Claude steps only; + `apply.scriptedStepsPerApplication { avg, max }`; + `apply.full { sent, perSentUsd, parts: [{ feature, n, totalUsd, perSentUsd }] }` (v3 steps + v3 CV + answer check + tailored CV + cover letter, over the applications sent). `apply.server` = the server apply worker (`apply.answers`, `apply.doctor`); `apply.olderEngine` = extension engines before v3. `resume` = resume-v2 and the template engine (`cv_template.*`): `features`, `made` (tailored CVs built), `perResumeUsd` (total ÷ made), `coverLetter { feature, n, avgUsd, totalUsd }`, `edits` (resume.analyze/write: "Suggest" in the CV editor). New `features: [{ key, label, totalUsd, features: [{ feature, n, avgUsd, totalUsd }] }]` for voice, career, interview, quiz, chat, guest, semantic, other. New `fantastic`, `settings`, `unpricedModels`. `monthly` + `fixedMonthlyUsd` (services + subscription; a service named like "Fantastic" is left out) + `fantasticListedAsService`. |
+| `GET /admin/costs` | `signup.missing: string[]` (steps with no rows; `perAccountUsd` is the sum of the others, null only when none has data). `search.ai` adds `semantic.query`. `apply.stepsPerApplication` = Claude steps only; + `apply.scriptedStepsPerApplication { avg, max }`; + `apply.full { sent, perSentUsd, parts: [{ feature, n, totalUsd, perSentUsd }] }` (v3 steps + v3 CV + answer check + tailored CV + cover letter, over the applications sent). `apply.server` = the server apply worker (`apply.answers`, `apply.doctor`); `apply.olderEngine` = extension engines before v3. `resume` = resume-v2 and the template engine (`cv_template.*`): `features`, `made` (tailored CVs built), `perResumeUsd` (total ÷ made), `coverLetter { feature, n, avgUsd, totalUsd }`, `edits` (resume.analyze/write: "Suggest" in the CV editor). New `features: [{ key, label, totalUsd, features: [{ feature, n, avgUsd, totalUsd }] }]` for chat, guest, semantic, other. New `fantastic`, `settings`, `unpricedModels`. `monthly` + `fixedMonthlyUsd` (services + subscription; a service named like "Fantastic" is left out) + `fantasticListedAsService`. |
 | `GET /admin/plans/calculator` | `fixedMonthlyUsd` = services + Fantastic subscription + free users' cost + no-seeker work (range scaled to 30 days); + `fixed { servicesUsd, fantasticSubscriptionUsd, freeUsersUsd, platformUsd }`, `fantasticListedAsService`, `paymentFee { pct, fixedUsd, assumed }`, `rangeDays`. `plans[]` + `avgCostUsdMonthly`, `p90CostUsdMonthly`, `usdPerTokenSpent` (recorded USD ÷ tokens charged). + `bundles: [{ key: 'application' | 'search', label, n, tokensEach, costUsdEach }]` (what tokens buy: whole sent applications incl. failed attempts, whole searches). `perFeature` no longer lists Fantastic rows. |
 | `GET /admin/credits/report` | no 50,000-row cap: summed and ordered in Mongo. `features` leave out Apify and Fantastic rows; + `fantastic { subscriptionUsd, jobsPulledValueUsd, pulls }`. `users` = top 50 by cost. |
 
 **Unpriced models.** One AI price table (`plato-native-be/src/modules/usage/pricing.ts`, OpenAI + Claude). A model not
 in it is recorded with `cost_usd: null` (never another model's price, never a silent $0) and appears in
 `unpricedModels` until a price row is added.
+
+## Payments, applications and the closed Career (1 Jan 2027)
+
+| Endpoint | What |
+|---|---|
+| `GET /admin/payments?status&kind&q&from&to&page` | Permission `credits`. `{ mode: off\|test\|live, totals: { payments, receivedUsd, refundedUsd, netUsd }, review, subscriptions: { active, failing, ending }, requests: [{ id, userId, email, kind, label, priceUsd, at }], items: [{ id, userId, email, kind, key, tokens, amount, refunded, currency, status, periodEnd, at }], total }`. `status` = applied, review (any date), refunded; `kind` = plan, topup. Read only. |
+| `GET /admin/applications?status&engine&reason&q&userId&from&to&page` | Permission `users`. `{ totals: { sent, failed, waiting, working, closed }, reasons: [{ reason, count }], items: [{ id, userId, email, title, company, url, engine, status, reason, error, attempts, createdAt, sentAt }], total }`. `status` = one of the totals' keys; `engine` = extension, server. Never the answers or the files. |
+| `GET /admin/overview` | `revenue: { plansMonthlyUsd, paidUsers, mode, netUsd, payments }` (`paymentsConnected` is gone). |
+| `GET /admin/ingest/status` | `budget.perNight`: average jobs a night, last 7 nights. |
+
+Career (`career.*`, `interview.*`, `quiz.*`, `assessments.*`) is closed: its old rows stay in the data and are left out of every number here, except the AI bills comparison, which must match what the providers billed.

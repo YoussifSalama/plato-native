@@ -1,3 +1,4 @@
+jest.mock('@nestjs/config', () => ({ ConfigService: class {} })); // ESM-only
 import { Prisma } from '@prisma/client';
 import { AdminAlertsService } from './admin-alerts.service';
 

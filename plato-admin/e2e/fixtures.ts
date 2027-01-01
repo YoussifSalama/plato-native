@@ -15,7 +15,7 @@ const log = { id: 'l1', platform: 'web', module: 'chat', page: '/chat', method: 
 const measured = (n: number, usd: number) => ({ n, avgUsd: usd, p50Usd: usd, p90Usd: usd * 2, maxUsd: usd * 3, totalUsd: n * usd });
 const step = (feature: string, n: number, avgUsd: number | null) => ({ feature, n, avgUsd, totalUsd: n * (avgUsd ?? 0) });
 const fantastic = { subscriptionUsd: 250, inRangeUsd: 58.33, jobsPulledValueUsd: 149.82, pulls: 12 };
-const unpricedModels = [{ model: 'gpt-9-preview', events: 7, features: ['career.chat', 'interview.grade'] }];
+const unpricedModels = [{ model: 'gpt-9-preview', events: 7, features: ['chat.orchestrator', 'brand.new'] }];
 const costSettings = { fantasticSubscriptionUsd: 250, paymentFeePct: 2.9, paymentFeeFixedUsd: 0.3, defaults: ['paymentFeePct', 'paymentFeeFixedUsd'] };
 const period = { signups: 1, active: 1, costUsd: 3, applications: { total: 1, submitted: 1, failed: 0 }, errors: { server: 1, outOfTokens: 0, client: 2, extension: 0 }, searches: { total: 1, avgCostUsd: 0.2, avgTokens: 300, avgDurationSec: 90 }, perActiveUser: { costUsd: 3, tokens: 400 } };
 
@@ -23,7 +23,7 @@ export const fixtures: [RegExp, unknown][] = [
   [/^\/admin\/auth\/me$/, { id: 'a1', email: 'owner@example.com', isSuper: true, active: true, role: null, pages: ['dashboard', 'usage', 'plans', 'credits', 'users', 'logs', 'health', 'admin'] }],
   [/^\/admin\/overview$/, {
     users: { total: 5, new: 1, verified: 4, blocked: 0, activeInRange: 1 },
-    revenue: { plansMonthlyUsd: 19, paidUsers: 1, paymentsConnected: false },
+    revenue: { plansMonthlyUsd: 19, paidUsers: 1, mode: 'test', netUsd: 14, payments: 2 },
     costUsd: 3, costMonthlyRunRateUsd: 3, byProvider: [{ provider: 'fantastic', costUsd: 2 }],
     applications: period.applications, errors: period.errors, perActiveUser: period.perActiveUser, searches: period.searches,
     previous: { from: iso, to: iso, ...period },
@@ -63,8 +63,7 @@ export const fixtures: [RegExp, unknown][] = [
       edits: [step('resume.write', 0, null)],
     },
     features: [
-      { key: 'voice', label: 'Voice interviews', totalUsd: 0.4, features: [step('career.voice', 4, 0.1)] },
-      { key: 'career', label: 'Career chat and research', totalUsd: 0.12, features: [step('career.chat', 12, 0.01)] },
+      { key: 'chat', label: 'Chat', totalUsd: 0.12, features: [step('chat.orchestrator', 12, 0.01)] },
     ],
     fantastic, settings: costSettings, unpricedModels,
     monthly: {
@@ -100,12 +99,13 @@ export const fixtures: [RegExp, unknown][] = [
       { key: 'max', users: 0, avgTokensUsed: 0, p50TokensUsed: 0, p90TokensUsed: 0, avgCostUsd: 0 },
     ],
     // enough features that the "What N tokens buy" list is longer than a small box
-    perFeature: ['chat', 'search', 'cv_parse', 'cover_letter', 'match_score', 'apply_page', 'apply_answer', 'job_summary', 'interview_prep', 'email_draft', 'profile_tips', 'salary_check'].map(
+    perFeature: ['chat', 'search', 'cv_parse', 'cover_letter', 'match_score', 'apply_page', 'apply_answer', 'job_summary', 'page_read', 'email_draft', 'profile_tips', 'salary_check'].map(
       (feature, i) => ({ feature, avgTokensPerEvent: 4 + i * 7, avgCostUsdPerEvent: (4 + i * 7) * 0.001 }),
     ),
     providerCostShare: [],
   }],
   [/^\/admin\/plans$/, { items: [{ key: 'pro', kind: 'plan', label: 'Pro', tokens: 7000, priceUsd: 19, active: true, createdAt: null, updatedAt: null }], usdPerToken: 0.001 }],
+  [/^\/admin\/credits\/report$/, { days: 30, usdPerToken: 0.002, features: [{ feature: 'extension.v3.turn', calls: 9, costUsd: 1.2, tokens: 600, tokensAtCostUsd: 1.2 }, { feature: 'career.chat', calls: 3, costUsd: 1, tokens: 0, tokensAtCostUsd: 0 }] }],
   [/^\/admin\/credits\/ledger$/, { items: [{ id: 'c1', user_id: ID, email: user.email, name: user.name, kind: 'consume', amount: -12, balance_after: 100, feature: 'chat', usage_event_id: null, settled_at: null, meta: null, created_at: iso }], total: 1, totals: [{ kind: 'consume', amount: -12, count: 1 }] }],
   [/^\/admin\/credits\/[^/]+\/ledger$/, emptyPage],
   [/^\/admin\/credits\/[^/]+$/, { account: { id: 'acc', user_id: ID, plan: 'pro', balance: 1200, topup: 0, period_start: iso, period_end: iso, paid_until: null, created_at: iso, updated_at: iso }, ledger: [] }],
@@ -116,7 +116,7 @@ export const fixtures: [RegExp, unknown][] = [
     features: [{ feature: 'chat', events: 2, costUsd: 1 }],
     searches: { total: 1 },
     applications: { total: 1, byStatus: { SUBMITTED: 1 }, byEngine: { EXTENSION: 1 } },
-    chat: { threads: 1, messages: 2 }, interviews: 0, spentTokens: 300, costUsd: 3, profile: {},
+    chat: { threads: 1, messages: 2 }, browsers: [{ label: 'Chrome on Windows', version: '3.1.0', lastUsedAt: iso }], mailbox: { provider: 'gmail', status: 'ACTIVE', lastSyncAt: iso }, spentTokens: 300, costUsd: 3, profile: {},
   }],
   [/^\/admin\/users\/\w+\/engagement$/, {
     user: { id: ID }, trackedSince: day,
@@ -127,6 +127,18 @@ export const fixtures: [RegExp, unknown][] = [
     cost: { costUsd: 3, avgActiveUserCostUsd: 3, vsAverage: 1 },
   }],
   [/^\/admin\/rate-limits$/, []],
+  [/^\/admin\/payments$/, {
+    mode: 'test', totals: { payments: 2, receivedUsd: 19, refundedUsd: 5, netUsd: 14 }, review: 1,
+    subscriptions: { active: 1, failing: 0, ending: 0 },
+    requests: [{ id: 'r1', userId: ID, email: user.email, kind: 'plan', label: 'Pro plan', priceUsd: 19, at: iso }],
+    items: [{ id: 'p1', userId: ID, email: user.email, kind: 'topup', key: 'small', tokens: 500, amount: 5, refunded: 0, currency: 'usd', status: 'review', periodEnd: null, at: iso }],
+    total: 1,
+  }],
+  [/^\/admin\/applications$/, {
+    totals: { sent: 1, failed: 1, waiting: 0, working: 0, closed: 0 }, reasons: [{ reason: 'human_check', count: 1 }],
+    items: [{ id: 'j1', userId: ID, email: user.email, title: 'Backend Engineer', company: 'Acme', url: 'https://example.com/job', engine: 'server', status: 'FAILED', reason: 'human_check', error: null, attempts: 1, createdAt: iso, sentAt: null }],
+    total: 1,
+  }],
   [/^\/admin\/health$/, {
     at: iso,
     jobs: [

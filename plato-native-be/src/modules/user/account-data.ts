@@ -85,6 +85,8 @@ export const SHARED_MODELS = [
   'ingestRun',
   'ingestLock',
   'ingestState',
+  // When each background job last ran (System health page), no seeker in it.
+  'jobHeartbeat',
   'quizLibrary',
   'companySource',
   // Admin cost settings (Fantastic subscription, payment fee): platform-wide, no person in them.

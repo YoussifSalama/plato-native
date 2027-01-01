@@ -16,7 +16,14 @@ import {
   type AdminRequest,
 } from '../admin/admin-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
-import { ejDate, ejId, num, parseRange, str } from '../usage/usage-stats';
+import {
+  ejDate,
+  ejId,
+  HIDDEN_FEATURES,
+  num,
+  parseRange,
+  str,
+} from '../usage/usage-stats';
 import { allPlans, allTopups } from './credit-prices';
 import { CreditsService } from './credits.service';
 import { CreditsReportService } from './report.service';
@@ -96,6 +103,8 @@ export class CreditsAdminController {
       ...(userIds && { user_id: { $in: userIds.map(ejId) } }),
       ...(kinds?.length && { kind: { $in: kinds } }),
       ...(manual === '1' && { 'meta.admin': { $exists: true } }),
+      // closed Career is not counted here; a seeker's own ledger keeps it, or their balance would not add up
+      feature: { $nin: HIDDEN_FEATURES },
     };
     const [out] = (await this.prisma.creditLedger.aggregateRaw({
       pipeline: [

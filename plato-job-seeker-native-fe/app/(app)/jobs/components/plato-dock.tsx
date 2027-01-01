@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { InputGroup, InputGroupTextarea } from "@/components/ui/input-group"
 import { useRouter } from "next/navigation"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
-import { ArrowRight, ArrowUp, BellRing, Briefcase, ClipboardCheck, Compass, FileText, Inbox, Mic, Search, Slash, Sparkles, Wand2, X, type LucideIcon } from "lucide-react"
+import { ArrowRight, ArrowUp, BellRing, Briefcase, ClipboardCheck, Compass, FileText, Inbox, Search, Slash, Sparkles, Wand2, X, type LucideIcon } from "lucide-react"
 import { cn } from "cn"
 import type { ThreadMessage } from "@/lib/jobs/api"
 import { PlatoMark } from "@/components/plato-orb"

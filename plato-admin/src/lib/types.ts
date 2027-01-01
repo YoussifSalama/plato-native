@@ -44,7 +44,7 @@ export type PeriodErrors = { server: number; outOfTokens: number; client: number
 export type SearchAverages = { total: number; avgCostUsd: number | null; avgTokens: number | null; avgDurationSec: number | null };
 export type Overview = {
   users: { total: number; new: number; verified: number; blocked: number; activeInRange: number };
-  revenue: { plansMonthlyUsd: number; paidUsers: number; paymentsConnected: boolean };
+  revenue: { plansMonthlyUsd: number; paidUsers: number; mode: PaymentsMode; netUsd: number; payments: number };
   costUsd: number;
   costMonthlyRunRateUsd: number;
   byProvider: { provider: string; costUsd: number }[];
@@ -261,6 +261,9 @@ export type CreditAccount = {
   period_end: string;
   paid_until: string | null;
   unverified?: boolean | null;
+  /** Stripe's word for the subscription (active, past_due...); null = none. */
+  stripe_status?: string | null;
+  stripe_cancel_at?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -280,6 +283,59 @@ export type CreditView = { account: CreditAccount; ledger: CreditLedger[] };
 /** GET /admin/credits/ledger: movements across seekers, with who and totals by kind for the range. */
 export type LedgerRow = CreditLedger & { email: string | null; name: string | null };
 export type LedgerPage = Paged<LedgerRow> & { totals: { kind: string; amount: number; count: number }[] };
+
+/** GET /admin/credits/report: what each feature cost us against the tokens charged for it. */
+export type CreditsReport = {
+  days: number;
+  usdPerToken: number;
+  features: { feature: string; calls: number; costUsd: number; tokens: number; tokensAtCostUsd: number }[];
+};
+
+// ---------- Payments ----------
+/** off = nobody can pay; test = Stripe's test key, no real money; live = real cards. */
+export type PaymentsMode = 'off' | 'test' | 'live';
+export type PaymentRow = {
+  id: string;
+  userId: string | null;
+  email: string | null;
+  kind: string;
+  key: string | null;
+  tokens: number | null;
+  amount: number;
+  refunded: number;
+  currency: string;
+  status: string;
+  periodEnd: string | null;
+  at: string;
+};
+export type PaymentsPage = Paged<PaymentRow> & {
+  mode: PaymentsMode;
+  totals: { payments: number; receivedUsd: number; refundedUsd: number; netUsd: number };
+  review: number;
+  subscriptions: { active: number; failing: number; ending: number };
+  requests: { id: string; userId: string; email: string | null; kind: string; label: string; priceUsd: number; at: string }[];
+};
+
+// ---------- Applications ----------
+export type ApplicationRow = {
+  id: string;
+  userId: string;
+  email: string;
+  title: string;
+  company: string;
+  url: string | null;
+  engine: 'extension' | 'server';
+  status: string;
+  reason: string | null;
+  error: string | null;
+  attempts: number;
+  createdAt: string;
+  sentAt: string | null;
+};
+export type ApplicationsPage = Paged<ApplicationRow> & {
+  totals: Record<'sent' | 'failed' | 'waiting' | 'working' | 'closed', number>;
+  reasons: { reason: string; count: number }[];
+};
 
 // ---------- Users ----------
 export type UserStatus = 'all' | 'verified' | 'unverified' | 'blocked';
@@ -318,7 +374,9 @@ export type UserAnalytics = {
   searches: { total: number };
   applications: { total: number; byStatus: Record<string, number>; byEngine: Record<string, number> };
   chat: { threads: number; messages: number };
-  interviews: number;
+  browsers: { label: string | null; version: string | null; lastUsedAt: string | null }[];
+  /** A connected Gmail or Outlook: never the address. */
+  mailbox: { provider: string; status: string; lastSyncAt: string | null } | null;
   spentTokens: number;
   costUsd: number;
   profile: { headline?: string | null; yearsExperience?: number | null; cvFile?: string | null };
@@ -417,7 +475,7 @@ export type IngestStatus = {
   usage: FantasticUsage | null;
   /** The plan's price for the month; absent until the backend sends it. */
   subscriptionUsd?: number | null;
-  budget: { left: number; monthlyCap: number; safetyMargin: number; fetchedThisCycle: number };
+  budget: { left: number; monthlyCap: number; safetyMargin: number; fetchedThisCycle: number; /** Average a night, last 7 nights. */ perNight?: number };
   cycle: { start: string; end: string };
   backfills: { pull: string; feed: IngestFeed; state: IngestRunStatus | 'NOT_STARTED'; cursor: string | null; lastRunAt: string | null; watermark: string | null }[];
   jobs: { feed: IngestFeed; open: number; expired: number }[];

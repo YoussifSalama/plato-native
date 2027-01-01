@@ -31,7 +31,7 @@ export function GoogleButton({ disabled, onToken, onError }: { disabled: boolean
   }
   return (
     <div className="flex flex-col gap-4">
-      <Button type="button" variant="outline" size="lg" className="w-full" disabled={disabled || busy} aria-busy={busy} onClick={() => void go()}>
+      <Button type="button" variant="outline" size="lg" className="h-14 w-full border-[1.5px] text-[17px]" disabled={disabled || busy} aria-busy={busy} onClick={() => void go()}>
         {busy ? (
           <Loader2 className="size-4 animate-spin" />
         ) : (

@@ -6,7 +6,7 @@ export const COMPANY_SITE = "https://platohiring.com"
 
 /** What search engines and link previews show for one public page. `path` is its one true address (canonical). */
 export function pageMeta({ title, description, path, keywords }: { title: string; description: string; path: string; keywords?: string[] }): Metadata {
-  const images = [{ url: "/og.png", width: 1200, height: 630, alt: "Plato Job Seeker: upload your CV, see the jobs that fit you" }]
+  const images = [{ url: "/og.png", width: 1200, height: 630, alt: "Plato Job Seeker: pick the jobs, Plato applies" }]
   return {
     title,
     description,

@@ -161,35 +161,40 @@ describe('PlansService.seed (the defaults become rows once)', () => {
 
   it('an empty collection gets every default plan and pack, with the card text', async () => {
     const d = db([]);
-    expect(await new PlansService(d.prisma as never).seed()).toBe(6);
+    expect(await new PlansService(d.prisma as never).seed()).toBe(7);
     expect(d.created.map((r) => r.key)).toEqual([
       'free',
+      'starter',
       'pro',
       'max',
       'small',
       'medium',
       'large',
     ]);
-    expect(d.created[1]).toMatchObject({
+    expect(d.created[2]).toMatchObject({
       kind: 'plan',
       label: 'Pro',
       tokens: 7000,
       price_usd: 19,
+      price_quarter_usd: 48,
+      price_year_usd: null,
       badge: 'Most popular',
     });
   });
 
-  it('only adds missing keys: never updates or removes a row the admin edited', async () => {
-    const d = db(['free', 'pro', 'max', 'small'], 'large');
+  it('only adds missing keys; an old row gets only a 3-month price, and only if it never had one and its monthly price is the default', async () => {
+    const d = db(['free', 'starter', 'pro', 'max', 'small'], 'large');
     expect(await new PlansService(d.prisma as never).seed()).toBe(1);
     expect(d.created.map((r) => r.key)).toEqual(['medium']);
-    for (const m of [
-      'upsert',
-      'update',
-      'updateMany',
-      'delete',
-      'deleteMany',
-    ] as const)
+    for (const m of ['upsert', 'update', 'delete', 'deleteMany'] as const)
       expect(d.prisma.plan[m]).not.toHaveBeenCalled();
+    expect(d.prisma.plan.updateMany).toHaveBeenCalledWith({
+      where: {
+        key: 'pro',
+        price_usd: 19,
+        price_quarter_usd: { isSet: false },
+      },
+      data: { price_quarter_usd: 48 },
+    });
   });
 });

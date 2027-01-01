@@ -1,6 +1,6 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { AdminGuard, AdminPage } from '../admin/admin-auth.guard';
-import { planOf } from '../credits/credit-prices';
+import { monthlyUsd } from '../credits/credit-prices';
 import { PrismaService } from '../prisma/prisma.service';
 import { paymentsMode, received } from '../payments/received';
 import { parseRange, round, unpricedModels } from '../usage/usage-stats';
@@ -47,7 +47,7 @@ export class AdminOverviewController {
       this.prisma.user.count({ where: { email_verified_at: { not: null } } }),
       this.prisma.user.count({ where: { blocked_at: { not: null } } }),
       this.prisma.creditAccount.groupBy({
-        by: ['plan'],
+        by: ['plan', 'stripe_every'],
         where: {
           plan: { not: 'free' },
           OR: [{ paid_until: null }, { paid_until: { gt: now } }],
@@ -74,7 +74,7 @@ export class AdminOverviewController {
       revenue: {
         plansMonthlyUsd: round(
           paid.reduce(
-            (s, p) => s + (planOf(p.plan).priceUsd ?? 0) * p._count._all,
+            (s, p) => s + monthlyUsd(p.plan, p.stripe_every) * p._count._all,
             0,
           ),
           2,

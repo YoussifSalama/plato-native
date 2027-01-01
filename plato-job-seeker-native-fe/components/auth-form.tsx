@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { motion } from "motion/react"
-import { ArrowRight, CircleAlert, Loader2, Sparkles } from "lucide-react"
+import { ArrowRight, CircleAlert, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -18,6 +18,7 @@ import { getMe, login, loginWithGoogle, safeNext, signup } from "@/lib/auth/api"
 import { GOOGLE_ON, GoogleButton } from "@/components/auth/google-button"
 import { clearLoginNotice, readLoginNotice } from "@/lib/api-client"
 import { claimGuest } from "@/lib/jobs/guest"
+import { chosenPlan } from "@/lib/credits/periods"
 import { googlePhoneSchema, loginSchema, signupSchema, type GooglePhoneValues, type LoginFormValues, type SignupFormValues } from "@/lib/auth/schema"
 import { fadeUpItem, staggerContainer } from "@/lib/motion-variants"
 
@@ -51,15 +52,7 @@ function AuthFormShell({
       onSubmit={onSubmit}
     >
       <motion.div variants={fadeUpItem} className="flex flex-col gap-1.5">
-        <h1 className="type-page-title flex items-center gap-2 text-foreground">
-          {heading}
-          <motion.span
-            animate={{ rotate: [0, 15, -10, 0], scale: [1, 1.15, 1] }}
-            transition={{ duration: 2.4, repeat: Infinity, repeatDelay: 1.5, ease: "easeInOut" as const }}
-          >
-            <Sparkles className="size-5 text-primary" />
-          </motion.span>
-        </h1>
+        <h1 className="text-foreground">{heading}</h1>
         <p className="type-body text-text-secondary">{subheading}</p>
       </motion.div>
 
@@ -84,10 +77,8 @@ function AuthFormShell({
         <Button
           type="submit"
           disabled={isSubmitting}
-          className="group/submit relative h-11 w-full overflow-hidden shadow-md shadow-primary/30 transition-[background-color,box-shadow] duration-200 hover:shadow-lg hover:shadow-primary/40"
+          className="group/submit h-14 w-full text-[17px]"
         >
-          {/* A light sweeps across on hover. */}
-          <span aria-hidden className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-white/25 opacity-0 transition-[left,opacity] duration-700 ease-out group-hover/submit:left-[120%] group-hover/submit:opacity-100 motion-reduce:hidden" />
           {isSubmitting && <Loader2 className="size-4 animate-spin" />}
           {submitLabel}
           {!isSubmitting && <ArrowRight className="size-4 transition-transform duration-200 group-hover/submit:translate-x-0.5" />}
@@ -112,13 +103,16 @@ function FooterLink({ href, label }: { href: string; label: string }) {
 }
 
 // Where a login lands. Onboarding not finished: it comes first (a claimed guest's CV and choices are already filled in).
+// A plan picked on the landing page comes before both: the Plans page opens its payment.
 // Else a search made before logging in (public /search) opens, then the page they were sent here from.
 async function afterLogin(router: ReturnType<typeof useRouter>) {
   const me = await getMe()
   const next = safeNext(new URLSearchParams(window.location.search).get("next"))
   const claimed = await claimGuest()
-  router.push(!me.onboarding_completed ? "/onboarding" : (claimed ?? next ?? "/"))
+  router.push(chosenPlan() ? "/plans" : !me.onboarding_completed ? "/onboarding" : (claimed ?? next ?? "/"))
 }
+
+const afterSignup = () => (chosenPlan() ? "/plans" : "/onboarding")
 
 type NewGoogle = { idToken: string; email: string; name: string }
 
@@ -139,7 +133,7 @@ function GooglePhoneForm({ who, onBack }: { who: NewGoogle; onBack: () => void }
     try {
       await loginWithGoogle(who.idToken, values)
       await claimGuest()
-      router.push("/onboarding")
+      router.push(afterSignup())
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Something went wrong")
       setIsSubmitting(false)
@@ -215,11 +209,11 @@ function SignupForm({ onGoogle }: { onGoogle: (idToken: string) => Promise<void>
     },
   })
 
-  // After the welcome a new account always walks through onboarding; a search made before signing up (public
+  // After the welcome a new account walks through onboarding (a plan picked on the landing page is paid first); a search made before signing up (public
   // /search) is claimed first, so onboarding opens with its CV and choices filled in and the search stays on the account.
   useEffect(() => {
     if (!success) return
-    const timeout = setTimeout(() => router.push("/onboarding"), 1400)
+    const timeout = setTimeout(() => router.push(afterSignup()), 1400)
     return () => clearTimeout(timeout)
   }, [success, router])
 
@@ -240,7 +234,7 @@ function SignupForm({ onGoogle }: { onGoogle: (idToken: string) => Promise<void>
     <>
       <AuthFormShell
         heading="Create your account"
-        subheading="Set up once. Plato searches, ranks and applies for you from then on. A search you started from your CV comes with you."
+        subheading="Set up once. Plato searches, ranks and applies for you from then on. A search you started from your resume comes with you."
         google={GOOGLE_ON && <GoogleButton disabled={isSubmitting} onToken={onGoogle} onError={setFormError} />}
         formError={formError}
         submitLabel={isSubmitting ? "Creating your account…" : "Create account"}
@@ -249,7 +243,7 @@ function SignupForm({ onGoogle }: { onGoogle: (idToken: string) => Promise<void>
         footer={
           <div className="flex flex-col gap-2">
             <FooterLink href="/login" label="Already have an account? Log in" />
-            <FooterLink href="/search" label="Just looking? See jobs from your CV first, no account" />
+            <FooterLink href="/search" label="Just looking? See jobs from your resume first, no account" />
           </div>
         }
       >
@@ -364,7 +358,7 @@ function LoginForm({ onGoogle }: { onGoogle: (idToken: string) => Promise<void> 
       footer={
         <div className="flex flex-col gap-2">
           <FooterLink href="/signup" label="New here? Create an account" />
-          <FooterLink href="/search" label="Just looking? See jobs from your CV first, no account" />
+          <FooterLink href="/search" label="Just looking? See jobs from your resume first, no account" />
         </div>
       }
     >

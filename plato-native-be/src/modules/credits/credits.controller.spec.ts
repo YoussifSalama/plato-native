@@ -17,9 +17,11 @@ describe('CreditsController (thin: validate, then hand to the service)', () => {
   it('a plan or a known pack goes to the service', async () => {
     await c.checkout(req, { plan: 'max' });
     await c.checkout(req, { pack: 'small' });
+    await c.checkout(req, { plan: 'pro', every: 'quarter' });
     expect(credits.checkout.mock.calls).toEqual([
       ['u1', { plan: 'max' }],
       ['u1', { pack: 'small' }],
+      ['u1', { plan: 'pro', every: 'quarter' }],
     ]);
   });
 
@@ -28,8 +30,9 @@ describe('CreditsController (thin: validate, then hand to the service)', () => {
       { plan: 'free' },
       {},
       { pack: 'huge' },
+      { plan: 'pro', every: 'week' },
       { plan: 'pro', pack: 'x' },
-    ].slice(0, 3))
+    ].slice(0, 4))
       expect(() => c.checkout(req, body)).toThrow(BadRequestException);
     expect(credits.checkout).not.toHaveBeenCalled();
   });

@@ -104,7 +104,7 @@ export const fixtures: [RegExp, unknown][] = [
     ),
     providerCostShare: [],
   }],
-  [/^\/admin\/plans$/, { items: [{ key: 'pro', kind: 'plan', label: 'Pro', tokens: 7000, priceUsd: 19, active: true, createdAt: null, updatedAt: null }], usdPerToken: 0.001 }],
+  [/^\/admin\/plans$/, { items: [{ key: 'pro', kind: 'plan', label: 'Pro', tokens: 7000, priceUsd: 19, priceQuarterUsd: 48, priceYearUsd: null, active: true, createdAt: null, updatedAt: null }], usdPerToken: 0.001 }],
   [/^\/admin\/credits\/report$/, { days: 30, usdPerToken: 0.002, features: [{ feature: 'extension.v3.turn', calls: 9, costUsd: 1.2, tokens: 600, tokensAtCostUsd: 1.2 }, { feature: 'career.chat', calls: 3, costUsd: 1, tokens: 0, tokensAtCostUsd: 0 }] }],
   [/^\/admin\/credits\/ledger$/, { items: [{ id: 'c1', user_id: ID, email: user.email, name: user.name, kind: 'consume', amount: -12, balance_after: 100, feature: 'chat', usage_event_id: null, settled_at: null, meta: null, created_at: iso }], total: 1, totals: [{ kind: 'consume', amount: -12, count: 1 }] }],
   [/^\/admin\/credits\/[^/]+\/ledger$/, emptyPage],

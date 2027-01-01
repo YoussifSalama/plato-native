@@ -2,17 +2,26 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { actionEmail } from '../mail/action-email';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { planOf, topupOf } from './credit-prices';
+import {
+  EVERY,
+  type Every,
+  everyOf,
+  planOf,
+  priceOf,
+  topupOf,
+} from './credit-prices';
 
 /** A request still counts as open (no second one, the button says "Request sent") this long. */
 export const REQUEST_OPEN_DAYS = 14;
 const OPEN_MS = REQUEST_OPEN_DAYS * 86_400_000;
 
-export type RequestItem = { plan: string } | { pack: string };
+export type RequestItem = { plan: string; every?: Every } | { pack: string };
 export type PlanRequestView = {
   id: string;
   kind: 'plan' | 'topup';
   key: string;
+  /** plans: how it would be paid */
+  every: Every | null;
   label: string;
   tokens: number;
   priceUsd: number;
@@ -23,6 +32,7 @@ type Row = {
   id: string;
   kind: string;
   key: string;
+  every?: string | null;
   label: string;
   tokens: number;
   price_usd: number;
@@ -32,6 +42,7 @@ const view = (r: Row): PlanRequestView => ({
   id: r.id,
   kind: r.kind === 'topup' ? 'topup' : 'plan',
   key: r.key,
+  every: r.kind === 'topup' ? null : everyOf(r.every),
   label: r.label,
   tokens: r.tokens,
   priceUsd: r.price_usd,
@@ -76,11 +87,13 @@ export class PlanRequestsService {
   /** Records the request (or finds the open one) and tells the team about a new one. The item is already validated. */
   async open(userId: string, item: RequestItem, now = new Date()) {
     const { kind, key } = kindKey(item);
+    const every = 'plan' in item ? everyOf(item.every) : null;
     const same = await this.prisma.planRequest.findFirst({
       where: { ...this.openWhere(userId, now), kind, key },
       orderBy: { created_at: 'desc' },
     });
-    if (same) return { request: view(same), duplicate: true };
+    if (same && (!every || everyOf(same.every) === every))
+      return { request: view(same), duplicate: true };
     // one plan at a time: asking for Max after Pro replaces the Pro request
     if (kind === 'plan')
       await this.prisma.planRequest.updateMany({
@@ -92,7 +105,7 @@ export class PlanRequestsService {
         ? {
             label: planOf(key).label,
             tokens: planOf(key).monthly,
-            priceUsd: planOf(key).priceUsd,
+            priceUsd: priceOf(planOf(key), every!) ?? planOf(key).priceUsd,
           }
         : {
             label: topupOf(key)!.label,
@@ -104,6 +117,7 @@ export class PlanRequestsService {
         user_id: userId,
         kind,
         key,
+        every,
         label: p.label,
         tokens: p.tokens,
         price_usd: p.priceUsd,
@@ -151,7 +165,7 @@ export class PlanRequestsService {
     });
     const what =
       r.kind === 'plan'
-        ? `the ${r.label} plan ($${r.priceUsd} a month, ${r.tokens.toLocaleString('en-US')} tokens)`
+        ? `the ${r.label} plan ($${r.priceUsd} ${EVERY[everyOf(r.every)].per}, ${r.tokens.toLocaleString('en-US')} tokens a month)`
         : `${r.tokens.toLocaleString('en-US')} tokens ($${r.priceUsd}, one time)`;
     const base = (process.env.ADMIN_URL ?? '').replace(/\/+$/, '');
     const email = user?.email ?? userId;

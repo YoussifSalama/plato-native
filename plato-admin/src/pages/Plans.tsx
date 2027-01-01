@@ -8,23 +8,25 @@ import { Dialog } from '../components/Dialog';
 import { Input } from '../components/ui/input';
 import { SimpleSelect } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
-import { ErrorNote, Grid2, Loading, PageHeader, Section, Spinner, StatusChip } from '../components/ui';
+import { ErrorNote, Grid2, Loading, PageHeader, Section, Spinner, StatusChip, Tabs } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { calculate, type Margin } from '../lib/calculator';
 import { money, num, num1, pct } from '../lib/format';
+import { PERIODS, periodOf, priceFor, saving } from '../lib/periods';
 import { useRange } from '../lib/searchState';
-import type { CalculatorData, Plan, PlansResponse } from '../lib/types';
+import type { CalculatorData, Every, Plan, PlansResponse } from '../lib/types';
 import { useApi } from '../lib/useApi';
 
-type Draft = { key: string; kind: Plan['kind']; label: string; tokens: string; priceUsd: string; active: boolean; description: string; badge: string };
+type Draft = { key: string; kind: Plan['kind']; label: string; tokens: string; priceUsd: string; quarterUsd: string; yearUsd: string; active: boolean; description: string; badge: string };
 const PLAN_FORM = 'plan-form';
-const blank: Draft = { key: '', kind: 'plan', label: '', tokens: '', priceUsd: '', active: true, description: '', badge: '' };
+const blank: Draft = { key: '', kind: 'plan', label: '', tokens: '', priceUsd: '', quarterUsd: '', yearUsd: '', active: true, description: '', badge: '' };
 
 export default function Plans() {
   const { from, to, setRange } = useRange();
   const plans = useApi<PlansResponse>('/admin/plans');
   const calc = useApi<CalculatorData>('/admin/plans/calculator', { from, to });
   const confirm = useConfirm();
+  const [every, setEvery] = useState<Every>('month');
   const [editing, setEditing] = useState<{ draft: Draft; isNew: boolean } | null>(null);
   // the dialog's footer holds the submit button (pinned, so it is in reach on a phone too)
   const [{ busy: formBusy, ok: formOk }, setFormState] = useState({ busy: false, ok: true });
@@ -32,7 +34,7 @@ export default function Plans() {
   const open = (p?: Plan) =>
     setEditing(
       p
-        ? { isNew: false, draft: { key: p.key, kind: p.kind, label: p.label, tokens: String(p.tokens), priceUsd: String(p.priceUsd), active: p.active, description: p.description ?? '', badge: p.badge ?? '' } }
+        ? { isNew: false, draft: { key: p.key, kind: p.kind, label: p.label, tokens: String(p.tokens), priceUsd: String(p.priceUsd), quarterUsd: String(p.priceQuarterUsd ?? ''), yearUsd: String(p.priceYearUsd ?? ''), active: p.active, description: p.description ?? '', badge: p.badge ?? '' } }
         : { isNew: true, draft: blank },
     );
 
@@ -54,56 +56,105 @@ export default function Plans() {
     }
   };
 
-  const table = (kind: Plan['kind']) => (
-    <DataTable<Plan>
-      rows={plans.data?.items.filter((p) => p.kind === kind)}
-      rowKey={(p) => p.key}
-      empty={kind === 'plan' ? 'No plans yet.' : 'No top-ups yet.'}
-      columns={[
-        {
-          key: 'label',
-          header: 'Name',
-          render: (p) => (
-            <span>
-              <span className="font-medium">{p.label}</span> <span className="text-xs text-text-tertiary">{p.key}</span>
-            </span>
-          ),
-        },
-        { key: 'tokens', header: kind === 'plan' ? 'Tokens / month' : 'Tokens', align: 'right', render: (p) => num(p.tokens) },
-        { key: 'price', header: 'Price', align: 'right', render: (p) => money(p.priceUsd) },
-        {
-          key: 'cost',
-          header: 'Cost if fully used',
-          guide: 'plan-cost',
-          align: 'right',
-          hideOnMobile: true,
-          render: (p) => (plans.data ? money(p.tokens * plans.data.usdPerToken) : '—'),
-        },
-        {
-          key: 'active',
-          header: 'Status',
-          render: (p) => (p.active ? <StatusChip tone="success">Active</StatusChip> : <StatusChip tone="neutral">Inactive</StatusChip>),
-        },
-        {
-          key: 'actions',
-          header: '',
-          align: 'right',
-          render: (p) => (
-            <div className="flex justify-end gap-1">
-              <button type="button" data-guide="plan-edit" className="btn-ghost h-8 px-2" onClick={() => open(p)} aria-label={`Edit ${p.label}`}>
-                <Pencil className="size-4" />
-              </button>
-              {p.key !== 'free' && (
-                <button type="button" className="btn-ghost h-8 px-2 text-xs" onClick={() => void setActive(p, !p.active)}>
-                  {p.active ? 'Deactivate' : 'Reactivate'}
+  const period = periodOf(every);
+  const table = (kind: Plan['kind']) => {
+    const longer = kind === 'plan' && every !== 'month';
+    const priceIn = (p: Plan) => (kind === 'plan' ? priceFor(p, every) : p.priceUsd);
+    return (
+      <DataTable<Plan>
+        rows={plans.data?.items.filter((p) => p.kind === kind && !(longer && p.key === 'free'))}
+        rowKey={(p) => p.key}
+        empty={kind === 'plan' ? 'No plans yet.' : 'No top-ups yet.'}
+        columns={[
+          {
+            key: 'label',
+            header: 'Name',
+            render: (p) => (
+              <span>
+                <span className="font-medium">{p.label}</span> <span className="text-xs text-text-tertiary">{p.key}</span>
+              </span>
+            ),
+          },
+          { key: 'tokens', header: kind === 'plan' ? 'Tokens / month' : 'Tokens', align: 'right', render: (p) => num(p.tokens) },
+          {
+            key: 'price',
+            header: longer ? `Price ${period.per}` : 'Price',
+            align: 'right',
+            render: (p) => {
+              const price = priceIn(p);
+              return price === null ? (
+                <button type="button" className="btn-ghost h-8 px-2 text-xs" onClick={() => open(p)}>
+                  Set a price
                 </button>
-              )}
-            </div>
-          ),
-        },
-      ]}
-    />
-  );
+              ) : (
+                money(price)
+              );
+            },
+          },
+          ...(longer
+            ? [
+                {
+                  key: 'permonth',
+                  header: 'A month',
+                  align: 'right' as const,
+                  hideOnMobile: true,
+                  render: (p: Plan) => {
+                    const price = priceIn(p);
+                    return price === null ? '—' : money(price / period.months);
+                  },
+                },
+                {
+                  key: 'saves',
+                  header: 'Seeker saves',
+                  align: 'right' as const,
+                  render: (p: Plan) => {
+                    const price = priceIn(p);
+                    return price === null ? '—' : pct(saving(p.priceUsd, price, every));
+                  },
+                },
+              ]
+            : []),
+          {
+            key: 'cost',
+            header: 'Cost if fully used',
+            guide: 'plan-cost',
+            align: 'right',
+            hideOnMobile: true,
+            render: (p) => (plans.data ? money(p.tokens * (kind === 'plan' ? period.months : 1) * plans.data.usdPerToken) : '—'),
+          },
+          {
+            key: 'active',
+            header: 'Status',
+            render: (p) =>
+              !p.active ? (
+                <StatusChip tone="neutral">Inactive</StatusChip>
+              ) : priceIn(p) === null ? (
+                <StatusChip tone="neutral">Not sold</StatusChip>
+              ) : (
+                <StatusChip tone="success">Active</StatusChip>
+              ),
+          },
+          {
+            key: 'actions',
+            header: '',
+            align: 'right',
+            render: (p) => (
+              <div className="flex justify-end gap-1">
+                <button type="button" data-guide="plan-edit" className="btn-ghost h-8 px-2" onClick={() => open(p)} aria-label={`Edit ${p.label}`}>
+                  <Pencil className="size-4" />
+                </button>
+                {p.key !== 'free' && (
+                  <button type="button" className="btn-ghost h-8 px-2 text-xs" onClick={() => void setActive(p, !p.active)}>
+                    {p.active ? 'Deactivate' : 'Reactivate'}
+                  </button>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
+    );
+  };
 
   return (
     <>
@@ -125,6 +176,7 @@ export default function Plans() {
       ) : (
         <Grid2>
           <Section title="Plans" guide="plans-table" wide>
+            <Tabs guide="plan-periods" label="How it is paid" value={every} onChange={setEvery} items={PERIODS} />
             {table('plan')}
           </Section>
           <Section title="Top-ups" guide="topups-table" wide>
@@ -151,6 +203,7 @@ export default function Plans() {
         {editing && (
           <PlanForm
             initial={editing.draft}
+            every={every}
             isNew={editing.isNew}
             plans={plans.data}
             calc={calc.data}
@@ -169,6 +222,7 @@ export default function Plans() {
 
 function PlanForm({
   initial,
+  every: openedOn,
   isNew,
   plans,
   calc,
@@ -177,6 +231,7 @@ function PlanForm({
   onSaved,
 }: {
   initial: Draft;
+  every: Every;
   isNew: boolean;
   plans: PlansResponse | null;
   calc: CalculatorData | null;
@@ -189,6 +244,14 @@ function PlanForm({
   const confirm = useConfirm();
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const isFree = d.key === 'free';
+  const longer = d.kind === 'plan' && !isFree;
+  const field = { month: 'priceUsd', quarter: 'quarterUsd', year: 'yearUsd' } as const;
+  // an empty 3-month or yearly price = not sold that way
+  const priceIn = (e: Every) => (d[field[e]].trim() === '' ? null : Number(d[field[e]]));
+  const sold = PERIODS.filter((p) => p.value === 'month' || (longer && priceIn(p.value)));
+  // the way to pay the calculator works out
+  const [calcFor, setCalcFor] = useState<Every>(openedOn);
+  const calcPeriod = sold.find((p) => p.value === calcFor) ?? PERIODS[0];
   const keyOk = /^[a-z0-9_]{2,20}$/.test(d.key);
   const ok = !isNew || keyOk;
   useEffect(() => onState({ busy, ok }), [busy, ok, onState]);
@@ -200,13 +263,17 @@ function PlanForm({
       label: d.label.trim(),
       tokens: Number(d.tokens),
       ...(!isFree && { priceUsd: Number(d.priceUsd) }),
+      ...(longer && { priceQuarterUsd: priceIn('quarter') || null, priceYearUsd: priceIn('year') || null }),
       ...(!isNew && { active: d.active }),
       // the seeker's plan card (Plans page); packs show neither
       ...(d.kind === 'plan' && { description: d.description.trim(), badge: d.badge.trim() }),
     };
     const ok = await confirm({
       title: isNew ? `Create ${d.label || d.key}?` : `Save ${d.label}?`,
-      body: `${num(Number(d.tokens))} tokens for ${money(Number(d.priceUsd))}${d.kind === 'plan' ? ' a month' : ''}.`,
+      body:
+        d.kind === 'plan'
+          ? `${num(Number(d.tokens))} tokens a month, for ${sold.map((p) => `${money(priceIn(p.value) ?? 0)} ${p.per}`).join(', or ')}. New prices are for new payments: people already paying keep theirs.`
+          : `${num(Number(d.tokens))} tokens for ${money(Number(d.priceUsd))}.`,
       confirmLabel: isNew ? 'Create' : 'Save',
     });
     if (!ok) return;
@@ -235,7 +302,7 @@ function PlanForm({
                 value={d.kind}
                 onChange={(v) => set('kind', v as Plan['kind'])}
                 options={[
-                  { value: 'plan', label: 'Monthly plan' },
+                  { value: 'plan', label: 'Plan' },
                   { value: 'topup', label: 'Top-up pack' },
                 ]}
               />
@@ -277,6 +344,35 @@ function PlanForm({
             {isFree && <span className="mt-1 block text-xs text-text-tertiary">Free can't be priced.</span>}
           </label>
         </div>
+        {longer && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {PERIODS.slice(1).map((p) => {
+              const price = priceIn(p.value);
+              const off = price ? saving(Number(d.priceUsd), price, p.value) : 0;
+              return (
+                <label key={p.value}>
+                  <span className="label">{p.value === 'quarter' ? 'Price for 3 months, USD' : 'Price for a year, USD'}</span>
+                  <Input
+                    type="number"
+                    min={0.5}
+                    step={0.01}
+                    placeholder="Not sold"
+                    value={d[field[p.value]]}
+                    onChange={(e) => {
+                      set(field[p.value], e.target.value);
+                      setCalcFor(p.value);
+                    }}
+                  />
+                  <span className={`mt-1 block text-xs ${off < 0 ? 'text-destructive' : 'text-text-tertiary'}`}>
+                    {!price
+                      ? 'Empty: not sold this way.'
+                      : `${money(price / p.months)} a month, ${off < 0 ? `${pct(-off)} dearer than monthly` : `saves ${pct(off)}`}`}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        )}
         {d.kind === 'plan' && (
           <>
             <label>
@@ -300,7 +396,18 @@ function PlanForm({
           </label>
         )}
       </form>
-      <Calculator price={Number(isFree ? 0 : d.priceUsd)} tokens={Number(d.tokens)} planKey={d.key} plans={plans} calc={calc} loading={calcLoading} />
+      <div className="flex min-w-0 flex-col gap-3">
+        {sold.length > 1 && <Tabs compact label="Calculate for" value={calcPeriod.value} onChange={setCalcFor} items={sold} />}
+        <Calculator
+          // what it brings in a month: a longer period's price spread over its months
+          price={isFree ? 0 : (priceIn(calcPeriod.value) ?? 0) / calcPeriod.months}
+          tokens={Number(d.tokens)}
+          planKey={d.key}
+          plans={plans}
+          calc={calc}
+          loading={calcLoading}
+        />
+      </div>
     </div>
   );
 }

@@ -15,20 +15,23 @@ model CreditAccount {
   topup        Float    @default(0)
   period_start DateTime
   period_end   DateTime
-  // A paid plan set by hand (no payments yet) lapses to Free at the first
-  // period end on or after this date, instead of refilling forever.
+  // How far the plan is paid. The tokens come month by month (period_end) until then: a plan paid for
+  // 3 months or a year, or set by hand for some months, lapses to Free here unless it is renewed.
   paid_until   DateTime?
   // Opened before the email was confirmed: no monthly grant until it is (the
   // grant lands on the first read after). Unset on every other account.
   unverified   Boolean?
   // Stripe (src/modules/payments): the seeker's customer, and the subscription that pays for `plan`
   // (null on Free and on a plan set by hand). status, cancel_at and next_plan are copies of what
-  // Stripe says, kept by its webhooks: next_plan = the cheaper plan the next renewal moves to.
+  // Stripe says, kept by its webhooks: next_plan / next_every = what the next renewal moves to, when that
+  // is not what runs now. every = how often they pay: "month" | "quarter" | "year".
   stripe_customer_id     String?
   stripe_subscription_id String?
   stripe_status          String?
   stripe_cancel_at       DateTime?
   stripe_next_plan       String?
+  stripe_every           String?
+  stripe_next_every      String?
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
 
@@ -62,7 +65,7 @@ model CreditLedger {
   @@map("credit_ledger")
 }
 
-// Money received through Stripe, one row per paid invoice (a plan's month) or paid top-up. The id is
+// Money received through Stripe, one row per paid invoice (a plan's month, 3 months or year) or paid top-up. The id is
 // Stripe's own (in_... / cs_...): Mongo keeps _id unique, so a payment reported twice is applied once.
 // Written in the same transaction as the tokens it buys. Kept without the user when an account is deleted.
 model Payment {
@@ -80,7 +83,8 @@ model Payment {
   status          String
   payment_intent  String?
   subscription_id String?
-  // the end of the month a plan payment covers
+  // a plan: how long one payment covers ("month" | "quarter" | "year"), and until when
+  every           String?
   period_end      DateTime?
   created_at      DateTime  @default(now())
   updated_at      DateTime  @updatedAt

@@ -9,7 +9,11 @@ model Plan {
   kind       String
   label      String
   tokens     Float
+  // a plan: for one month
   price_usd  Float
+  // a plan paid for 3 months or a year at once: the whole price of it. null = not sold that way
+  price_quarter_usd Float?
+  price_year_usd    Float?
   active     Boolean  @default(true)
   // the line under the price on the seeker's plan card ("For an active job search.")
   description String?
@@ -30,6 +34,8 @@ model PlanRequest {
   // "plan" | "topup", and the plan or pack key
   kind       String
   key        String
+  // a plan: paid "month" | "quarter" | "year" at a time
+  every      String?
   // what it was when asked (the admin may change the plan later)
   label      String
   tokens     Float

@@ -13,8 +13,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   categoryOf,
   allPlans,
+  EVERY,
+  type Every,
+  everyOf,
   FEATURE_LABELS,
   planOf,
+  priceOf,
   tokensFor,
   topupOf,
   type MeteredRow,
@@ -38,6 +42,25 @@ export const addMonth = (d: Date) => {
     Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 0),
   ).getUTCDate();
   n.setUTCDate(Math.min(day, last));
+  return n;
+};
+/**
+ * When the token month that starts at `start` ends. Inside paid time that is one month on, and the last
+ * one ends with the paid time itself: month lengths drift by a few days, and a leftover of days is not a month.
+ */
+export const monthEnd = (start: Date, paidUntil?: Date | null) => {
+  const n = addMonth(start);
+  return paidUntil &&
+    paidUntil > start &&
+    paidUntil.getTime() - n.getTime() < 5 * 86_400_000
+    ? paidUntil
+    : n;
+};
+/** Whole token months paid for and not started yet. */
+const monthsLeft = (from: Date, paidUntil?: Date | null) => {
+  let n = 0;
+  if (paidUntil)
+    for (let d = from; d < paidUntil; d = monthEnd(d, paidUntil)) n++;
   return n;
 };
 // What is left of the bought tokens: they are spent last, so min(topup, balance).
@@ -69,6 +92,8 @@ export type PaymentIn = {
   currency: string;
   paymentIntent?: string | null;
   subscriptionId?: string;
+  /** a plan: how long this payment covers, and until when */
+  every?: Every;
   periodEnd?: Date;
 };
 const paymentRow = (
@@ -86,6 +111,7 @@ const paymentRow = (
   status,
   payment_intent: p.paymentIntent ?? null,
   subscription_id: p.subscriptionId ?? null,
+  every: p.every ?? null,
   period_end: p.periodEnd ?? null,
 });
 /** Reported twice at the same moment: the payments row's id lets one in, the other changes nothing. */
@@ -256,19 +282,24 @@ export class CreditsService implements OnModuleInit {
       acc = await this.prisma.creditAccount.findUniqueOrThrow({
         where: { user_id: userId },
       });
-    // a subscriber's next month starts when it is paid (paid()), not by itself
+    // The months inside paid time start by themselves. After it, a subscriber's next month starts when it
+    // is paid (paid()).
+    const paidFor = !!acc.paid_until && acc.paid_until > now;
     const due =
-      acc.stripe_subscription_id && acc.plan !== 'free'
-        ? acc.period_end.getTime() + RENEWAL_GRACE_MS
+      acc.stripe_subscription_id && acc.plan !== 'free' && !paidFor
+        ? Math.max(acc.period_end.getTime(), acc.paid_until?.getTime() ?? 0) +
+          RENEWAL_GRACE_MS
         : acc.period_end.getTime();
     if (now.getTime() >= due) {
       // a plan set by hand runs until paid_until, then the seeker is back on Free
-      const lapsed =
-        acc.plan !== 'free' && (!acc.paid_until || acc.paid_until <= now);
+      const lapsed = acc.plan !== 'free' && !paidFor;
       const plan = lapsed ? 'free' : acc.plan;
       const grant = acc.unverified ? 0 : planOf(plan).monthly;
       let start = acc.period_end;
-      while (addMonth(start) <= now) start = addMonth(start); // a seeker away for months lands in the current period
+      const until = lapsed ? null : acc.paid_until;
+      let end = monthEnd(start, until);
+      // a seeker away for months lands in the current period
+      while (end <= now) end = monthEnd((start = end), until);
       const kept = keptTopup({ topup: acc.topup, balance: acc.balance + held }); // bought tokens never expire
       const balance = grant + kept - held; // open reservations stay taken off
       // conditional on the period we read: of two concurrent resets only one wins, so the grant is never doubled
@@ -279,7 +310,7 @@ export class CreditsService implements OnModuleInit {
           balance,
           topup: kept,
           period_start: start,
-          period_end: addMonth(start),
+          period_end: end,
           ...(lapsed && { paid_until: null }),
         },
       });
@@ -666,11 +697,11 @@ export class CreditsService implements OnModuleInit {
   }
 
   /**
-   * Money received: the plan's month or the pack, given in the same transaction that records the
+   * Money received: the plan's month (the first of them, when 3 months or a year are paid) or the pack, given in the same transaction that records the
    * payment, so it is given exactly once however often Stripe reports it.
    * A renewal is a fresh month: unused monthly tokens go, bought ones stay, like the monthly reset.
    * Moving to another plan mid-month is a new full-price month starting now, so what is left of the
-   * month already paid for is added on top.
+   * month already paid for is added on top, and paid months not started yet become tokens that never expire.
    */
   async paid(
     userId: string,
@@ -707,7 +738,11 @@ export class CreditsService implements OnModuleInit {
       const end = p.periodEnd!;
       const same = acc.stripe_subscription_id === p.subscriptionId;
       // an older month collected late: the running one is already paid
-      if (same && acc.plan !== 'free' && acc.period_end >= end) {
+      if (
+        same &&
+        acc.plan !== 'free' &&
+        (acc.paid_until ?? acc.period_end) >= end
+      ) {
         await t.payment.create({ data: paymentRow(p, userId, 'review') });
         return 'review' as const;
       }
@@ -717,24 +752,30 @@ export class CreditsService implements OnModuleInit {
       });
       const held = open.reduce((s, h) => s - h.amount, 0);
       const kept = keptTopup({ topup: acc.topup, balance: acc.balance + held });
+      const moving = !same && acc.plan !== 'free';
       const carried =
-        !same && acc.plan !== 'free' && now < acc.period_end
+        moving && now < acc.period_end
           ? Math.max(0, acc.balance + held - kept)
           : 0;
-      const balance = p.tokens + kept + carried - held; // open reservations stay taken off
+      const unused = moving
+        ? monthsLeft(acc.period_end, acc.paid_until) * planOf(acc.plan).monthly
+        : 0;
+      const balance = p.tokens + kept + unused + carried - held; // open reservations stay taken off
       await t.creditAccount.update({
         where: { user_id: userId },
         data: {
           plan: p.key,
           balance,
-          topup: kept,
+          topup: kept + unused,
           period_start: now,
-          period_end: end,
+          period_end: monthEnd(now, end),
           paid_until: end,
           stripe_subscription_id: p.subscriptionId,
           stripe_status: 'active',
           stripe_cancel_at: null,
           stripe_next_plan: null,
+          stripe_every: everyOf(p.every),
+          stripe_next_every: null,
         },
       });
       await t.creditLedger.create({
@@ -750,6 +791,7 @@ export class CreditsService implements OnModuleInit {
             previous_balance: acc.balance,
             topup_kept: kept,
             ...(carried && { carried }),
+            ...(unused && { unused_months: unused }),
             paid_until: end.toISOString(),
             ref: p.id,
           },
@@ -829,6 +871,8 @@ export class CreditsService implements OnModuleInit {
           stripe_status: null,
           stripe_cancel_at: null,
           stripe_next_plan: null,
+          stripe_every: null,
+          stripe_next_every: null,
         };
       }
       const after = await t.creditAccount.update({
@@ -978,8 +1022,14 @@ export class CreditsService implements OnModuleInit {
       subscription: acc.stripe_subscription_id
         ? {
             pastDue: !['active', 'trialing'].includes(acc.stripe_status ?? ''),
+            // how often they pay, and when they pay next
+            every: everyOf(acc.stripe_every),
+            renewsAt: acc.paid_until ?? acc.period_end,
             endsAt: acc.stripe_cancel_at ?? null,
             nextPlan: acc.stripe_next_plan ?? null,
+            nextEvery: acc.stripe_next_plan
+              ? everyOf(acc.stripe_next_every ?? acc.stripe_every)
+              : null,
             nextPlanLabel: acc.stripe_next_plan
               ? planOf(acc.stripe_next_plan).label
               : null,
@@ -1022,6 +1072,10 @@ export class CreditsService implements OnModuleInit {
       const plan = allPlans()[item.plan];
       if (item.plan === 'free' || !plan?.active || plan.priceUsd <= 0)
         throw new BadRequestException('That plan is not on sale.');
+      if (!priceOf(plan, everyOf(item.every)))
+        throw new BadRequestException(
+          `${plan.label} is not sold for ${EVERY[everyOf(item.every)].words}.`,
+        );
       const acc = await this.account(userId);
       // a subscriber may pick their own plan again: it undoes a cancellation or a booked change
       if (acc.plan === item.plan && !(online && acc.stripe_subscription_id))

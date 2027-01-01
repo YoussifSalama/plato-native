@@ -3,15 +3,16 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { BarChart3, BellRing, Briefcase, BriefcaseBusiness, Building2, Check, CircleAlert, Clock, FileText, Loader2, Lock, MapPin, Plus, RefreshCw, Search, SearchX, Send, ShieldCheck, Upload, WifiOff, X, type LucideIcon } from "lucide-react"
+import { Briefcase, Check, CircleAlert, Clock, FileText, Loader2, Lock, MapPin, Plus, RefreshCw, Search, SearchX, ShieldCheck, Upload, WifiOff, X, type LucideIcon } from "lucide-react"
 import { cn } from "cn"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { PlatoMark } from "@/components/plato-orb"
+import { Boat, OliveTree, Plane, Sea, SiteLogo, Temple } from "@/components/site/scene"
+import { pill } from "@/components/site/ui"
 import { CompanyAvatar } from "@/components/company-avatar"
-import { OptionCombobox } from "@/components/option-combobox"
 import { useLeaveGuard } from "@/lib/use-leave-guard"
 import { COVERED_COUNTRIES } from "@/lib/countries"
+import { takeCv } from "@/lib/jobs/pending-cv"
 import { getGuest, getGuestSearch, OFFLINE, retryable, pickGuestJobs, startGuestSearch, uploadGuestCv, type GuestJob, type GuestPreviewJob, type GuestSearch, type GuestSearchInput, type GuestView } from "@/lib/jobs/guest"
 
 // The public first search (owner request 2026-11-26): CV first, then one "is this right?" screen, then the search
@@ -49,46 +50,44 @@ const INDETERMINATE = "h-full w-1/3 animate-[indeterminate_1.5s_ease-in-out_infi
 type Step = 0 | 1 | 2
 const STEPS = ["Upload", "Check", "Jobs"]
 
-function Shell({ step, children, overHero }: { step: Step | null; children: ReactNode; overHero?: boolean }) {
+function Shell({ step, children }: { step: Step | null; children: ReactNode }) {
   return (
-    <div className="theme-app relative flex min-h-dvh flex-col bg-background text-foreground">
-      <style>{"@keyframes indeterminate { from { transform: translateX(-100%) } to { transform: translateX(300%) } } @keyframes float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-8px) } }"}</style>
-      {/* On the upload screen the header sits on the night-blue hero (as on the landing); elsewhere it is light. */}
-      <header className={cn(overHero ? "absolute inset-x-0 top-0 z-20 text-white" : "border-b border-border/70 bg-background/85 backdrop-blur")}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5 rounded-lg">
-            <PlatoMark size={30} />
-            <span className="text-[15px] font-semibold whitespace-nowrap sm:text-base">Plato Job Seeker</span>
+    <div className="theme-site relative flex min-h-dvh w-full flex-col overflow-clip bg-[#edf8ff] text-foreground">
+      <style>{"@keyframes indeterminate { from { transform: translateX(-100%) } to { transform: translateX(300%) } }"}</style>
+      <header className="absolute inset-x-0 top-[30px] z-20">
+        <div className="mx-auto flex min-h-[68px] w-[calc(100%-60px)] max-w-[1080px] items-center justify-between gap-3 rounded-full bg-white/94 py-2 pr-2.5 pl-[26px] shadow-[0_14px_34px_-18px_#0a3c7880] max-sm:w-[calc(100%-44px)] max-sm:pl-5">
+          <Link href="/" aria-label="Plato home" className="shrink-0">
+            <SiteLogo />
           </Link>
           {step !== null && (
-            <ol aria-label="Progress" className="hidden items-center gap-2 text-xs font-medium md:flex">
+            <ol aria-label="Progress" className="hidden items-center gap-2.5 text-[15px] font-semibold md:flex">
               {STEPS.map((s, i) => (
-                <li key={s} aria-current={i === step ? "step" : undefined} className={cn("flex items-center gap-1.5", overHero ? (i === step ? "text-white" : "text-white/55") : i === step ? "text-primary" : i < step ? "text-foreground" : "text-text-tertiary")}>
-                  <span className={cn("grid size-5 place-items-center rounded-full text-[11px]", overHero ? (i === step ? "bg-white text-[#05203d]" : "bg-white/12 ring-1 ring-white/20") : i < step ? "bg-primary text-primary-foreground" : i === step ? "bg-primary-soft text-primary ring-1 ring-primary" : "bg-muted")}>{i < step ? <Check className="size-3" /> : i + 1}</span>
+                <li key={s} aria-current={i === step ? "step" : undefined} className={cn("flex items-center gap-2", i > step && "text-text-tertiary")}>
+                  <span className={cn("grid size-7 place-items-center rounded-full text-sm", i <= step ? "bg-primary text-white" : "bg-primary-soft text-foreground")}>{i < step ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}</span>
                   {s}
-                  {i < STEPS.length - 1 && <span aria-hidden className={cn("mx-1 h-px w-6", overHero ? "bg-white/20" : "bg-border")} />}
+                  {i < STEPS.length - 1 && <span aria-hidden className="mx-1 h-0.5 w-6 rounded-full bg-border" />}
                 </li>
               ))}
             </ol>
           )}
-          <nav className="flex shrink-0 items-center gap-1 whitespace-nowrap">
-            <Link href="/login" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), overHero && "text-white/80 hover:bg-white/10 hover:text-white")}>
+          <nav className="flex shrink-0 items-center gap-5 text-base font-semibold whitespace-nowrap max-sm:gap-3">
+            <Link href="/login" className="transition-colors hover:text-primary">
               Log in
             </Link>
-            <Link href="/signup" className={overHero ? "rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-[#0b1a2e] transition-transform hover:-translate-y-px" : buttonVariants({ variant: "outline", size: "sm", className: "rounded-full" })}>
-              Sign up<span className="hidden sm:inline"> free</span>
+            <Link href="/signup" className={pill({ size: "small", className: "max-sm:px-4" })}>
+              Sign up
             </Link>
           </nav>
         </div>
       </header>
       <main className="flex-1">{children}</main>
-      <footer className="mx-auto flex w-full max-w-6xl flex-wrap justify-between gap-3 px-4 py-6 text-xs text-text-tertiary sm:px-6">
-        <span>Plato Job Seeker searches, ranks and applies to jobs for you.</span>
-        <span className="flex gap-4">
-          <a href="https://platohiring.com/privacy/" className="hover:text-foreground">
+      <footer className="mx-auto flex w-full max-w-[1080px] flex-wrap justify-between gap-3 px-6 py-8 text-sm text-text-tertiary">
+        <span>Plato finds jobs, tailors your resume and applies for you.</span>
+        <span className="flex gap-5">
+          <a href="https://platohiring.com/privacy/" className="hover:text-primary">
             Privacy
           </a>
-          <a href="https://platohiring.com/terms/" className="hover:text-foreground">
+          <a href="https://platohiring.com/terms/" className="hover:text-primary">
             Terms
           </a>
         </span>
@@ -136,18 +135,18 @@ function Problem({ message, className, onRetry }: { message: string; className?:
 
 // A guest limit (CV uploads, searches) is not an error: it is where the free account starts. Calm, in brand.
 function LimitNotice({ message, className }: { message: string; className?: string }) {
-  const title = /cv/i.test(message) ? "You've used your free CV upload" : "You've used your free searches"
+  const title = /cv/i.test(message) ? "You've used your free resume upload" : "You've used your free searches"
   return (
-    <div role="status" className={cn("flex flex-col items-center gap-3 rounded-2xl border border-primary-line bg-primary-tint/60 px-5 py-7 text-center", className)}>
+    <div role="status" className={cn("flex flex-col items-center gap-3 rounded-[22px] bg-primary-tint px-5 py-8 text-center", className)}>
       <span className="grid size-12 place-items-center rounded-2xl bg-card text-primary shadow-card">
         <Lock className="size-5" />
       </span>
-      <b className="text-[17px] tracking-tight text-foreground">{title}</b>
+      <b className="text-[26px] leading-[1.2] font-bold tracking-[-.03em]">{title}</b>
       <p className="max-w-sm text-sm text-text-secondary">
-        {message} Free. No card. Your CV and search come with you.
+        {message} Free. No card. Your resume and search come with you.
       </p>
       <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
-        <Link href="/signup" className={buttonVariants({ className: "h-11 rounded-xl px-6" })}>
+        <Link href="/signup" className={pill()}>
           Create free account
         </Link>
         <Link href="/login" className={buttonVariants({ variant: "ghost", className: "h-11" })}>
@@ -158,51 +157,24 @@ function LimitNotice({ message, className }: { message: string; className?: stri
   )
 }
 
-// ---------- The hero: the landing's night blue, on every step (the identity) ----------
+// ---------- The top of every step: the landing's coast on the upload, its calm pale blue after ----------
 
-const BEAM = "pointer-events-none absolute rounded-[22px] bg-[linear-gradient(180deg,rgba(255,255,255,.8),rgba(169,220,247,.45)_35%,rgba(0,161,226,.3)_70%,transparent)]"
-const GLASS = "flex items-center gap-2 rounded-2xl border border-white/15 bg-white/10 py-2 pr-3.5 pl-2 text-left text-xs font-semibold text-white shadow-[0_12px_30px_-12px_rgba(0,0,0,.5)] backdrop-blur-md"
-
-// What Plato does, floating on the hero's sides (wide screens only; still with reduced motion).
-function HeroFloats() {
-  const items: { at: string; delay: string; icon: ReactNode; text: string }[] = [
-    {
-      at: "left-[6%] top-[34%]",
-      delay: "0s",
-      icon: (
-        <span className="rounded-lg bg-white p-1">
-          <PlatoMark size={20} />
-        </span>
-      ),
-      text: "Plato's job index · open jobs",
-    },
-    { at: "left-[11%] top-[64%]", delay: "1.2s", icon: <span className="grid size-7 place-items-center rounded-lg bg-sky-400/25 text-sky-200"><Check className="size-3.5" /></span>, text: "Ranked against your CV" },
-    { at: "right-[7%] top-[30%]", delay: "0.6s", icon: <span className="grid size-7 place-items-center rounded-lg bg-emerald-400/25 text-emerald-200"><Send className="size-3.5" /></span>, text: "Applied in your browser" },
-    { at: "right-[10%] top-[60%]", delay: "1.8s", icon: <span className="grid size-7 place-items-center rounded-lg bg-amber-400/25 text-amber-200"><BellRing className="size-3.5" /></span>, text: "Interview invite" },
-  ]
+function Hero({ title, sub, children, scene }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; scene?: boolean }) {
   return (
-    <span aria-hidden className="hidden xl:block">
-      {items.map((it) => (
-        <span key={it.text} className={cn("absolute", it.at)}>
-          <span className={cn(GLASS, "motion-safe:animate-[float_6s_ease-in-out_infinite]")} style={{ animationDelay: it.delay }}>
-            {it.icon}
-            {it.text}
-          </span>
-        </span>
-      ))}
-    </span>
-  )
-}
-
-function Hero({ title, sub, children, tall }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; tall?: boolean }) {
-  return (
-    <section className={cn("relative isolate overflow-hidden rounded-b-[36px] bg-[radial-gradient(60%_70%_at_50%_38%,#0b4f96_0%,#08264c_50%,#050b16_100%)] px-4 text-center text-white", tall ? "pt-28 pb-48 sm:pt-32" : "pt-24 pb-32 sm:pt-28 sm:pb-36")}>
-      <span aria-hidden className={cn(BEAM, "top-[-160px] left-[62%] h-[760px] w-9 rotate-[34deg] opacity-50 shadow-[0_0_60px_rgba(63,180,238,.5)]")} />
-      <span aria-hidden className={cn(BEAM, "top-[220px] left-[8%] h-[560px] w-7 -rotate-[56deg] opacity-30")} />
-      <HeroFloats />
-      <Title className={cn("relative mx-auto max-w-3xl leading-[1.08] font-medium tracking-[-0.035em] text-balance", tall ? "text-[34px] sm:text-5xl" : "text-[28px] sm:text-[42px]")}>{title}</Title>
-      {sub && <p className="relative mx-auto mt-3 max-w-xl text-[15px] text-white/75 sm:text-base">{sub}</p>}
-      {children && <div className="relative">{children}</div>}
+    <section className={cn("relative isolate text-center", scene ? "m-3.5 mb-0 overflow-hidden rounded-[40px] bg-day px-6 pt-[150px] pb-[330px] max-sm:pb-[200px]" : "px-4 pt-[150px] pb-10")}>
+      {scene && (
+        <div aria-hidden className="absolute inset-0 -z-10">
+          <Sea className="bottom-0" />
+          <Boat className="bottom-[78px] left-[20%] max-md:left-[10%]" />
+          <OliveTree className="bottom-[-10px] left-[1.5%] w-[clamp(170px,18vw,260px)] max-lg:hidden" />
+          <Temple className="right-0 bottom-0 w-[clamp(200px,20vw,290px)] max-lg:hidden" />
+          <Plane className="top-[22%] left-[14%] w-[92px] max-md:hidden" />
+          <Plane move="late" className="top-[17%] right-[24%] w-[58px] max-md:hidden" />
+        </div>
+      )}
+      <Title className={cn("mx-auto", scene ? "max-w-[820px] text-[clamp(38px,5.6vw,76px)] leading-none font-bold tracking-[-.055em] text-balance" : "max-w-[820px] type-site-step")}>{title}</Title>
+      {sub && <p className={cn("mx-auto mt-4 max-w-[560px] text-lg leading-normal text-balance", scene ? "font-medium" : "text-text-secondary")}>{sub}</p>}
+      {children}
     </section>
   )
 }
@@ -211,14 +183,7 @@ function Hero({ title, sub, children, tall }: { title: ReactNode; sub?: ReactNod
 
 // Also in the first HTML (the skeleton below): what a search engine reads, and no flash of grey for a visitor.
 function UploadHero() {
-  return (
-    <Hero tall title="See jobs that fit your CV, before you sign up" sub="Upload your CV. Plato reads it, searches its index of open jobs and shows you the best matches in about a minute.">
-      <p className="mx-auto mt-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium text-white/80 backdrop-blur">
-        <Check className="size-3.5 text-sky-300" />
-        Free · No account needed for your first search
-      </p>
-    </Hero>
-  )
+  return <Hero scene title="See your jobs before you sign up" sub="Upload your resume. Plato reads it, goes through every open job and shows you the best matches in about a minute." />
 }
 
 // What is wrong with a file before it is sent, in the "The selected file must..." style.
@@ -240,7 +205,7 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
   const [error, setError] = useState<string | null>(null)
   const [over, setOver] = useState(false)
   // Refresh, close or a link while the file is on its way: ask first (the upload would stop).
-  useLeaveGuard(busy, "Your CV is still uploading. If you leave now, the upload stops. Leave anyway?")
+  useLeaveGuard(busy, "Your resume is still uploading. If you leave now, the upload stops. Leave anyway?")
 
   async function send(f: File | undefined) {
     if (!f || busy) return
@@ -250,13 +215,13 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
     if (bad) return
     setBusy(true)
     setSent(0)
-    announce("File accepted. Uploading your CV.")
+    announce("File accepted. Uploading your resume.")
     try {
       const g = await uploadGuestCv(f, (p) => {
         setSent(p)
-        if (p >= 1) announce("Reading your CV.")
+        if (p >= 1) announce("Reading your resume.")
       })
-      announce("Your CV is read. Check what Plato found.")
+      announce("Your resume is read. Check what Plato found.")
       onUploaded(g)
     } catch (e) {
       setError(e instanceof Error ? e.message : OFFLINE)
@@ -264,48 +229,50 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
     }
   }
 
+  // Picked on the landing already: it goes up as soon as this screen is here.
+  const sendRef = useRef(send)
+  useEffect(() => {
+    const file = takeCv()
+    if (file) void sendRef.current(file)
+  }, [])
+
   return (
     <div>
-      {/* The landing's night-blue hero, continued: the visitor arrives from its main button. */}
       <UploadHero />
 
-      <div className="relative z-10 mx-auto -mt-36 max-w-2xl px-4 pb-10">
+      <div className="relative z-10 mx-auto -mt-[250px] max-sm:-mt-[120px] max-w-[720px] px-4 pb-10">
         <div
           onDragOver={(e) => (e.preventDefault(), setOver(true))}
           onDragLeave={(e) => e.currentTarget === e.target && setOver(false)}
           onDrop={(e) => (e.preventDefault(), setOver(false), void send(e.dataTransfer.files?.[0]))}
-          className={cn("rounded-3xl border bg-card p-5 shadow-[0_30px_70px_-30px_rgb(14_27_44/0.35)] transition-[border-color,box-shadow] sm:p-7", over && "border-primary shadow-[0_0_0_4px_color-mix(in_oklch,var(--primary)_15%,transparent)]")}
+          className={cn("rounded-[28px] bg-white p-5 shadow-(--site-float) transition-shadow sm:p-8", over && "shadow-[0_0_0_4px_color-mix(in_oklch,var(--primary)_15%,transparent)]")}
         >
           {error && ACCOUNT_NEEDED.test(error) ? (
             <LimitNotice message={error} />
           ) : file && busy ? (
-            <div className="flex items-center gap-3 rounded-2xl border bg-primary-tint/50 p-3.5">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-card text-primary shadow-card">
-                <FileText className="size-5" />
+            <div className="flex flex-col items-center px-2 py-10 text-center">
+              <Dots />
+              <b className="mt-7 block text-[26px] leading-[1.2] font-bold tracking-[-.03em]">{sent < 1 ? "Uploading your resume" : "Reading your resume"}</b>
+              <span className="mt-2 block max-w-full truncate text-base text-text-secondary">
+                {file.name} · {sizeLabel(file.size)}
               </span>
-              <span className="min-w-0 flex-1">
-                <b className="block truncate text-sm">{file.name}</b>
-                <span className="block text-xs text-text-secondary">
-                  {sizeLabel(file.size)} · {sent < 1 ? `Uploading… ${Math.round(sent * 100)}%` : "Reading your CV…"}
-                </span>
-                <span className="mt-2 block h-1 overflow-hidden rounded-full bg-muted">{sent < 1 ? <span className="block h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${Math.max(4, sent * 100)}%` }} /> : <span className={cn("block", INDETERMINATE)} />}</span>
-              </span>
-              <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden />
+              <span className="mt-6 block h-2 w-full max-w-[360px] overflow-hidden rounded-full bg-muted">{sent < 1 ? <span className="block h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${Math.max(4, sent * 100)}%` }} /> : <span className={cn("block", INDETERMINATE)} />}</span>
+              <span className="mt-3 text-[15px] text-text-tertiary">{sent < 1 ? `${Math.round(sent * 100)}%` : "This takes about 20 seconds."}</span>
             </div>
           ) : (
             // The whole area opens the picker on click (the button stays the keyboard way in).
-            <div onClick={(e) => e.target === e.currentTarget && input.current?.click()} className={cn("group/drop flex cursor-pointer flex-col items-center gap-4 rounded-2xl border-2 border-dashed px-4 py-8 text-center transition-[background-color,border-color] duration-200", over ? "border-primary bg-primary-tint" : "border-border hover:border-primary-line hover:bg-primary-tint/40")}>
+            <div onClick={(e) => e.target === e.currentTarget && input.current?.click()} className={cn("group/drop flex cursor-pointer flex-col items-center gap-4 rounded-[22px] border-2 border-dashed px-4 py-9 text-center transition-[background-color,border-color] duration-200", over ? "border-primary bg-primary-tint" : "border-input hover:border-primary-line hover:bg-primary-tint/40")}>
               <span className="pointer-events-none relative grid size-14 place-items-center rounded-2xl bg-primary-soft text-primary transition-transform duration-300 group-hover/drop:-translate-y-0.5">
                 <span aria-hidden className="absolute inset-0 rounded-2xl ring-4 ring-primary/10 motion-safe:animate-ping [animation-duration:2.4s]" />
                 <FileText className="size-6" />
               </span>
               <span className="pointer-events-none">
-                <b className="block text-[16px] text-foreground">{over ? "Drop it to upload" : "Add your CV to start"}</b>
+                <b className="block text-xl tracking-[-.02em]">{over ? "Drop it to upload" : "Add your resume to start"}</b>
                 <span className="mt-1 hidden text-sm text-text-tertiary [@media(hover:hover)]:block">Drag it here, or choose the file</span>
               </span>
-              <Button onClick={() => input.current?.click()} className="h-12 w-full gap-2 rounded-xl text-[15px] sm:w-auto sm:px-8">
-                <Upload className="size-4" />
-                Upload your CV
+              <Button onClick={() => input.current?.click()} className="h-14 w-full gap-2.5 rounded-full text-[17px] sm:w-auto sm:px-9">
+                <Upload className="size-[18px]" />
+                Upload your resume
               </Button>
               <span className="pointer-events-none flex items-center gap-1.5 text-[11px] font-semibold text-text-tertiary">
                 <span className="rounded-md bg-muted px-1.5 py-0.5">PDF</span>
@@ -320,7 +287,7 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
             <Problem message={error} className="mt-4" onRetry={file && !busy && retryable(error) ? () => void send(file) : undefined} />
           )}
 
-          <p className="mt-4 text-center text-xs text-text-tertiary">Scanned images can&apos;t be read: use the Word file or a PDF exported from it.</p>
+          <p className="mt-4 text-center text-sm text-text-tertiary">Scanned images can&apos;t be read: use the Word file or a PDF exported from it.</p>
           <ul className="mt-5 grid grid-cols-1 gap-2.5 border-t border-divider pt-5 sm:grid-cols-3">
             {(
               [
@@ -329,7 +296,7 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
                 [Clock, "Results in about a minute"],
               ] as const
             ).map(([Icon, t]) => (
-              <li key={t} className="flex items-center gap-2 text-xs font-medium text-text-secondary sm:flex-col sm:text-center">
+              <li key={t} className="flex items-center gap-2 text-sm font-medium text-text-secondary sm:flex-col sm:text-center">
                 <span className="grid size-7 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
                   <Icon className="size-3.5" />
                 </span>
@@ -341,18 +308,15 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
         <ol aria-label="How it works" className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {(
             [
-              [Upload, "Upload your CV", "PDF or Word. Plato reads your roles, skills and experience."],
-              [Check, "Check what Plato read", "Your roles, where and level, filled in for you."],
-              [Briefcase, "See your best matches", "Two are free. Sign up free to see every job and apply."],
+              ["Upload your resume", "PDF or Word. Plato reads your roles, skills and experience."],
+              ["Check what Plato read", "Your roles, where and level, filled in for you."],
+              ["See your best matches", "Two are free. Sign up free to see every job and apply."],
             ] as const
-          ).map(([Icon, t, d], i) => (
-            <li key={t} className="card-lift rounded-2xl border bg-card p-4">
-              <span className="flex items-center gap-2">
-                <span className="grid size-7 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">{i + 1}</span>
-                <Icon className="size-4 text-primary" />
-              </span>
-              <b className="mt-3 block text-sm">{t}</b>
-              <span className="mt-1 block text-xs leading-relaxed text-text-secondary">{d}</span>
+          ).map(([t, d], i) => (
+            <li key={t} className="rounded-[22px] bg-white p-5">
+              <span className="block text-[40px] leading-none font-bold tracking-[-.05em] text-primary">{i + 1}</span>
+              <b className="mt-3 block text-lg leading-tight tracking-[-.02em]">{t}</b>
+              <span className="mt-1.5 block text-[15px] leading-normal text-text-secondary">{d}</span>
             </li>
           ))}
         </ol>
@@ -398,11 +362,11 @@ function writeEdits(cv: string | undefined, e: Omit<Edits, "cv"> | null) {
 
 function Chip({ children, onRemove, label }: { children: ReactNode; onRemove?: () => void; label?: string }) {
   return (
-    <span className="inline-flex h-10 items-center gap-1 rounded-full border border-primary-line bg-primary-tint pr-1 pl-3.5 text-sm font-medium text-foreground">
+    <span className="inline-flex min-h-12 items-center gap-1 rounded-full bg-primary pr-1 pl-5 text-base font-semibold text-white">
       {children}
       {onRemove ? (
-        <button type="button" onClick={onRemove} aria-label={label} className="grid size-8 place-items-center rounded-full text-text-secondary transition-colors hover:bg-card hover:text-foreground">
-          <X className="size-3.5" />
+        <button type="button" onClick={onRemove} aria-label={label} className="grid size-10 place-items-center rounded-full transition-colors outline-none hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white">
+          <X className="size-4" strokeWidth={2.6} />
         </button>
       ) : (
         <span className="w-2.5" />
@@ -411,22 +375,21 @@ function Chip({ children, onRemove, label }: { children: ReactNode; onRemove?: (
   )
 }
 
-function Field({ title, hint, icon: Icon, children }: { title: string; hint?: ReactNode; icon: LucideIcon; children: ReactNode }) {
+function Field({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <fieldset className="min-w-0 border-t border-divider pt-6 first:border-t-0 first:pt-0">
-      <legend className="float-left flex w-full items-center gap-2.5 text-[15px] font-semibold">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
-          <Icon className="size-4" />
-        </span>
+    <fieldset className="min-w-0">
+      <legend className="float-left flex w-full flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-xl leading-[1.3] font-semibold tracking-[-.02em]">
         {title}
+        {hint && <small className="text-[15px] font-medium tracking-normal text-text-tertiary">{hint}</small>}
       </legend>
-      <div className="clear-both pt-3">
-        {hint && <p className="mb-2.5 text-xs text-text-tertiary">{hint}</p>}
-        {children}
-      </div>
+      <div className="clear-both pt-3.5">{children}</div>
     </fieldset>
   )
 }
+
+// A choice: outlined, then filled blue.
+const option = (on: boolean) =>
+  cn("min-h-12 cursor-pointer rounded-full border-[1.5px] px-5 text-base font-semibold transition-colors outline-none focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-primary disabled:cursor-not-allowed", on ? "border-primary bg-primary text-white" : "border-input bg-white hover:border-primary")
 
 function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: GuestView; last?: GuestSearchInput | null; onStarted: (s: GuestSearch, input: GuestSearchInput) => void; onNewCv: () => void; announce: (m: string) => void }) {
   const fromCv = new Set(guest.draft?.roles ?? [])
@@ -475,20 +438,20 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
 
   return (
     <div className="pb-40 lg:pb-14">
-      <Hero title="Here's what Plato read. Is this right?" sub="Plato filled this in from your CV. Change anything that's off, then search." />
-      <div className="relative z-10 mx-auto -mt-20 grid max-w-5xl grid-cols-1 items-start gap-5 px-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <Hero title="What are you looking for?" sub="We started this from your resume. Change anything you like." />
+      <div className="mx-auto grid max-w-[1080px] grid-cols-1 items-start gap-5 px-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* The search: four short questions, each already answered. */}
-        <section aria-label="Your search" className="flex flex-col gap-6 rounded-3xl border bg-card p-5 shadow-card sm:p-7">
-          <Field title="The job you want" hint="Up to 2 roles per search." icon={Briefcase}>
+        <section aria-label="Your search" className="flex flex-col gap-9 rounded-[28px] bg-white p-6 shadow-(--site-float) sm:p-10">
+          <Field title="What job?" hint="Up to 2">
             <div className="flex flex-wrap items-center gap-2">
               {roles.map((r) => (
                 <Chip key={r} onRemove={() => setRoles(roles.filter((x) => x !== r))} label={`Remove role ${r}`}>
                   {r}
-                  {fromCv.has(r) && <span className="ml-1.5 text-[11px] font-normal text-text-tertiary">From your CV</span>}
+                  {fromCv.has(r) && <span className="ml-2 text-[13px] font-medium text-white/85 max-sm:hidden">From your resume</span>}
                 </Chip>
               ))}
               {roles.length < 2 && (
-                <label className="flex h-10 min-w-[200px] flex-1 items-center gap-2 rounded-full border bg-card px-3.5 transition-colors focus-within:border-primary hover:border-primary-line">
+                <label className="flex h-12 min-w-[200px] flex-1 items-center gap-2 rounded-full border-[1.5px] border-input bg-white px-5 transition-colors focus-within:border-primary hover:border-primary">
                   <Plus className="size-4 text-text-tertiary" />
                   <input
                     value={text}
@@ -499,21 +462,29 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
                     maxLength={80}
                     placeholder={roles.length ? "Add another role" : "e.g. Accountant"}
                     aria-label="Add a role"
-                    className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-text-tertiary"
+                    className="min-w-0 flex-1 bg-transparent text-base font-medium outline-none placeholder:text-text-tertiary"
                   />
                 </label>
               )}
             </div>
-            {!roles.length && !typed && <p className="mt-2 text-xs text-text-secondary">We couldn&apos;t spot a job title in your CV. Add the role you want.</p>}
+            {!roles.length && !typed && <p className="mt-2 text-xs text-text-secondary">We couldn&apos;t spot a job title in your resume. Add the role you want.</p>}
           </Field>
 
-          <Field title="Where" hint="Egypt, Saudi Arabia or UAE. Leave it empty to search all three." icon={MapPin}>
-            {/* The same searchable picker as onboarding: type to filter, popular countries first, Enter to add. */}
-            <OptionCombobox id="countries" options={COUNTRY_OPTIONS} value={countries} onChange={setCountries} max={3} placeholder={countries.length ? "Add another country" : "All three countries"} />
+          <Field title="Where?" hint="Leave empty for all three">
+            <div className="flex flex-wrap gap-2">
+              {COUNTRY_OPTIONS.map((c) => {
+                const on = countries.includes(c.value)
+                return (
+                  <button key={c.value} type="button" aria-pressed={on} onClick={() => setCountries(on ? countries.filter((x) => x !== c.value) : [...countries, c.value])} className={option(on)}>
+                    {c.label}
+                  </button>
+                )
+              })}
+            </div>
           </Field>
 
-          <Field title="Work setup" hint="Pick all you'd take." icon={Building2}>
-            <div className="grid grid-cols-3 gap-2">
+          <Field title="Work setup" hint="Pick any you’d take">
+            <div className="flex flex-wrap gap-2">
               {WORK.map((w) => {
                 const on = work.includes(w.value)
                 return (
@@ -523,9 +494,8 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
                     aria-pressed={on}
                     onClick={() => setWork(on ? work.filter((x) => x !== w.value) : [...work, w.value])}
                     disabled={on && work.length === 1}
-                    className={cn("inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border text-sm font-medium transition-colors disabled:cursor-not-allowed", on ? "border-primary bg-primary-tint text-primary" : "bg-card text-text-secondary hover:border-primary-line hover:text-foreground")}
+                    className={option(on)}
                   >
-                    {on && <Check className="size-3.5" />}
                     {w.label}
                   </button>
                 )
@@ -533,10 +503,10 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
             </div>
           </Field>
 
-          <Field title="Level" icon={BarChart3}>
-            <div role="radiogroup" aria-label="Level" className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1">
+          <Field title="Level">
+            <div role="radiogroup" aria-label="Level" className="flex flex-wrap gap-2">
               {LEVELS.map((l) => (
-                <button key={l.label} type="button" role="radio" aria-checked={level === l.value} onClick={() => setLevel(l.value)} className={cn("h-9 rounded-lg text-sm font-medium transition-colors", level === l.value ? "bg-card text-primary shadow-sm ring-1 ring-border" : "text-text-secondary hover:text-foreground")}>
+                <button key={l.label} type="button" role="radio" aria-checked={level === l.value} onClick={() => setLevel(l.value)} className={option(level === l.value)}>
                   {l.label}
                 </button>
               ))}
@@ -546,14 +516,14 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
 
         {/* What Plato read, the search in one line, and the one action. Sticky beside the form on desktop. */}
         <aside className="flex flex-col gap-4 lg:sticky lg:top-6">
-          <section aria-label="Your CV" className="rounded-3xl border bg-card p-5 shadow-card">
-            <p className="text-xs font-semibold tracking-wide text-text-tertiary uppercase">From your CV</p>
+          <section aria-label="Your resume" className="rounded-[28px] bg-white p-6 shadow-(--site-float)">
+            <p className="text-lg font-semibold tracking-[-.02em]">From your resume</p>
             <div className="mt-3 flex items-center gap-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
                 <FileText className="size-5" />
               </span>
               <span className="min-w-0 flex-1">
-                <b className="block truncate text-sm">{guest.cv?.name ?? "Your CV"}</b>
+                <b className="block truncate text-sm">{guest.cv?.name ?? "Your resume"}</b>
                 {latest && <span className="block truncate text-xs text-text-secondary">{latest}</span>}
                 {p?.location && <span className="block truncate text-xs text-text-tertiary">{p.location}</span>}
               </span>
@@ -561,7 +531,7 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
             {p && p.skills.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {p.skills.map((sk) => (
-                  <span key={sk} className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">
+                  <span key={sk} className="rounded-full bg-primary-soft px-3 py-1 text-[13px] font-medium">
                     {sk}
                   </span>
                 ))}
@@ -569,13 +539,13 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
             )}
             <button type="button" onClick={onNewCv} className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
               <RefreshCw className="size-3.5" />
-              Use a different CV
+              Use a different resume
             </button>
           </section>
 
-          <section aria-label="Search summary" className="rounded-3xl border border-primary-line bg-card p-5 shadow-card">
-            <p className="text-xs font-semibold tracking-wide text-text-tertiary uppercase">Plato will search</p>
-            <ul className="mt-3 flex flex-col gap-2 text-sm">
+          <section aria-label="Search summary" className="rounded-[28px] bg-white p-6 shadow-(--site-float)">
+            <p className="text-lg font-semibold tracking-[-.02em]">Plato will search</p>
+            <ul className="mt-3 flex flex-col gap-2 text-base font-medium">
               {summary.map((x) => (
                 <li key={x} className="flex items-start gap-2">
                   <Check className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -583,11 +553,11 @@ function ConfirmScreen({ guest, last, onStarted, onNewCv, announce }: { guest: G
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-text-tertiary">Open jobs in Plato&apos;s job index, ranked against your CV.</p>
+            <p className="mt-3 text-xs text-text-tertiary">Open jobs in Plato&apos;s job index, ranked against your resume.</p>
             {error && <Problem message={error} className="mt-4" />}
             {/* The one action: here on desktop, a sticky bar on phones (hidden while typing). */}
             <div className={cn("fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur lg:static lg:mt-5 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none", typing && "max-lg:hidden")}>
-              <Button onClick={() => void submit()} disabled={busy || !allRoles.length} className="h-12 w-full gap-2 rounded-xl text-[15px]">
+              <Button onClick={() => void submit()} disabled={busy || !allRoles.length} className="h-14 w-full gap-2.5 rounded-full text-[17px]">
                 {busy ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
                 Find my jobs
               </Button>
@@ -606,7 +576,7 @@ type StepState = "done" | "active" | "pending"
 
 function StepRow({ state, children, detail }: { state: StepState; children: ReactNode; detail?: ReactNode }) {
   return (
-    <li className={cn("flex items-center gap-3 text-sm transition-colors duration-500", state === "pending" ? "text-text-tertiary" : "text-foreground")}>
+    <li className={cn("flex items-center gap-3 text-base transition-colors duration-500", state === "pending" ? "text-text-tertiary" : "text-foreground")}>
       <span className={cn("relative grid size-7 shrink-0 place-items-center rounded-full transition-colors duration-500", state === "done" ? "bg-primary text-primary-foreground" : state === "active" ? "bg-primary-soft text-primary" : "bg-muted")}>
         {state === "done" ? (
           <Check className="size-3.5" strokeWidth={3} />
@@ -644,16 +614,16 @@ function SearchingScreen({ search }: { search: GuestSearch }) {
 
   return (
     <div className="pb-12">
-      <Hero title="Finding jobs that fit your CV" sub={secs < 90 ? "Usually about a minute. Keep this page open to see your jobs the moment they're ready." : "Taking a bit longer than usual. Still searching."}>
-        <Radar />
+      <Hero title="Finding your jobs" sub={secs < 90 ? "Looking through every open job. Usually under a minute." : "Taking a bit longer than usual. Still searching."}>
+        <Dots className="mt-8" />
       </Hero>
-      <div className="relative z-10 mx-auto -mt-20 max-w-2xl px-4">
-      <section className="rounded-3xl border bg-card p-5 shadow-card sm:p-7">
+      <div className="mx-auto max-w-[720px] px-4">
+      <section className="rounded-[28px] bg-white p-6 shadow-(--site-float) sm:p-10">
         <div className="flex items-end justify-between gap-3">
           <p aria-live="polite" className="text-sm text-text-secondary">
             {found > 0 ? (
               <>
-                <b className="text-2xl font-semibold text-foreground tabular-nums">{found.toLocaleString("en-US")}</b> jobs found so far
+                <b className="text-[40px] leading-none font-semibold tracking-[-.045em] text-foreground tabular-nums">{found.toLocaleString("en-US")}</b> &nbsp;jobs found so far
               </>
             ) : (
               "Starting the search…"
@@ -663,12 +633,12 @@ function SearchingScreen({ search }: { search: GuestSearch }) {
             {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")}
           </span>
         </div>
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Search progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Search progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
           <div className="h-full rounded-full bg-[linear-gradient(90deg,var(--primary),var(--azure))] transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
         </div>
 
         <ul className="mt-6 flex flex-col gap-3.5">
-          <StepRow state="done">Planning the job titles your CV fits</StepRow>
+          <StepRow state="done">Planning the job titles your resume fits</StepRow>
           <StepRow state={at("searching")} detail={pg?.found !== undefined ? jobsWord(pg.found) : undefined}>
             Searching Plato&apos;s job index: <b className="font-medium">{search.roles.join(" + ")}</b> {where}
           </StepRow>
@@ -690,25 +660,14 @@ function SearchingScreen({ search }: { search: GuestSearch }) {
   )
 }
 
-// Plato in the middle, rings going out, jobs circling: the search is alive.
-function Radar() {
+// Three dots hopping: Plato is on it.
+function Dots({ className }: { className?: string }) {
   return (
-    <div aria-hidden className="relative mx-auto mt-8 grid size-36 place-items-center">
-      {[0, 1, 2].map((r) => (
-        <span key={r} className="absolute inset-0 rounded-full border border-sky-300/40 motion-safe:animate-[ping_3s_ease-out_infinite]" style={{ animationDelay: `${r}s` }} />
+    <span aria-hidden className={cn("flex justify-center gap-3", className)}>
+      {["", "[animation-delay:.14s]", "[animation-delay:.28s]"].map((delay) => (
+        <i key={delay} className={cn("size-4 animate-hop rounded-full bg-primary motion-reduce:animate-none", delay)} />
       ))}
-      <span className="absolute inset-0 motion-safe:animate-[spin_8s_linear_infinite]">
-        {/* Counter-spun so the job stays upright while it circles. */}
-        <span className="absolute -top-4 left-1/2 -translate-x-1/2">
-          <span className="grid size-9 place-items-center rounded-xl bg-[linear-gradient(135deg,var(--primary),var(--azure))] ring-2 ring-white/80 shadow-[0_0_28px_rgba(63,180,238,.65)] motion-safe:animate-[spin_8s_linear_infinite_reverse]">
-            <BriefcaseBusiness className="size-[18px] text-white" strokeWidth={2.2} />
-          </span>
-        </span>
-      </span>
-      <span className="grid size-16 place-items-center rounded-2xl bg-white/10 shadow-[0_0_50px_rgba(63,180,238,.5)] backdrop-blur">
-        <PlatoMark size={40} />
-      </span>
-    </div>
+    </span>
   )
 }
 
@@ -730,14 +689,14 @@ function salary(j: GuestJob) {
 
 function Facts({ job }: { job: Pick<GuestJob, "location" | "remote_type" | "posted_at"> & Partial<Pick<GuestJob, "job_type">> }) {
   return (
-    <span className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-text-secondary">
+    <span className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-text-secondary">
       {place(job.location) && (
         <span className="flex items-center gap-1">
           <MapPin className="size-3.5" />
           {place(job.location)}
         </span>
       )}
-      {WORK_LABEL[job.remote_type] && <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-foreground">{WORK_LABEL[job.remote_type]}</span>}
+      {WORK_LABEL[job.remote_type] && <span className="rounded-full bg-primary-soft px-2.5 py-0.5 font-medium text-foreground">{WORK_LABEL[job.remote_type]}</span>}
       {jobType(job.job_type) && (
         <span className="flex items-center gap-1">
           <Briefcase className="size-3.5" />
@@ -752,16 +711,16 @@ function Facts({ job }: { job: Pick<GuestJob, "location" | "remote_type" | "post
 function JobCard({ job, picked, onPick }: { job: GuestJob; picked: boolean; onPick: () => void }) {
   const pay = salary(job)
   return (
-    <label className={cn("card-lift group relative flex cursor-pointer gap-4 rounded-3xl border bg-card p-5 shadow-card has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-primary/20", picked ? "border-primary shadow-[0_18px_40px_-22px_rgb(0_91_167/0.45)]" : "hover:-translate-y-0.5 hover:border-primary-line hover:shadow-[0_18px_40px_-26px_rgb(14_27_44/0.35)]")}>
+    <label className={cn("group relative flex cursor-pointer gap-4 rounded-[22px] border-2 bg-white p-5 shadow-(--site-lift) transition-colors has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-primary/20 sm:p-6", picked ? "border-primary bg-primary-tint" : "border-transparent hover:border-primary-line")}>
       <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Pick ${job.title} at ${job.company}`} className="sr-only" />
       <CompanyAvatar name={job.company} logo={job.company_logo} domain={job.company_domain} size={48} className="rounded-xl" />
       <span className="min-w-0 flex-1">
-        <span className="block text-[16px] leading-snug font-semibold text-foreground">{job.title}</span>
-        <span className="mt-0.5 block text-sm text-text-secondary">{job.company}</span>
+        <span className="block text-lg leading-[1.35] font-semibold tracking-[-.01em] text-foreground">{job.title}</span>
+        <span className="mt-0.5 block text-base text-text-secondary">{job.company}</span>
         <Facts job={job} />
         {pay && <span className="mt-2 inline-block rounded-lg bg-primary-tint px-2 py-0.5 text-xs font-semibold text-primary">{pay}</span>}
       </span>
-      <span className={cn("flex h-8 shrink-0 items-center gap-1.5 self-start rounded-full border px-3 text-xs font-semibold transition-colors", picked ? "border-primary bg-primary text-primary-foreground" : "text-text-secondary group-hover:border-primary-line group-hover:text-primary")}>
+      <span className={cn("flex h-10 shrink-0 items-center gap-1.5 self-start rounded-full border-[1.5px] px-4 text-sm font-semibold transition-colors", picked ? "border-primary bg-primary text-primary-foreground" : "border-input text-foreground group-hover:border-primary group-hover:text-primary")}>
         <span className={cn("grid size-4 place-items-center rounded-full border", picked ? "border-white bg-white text-primary" : "border-current")}>{picked && <Check className="size-3" strokeWidth={3} />}</span>
         {picked ? "Picked" : "Pick"}
       </span>
@@ -772,11 +731,11 @@ function JobCard({ job, picked, onPick }: { job: GuestJob; picked: boolean; onPi
 // A locked job: real title and company to read, nothing to pick or open. Each one further down is more blurred.
 function PreviewCard({ job, index }: { job: GuestPreviewJob; index: number }) {
   return (
-    <div className="flex gap-4 rounded-3xl border bg-card/80 p-5 select-none" style={{ filter: index ? `blur(${Math.min(index * 0.9, 6)}px)` : undefined, opacity: Math.max(1 - index * 0.08, 0.35) }}>
+    <div className="flex gap-4 rounded-[22px] bg-white p-5 select-none" style={{ filter: index ? `blur(${Math.min(index * 0.9, 6)}px)` : undefined, opacity: Math.max(1 - index * 0.08, 0.35) }}>
       <CompanyAvatar name={job.company} logo={job.company_logo} domain={job.company_domain} size={44} className="rounded-xl" />
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-semibold text-foreground">{job.title}</span>
-        <span className="mt-0.5 block text-sm text-text-secondary">{job.company}</span>
+        <span className="mt-0.5 block text-base text-text-secondary">{job.company}</span>
         <Facts job={job} />
       </span>
       <Lock className="size-4 shrink-0 text-text-tertiary" />
@@ -821,17 +780,17 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
       <Hero
         title={
           <>
-            We found <span className="bg-[linear-gradient(90deg,#7cc8ff,#3fb4ee_45%,#9fe1ff)] bg-clip-text text-transparent tabular-nums">{jobsWord(search.total)}</span> for {search.roles.join(" and ")} {where}
+            We found <span className="text-primary tabular-nums">{jobsWord(search.total)}</span> for you
           </>
         }
-        sub="Plato's job index · open jobs · best match first"
+        sub={`${search.roles.join(" and ")} ${where}. ${search.open.length > 1 ? "Here are your two best matches." : "Here is your best match."}`}
       >
         <Companies search={search} />
       </Hero>
-      <div className="relative z-10 mx-auto -mt-20 max-w-3xl px-4">
-      <div className="flex items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-2.5 shadow-card">
-        <h2 className="text-sm font-semibold">Your best matches</h2>
-        <span className="text-xs text-text-tertiary">{picked.length ? `${picked.length} picked · saved to your account` : "Pick the ones you like"}</span>
+      <div className="mx-auto max-w-[760px] px-4">
+      <div className="flex items-center justify-between gap-3 px-2">
+        <h2 className="text-xl font-semibold tracking-[-.02em]">Your best matches</h2>
+        <span className="text-[15px] text-text-tertiary">{picked.length ? `${picked.length} picked` : "Pick the ones you like"}</span>
       </div>
       <div className="mt-3 flex flex-col gap-3">
         {search.open.map((j) => (
@@ -853,20 +812,18 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
           </div>
 
           {/* The gate rises over the end of the fade: inline, never a modal; the open jobs stay usable either way. */}
-          <section ref={gate} aria-labelledby="gate-title" tabIndex={-1} className="relative z-10 -mt-40 overflow-hidden rounded-3xl border border-primary-line bg-card p-5 pt-6 shadow-[0_24px_60px_-30px_rgb(0_91_167/0.45)] outline-none focus-visible:ring-4 focus-visible:ring-primary/20 sm:p-7 sm:pt-8">
-            <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-[linear-gradient(90deg,var(--primary),var(--azure))]" />
-            <h2 id="gate-title" className="text-xl font-semibold tracking-tight">
+          <section ref={gate} aria-labelledby="gate-title" tabIndex={-1} className="relative z-10 -mt-40 rounded-[28px] bg-white px-6 py-9 text-center shadow-[0_24px_60px_-24px_#0a467880] outline-none focus-visible:ring-4 focus-visible:ring-primary/20 sm:px-10">
+            <h2 id="gate-title" className="text-[28px] leading-[1.2] font-bold tracking-[-.035em] text-balance">
               See all {jobsWord(search.total)}{search.index_total ? ` from ${roughly(search.index_total)} open jobs` : ""} and apply
             </h2>
-            <p className="mt-1.5 text-sm text-text-secondary">
-              Create your free account to open the other {locked.toLocaleString("en-US")}. Your CV, search and {picked.length ? `${picked.length} picked job${picked.length === 1 ? "" : "s"}` : "picked jobs"} move to your account, so there&apos;s nothing to upload again.
+            <p className="mx-auto mt-3 max-w-[520px] text-base text-balance text-text-secondary">
+              Create your free account to open the other {locked.toLocaleString("en-US")}. Your resume, search and {picked.length ? `${picked.length} picked job${picked.length === 1 ? "" : "s"}` : "picked jobs"} move to your account, so there&apos;s nothing to upload again.
             </p>
-            <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-text-tertiary">
-              <Check className="size-3.5 text-success" />
-              Free. No card. Apply with the Plato Chrome extension from your own browser.
+            <p className="mt-3 text-[15px] text-text-tertiary">
+              No card needed. Plato applies from your own Chrome browser, with its extension.
             </p>
-            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center">
-              <Button onClick={() => void go("/signup")} disabled={going} className="h-12 gap-2 rounded-xl px-6 text-[15px]">
+            <div className="mt-6 flex flex-col items-center gap-2">
+              <Button onClick={() => void go("/signup")} disabled={going} className="h-14 gap-2 rounded-full px-8 text-[17px] max-sm:w-full">
                 {going && <Loader2 className="size-4 animate-spin" />}
                 Create free account
               </Button>
@@ -877,7 +834,7 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
           </section>
         </>
       ) : (
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card px-5 py-4">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[22px] bg-white px-6 py-5">
           <p className="text-sm text-text-secondary">Create a free account to save {search.total === 1 ? "it" : "these"} and apply.</p>
           <Button onClick={() => void go("/signup")} disabled={going} className="rounded-full">
             Create free account
@@ -890,13 +847,13 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
           Search again with different settings
         </button>
         <button type="button" onClick={onNewCv} className="font-semibold text-primary hover:underline">
-          Use a different CV
+          Use a different resume
         </button>
       </p>
 
       {locked > 0 && !gateSeen && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur sm:hidden">
-          <Button onClick={() => (gate.current?.scrollIntoView({ behavior: "smooth", block: "center" }), gate.current?.focus({ preventScroll: true }))} className="h-12 w-full rounded-xl text-[15px]">
+          <Button onClick={() => (gate.current?.scrollIntoView({ behavior: "smooth", block: "center" }), gate.current?.focus({ preventScroll: true }))} className="h-14 w-full rounded-full text-[17px]">
             See all {jobsWord(search.total)}
           </Button>
         </div>
@@ -916,12 +873,12 @@ function Companies({ search }: { search: GuestSearch }) {
     <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
       <span className="flex -space-x-2.5">
         {shown.map((j) => (
-          <span key={j.company} title={j.company} className="rounded-xl ring-2 ring-[#08264c]">
+          <span key={j.company} title={j.company} className="rounded-xl ring-3 ring-[#edf8ff]">
             <CompanyAvatar name={j.company} logo={j.company_logo} domain={j.company_domain} size={36} className="rounded-xl" />
           </span>
         ))}
       </span>
-      <span className="text-sm text-white/75">
+      <span className="text-[15px] text-text-secondary">
         {shown
           .slice(0, 2)
           .map((j) => j.company)
@@ -938,12 +895,12 @@ function StateCard({ icon: Icon, title, children }: { icon: LucideIcon; title: s
   return (
     <div className="pb-16">
       <Hero title={title}>
-        <span className="mx-auto mt-6 grid size-12 place-items-center rounded-2xl bg-white/10 text-sky-200 backdrop-blur">
-          <Icon className="size-6" />
+        <span className="mx-auto mt-6 grid size-[68px] place-items-center rounded-full bg-sky text-white">
+          <Icon className="size-8" />
         </span>
       </Hero>
-      <div className="relative z-10 mx-auto -mt-16 max-w-xl px-4">
-        <div className="rounded-3xl border bg-card p-6 text-center shadow-card sm:p-8">{children}</div>
+      <div className="mx-auto max-w-[620px] px-4">
+        <div className="rounded-[28px] bg-white p-6 text-center shadow-(--site-float) sm:p-10">{children}</div>
       </div>
     </div>
   )
@@ -960,7 +917,7 @@ function ZeroResults({ search, base, rerun, onEdit, error }: { search: GuestSear
   ]
   return (
     <StateCard icon={SearchX} title="No matching jobs yet">
-      <p className="mt-2 text-sm text-text-secondary">
+      <p className="text-lg text-balance text-text-secondary">
         No open jobs in Plato&apos;s job index matched {search.roles.join(" or ")} {where}. Widen the search and try again:
       </p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -982,8 +939,8 @@ function ZeroResults({ search, base, rerun, onEdit, error }: { search: GuestSear
 // ---------- Loading ----------
 
 // While the device's guest loads: the shape of the step in the address, not a spinner, so nothing jumps when it lands.
-const HeroBar = ({ className }: { className: string }) => <span className={cn("mx-auto block animate-pulse rounded-full bg-white/12", className)} />
-const CARD_SHADOW = "rounded-3xl border bg-card p-5 shadow-card sm:p-7"
+const HeroBar = ({ className }: { className: string }) => <span className={cn("mx-auto block animate-pulse rounded-full bg-primary/12", className)} />
+const CARD_SHADOW = "rounded-[28px] bg-white p-6 shadow-(--site-float) sm:p-10"
 
 function StepSkeleton({ slug }: { slug: Slug }) {
   const upload = slug === "upload"
@@ -991,14 +948,14 @@ function StepSkeleton({ slug }: { slug: Slug }) {
     <div role="status" aria-label="Loading" className={upload ? "pb-10" : "pb-12"}>
       <span className="sr-only">Loading…</span>
       {upload ? <UploadHero /> : (
-      <section aria-hidden className="relative isolate overflow-hidden rounded-b-[36px] bg-[radial-gradient(60%_70%_at_50%_38%,#0b4f96_0%,#08264c_50%,#050b16_100%)] px-4 pt-24 pb-32 sm:pt-28 sm:pb-36">
+      <section aria-hidden className="px-4 pt-[150px] pb-10">
         <HeroBar className="h-8 w-[min(560px,85%)] sm:h-10" />
         <HeroBar className="mt-5 h-4 w-[min(480px,80%)]" />
-        {slug === "searching" && <span className="mx-auto mt-8 block size-28 animate-pulse rounded-full bg-white/8 ring-1 ring-white/15" />}
+        {slug === "searching" && <Dots className="mt-8" />}
         {slug === "jobs" && (
           <span className="mt-6 flex justify-center gap-2">
             {[0, 1, 2, 3].map((i) => (
-              <span key={i} className="size-9 animate-pulse rounded-xl bg-white/12" />
+              <span key={i} className="size-9 animate-pulse rounded-xl bg-primary/12" />
             ))}
           </span>
         )}
@@ -1006,8 +963,8 @@ function StepSkeleton({ slug }: { slug: Slug }) {
       )}
 
       {upload && (
-        <div aria-hidden className="relative z-10 mx-auto -mt-36 max-w-2xl px-4">
-          <div className="rounded-3xl border bg-card p-5 shadow-[0_30px_70px_-30px_rgb(14_27_44/0.35)] sm:p-7">
+        <div aria-hidden className="relative z-10 mx-auto -mt-[250px] max-sm:-mt-[120px] max-w-[720px] px-4">
+          <div className="rounded-[28px] bg-white p-5 shadow-(--site-float) sm:p-8">
             <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed px-4 py-10">
               <Skeleton className="size-14 rounded-2xl" />
               <Skeleton className="h-5 w-48" />
@@ -1028,7 +985,7 @@ function StepSkeleton({ slug }: { slug: Slug }) {
       )}
 
       {slug === "check" && (
-        <div aria-hidden className="relative z-10 mx-auto -mt-20 grid max-w-5xl grid-cols-1 items-start gap-5 px-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div aria-hidden className="mx-auto grid max-w-[1080px] grid-cols-1 items-start gap-5 px-4 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className={cn(CARD_SHADOW, "flex flex-col gap-7")}>
             {[3, 4, 3, 3].map((chips, i) => (
               <div key={i} className="flex flex-col gap-3">
@@ -1056,7 +1013,7 @@ function StepSkeleton({ slug }: { slug: Slug }) {
       )}
 
       {slug === "searching" && (
-        <div aria-hidden className="relative z-10 mx-auto -mt-20 max-w-2xl px-4">
+        <div aria-hidden className="mx-auto max-w-[720px] px-4">
           <div className={CARD_SHADOW}>
             <Skeleton className="h-7 w-40" />
             <Skeleton className="mt-4 h-2 w-full rounded-full" />
@@ -1073,7 +1030,7 @@ function StepSkeleton({ slug }: { slug: Slug }) {
       )}
 
       {slug === "jobs" && (
-        <div aria-hidden className="relative z-10 mx-auto -mt-20 max-w-3xl px-4">
+        <div aria-hidden className="mx-auto max-w-[760px] px-4">
           <div className="flex items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-3 shadow-card">
             <Skeleton className="h-4 w-32" />
             <Skeleton className="h-3 w-24" />
@@ -1211,7 +1168,7 @@ function SearchPageContent() {
     step = 2
     body = (
       <StateCard icon={WifiOff} title="Something went wrong while searching">
-        <p className="mt-2 text-sm text-text-secondary">Your CV and settings are saved.{fails > 1 ? " Come back later; we'll keep your search on this device." : ""}</p>
+        <p className="text-lg text-text-secondary">Your resume and settings are saved.{fails > 1 ? " Come back later; we'll keep your search on this device." : ""}</p>
         <Button onClick={() => void rerun()} className="mt-6 gap-1.5 rounded-full">
           <RefreshCw className="size-3.5" />
           Try again
@@ -1246,7 +1203,7 @@ function SearchPageContent() {
   }, [screen, guest])
 
   return (
-    <Shell step={step} overHero>
+    <Shell step={step}>
       {/* One polite live region for milestones (file accepted, CV read, searching, results ready). */}
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {message}
@@ -1260,7 +1217,7 @@ export default function PublicSearchPage() {
   return (
     <Suspense
       fallback={
-        <Shell step={0} overHero>
+        <Shell step={0}>
           <StepSkeleton slug="upload" />
         </Shell>
       }

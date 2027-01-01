@@ -59,6 +59,8 @@ export class CreditsEstimatesService {
         name: p.label,
         tokensPerMonth: p.monthly,
         priceUsdPerMonth: p.priceUsd,
+        ...(p.priceQuarterUsd && { priceUsdFor3Months: p.priceQuarterUsd }),
+        ...(p.priceYearUsd && { priceUsdForAYear: p.priceYearUsd }),
       })),
       topUps: Object.values(activeTopups()).map((t) => ({
         name: t.label,

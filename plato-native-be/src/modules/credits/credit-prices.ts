@@ -11,9 +11,24 @@ export const USD_PER_TOKEN = Number(process.env.CREDITS_USD_PER_TOKEN ?? 0.001);
 // Starting values only: PlansService writes each one to the plans collection once (a key with
 // no row), and from then on the admin panel's row is what counts.
 type Card = { description?: string; badge?: string };
+
+/** How a plan is paid. Its tokens come every month either way. */
+export const EVERY = {
+  month: { months: 1, words: 'one month', per: 'a month' },
+  quarter: { months: 3, words: '3 months', per: 'for 3 months' },
+  year: { months: 12, words: 'one year', per: 'a year' },
+} as const;
+export type Every = keyof typeof EVERY;
+export const everyOf = (x: unknown): Every =>
+  x === 'quarter' || x === 'year' ? x : 'month';
 export const DEFAULT_PLANS: Record<
   string,
-  { label: string; monthly: number; priceUsd: number } & Card
+  {
+    label: string;
+    monthly: number;
+    priceUsd: number;
+    priceQuarterUsd?: number;
+  } & Card
 > = {
   free: {
     label: 'Free',
@@ -21,10 +36,18 @@ export const DEFAULT_PLANS: Record<
     priceUsd: 0,
     description: 'Try Plato and apply now and then.',
   },
+  starter: {
+    label: 'Starter',
+    monthly: 3000,
+    priceUsd: 9,
+    priceQuarterUsd: 24,
+    description: 'For a few good applications a month.',
+  },
   pro: {
     label: 'Pro',
     monthly: Number(process.env.CREDITS_PRO_MONTHLY ?? 7000),
     priceUsd: Number(process.env.CREDITS_PRO_PRICE_USD ?? 19),
+    priceQuarterUsd: 48,
     description: 'For an active job search.',
     badge: 'Most popular',
   },
@@ -32,6 +55,7 @@ export const DEFAULT_PLANS: Record<
     label: 'Max',
     monthly: Number(process.env.CREDITS_MAX_MONTHLY ?? 25000),
     priceUsd: Number(process.env.CREDITS_MAX_PRICE_USD ?? 59),
+    priceQuarterUsd: 147,
     description: 'For searching full time, every day.',
   },
 };
@@ -63,6 +87,9 @@ export type PlanInfo = {
   label: string;
   monthly: number;
   priceUsd: number;
+  /** the whole price of 3 months / a year paid at once; null = not sold that way */
+  priceQuarterUsd: number | null;
+  priceYearUsd: number | null;
   active: boolean;
   description: string | null;
   badge: string | null;
@@ -79,6 +106,8 @@ export type PlanRow = {
   label: string;
   tokens: number;
   price_usd: number;
+  price_quarter_usd?: number | null;
+  price_year_usd?: number | null;
   active: boolean;
   description?: string | null;
   badge?: string | null;
@@ -95,6 +124,8 @@ export function buildCatalog(rows: PlanRow[]) {
   for (const [k, p] of Object.entries(DEFAULT_PLANS))
     plans[k] = {
       ...p,
+      priceQuarterUsd: p.priceQuarterUsd ?? null,
+      priceYearUsd: null,
       description: p.description ?? null,
       badge: p.badge ?? null,
       active: true,
@@ -114,11 +145,19 @@ export function buildCatalog(rows: PlanRow[]) {
         label: r.label,
         monthly: r.tokens,
         priceUsd: r.price_usd,
+        priceQuarterUsd: r.price_quarter_usd || null,
+        priceYearUsd: r.price_year_usd || null,
         active: r.active,
         description: r.description?.trim() || null,
         badge: r.badge?.trim() || null,
       };
-  plans.free = { ...plans.free, priceUsd: 0, active: true };
+  plans.free = {
+    ...plans.free,
+    priceUsd: 0,
+    priceQuarterUsd: null,
+    priceYearUsd: null,
+    active: true,
+  };
   return { plans, topups };
 }
 
@@ -138,6 +177,19 @@ export const activeTopups = () =>
   );
 export const planOf = (plan: string) =>
   catalog.plans[plan] ?? catalog.plans.free;
+/** What one payment for the plan is, paid this often; null when it is not sold that way. */
+export const priceOf = (p: PlanInfo, every: Every): number | null =>
+  every === 'quarter'
+    ? p.priceQuarterUsd
+    : every === 'year'
+      ? p.priceYearUsd
+      : p.priceUsd;
+/** What a plan brings in per month, for someone who pays this often. */
+export const monthlyUsd = (plan: string, every?: string | null) => {
+  const p = planOf(plan);
+  const e = everyOf(every);
+  return (priceOf(p, e) ?? p.priceUsd * EVERY[e].months) / EVERY[e].months;
+};
 export const topupOf = (pack: string): TopupInfo | undefined =>
   catalog.topups[pack];
 

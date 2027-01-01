@@ -7,6 +7,7 @@ import { Dialog } from './Dialog';
 import { ErrorNote, Section, Skeleton, Spinner, Stat, StatGrid, StatusChip } from './ui';
 import { api, errorMessage } from '../lib/api';
 import { date, dateTime, num, num1 } from '../lib/format';
+import { periodOf } from '../lib/periods';
 import type { CreditAccount, CreditLedger, CreditView, Paged, Plan, PlansResponse } from '../lib/types';
 import { useApi } from '../lib/useApi';
 import { Input } from './ui/input';
@@ -20,7 +21,7 @@ const subscription = (a: CreditAccount) =>
       : 'Set by hand, not Stripe'
     : a.stripe_cancel_at
       ? `Stripe: ends ${date(a.stripe_cancel_at)}`
-      : `Stripe: ${a.stripe_status.replace(/_/g, ' ')}`;
+      : `Stripe: ${a.stripe_status.replace(/_/g, ' ')}, paid ${periodOf(a.stripe_every).label.toLowerCase()}`;
 
 type Action = 'adjust' | 'topup' | 'plan' | null;
 

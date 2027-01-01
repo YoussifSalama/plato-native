@@ -6,6 +6,7 @@ import { ExportButton } from '../components/ExportButton';
 import { ErrorNote, Filters, PageHeader, SearchInput, Section, Stat, StatGrid, StatusChip, Tabs } from '../components/ui';
 import { date, dateTime, money, num } from '../lib/format';
 import { useRange, useSearchState } from '../lib/searchState';
+import { periodOf } from '../lib/periods';
 import type { PaymentRow, PaymentsMode, PaymentsPage } from '../lib/types';
 import { useApi } from '../lib/useApi';
 
@@ -42,7 +43,8 @@ const Who = ({ r }: { r: { userId: string | null; email: string | null } }) =>
   ) : (
     <span className="text-text-tertiary">Deleted account</span>
   );
-const what = (r: PaymentRow) => `${r.kind === 'topup' ? 'Top-up' : 'Plan'} ${r.key ?? ''}`.trim();
+const what = (r: PaymentRow) =>
+  `${r.kind === 'topup' ? 'Top-up' : 'Plan'} ${r.key ?? ''}${r.every && r.every !== 'month' ? `, ${periodOf(r.every).label.toLowerCase()}` : ''}`.trim();
 const paid = (r: PaymentRow) => (r.currency === 'usd' ? money(r.amount) : `${r.amount} ${r.currency.toUpperCase()}`);
 
 /** The money Stripe reported. Read only: refunds and cancellations are made in Stripe and arrive here by themselves. */
@@ -79,7 +81,7 @@ export default function Payments() {
               rowKey={(r) => r.id}
               columns={[
                 { key: 'who', header: 'Seeker', render: (r) => <Who r={r} /> },
-                { key: 'what', header: 'Asked for', render: (r) => r.label },
+                { key: 'what', header: 'Asked for', render: (r) => `${r.label}${r.every ? `, ${periodOf(r.every).label.toLowerCase()}` : ''}` },
                 { key: 'price', header: 'Price', align: 'right', render: (r) => money(r.priceUsd) },
                 { key: 'at', header: 'When', align: 'right', hideOnMobile: true, render: (r) => dateTime(r.at) },
               ]}
@@ -108,6 +110,7 @@ export default function Payments() {
                     ['Seeker', (r) => r.email],
                     ['Kind', (r) => r.kind],
                     ['Item', (r) => r.key],
+                    ['Paid for', (r) => r.every ?? ''],
                     ['Amount', (r) => r.amount],
                     ['Refunded', (r) => r.refunded],
                     ['Currency', (r) => r.currency],

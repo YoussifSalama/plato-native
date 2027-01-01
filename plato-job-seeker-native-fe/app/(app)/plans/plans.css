@@ -40,9 +40,17 @@
 .pb-plans .note button:hover:not(:disabled) { text-decoration: underline; }
 .pb-plans .err { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-radius: 14px; background: #fdecea; border: 1px solid #f5c2bd; color: #8a1c12; font-size: 14px; }
 
+/* monthly, 3 months, a year */
+.pb-plans .per { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.pb-plans .sw { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; background: #e6edf5; }
+.pb-plans .sw button { height: 36px; padding: 0 18px; border: 0; border-radius: 999px; background: none; font: 700 14px var(--pb-sans); color: #33445c; cursor: pointer; white-space: nowrap; transition: background-color 180ms ease-out, color 180ms ease-out; }
+.pb-plans .sw button:hover { color: #0a57b8; }
+.pb-plans .sw button[aria-pressed="true"] { background: #fff; color: #0a57b8; box-shadow: 0 1px 3px rgba(11, 27, 51, 0.14); }
+
 /* plan cards */
 .pb-plans .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-@container (min-width: 900px) { .pb-plans .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 900px) { .pb-plans .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pb-plans .grid[data-n="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 1080px) { .pb-plans .grid[data-n="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .pb-plans .plan { display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 18px; background: #fff; border: 1px solid #e1e8f0; transition: border-color 180ms ease-out, box-shadow 180ms ease-out, transform 180ms ease-out; }
 .pb-plans .plan:hover { border-color: #b8cde8; box-shadow: 0 10px 24px rgba(11, 27, 51, 0.07); transform: translateY(-2px); }
 .pb-plans .plan.cur, .pb-plans .plan.cur:hover { border: 2px solid #0a57b8; padding: 21px; }

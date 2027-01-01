@@ -8,7 +8,14 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import Stripe from 'stripe';
-import { planOf, topupOf } from '../credits/credit-prices';
+import {
+  EVERY,
+  type Every,
+  everyOf,
+  planOf,
+  priceOf,
+  topupOf,
+} from '../credits/credit-prices';
 import { RateLimiter } from '../extension/extension-token';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -16,10 +23,11 @@ import { PrismaService } from '../prisma/prisma.service';
 // renewal, the billing portal, and stopping a subscription. The card is typed on Stripe's pages only.
 // Nothing here gives tokens or a plan: that happens when Stripe reports the money (payments.service.ts).
 
-export type CheckoutItem = { plan: string } | { pack: string };
+export type CheckoutItem = { plan: string; every?: Every } | { pack: string };
 /** `url`: go and pay there. `scheduled`: nothing to pay, the paid plan changes (or stays) at its next renewal. */
 export type CheckoutResult =
-  { url: string } | { scheduled: { plan: string; label: string; at: Date } };
+  | { url: string }
+  | { scheduled: { plan: string; label: string; every: Every; at: Date } };
 
 const CURRENCY = 'usd';
 const cents = (usd: number) => Math.round(usd * 100);
@@ -30,6 +38,14 @@ const webUrl = () =>
     .split(',')[0]
     .trim()
     .replace(/\/+$/, '');
+
+/** How often a Stripe price is paid. */
+export const everyOfPrice = (p: Pick<Stripe.Price, 'recurring'>): Every =>
+  p.recurring?.interval === 'year'
+    ? 'year'
+    : p.recurring?.interval_count === 3
+      ? 'quarter'
+      : 'month';
 
 /** Both keys are set: Stripe can be called and its webhooks can be checked. */
 export const stripeReady = () =>
@@ -134,10 +150,12 @@ export class StripeApi {
    * The Stripe price of a plan as the admin sells it now. A new amount makes a new price: people who
    * already pay keep the price they agreed to until they change plan. metadata.plan names the plan.
    */
-  private async planPrice(key: string): Promise<string> {
+  private async planPrice(key: string, every: Every): Promise<string> {
     const p = planOf(key);
-    const amount = cents(p.priceUsd);
-    const lookup = `plato_plan_${key}_month_${CURRENCY}_${amount}`;
+    const usd = priceOf(p, every);
+    if (!usd) throw new BadRequestException('That plan is not on sale.');
+    const amount = cents(usd);
+    const lookup = `plato_plan_${key}_${every}_${CURRENCY}_${amount}`;
     const find = async () =>
       (
         await this.client.prices.list({
@@ -164,7 +182,10 @@ export class StripeApi {
         product,
         currency: CURRENCY,
         unit_amount: amount,
-        recurring: { interval: 'month' },
+        recurring:
+          every === 'year'
+            ? { interval: 'year' }
+            : { interval: 'month', interval_count: EVERY[every].months },
         lookup_key: lookup,
         metadata: { plan: key },
       });
@@ -182,7 +203,7 @@ export class StripeApi {
     await limited(userId);
     return this.friendly(() =>
       'plan' in item
-        ? this.checkoutPlan(userId, item.plan)
+        ? this.checkoutPlan(userId, item.plan, everyOf(item.every))
         : this.checkoutPack(userId, item.pack),
     );
   }
@@ -223,6 +244,7 @@ export class StripeApi {
   private async checkoutPlan(
     userId: string,
     key: string,
+    every: Every,
   ): Promise<CheckoutResult> {
     const customer = await this.customer(userId);
     const [current] = await this.liveSubscriptions(customer);
@@ -230,19 +252,25 @@ export class StripeApi {
       where: { user_id: userId },
     });
     if (current && acc.stripe_subscription_id === current.id) {
+      const has = everyOfPrice(current.items.data[0].price);
       const mine = acc.plan === key;
       if (current.status !== 'active') {
         if (mine)
           throw new ConflictException(
             'Your last payment did not go through. Update your card in Manage billing.',
           );
-      } else if (mine || planOf(key).priceUsd <= planOf(acc.plan).priceUsd) {
+        // Paid now: a bigger plan, or the same one for longer. Anything else waits for the renewal.
+      } else if (
+        mine
+          ? EVERY[every].months <= EVERY[has].months
+          : planOf(key).priceUsd <= planOf(acc.plan).priceUsd
+      ) {
         const leaving = current.cancel_at !== null;
-        if (mine && !leaving && !acc.stripe_next_plan)
+        if (mine && every === has && !leaving && !acc.stripe_next_plan)
           throw new BadRequestException(
             `You are already on ${planOf(key).label}.`,
           );
-        return this.changeAtRenewal(current, key, leaving);
+        return this.changeAtRenewal(current, key, every, leaving);
       }
     }
     // paid a moment ago and not applied yet: a second checkout would charge twice
@@ -268,35 +296,70 @@ export class StripeApi {
       mode: 'subscription',
       customer,
       client_reference_id: userId,
-      line_items: [{ quantity: 1, price: await this.planPrice(key) }],
+      line_items: [{ quantity: 1, price: await this.planPrice(key, every) }],
       metadata,
       subscription_data: { metadata: { user_id: userId } },
     });
   }
 
-  // The month already paid for runs to its end; the next invoice is for `key`. Nothing is charged or refunded now.
+  // The time already paid for runs to its end; the next invoice is for `key`. Nothing is charged or refunded now.
+  // Stripe bills a price with another length the moment it is put on a subscription, so that change is a schedule.
   private async changeAtRenewal(
     sub: Stripe.Subscription,
     key: string,
+    every: Every,
     leaving: boolean,
   ): Promise<CheckoutResult> {
     const item = sub.items.data[0];
+    const booked = idOf(sub.schedule);
+    if (booked) await this.client.subscriptionSchedules.release(booked);
+    const at = periodEndOf(sub);
+    const scheduled = { plan: key, label: planOf(key).label, every, at };
+    if (every !== everyOfPrice(item.price)) {
+      const price = await this.planPrice(key, every);
+      if (leaving)
+        await this.client.subscriptions.update(sub.id, { cancel_at: '' });
+      const s = await this.client.subscriptionSchedules.create({
+        from_subscription: sub.id,
+      });
+      await this.client.subscriptionSchedules.update(s.id, {
+        end_behavior: 'release',
+        proration_behavior: 'none',
+        phases: [
+          {
+            items: [{ price: item.price.id, quantity: 1 }],
+            start_date: s.phases[0].start_date,
+            end_date: item.current_period_end,
+            proration_behavior: 'none',
+          },
+          {
+            items: [{ price, quantity: 1 }],
+            duration:
+              every === 'year'
+                ? { interval: 'year', interval_count: 1 }
+                : {
+                    interval: 'month',
+                    interval_count: EVERY[every].months,
+                  },
+            proration_behavior: 'none',
+          },
+        ],
+      });
+      await this.sync(await this.client.subscriptions.retrieve(sub.id));
+      return { scheduled };
+    }
     const updated = await this.client.subscriptions.update(sub.id, {
       // back to the plan they have, at the price they already pay, when only the cancellation is undone
       ...(item.price.metadata.plan !== key && {
-        items: [{ id: item.id, price: await this.planPrice(key), quantity: 1 }],
+        items: [
+          { id: item.id, price: await this.planPrice(key, every), quantity: 1 },
+        ],
         proration_behavior: 'none' as const,
       }),
       ...(leaving && { cancel_at: '' as const }),
     });
     await this.sync(updated);
-    return {
-      scheduled: {
-        plan: key,
-        label: planOf(key).label,
-        at: periodEndOf(updated),
-      },
-    };
+    return { scheduled };
   }
 
   private async open(p: Stripe.Checkout.SessionCreateParams) {
@@ -398,23 +461,46 @@ export class StripeApi {
           stripe_status: null,
           stripe_cancel_at: null,
           stripe_next_plan: null,
+          stripe_every: null,
+          stripe_next_every: null,
         },
       });
       return;
     }
-    const next = sub.items.data[0]?.price.metadata.plan ?? null;
     const acc = await this.prisma.creditAccount.findFirst({ where });
     if (!acc) return;
+    const price = sub.items.data[0]?.price;
+    const next = (await this.bookedPrice(sub)) ?? price;
+    const nextPlan = next?.metadata.plan ?? null;
+    const every = price ? everyOfPrice(price) : 'month';
+    const nextEvery = next ? everyOfPrice(next) : every;
+    const changes =
+      acc.plan !== 'free' && (nextPlan !== acc.plan || nextEvery !== every);
     await this.prisma.creditAccount.updateMany({
       where,
       data: {
         stripe_status: sub.status,
         stripe_cancel_at:
           sub.cancel_at === null ? null : new Date(sub.cancel_at * 1000),
-        stripe_next_plan:
-          acc.plan !== 'free' && next !== acc.plan ? next : null,
+        stripe_next_plan: changes ? nextPlan : null,
+        stripe_every: every,
+        stripe_next_every: changes ? nextEvery : null,
       },
     });
+  }
+
+  /** The price a schedule moves the subscription to when its paid time ends, if one is booked. */
+  private async bookedPrice(sub: Stripe.Subscription) {
+    const id = idOf(sub.schedule);
+    if (!id) return null;
+    const s = await this.client.subscriptionSchedules.retrieve(id, {
+      expand: ['phases.items.price'],
+    });
+    const now = Date.now() / 1000;
+    const price = s.phases.find((p) => p.start_date > now)?.items[0]?.price;
+    return price && typeof price === 'object' && !('deleted' in price)
+      ? price
+      : null;
   }
 
   /** Stops the customer's subscriptions started before `sub`: it replaces them. */

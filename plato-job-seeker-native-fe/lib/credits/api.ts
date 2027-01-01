@@ -1,5 +1,6 @@
 import { AxiosError } from "axios"
 import { apiClient } from "@/lib/api-client"
+import type { Every, PlanPrice } from "./periods"
 
 // Plato tokens: one balance for every paid action (AI replies, the AI ranking
 // of a search, voice interviews), refilled each month. The server never sends
@@ -7,17 +8,17 @@ import { apiClient } from "@/lib/api-client"
 // One line of history: many calls of one kind (count) arrive as one line; an open "hold" is tokens reserved for a call or run in progress.
 export type TokenMove = { id: string; kind: "grant" | "consume" | "hold" | "release" | "adjust" | "topup"; amount: number; balanceAfter: number; feature: string | null; category: string | null; label: string; count: number; at: string }
 // spent: this period's spending, summed on the server by kind of work. nextBefore: pass it back for the next page of history.
-// A plan paid by card. pastDue: the last payment failed. endsAt: cancelled, runs until then. nextPlan: the plan it renews as, when that changes.
-export type Subscription = { pastDue: boolean; endsAt: string | null; nextPlan: string | null; nextPlanLabel: string | null }
+// A plan paid by card. pastDue: the last payment failed. endsAt: cancelled, runs until then. nextPlan, nextEvery: what it renews as, when that changes. every: how often it is paid; renewsAt: the next payment (tokens refill every month, resetsAt).
+export type Subscription = { every?: Every; renewsAt?: string; nextEvery?: Every | null; pastDue: boolean; endsAt: string | null; nextPlan: string | null; nextPlanLabel: string | null }
 // billing: has a Stripe page with a card and invoices.
 export type TokenAccount = { subscription?: Subscription | null; billing?: boolean; plan: string; planLabel?: string; balance: number; topup: number; monthly: number; periodStart: string; resetsAt: string; paidUntil: string | null; awaitingEmail: boolean; spent: { total: number; byCategory: Record<string, number> }; history: TokenMove[]; nextBefore: string | null; usage?: TokenUsage }
 // This period's tokens and count for three kinds of work (Profile → Plan and tokens).
 export type TokenUsage = Record<"tailored" | "applied" | "answers", { tokens: number; count: number }>
 // What the admin panel has on sale (the plans collection): nothing about plans is fixed in the app.
 // onlinePayment: Upgrade and Buy open the payment page; off, they send a request to the Plato team.
-export type TokenPrices = { onlinePayment?: boolean; plans: Record<string, { label: string; monthly: number; priceUsd: number; description?: string | null; badge?: string | null }>; topups: Record<string, { label: string; tokens: number; priceUsd: number }> }
+export type TokenPrices = { onlinePayment?: boolean; plans: Record<string, PlanPrice>; topups: Record<string, { label: string; tokens: number; priceUsd: number }> }
 // A plan or pack the seeker asked for while online payment is closed; the Plato team sets it up by email.
-export type PlanRequest = { id: string; kind: "plan" | "topup"; key: string; label: string; tokens: number; priceUsd: number; at: string }
+export type PlanRequest = { id: string; kind: "plan" | "topup"; key: string; every?: Every | null; label: string; tokens: number; priceUsd: number; at: string }
 // Rounded figures from the server (the same ones the assistant uses): "about" is usual, "upTo" the most.
 export type EstimateAction = "search_message" | "career_message" | "resume" | "mock_interview" | "research" | "cv_analysis" | "voice_minute" | "voice_scorecard" | "interview_start" | "interview_answer" | "interview_answer_coach" | "deep_search" | "quiz" | "candidate_report"
 export type TokenEstimate = { action: EstimateAction; label: string; about: number; upTo: number; note?: string }
@@ -29,11 +30,12 @@ export const getTokens = async (limit = 20, before?: string) => (await apiClient
 export const getTokenPrices = async () => (await apiClient.get<TokenPrices>("/job-seeker/credits/prices")).data
 export const getTokenEstimates = async () => (await apiClient.get<TokenEstimates>("/job-seeker/credits/estimates")).data
 // Start paying: Stripe's page, or (a cheaper plan, or keeping the one being cancelled) a change booked for the next renewal.
-export type CheckoutResult = { url: string } | { scheduled: { plan: string; label: string; at: string } }
-export const startCheckout = async (item: { plan: string } | { pack: string }) => (await apiClient.post<CheckoutResult>("/job-seeker/credits/checkout", item)).data
+export type CheckoutResult = { url: string } | { scheduled: { plan: string; label: string; every?: Every; at: string } }
+export type CheckoutItem = { plan: string; every?: Every } | { pack: string }
+export const startCheckout = async (item: CheckoutItem) => (await apiClient.post<CheckoutResult>("/job-seeker/credits/checkout", item)).data
 // Upgrade / Buy: the checkout URL once payment opens; until then the server records a request (asking twice
 // returns the same one) and answers 503 payments_unavailable with it.
-export async function requestPlan(item: { plan: string } | { pack: string }): Promise<CheckoutResult | { request: PlanRequest; duplicate: boolean }> {
+export async function requestPlan(item: CheckoutItem): Promise<CheckoutResult | { request: PlanRequest; duplicate: boolean }> {
   try {
     return await startCheckout(item)
   } catch (e) {

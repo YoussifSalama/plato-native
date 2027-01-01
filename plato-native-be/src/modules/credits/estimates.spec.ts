@@ -90,7 +90,12 @@ describe('CreditsEstimatesService.summary (what the API and the assistants get)'
       monthly: 1000,
       refillsOn: '2099-11-01',
     });
-    expect(s.plans.map((p) => p.name)).toEqual(['Free', 'Pro', 'Max']);
+    expect(s.plans.map((p) => p.name)).toEqual([
+      'Free',
+      'Starter',
+      'Pro',
+      'Max',
+    ]);
     expect(s.estimates.find((e) => e.action === 'cv_analysis')).toMatchObject({
       about: 10,
     });
@@ -120,7 +125,8 @@ describe('CreditsEstimatesService.summary (what the API and the assistants get)'
     ])
       expect(json).not.toMatch(leak);
     // the only money in it is the public plan and top-up prices
-    expect(json.match(/usd/gi)?.length).toBe(6);
+    // (4 plans a month, 3 of them also for 3 months, 3 packs)
+    expect(json.match(/usd/gi)?.length).toBe(10);
   });
 
   it('the assistants are told never to state or guess pricing internals', () => {

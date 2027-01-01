@@ -173,7 +173,8 @@ The panel page `/fantastic` (it replaced Platforms; the `/admin/platforms` endpo
 Plans and top-ups move from the constants in `credit-prices.ts` to a DB collection. The constants
 stay as the defaults used when the collection has no row for a key (no seed script).
 
-`Plan = { key, kind: "plan" | "topup", label, tokens, priceUsd, active, createdAt, updatedAt }`
+`Plan = { key, kind: "plan" | "topup", label, tokens, priceUsd, priceQuarterUsd, priceYearUsd, active, description, badge, createdAt, updatedAt }`
+(`priceQuarterUsd` / `priceYearUsd`: the whole price of a plan paid for 3 months / a year at once, `null` = not sold that way; tokens still come monthly)
 (`createdAt`/`updatedAt` are `null` for a default that has no stored row)
 (`tokens` = monthly grant for a plan, pack size for a top-up). `free` cannot be deleted or priced.
 

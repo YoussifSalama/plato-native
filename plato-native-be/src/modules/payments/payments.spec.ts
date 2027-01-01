@@ -153,7 +153,12 @@ describe('PaymentsService', () => {
       invoices: { retrieve: jest.fn(() => Promise.resolve(invoice)) },
       subscriptions: { retrieve: jest.fn(() => Promise.resolve(sub)) },
       prices: {
-        retrieve: jest.fn(() => Promise.resolve({ metadata: { plan: 'pro' } })),
+        retrieve: jest.fn(() =>
+          Promise.resolve({
+            metadata: { plan: 'pro' },
+            recurring: { interval: 'month', interval_count: 3 },
+          }),
+        ),
       },
       charges: {
         retrieve: jest.fn(() =>
@@ -213,6 +218,7 @@ describe('PaymentsService', () => {
         key: 'pro',
         amount: 1500,
         subscriptionId: 'sub_1',
+        every: 'quarter',
         periodEnd: new Date(end * 1000),
       }),
     );
@@ -300,7 +306,12 @@ describe('StripeApi.checkout', () => {
                 {
                   id: 'si_1',
                   current_period_end: 1_798_761_600,
-                  price: { metadata: { plan: 'max' } },
+                  current_period_start: 1_796_083_200,
+                  price: {
+                    id: 'price_now',
+                    metadata: { plan: 'max' },
+                    recurring: { interval: 'month', interval_count: 1 },
+                  },
                 },
               ],
             },
@@ -320,7 +331,18 @@ describe('StripeApi.checkout', () => {
       subscriptions: {
         list: jest.fn(() => Promise.resolve({ data: subs })),
         update: jest.fn(() => Promise.resolve(subs[0])),
+        retrieve: jest.fn(() => Promise.resolve(subs[0])),
         cancel: jest.fn(() => Promise.resolve({})),
+      },
+      subscriptionSchedules: {
+        create: jest.fn(() =>
+          Promise.resolve({
+            id: 'sched_1',
+            phases: [{ start_date: 1_796_083_200 }],
+          }),
+        ),
+        update: jest.fn(() => Promise.resolve({})),
+        release: jest.fn(() => Promise.resolve({})),
       },
       prices: {
         list: jest.fn(() => Promise.resolve({ data: [{ id: 'price_x' }] })),
@@ -404,6 +426,60 @@ describe('StripeApi.checkout', () => {
     });
     expect(await api.checkout(user, { plan: 'max' })).toHaveProperty('url');
     expect(client.subscriptions.update).not.toHaveBeenCalled();
+  });
+
+  it('the same plan for longer is paid now, at its own Stripe price', async () => {
+    const { api, client, user } = setup({
+      acc: { plan: 'max', stripe_subscription_id: 'sub_1' },
+      sub: {},
+    });
+    expect(
+      await api.checkout(user, { plan: 'max', every: 'quarter' }),
+    ).toHaveProperty('url');
+    expect(client.prices.list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lookup_keys: ['plato_plan_max_quarter_usd_14700'],
+      }),
+    );
+    expect(client.subscriptionSchedules.create).not.toHaveBeenCalled();
+  });
+
+  it('a cheaper plan with another length is a schedule: the paid time runs out first, nothing is charged now', async () => {
+    const { api, client, user } = setup({
+      acc: { plan: 'max', stripe_subscription_id: 'sub_1' },
+      sub: { schedule: 'sched_old' },
+    });
+    (api as unknown as { bookedPrice: unknown }).bookedPrice = () =>
+      Promise.resolve(null);
+    expect(
+      await api.checkout(user, { plan: 'pro', every: 'quarter' }),
+    ).toMatchObject({
+      scheduled: {
+        plan: 'pro',
+        every: 'quarter',
+        at: new Date(1_798_761_600_000),
+      },
+    });
+    expect(client.subscriptionSchedules.release).toHaveBeenCalledWith(
+      'sched_old',
+    );
+    expect(client.subscriptions.update).not.toHaveBeenCalled();
+    expect(client.subscriptionSchedules.update).toHaveBeenCalledWith(
+      'sched_1',
+      expect.objectContaining({
+        end_behavior: 'release',
+        phases: [
+          expect.objectContaining({
+            items: [{ price: 'price_now', quantity: 1 }],
+            end_date: 1_798_761_600,
+          }),
+          expect.objectContaining({
+            items: [{ price: 'price_x', quantity: 1 }],
+            duration: { interval: 'month', interval_count: 3 },
+          }),
+        ],
+      }),
+    );
   });
 
   it('choosing the plan being cancelled keeps it at the price already agreed', async () => {

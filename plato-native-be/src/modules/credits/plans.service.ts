@@ -48,6 +48,8 @@ const defaultRows = () => [
     label: p.label,
     tokens: p.monthly,
     price_usd: p.priceUsd,
+    price_quarter_usd: p.priceQuarterUsd ?? null,
+    price_year_usd: null,
     active: true,
     description: p.description ?? null,
     badge: p.badge ?? null,
@@ -68,6 +70,9 @@ export const planCreateSchema = z.object({
   label: z.string().trim().min(1).max(40),
   tokens: z.number().finite().min(0).max(10_000_000),
   priceUsd: z.number().finite().min(0).max(100_000),
+  // a plan paid for 3 months or a year at once: the whole price; null = not sold that way
+  priceQuarterUsd: z.number().finite().positive().max(100_000).nullish(),
+  priceYearUsd: z.number().finite().positive().max(100_000).nullish(),
   active: z.boolean().default(true),
   // the seeker's plan card: one line under the price, and a short tag ("" clears it)
   description: z.string().trim().max(120).optional(),
@@ -78,6 +83,8 @@ export const planPatchSchema = planCreateSchema
     label: true,
     tokens: true,
     priceUsd: true,
+    priceQuarterUsd: true,
+    priceYearUsd: true,
     active: true,
     description: true,
     badge: true,
@@ -90,6 +97,8 @@ type Row = {
   label: string;
   tokens: number;
   price_usd: number;
+  price_quarter_usd?: number | null;
+  price_year_usd?: number | null;
   active: boolean;
   description?: string | null;
   badge?: string | null;
@@ -141,7 +150,7 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
     setCatalog(await this.rows());
   }
 
-  /** Writes the default plans and packs whose key has no row yet. Never updates or removes a row. */
+  /** Writes the default plans and packs whose key has no row yet. Never removes a row or changes what an admin set. */
   async seed() {
     const have = new Set(
       (await this.prisma.plan.findMany({ select: { key: true } })).map(
@@ -162,6 +171,18 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
         ))
           throw e;
       }
+    // Rows from before plans were sold for 3 months get that price once, when the admin never touched
+    // their monthly one. A price the admin clears is stored as null, so it stays cleared.
+    for (const [key, p] of Object.entries(DEFAULT_PLANS))
+      if (p.priceQuarterUsd && have.has(key))
+        await this.prisma.plan.updateMany({
+          where: {
+            key,
+            price_usd: p.priceUsd,
+            price_quarter_usd: { isSet: false },
+          },
+          data: { price_quarter_usd: p.priceQuarterUsd },
+        });
     if (added) this.logger.log(`seeded ${added} default plans and packs`);
     return added;
   }
@@ -180,6 +201,8 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
         label: p.label,
         tokens: p.monthly,
         priceUsd: p.priceUsd,
+        priceQuarterUsd: p.priceQuarterUsd,
+        priceYearUsd: p.priceYearUsd,
         active: p.active,
         description: p.description,
         badge: p.badge,
@@ -190,6 +213,8 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
         label: t.label,
         tokens: t.tokens,
         priceUsd: t.priceUsd,
+        priceQuarterUsd: null,
+        priceYearUsd: null,
         active: t.active,
         description: null,
         badge: null,
@@ -223,6 +248,9 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
           label: d.label,
           tokens: d.tokens,
           price_usd: d.priceUsd,
+          price_quarter_usd:
+            d.kind === 'plan' ? (d.priceQuarterUsd ?? null) : null,
+          price_year_usd: d.kind === 'plan' ? (d.priceYearUsd ?? null) : null,
           active: d.active,
           description: d.description || null,
           badge: d.badge || null,
@@ -245,13 +273,24 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
     const cur = await this.one(key);
     if (
       key === 'free' &&
-      ((p.data.priceUsd ?? 0) !== 0 || p.data.active === false)
+      ((p.data.priceUsd ?? 0) !== 0 ||
+        p.data.priceQuarterUsd ||
+        p.data.priceYearUsd ||
+        p.data.active === false)
     )
       throw new BadRequestException('Free stays free and on.');
     await this.write(key, cur, {
       ...(p.data.label !== undefined && { label: p.data.label }),
       ...(p.data.tokens !== undefined && { tokens: p.data.tokens }),
       ...(p.data.priceUsd !== undefined && { price_usd: p.data.priceUsd }),
+      ...(cur.kind === 'plan' &&
+        p.data.priceQuarterUsd !== undefined && {
+          price_quarter_usd: p.data.priceQuarterUsd,
+        }),
+      ...(cur.kind === 'plan' &&
+        p.data.priceYearUsd !== undefined && {
+          price_year_usd: p.data.priceYearUsd,
+        }),
       ...(p.data.active !== undefined && { active: p.data.active }),
       ...(p.data.description !== undefined && {
         description: p.data.description || null,
@@ -278,6 +317,8 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
       label: string;
       tokens: number;
       priceUsd: number;
+      priceQuarterUsd: number | null;
+      priceYearUsd: number | null;
       active: boolean;
       description: string | null;
       badge: string | null;
@@ -285,7 +326,14 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
     data: Partial<
       Pick<
         Row,
-        'label' | 'tokens' | 'price_usd' | 'active' | 'description' | 'badge'
+        | 'label'
+        | 'tokens'
+        | 'price_usd'
+        | 'price_quarter_usd'
+        | 'price_year_usd'
+        | 'active'
+        | 'description'
+        | 'badge'
       >
     >,
   ) {
@@ -297,6 +345,8 @@ export class PlansService implements OnModuleInit, OnModuleDestroy {
         label: cur.label,
         tokens: cur.tokens,
         price_usd: cur.priceUsd,
+        price_quarter_usd: cur.priceQuarterUsd,
+        price_year_usd: cur.priceYearUsd,
         active: cur.active,
         description: cur.description,
         badge: cur.badge,

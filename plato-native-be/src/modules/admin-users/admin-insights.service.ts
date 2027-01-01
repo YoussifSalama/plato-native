@@ -1,5 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { planOf } from '../credits/credit-prices';
+import { monthlyUsd } from '../credits/credit-prices';
 import { PrismaService } from '../prisma/prisma.service';
 import { searchItems, summarize } from '../usage/search-stats';
 import { dayStart, nextDay, tzDay, weekOf } from '../usage/tz';
@@ -340,7 +340,7 @@ export class AdminInsightsService {
       }),
       this.prisma.creditAccount.findMany({
         where: { user_id: { in: ids } },
-        select: { user_id: true, plan: true },
+        select: { user_id: true, plan: true, stripe_every: true },
       }),
       same || !ids.length
         ? per
@@ -356,8 +356,11 @@ export class AdminInsightsService {
     ]);
     const user = new Map(users.map((u) => [u.id, u]));
     const plan = new Map(accounts.map((a) => [a.user_id, a.plan]));
+    const pays = new Map(
+      accounts.map((a) => [a.user_id, monthlyUsd(a.plan, a.stripe_every)]),
+    );
     return top.map(([id, cost]) => {
-      const priceUsd = planOf(plan.get(id) ?? 'free').priceUsd;
+      const priceUsd = round(pays.get(id) ?? 0);
       const cost30dUsd = round(cost30.get(id) ?? 0);
       return {
         userId: id,

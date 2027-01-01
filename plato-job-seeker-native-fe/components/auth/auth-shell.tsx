@@ -1,76 +1,43 @@
-"use client";
+import type { ReactNode } from "react"
+import Link from "next/link"
+import { JobsDemo } from "@/components/site/form-demo"
+import { Boat, OliveTree, Plane, Sea, SiteLogo } from "@/components/site/scene"
 
-import type { ReactNode } from "react";
-import Link from "next/link";
-import { motion } from "motion/react";
-import { PlatoMark } from "@/components/plato-orb";
-import { AuthShowcase } from "./auth-showcase";
+// Login, signup and the small account pages wear the landing's coast: the scene with the jobs ticking over on one
+// side, the form on white on the other. On a desktop the page is locked to the viewport and only the form scrolls;
+// phones and tablets get the scene as a short band and scroll as usual.
+const FORM =
+  "[&_[data-slot=input]]:h-[52px] [&_[data-slot=input]]:rounded-[14px] [&_[data-slot=input]]:border-[1.5px] [&_[data-slot=input]]:px-4 [&_[data-slot=input]]:text-base [&_[data-slot=input]:hover:not(:focus)]:border-primary-line [&_[data-slot=field-label]]:text-[15px] [&_[data-slot=button]]:rounded-full [&_h1]:text-[clamp(32px,3.2vw,44px)] [&_h1]:leading-[1.06] [&_h1]:font-bold [&_h1]:tracking-[-.045em] [&_.type-body]:text-[17px]"
 
-const GLOW = "pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(70%_55%_at_0%_0%,color-mix(in_oklch,var(--primary)_8%,transparent),transparent_65%),radial-gradient(60%_50%_at_100%_100%,color-mix(in_oklch,var(--azure)_10%,transparent),transparent_70%)]"
-
-// Auth wears the product's spatial look so the first screen feels like the app
-// behind it: the same drifting brand light, the showcase floating on it, and
-// the form on a flat white card. On a desktop the page is locked to the viewport
-// and only the form card scrolls; phones and tablets scroll the page as usual.
-function AuthShell({ children }: { children: ReactNode }) {
+export function AuthShell({ children }: { children: ReactNode }) {
   return (
-    <div className="theme-app grid min-h-dvh grid-cols-1 text-foreground lg:h-dvh lg:overflow-hidden lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-      <motion.aside
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.4, ease: "easeOut" }}
-        className="relative isolate m-3 mr-0 hidden min-h-0 overflow-hidden rounded-[28px] bg-[radial-gradient(60%_60%_at_50%_45%,#0b4f96_0%,#08264c_50%,#050b16_100%)] px-10 py-8 text-white sm:m-4 sm:mr-0 lg:flex lg:flex-col xl:px-14"
-      >
-        {/* The identity: the landing's and the search's night-blue hero, with its light beams. */}
-        <span aria-hidden className="pointer-events-none absolute -z-10 rounded-[22px] bg-[linear-gradient(180deg,rgba(255,255,255,.8),rgba(169,220,247,.45)_35%,rgba(0,161,226,.3)_70%,transparent)] top-[-180px] left-[66%] h-[900px] w-10 rotate-[34deg] opacity-50 shadow-[0_0_60px_rgba(63,180,238,.5)]" />
-        <span aria-hidden className="pointer-events-none absolute -z-10 rounded-[22px] bg-[linear-gradient(180deg,rgba(255,255,255,.8),rgba(169,220,247,.45)_35%,rgba(0,161,226,.3)_70%,transparent)] top-[55%] left-[-6%] h-[620px] w-8 -rotate-[56deg] opacity-30" />
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          <AuthShowcase />
+    <div className="theme-site grid min-h-dvh w-full grid-cols-1 bg-white text-foreground lg:h-dvh lg:overflow-hidden lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <aside className="relative isolate m-3.5 mb-0 flex min-h-[250px] flex-col overflow-hidden rounded-[36px] bg-day px-7 pt-6 lg:mr-0 lg:mb-3.5 lg:min-h-0 lg:rounded-[40px] lg:px-10 lg:pt-8">
+        <div aria-hidden className="absolute inset-0 -z-10">
+          <Sea className="bottom-0 max-lg:h-[90px]" />
+          <Boat className="bottom-[78px] left-[82%] max-lg:bottom-[36px] max-lg:left-[70%] max-lg:w-9" />
+          <OliveTree className="bottom-0 left-[-4%] w-[clamp(200px,20vw,290px)] max-lg:hidden" />
+          <Plane className="top-[9%] right-[9%] w-[92px] max-lg:w-[60px]" />
+          <Plane move="late" className="top-[24%] left-[7%] w-[58px] max-lg:hidden" />
         </div>
-      </motion.aside>
+        <Link href="/" aria-label="Plato home" className="w-fit rounded-full bg-white/94 px-5 py-2.5 shadow-[0_14px_34px_-18px_#0a3c7880]">
+          <SiteLogo height={28} />
+        </Link>
+        <div className="flex min-h-0 flex-1 flex-col items-center gap-9 pt-6 pb-16 text-center lg:justify-center lg:pt-4 lg:pb-10">
+          {/* not a heading: the form beside it has the page's own h1 */}
+          <p className="text-[clamp(36px,4.6vw,72px)] leading-[.98] font-bold tracking-[-.055em]">
+            Pick the jobs.
+            <br />
+            Plato applies.
+          </p>
+          <JobsDemo className="w-full max-w-[430px] max-lg:hidden [@media(max-height:760px)]:hidden" />
+        </div>
+        <p className="absolute inset-x-0 bottom-3.5 text-center text-[13px] font-medium text-white max-lg:hidden [@media(max-height:760px)]:hidden">Example jobs</p>
+      </aside>
 
-      <motion.main
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, delay: 0.1, ease: "easeOut" }}
-        className="flex flex-col p-3 sm:p-4 lg:min-h-0"
-      >
-        <div
-          onPointerMove={(e) => {
-            if (e.pointerType !== "mouse") return
-            const r = e.currentTarget.getBoundingClientRect()
-            e.currentTarget.style.setProperty("--sx", `${e.clientX - r.left}px`)
-            e.currentTarget.style.setProperty("--sy", `${e.clientY - r.top}px`)
-          }}
-          className="group/panel surface-panel scroll-thin relative isolate flex flex-1 flex-col overflow-clip rounded-[28px] lg:min-h-0 lg:overflow-x-hidden lg:overflow-y-auto px-6 py-8 sm:px-10 lg:px-12 xl:px-16"
-        >
-          {/* The brand glow the Home hero wears: cobalt from the top left, azure from the bottom right. */}
-          <span aria-hidden className={GLOW} />
-          {/* A soft light that follows the mouse across the panel (mouse only; none with reduced motion). */}
-          <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(420px_circle_at_var(--sx,50%)_var(--sy,50%),color-mix(in_oklch,var(--primary)_7%,transparent),transparent_70%)] opacity-0 transition-opacity duration-500 group-hover/panel:opacity-100 motion-reduce:hidden" />
-          {/* Phones and tablets: the night-blue identity as a short band (the hero side is hidden there). */}
-          <div className="relative isolate -mx-6 -mt-8 mb-8 shrink-0 overflow-hidden rounded-t-[28px] bg-[radial-gradient(70%_90%_at_50%_30%,#0b4f96_0%,#08264c_55%,#050b16_100%)] px-6 pt-6 pb-7 text-white sm:-mx-10 sm:px-10 lg:hidden">
-            <span aria-hidden className="pointer-events-none absolute top-[-120px] left-[70%] -z-10 h-[360px] w-7 rotate-[34deg] rounded-[22px] bg-[linear-gradient(180deg,rgba(255,255,255,.8),rgba(169,220,247,.45)_35%,rgba(0,161,226,.3)_70%,transparent)] opacity-40" />
-            <Link href="/" className="flex w-fit items-center gap-2.5 rounded-lg transition-opacity duration-200 hover:opacity-80">
-              <PlatoMark size={32} />
-              <span className="text-[17px] font-semibold">Plato Job Seeker</span>
-            </Link>
-            <p className="mt-5 text-[22px] leading-tight font-medium tracking-[-0.03em]">
-              Upload your CV. <span className="bg-[linear-gradient(90deg,#7cc8ff,#3fb4ee_45%,#9fe1ff)] bg-clip-text text-transparent">See the jobs that fit you.</span>
-            </p>
-          </div>
-          <div className="mx-auto my-auto flex w-full max-w-[460px] flex-col [&_input:hover:not(:focus)]:border-primary-line [&_input]:transition-[border-color,box-shadow]">
-            {children}
-            <p className="mt-6 text-xs text-text-tertiary lg:hidden">
-              Plato searches company career sites (Greenhouse, Lever, Workday and
-              more) and LinkedIn, ranks every posting against your profile and
-              applies to the ones you pick.
-            </p>
-          </div>
-        </div>
-      </motion.main>
+      <main className="scroll-thin flex flex-col px-6 py-10 sm:px-10 lg:min-h-0 lg:overflow-y-auto lg:px-12 xl:px-16">
+        <div className={`mx-auto my-auto flex w-full max-w-[460px] flex-col ${FORM}`}>{children}</div>
+      </main>
     </div>
-  );
+  )
 }
-
-export { AuthShell };

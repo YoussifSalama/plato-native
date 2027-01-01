@@ -22,7 +22,7 @@ function Heading({ icon: Icon, accent, title, body }: { icon: typeof KeyRound; a
   return (
     <motion.div variants={fadeUpItem} className="flex flex-col gap-3">
       <StatIcon icon={Icon} accent={accent} className="size-11 rounded-xl [&_svg]:size-5" />
-      <h1 className="type-page-title text-foreground">{title}</h1>
+      <h1 className="text-foreground">{title}</h1>
       <p className="type-body text-text-secondary">{body}</p>
     </motion.div>
   )
@@ -36,7 +36,7 @@ function Done({ title, body, cta, href }: { title: string; body: ReactNode; cta:
         <StatIcon icon={CheckCircle2} accent="green" className="size-12 rounded-full [&_svg]:size-6" />
       </motion.span>
       <div className="flex flex-col gap-1.5">
-        <h1 className="type-page-title text-foreground">{title}</h1>
+        <h1 className="text-foreground">{title}</h1>
         <p className="type-body text-text-secondary">{body}</p>
       </div>
       <Link href={href} className={cn(buttonVariants(), CTA)}>
@@ -48,7 +48,7 @@ function Done({ title, body, cta, href }: { title: string; body: ReactNode; cta:
 }
 
 // The one main action per screen, the same lift and arrow nudge as log in.
-const CTA = "group/cta h-11 w-full shadow-md shadow-primary/30 transition-[background-color,box-shadow] duration-200 hover:shadow-lg hover:shadow-primary/40"
+const CTA = "group/cta h-14 w-full rounded-full text-[17px]"
 const ARROW = "size-4 transition-transform duration-200 group-hover/cta:translate-x-0.5"
 
 const BackToLogin = () => (

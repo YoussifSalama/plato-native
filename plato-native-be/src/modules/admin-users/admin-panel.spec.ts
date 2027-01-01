@@ -108,6 +108,8 @@ describe('plans catalog', () => {
       label: 'Pro+',
       monthly: 1234,
       priceUsd: 25,
+      priceQuarterUsd: null,
+      priceYearUsd: null,
       active: false,
       badge: null,
       description: null,

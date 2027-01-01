@@ -212,7 +212,11 @@ export type Plan = {
   kind: 'plan' | 'topup';
   label: string;
   tokens: number;
+  /** A plan: for one month. */
   priceUsd: number;
+  /** A plan paid for 3 months or a year at once: the whole price; null = not sold that way. */
+  priceQuarterUsd?: number | null;
+  priceYearUsd?: number | null;
   active: boolean;
   /** Plans only: the line under the price on the seeker's plan card, and its optional tag. */
   description: string | null;
@@ -264,6 +268,7 @@ export type CreditAccount = {
   /** Stripe's word for the subscription (active, past_due...); null = none. */
   stripe_status?: string | null;
   stripe_cancel_at?: string | null;
+  stripe_every?: Every | null;
   created_at: string;
   updated_at: string;
 };
@@ -294,12 +299,15 @@ export type CreditsReport = {
 // ---------- Payments ----------
 /** off = nobody can pay; test = Stripe's test key, no real money; live = real cards. */
 export type PaymentsMode = 'off' | 'test' | 'live';
+/** How a plan is paid. */
+export type Every = 'month' | 'quarter' | 'year';
 export type PaymentRow = {
   id: string;
   userId: string | null;
   email: string | null;
   kind: string;
   key: string | null;
+  every?: Every | null;
   tokens: number | null;
   amount: number;
   refunded: number;
@@ -313,7 +321,7 @@ export type PaymentsPage = Paged<PaymentRow> & {
   totals: { payments: number; receivedUsd: number; refundedUsd: number; netUsd: number };
   review: number;
   subscriptions: { active: number; failing: number; ending: number };
-  requests: { id: string; userId: string; email: string | null; kind: string; label: string; priceUsd: number; at: string }[];
+  requests: { id: string; userId: string; email: string | null; kind: string; label: string; every?: Every | null; priceUsd: number; at: string }[];
 };
 
 // ---------- Applications ----------

@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check } from "lucide-react";
 import {
@@ -21,6 +28,13 @@ import {
   type TokenMove,
   type TokenPrices,
 } from "@/lib/credits/api";
+import {
+  choosePlan,
+  chosenPlan,
+  periodOf,
+  type Every,
+} from "@/lib/credits/periods";
+import { getMe } from "@/lib/auth/api";
 import { History } from "./activity";
 import { Overview } from "./overview";
 import { Payments } from "./payments";
@@ -32,13 +46,16 @@ const errorText = (e: unknown) =>
   (e as { response?: { data?: { message?: unknown } } })?.response?.data
     ?.message;
 const what = (r: PlanRequest) =>
-  r.kind === "plan" ? r.label : `${r.tokens.toLocaleString("en-US")} tokens`;
+  r.kind === "plan"
+    ? `${r.label}${r.every && r.every !== "month" ? ` ${periodOf(r.every).per}` : ""}`
+    : `${r.tokens.toLocaleString("en-US")} tokens`;
 
 // Plans and tokens (board 4d): the balance, this month's use, the plans and top-ups the admin has on sale,
 // and the token history. Upgrade and Buy open Stripe's page and come back with ?paid=<session>; while online payment
 // is closed they send a request and the team sets it up by email.
 export default function PlansPage() {
   const reduced = !!useReducedMotion();
+  const router = useRouter();
   const acc = useTokens();
   const estimates = useEstimates();
   // undefined while loading, null when it could not load
@@ -47,6 +64,10 @@ export default function PlansPage() {
   );
   const [requests, setRequests] = useState<PlanRequest[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // monthly, 3 months or a year: how they pay now, until they look at another
+  const [look, setLook] = useState<Every | null>(null);
+  // onboarding is not finished: a new account that paid first is shown the way to it
+  const [setup, setSetup] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // what this visit just sent: its line says "Request sent"; older open requests say when they were made
   const [sent, setSent] = useState<{ id: string; duplicate: boolean } | null>(
@@ -157,6 +178,27 @@ export default function PlansPage() {
       setBusy(null);
     }
   };
+  useEffect(() => {
+    getMe()
+      .then((me) => setSetup(!me.onboarding_completed))
+      .catch(() => {});
+  }, []);
+  // A plan picked on the landing page, before signing up or in: carry on to its payment, once. Someone who already
+  // pays by card only sees it here: a change to their plan waits for their own click.
+  const carryOn = useEffectEvent(async (subscriber: boolean) => {
+    const c = chosenPlan();
+    if (!c) return;
+    choosePlan(null);
+    setLook(c.every);
+    if (!subscriber) await ask(c.plan, c);
+  });
+  const loaded = !!acc;
+  const subscriber = !!acc?.subscription;
+  useEffect(() => {
+    if (!loaded) return;
+    const t = setTimeout(() => void carryOn(subscriber), 0);
+    return () => clearTimeout(t);
+  }, [loaded, subscriber]);
   const manage = async () => {
     if (busy) return;
     setBusy("billing");
@@ -192,6 +234,10 @@ export default function PlansPage() {
   const online = !!prices?.onlinePayment;
   const sub = acc?.subscription ?? null;
   const planName = acc?.planLabel ?? acc?.plan ?? "";
+  const named = (label: string | null, e?: Every | null) =>
+    `${label}${sub?.nextEvery && sub.nextEvery !== sub.every ? ` (${periodOf(e).label.toLowerCase()})` : ""}`;
+  const keep = () =>
+    acc && void ask(acc.plan, { plan: acc.plan, every: sub?.every });
   // one line about a subscription that needs a look, with the button that settles it
   const billing: { text: string; act: string; run: () => void } | null =
     !acc || !sub
@@ -206,13 +252,13 @@ export default function PlansPage() {
           ? {
               text: `${planName} ends on ${resetLabel(sub.endsAt)}. After that you are on Free; tokens you bought stay.`,
               act: `Keep ${planName}`,
-              run: () => void ask(acc.plan, { plan: acc.plan }),
+              run: keep,
             }
           : sub.nextPlan
             ? {
-                text: `You move from ${planName} to ${sub.nextPlanLabel} on ${resetLabel(acc.resetsAt)}. Nothing is charged until then.`,
+                text: `You move from ${named(planName, sub.every)} to ${named(sub.nextPlanLabel, sub.nextEvery)} on ${resetLabel(sub.renewsAt ?? acc.resetsAt)}. Nothing is charged until then.`,
                 act: `Keep ${planName}`,
-                run: () => void ask(acc.plan, { plan: acc.plan }),
+                run: keep,
               }
             : null;
   const toHistory = () => {
@@ -244,8 +290,8 @@ export default function PlansPage() {
                 : !online
                   ? "Every plan refills each month. Until online payment opens, the Plato team sets up your plan by email."
                   : sub
-                    ? "An upgrade is charged in full today and starts a new month; tokens you have left are added to it."
-                    : "Every plan renews each month until you cancel. You pay on Stripe's secure page."}
+                    ? "An upgrade is charged in full today. Tokens you have left are added to it, and paid months you have not used become tokens that never expire."
+                    : "Tokens refill each month. A plan renews until you cancel, and you pay on Stripe's secure page."}
             </p>
           </div>
           {acc?.billing && (
@@ -334,6 +380,16 @@ export default function PlansPage() {
             ))}
           </AnimatePresence>
         </div>
+        {setup && (
+          <div className="warn" role="status">
+            <span style={{ flex: 1 }}>
+              Plato needs your resume before it can find jobs and apply.
+            </span>
+            <button type="button" onClick={() => router.push("/onboarding")}>
+              Add my resume
+            </button>
+          </div>
+        )}
         {error && (
           <div className="err" role="alert">
             <span style={{ flex: 1 }}>{error}</span>
@@ -384,6 +440,8 @@ export default function PlansPage() {
             <>
               <Plans
                 plans={prices.plans}
+                every={look ?? sub?.every ?? "month"}
+                onEvery={setLook}
                 current={acc?.plan ?? null}
                 used={acc ? acc.spent.total : null}
                 estimates={estimates}

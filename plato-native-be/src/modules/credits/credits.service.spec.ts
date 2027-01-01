@@ -660,6 +660,10 @@ describe('CreditsService.checkout', () => {
     await expect(service().checkout('u1', { pack: 'huge' })).rejects.toThrow(
       'Unknown top-up',
     );
+    // no yearly price until the admin sets one
+    await expect(
+      service().checkout('u1', { plan: 'pro', every: 'year' }),
+    ).rejects.toThrow('not sold for one year');
     expect(requests.open).not.toHaveBeenCalled();
   });
 
@@ -858,6 +862,99 @@ describe('payments reported by Stripe', () => {
       day('2026-12-06'),
     );
     expect(accounts.u1).toMatchObject({ plan: 'pro', balance: 10_000 });
+  });
+
+  it('3 months paid at once: tokens come month by month, three times, then it waits for the renewal', async () => {
+    const { accounts, ledger } = fakeDb();
+    const jan = day('2026-01-31');
+    const end = day('2026-04-30');
+    await svc.paid(
+      'u1',
+      month('in_1', { every: 'quarter', periodEnd: end, tokens: 7000 }),
+      jan,
+    );
+    expect(accounts.u1).toMatchObject({
+      balance: 7000,
+      period_end: day('2026-02-28'),
+      paid_until: end,
+      stripe_every: 'quarter',
+    });
+    accounts.u1.balance = 10;
+    // no waiting for a payment inside paid time
+    expect(await svc.account('u1', day('2026-02-28'))).toMatchObject({
+      plan: 'pro',
+      balance: 7000,
+      period_end: day('2026-03-28'),
+    });
+    // the last month ends with the paid time: no fourth grant for the two days left over
+    expect(await svc.account('u1', day('2026-03-28'))).toMatchObject({
+      period_end: end,
+    });
+    accounts.u1.balance = 10;
+    expect(await svc.account('u1', day('2026-05-01'))).toMatchObject({
+      plan: 'pro',
+      balance: 10,
+    });
+    expect(
+      ledger.filter((l) => l.kind === 'grant' && (l.amount as number) > 5000),
+    ).toHaveLength(2); // the first is the payment itself, on top of the free grant
+    await svc.paid(
+      'u1',
+      month('in_2', {
+        every: 'quarter',
+        periodEnd: day('2026-07-31'),
+        tokens: 7000,
+      }),
+      day('2026-05-01'),
+    );
+    expect(accounts.u1).toMatchObject({
+      balance: 7000,
+      paid_until: day('2026-07-31'),
+    });
+    // nothing paid after that: three days, then Free
+    expect(await svc.account('u1', day('2026-08-04'))).toMatchObject({
+      plan: 'free',
+    });
+  });
+
+  it('a seeker away for two of three paid months comes back to the running one', async () => {
+    const { accounts } = fakeDb();
+    await svc.paid(
+      'u1',
+      month('in_1', { every: 'quarter', periodEnd: day('2027-02-01') }),
+      start,
+    );
+    await svc.account('u1', day('2027-01-20'));
+    expect(accounts.u1).toMatchObject({
+      plan: 'pro',
+      period_start: day('2027-01-01'),
+      period_end: day('2027-02-01'),
+    });
+  });
+
+  it('moving to a bigger plan in the first of three paid months keeps the other two as tokens that never expire', async () => {
+    const { accounts } = fakeDb();
+    await svc.paid(
+      'u1',
+      month('in_1', { every: 'quarter', periodEnd: day('2027-02-01') }),
+      start,
+    );
+    accounts.u1.balance = 500;
+    await svc.paid(
+      'u1',
+      month('in_2', {
+        key: 'max',
+        tokens: 25_000,
+        subscriptionId: 'sub_2',
+        periodEnd: day('2026-12-10'),
+      }),
+      day('2026-11-10'),
+    );
+    expect(accounts.u1).toMatchObject({
+      plan: 'max',
+      balance: 25_000 + 500 + 2 * 7000,
+      topup: 2 * 7000,
+    });
   });
 
   it('a month already covered gives nothing and is kept for the team', async () => {

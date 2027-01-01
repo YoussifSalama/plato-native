@@ -5,14 +5,14 @@ import {
   Optional,
 } from '@nestjs/common';
 import type Stripe from 'stripe';
-import { planOf } from '../credits/credit-prices';
+import { EVERY, everyOf, planOf } from '../credits/credit-prices';
 import { CreditsService, type PaymentIn } from '../credits/credits.service';
 import { actionEmail } from '../mail/action-email';
 import { MailService } from '../mail/mail.service';
 import { type Notice, NoticesService } from '../notifications/notices.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { dayWords } from '../reminders/reminder-rules';
-import { StripeApi } from './stripe-api';
+import { everyOfPrice, StripeApi } from './stripe-api';
 
 const idOf = (x: string | { id: string } | null | undefined) =>
   typeof x === 'string' ? x : (x?.id ?? null);
@@ -142,7 +142,7 @@ export class PaymentsService {
         id: p.id,
         label:
           p.kind === 'plan'
-            ? `${planOf(p.key).label} plan, one month`
+            ? `${planOf(p.key).label} plan, ${EVERY[everyOf(p.every)].words}`
             : `${p.tokens.toLocaleString('en-US')} tokens`,
         amount: p.amount,
         refunded: p.refunded,
@@ -184,7 +184,7 @@ export class PaymentsService {
     return true;
   }
 
-  /** A plan's month is paid: the first one, a renewal, or one Stripe collected late. */
+  /** A plan's month (or 3 months, or year) is paid: the first one, a renewal, or one Stripe collected late. */
   private async invoicePaid(id: string): Promise<boolean> {
     const inv = await this.stripe.client.invoices.retrieve(id);
     const subId = idOf(inv.parent?.subscription_details?.subscription);
@@ -215,6 +215,7 @@ export class PaymentsService {
         amount: inv.amount_paid,
         currency: inv.currency,
         subscriptionId: sub.id,
+        every: everyOfPrice(price),
         periodEnd: new Date(line.period.end * 1000),
       },
       // stopped before this payment arrived (replaced, refunded): nothing to give it to
@@ -246,6 +247,7 @@ export class PaymentsService {
       this.logger.log(`${p.id}: ${p.kind} ${p.key} for user ${userId}`);
       const plan = p.kind === 'plan' ? planOf(p.key).label : null;
       const tokens = p.tokens.toLocaleString('en-US');
+      const every = everyOf(p.every);
       await this.tell(userId, {
         key: `paid:${p.id}`,
         kind: 'account',
@@ -260,7 +262,7 @@ export class PaymentsService {
             : 'Your Plato tokens are here',
           lines: [
             `Thank you. We received your payment of ${(p.amount / 100).toFixed(2)} ${p.currency.toUpperCase()}.`,
-            `What you bought: ${plan ? `${plan} plan, one month, ${tokens} tokens` : `${tokens} tokens, they never expire`}.`,
+            `What you bought: ${plan ? `${plan} plan, ${EVERY[every].words}, ${tokens} tokens${every === 'month' ? '' : ' every month'}` : `${tokens} tokens, they never expire`}.`,
             `Date: ${dayWords(new Date())}.`,
             ...(inv?.number ? [`Invoice number: ${inv.number}.`] : []),
             ...(p.periodEnd

@@ -206,7 +206,12 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         {
           target: 'plans-table',
           title: 'Plans',
-          text: 'Monthly plans: price and tokens per month. The Free plan cannot have a price or be switched off, but you can change its tokens.',
+          text: 'Every plan with its price and tokens. The Free plan cannot have a price or be switched off, but you can change its tokens.',
+        },
+        {
+          target: 'plan-periods',
+          title: 'Monthly, 3 months, yearly',
+          text: 'One tab for each way to pay. A plan is sold for 3 months or a year only when it has a price there; the website and the seeker’s Plans page show that choice by themselves. Tokens always come month by month.',
         },
         {
           target: 'plan-cost',
@@ -216,7 +221,7 @@ export const TOURS: { pattern: string; tour: Tour }[] = [
         {
           target: 'plan-edit',
           title: 'Edit',
-          text: 'Change a plan’s name, price or tokens, with the calculator. Deactivate stops selling it; people already on it keep it.',
+          text: 'Change a plan’s name, tokens or its price for each period, with the calculator. Deactivate stops selling it; people already on it keep it.',
         },
         {
           target: 'topups-table',

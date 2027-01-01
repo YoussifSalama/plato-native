@@ -14,7 +14,7 @@ const PAGES: [path: string, heading: RegExp][] = [
   ['/credits', /Credits/],
   ['/users', /Users/],
   [`/users/${USER_ID}`, /Mona Test/],
-  ['/users/rate-limits', /Rate limits/],
+  ['/rate-limits', /Rate limits/],
   ['/logs', /Logs/],
   ['/logs?view=all', /Logs/],
   ['/logs/extension', /Logs/],
@@ -222,4 +222,15 @@ test('the users filters: a select and a checkbox write the URL', async ({ page, 
   await expect(page.getByRole('checkbox', { name: 'Active in the last 7 days' })).toBeChecked();
   await page.getByText('Active in the last 7 days').click();
   await expect(page).not.toHaveURL(/active=1/);
+});
+
+test('the sidebar has one entry per section; its tabs reach every page and keep the date range', async ({ page, isMobile }) => {
+  test.skip(!!isMobile, 'the sidebar is a drawer on a phone');
+  await mockApi(page);
+  await page.goto('/payments?from=2026-11-01&to=2026-11-20');
+  const menu = page.getByRole('navigation', { name: 'Main' });
+  await expect(menu.getByRole('link')).toHaveText(['Dashboard', 'Users', 'Billing', 'Costs', 'System', 'Team']);
+  await page.getByRole('navigation', { name: 'Billing pages' }).getByRole('link', { name: 'Credits' }).click();
+  await expect(page).toHaveURL(/\/credits\?from=2026-11-01&to=2026-11-20/);
+  await expect(menu.getByRole('link', { name: 'Billing' })).toHaveAttribute('aria-current', 'page');
 });

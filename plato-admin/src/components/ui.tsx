@@ -224,10 +224,10 @@ function Pill({ id }: { id: string }) {
 }
 
 /** Route tabs. Scrolls sideways on phones instead of wrapping. */
-export function RouteTabs({ items, guide }: { items: TabItem[]; guide?: string }) {
+export function RouteTabs({ items, guide, label }: { items: TabItem[]; guide?: string; label?: string }) {
   const id = useId();
   return (
-    <nav data-guide={guide} className={`${TRACK} mb-4`}>
+    <nav aria-label={label} data-guide={guide} className={`${TRACK} mb-4`}>
       {items.map((t) => (
         <NavLink
           key={t.to}

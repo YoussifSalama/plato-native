@@ -59,7 +59,7 @@ export default function UsersList() {
             <RereadCvs />
             {/* the limiter list is the super admin's (it holds the panel's own sign-in limits too) */}
             {me?.isSuper && (
-              <Link to="/users/rate-limits" data-guide="rate-limits-link" className="btn-outline">
+              <Link to="/rate-limits" data-guide="rate-limits-link" className="btn-outline">
                 <Gauge className="size-4" /> Rate limits
               </Link>
             )}

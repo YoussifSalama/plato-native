@@ -1,23 +1,60 @@
-import { BarChart3, BrainCircuit, CreditCard, FileWarning, HeartPulse, LayoutDashboard, Receipt, Rss, Send, Shield, Tags, Users, Wallet, type LucideIcon } from 'lucide-react';
+import { CreditCard, LayoutDashboard, Receipt, ServerCog, Shield, Users, type LucideIcon } from 'lucide-react';
 
-export type NavItem = { to: string; label: string; page: string; icon: LucideIcon };
+export type NavItem = { to: string; label: string; page: string };
+export type NavGroup = { label: string; icon: LucideIcon; items: NavItem[] };
 
-/** Sidebar order. `page` is the permission key from API_CONTRACT.md. */
-export const NAV: NavItem[] = [
-  { to: '/', label: 'Dashboard', page: 'dashboard', icon: LayoutDashboard },
-  { to: '/usage', label: 'Usage & cost', page: 'usage', icon: BarChart3 },
-  { to: '/plans', label: 'Plans', page: 'plans', icon: Tags },
-  { to: '/fantastic', label: 'Fantastic Jobs', page: 'admin', icon: Rss },
-  { to: '/costs', label: 'System cost', page: 'costs', icon: Receipt },
-  { to: '/ai-bills', label: 'AI bills', page: 'costs', icon: BrainCircuit },
-  { to: '/payments', label: 'Payments', page: 'credits', icon: Wallet },
-  { to: '/credits', label: 'Credits', page: 'credits', icon: CreditCard },
-  { to: '/users', label: 'Users', page: 'users', icon: Users },
-  { to: '/applications', label: 'Applications', page: 'users', icon: Send },
-  { to: '/logs', label: 'Logs', page: 'logs', icon: FileWarning },
-  { to: '/health', label: 'System health', page: 'health', icon: HeartPulse },
-  { to: '/team', label: 'Team', page: 'admin', icon: Shield },
+/** The sidebar: one entry per group; its pages are tabs on top of each other. `page` is the permission key from API_CONTRACT.md. */
+export const GROUPS: NavGroup[] = [
+  { label: 'Dashboard', icon: LayoutDashboard, items: [{ to: '/', label: 'Dashboard', page: 'dashboard' }] },
+  {
+    label: 'Users',
+    icon: Users,
+    items: [
+      { to: '/users', label: 'Users', page: 'users' },
+      { to: '/applications', label: 'Applications', page: 'users' },
+    ],
+  },
+  {
+    label: 'Billing',
+    icon: CreditCard,
+    items: [
+      { to: '/payments', label: 'Payments', page: 'credits' },
+      { to: '/credits', label: 'Credits', page: 'credits' },
+      { to: '/plans', label: 'Plans', page: 'plans' },
+    ],
+  },
+  {
+    label: 'Costs',
+    icon: Receipt,
+    items: [
+      { to: '/usage', label: 'Usage & cost', page: 'usage' },
+      { to: '/costs', label: 'System cost', page: 'costs' },
+      { to: '/ai-bills', label: 'AI bills', page: 'costs' },
+    ],
+  },
+  {
+    label: 'System',
+    icon: ServerCog,
+    items: [
+      { to: '/health', label: 'System health', page: 'health' },
+      { to: '/logs', label: 'Logs', page: 'logs' },
+      { to: '/fantastic', label: 'Fantastic Jobs', page: 'admin' },
+      { to: '/rate-limits', label: 'Rate limits', page: 'admin' },
+    ],
+  },
+  { label: 'Team', icon: Shield, items: [{ to: '/team', label: 'Team', page: 'admin' }] },
 ];
+/** Every page, in the same order. */
+export const NAV: NavItem[] = GROUPS.flatMap((g) => g.items);
 
 export const canSee = (pages: string[] | undefined, isSuper: boolean | undefined, page: string) =>
   page === 'admin' ? !!isSuper && !!pages?.includes('admin') : !!isSuper || !!pages?.includes(page);
+
+/** The groups this admin can open, each with only their pages. A group left with one page goes by that page's name. */
+export const groupsFor = (me: { pages: string[]; isSuper: boolean } | null | undefined): NavGroup[] =>
+  GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => canSee(me?.pages, me?.isSuper, n.page)) }))
+    .filter((g) => g.items.length)
+    .map((g) => (g.items.length === 1 ? { ...g, label: g.items[0].label } : g));
+
+/** Is this path the page itself or something under it (/users/123)? */
+export const isUnder = (pathname: string, to: string) => pathname === to || (to !== '/' && pathname.startsWith(`${to}/`));

@@ -21,7 +21,7 @@ const FILES: Record<string, string[]> = {
   '/credits': ['pages/Credits.tsx', 'components/DateRange.tsx'],
   '/payments': ['pages/Payments.tsx', 'components/DateRange.tsx'],
   '/applications': ['pages/Applications.tsx', 'components/DateRange.tsx'],
-  '/users/rate-limits': ['pages/users/RateLimits.tsx'],
+  '/rate-limits': ['pages/users/RateLimits.tsx'],
   '/users/:id': ['pages/users/UserDetail.tsx', 'components/UserCredits.tsx', 'pages/users/UserEngagement.tsx', 'components/DateRange.tsx'],
   '/users': ['pages/users/UsersList.tsx'],
   '/logs/extension/:userId': ['pages/logs/LogsLayout.tsx', 'pages/logs/ExtensionUserLogs.tsx', 'pages/logs/ExtensionLogs.tsx'],
@@ -55,7 +55,7 @@ describe('page tour', () => {
 
   it('matches real paths, fixed segments before parameters', () => {
     expect(tourFor('/').title).toBe('Dashboard');
-    expect(tourFor('/users/rate-limits').title).toBe('Rate limits');
+    expect(tourFor('/rate-limits').title).toBe('Rate limits');
     expect(tourFor('/users/6b0f32b97425f3c7ea8f2939').title).toBe('One user');
     expect(tourFor('/usage/searches').title).toBe('Searches');
     expect(tourFor('/usage/openai').title).toBe('One provider');

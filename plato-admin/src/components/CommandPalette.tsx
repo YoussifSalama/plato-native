@@ -15,7 +15,6 @@ const PLACES: { label: string; to: string; page: string }[] = [
   { label: 'Extension errors', to: '/logs/extension', page: 'logs' },
   { label: 'Audit log', to: '/team?tab=audit', page: 'admin' },
   { label: 'Invite an admin', to: '/team?tab=invites', page: 'admin' },
-  { label: 'Rate limits', to: '/users/rate-limits', page: 'admin' },
 ];
 
 /**

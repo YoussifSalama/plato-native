@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
+import { Link, Navigate, Outlet, useLocation } from 'react-router';
 import { LogOut, Menu, Search, X } from 'lucide-react';
 import * as m from 'motion/react-m';
 import { useAuth } from '../lib/auth';
 import { spring } from '../lib/motion';
-import { canSee, NAV } from '../lib/nav';
+import { canSee, groupsFor, isUnder, NAV } from '../lib/nav';
 import { CardFx } from './CardFx';
 import { CommandPalette } from './CommandPalette';
 import { GuideButton } from './Guide';
 import { NotFoundState } from './RouteError';
-import { Loading } from './ui';
+import { Loading, RouteTabs } from './ui';
 
 function Brand() {
   return (
@@ -28,33 +28,30 @@ function Brand() {
 // sidebar's pill and the phone drawer's pill apart.
 function SideNav({ id, onNavigate }: { id: string; onNavigate?: () => void }) {
   const { me } = useAuth();
-  const items = NAV.filter((n) => canSee(me?.pages, me?.isSuper, n.page));
+  const { pathname } = useLocation();
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
-      {items.map((n) => (
-        <NavLink
-          key={n.to}
-          to={n.to}
-          end={n.to === '/'}
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            `group/nav relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors duration-200 ${
+      {groupsFor(me).map((g) => {
+        const isActive = g.items.some((n) => isUnder(pathname, n.to));
+        return (
+          <Link
+            key={g.label}
+            to={g.items[0].to}
+            onClick={onNavigate}
+            aria-current={isActive ? 'page' : undefined}
+            className={`group/nav relative flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors duration-200 ${
               isActive ? 'font-bold text-primary' : 'font-semibold text-text-secondary hover:bg-primary-tint hover:text-foreground'
-            }`
-          }
-        >
-          {({ isActive }) => (
-            <>
-              {isActive && <m.span layoutId={id} transition={spring.settle} className="absolute inset-0 rounded-xl bg-primary-soft" />}
-              <n.icon
-                className={`relative size-4.5 shrink-0 transition-transform duration-200 group-hover/nav:scale-110 ${isActive ? 'text-primary' : 'text-text-tertiary group-hover/nav:text-primary'}`}
-                strokeWidth={isActive ? 2.2 : 1.8}
-              />
-              <span className="relative">{n.label}</span>
-            </>
-          )}
-        </NavLink>
-      ))}
+            }`}
+          >
+            {isActive && <m.span layoutId={id} transition={spring.settle} className="absolute inset-0 rounded-xl bg-primary-soft" />}
+            <g.icon
+              className={`relative size-4.5 shrink-0 transition-transform duration-200 group-hover/nav:scale-110 ${isActive ? 'text-primary' : 'text-text-tertiary group-hover/nav:text-primary'}`}
+              strokeWidth={isActive ? 2.2 : 1.8}
+            />
+            <span className="relative">{g.label}</span>
+          </Link>
+        );
+      })}
     </nav>
   );
 }
@@ -77,8 +74,10 @@ export function Shell() {
   }, []);
   const { pathname, search } = useLocation();
   useEffect(() => setDrawer(false), [pathname]);
-  // "/users/123" and "/users" are one section: moving inside it doesn't replay the entrance.
-  const section = pathname.split('/')[1] || 'home';
+  // one sidebar entry is one section: moving between its tabs doesn't replay the entrance
+  const group = groupsFor(me).find((g) => g.items.some((n) => isUnder(pathname, n.to)));
+  // the date range follows from tab to tab
+  const keep = new URLSearchParams([...new URLSearchParams(search)].filter(([k]) => k === 'from' || k === 'to')).toString();
 
   if (loading) return <Loading />;
   if (error)
@@ -146,8 +145,9 @@ export function Shell() {
             </button>
           </div>
         </header>
-        {/* Each section rises in when you open it; its own tabs (Usage, Logs) keep the page still. */}
-        <main key={section} className="enter mx-auto w-full max-w-[1400px] min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+        {/* Each section rises in when you open it; its own tabs keep the page still. */}
+        <main key={group?.label ?? pathname} className="enter mx-auto w-full max-w-[1400px] min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+          {group && group.items.length > 1 && <RouteTabs label={`${group.label} pages`} items={group.items.map((n) => ({ to: n.to + (keep && `?${keep}`), label: n.label }))} />}
           <Outlet />
         </main>
       </div>

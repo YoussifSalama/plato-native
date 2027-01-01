@@ -8,11 +8,14 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { Prisma, User } from '@prisma/client';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserService } from '../user/user.service';
+import { verifyGoogleToken } from './google-token';
 import { blockedError } from './session-state';
 import {
   E164,
+  GoogleInput,
   LoginInput,
   normalizePhone,
   SignupInput,
@@ -50,6 +53,7 @@ function toSafeUser(user: User) {
     ...safeUser,
     email_verified: !!user.email_verified_at,
     has_photo: !!user.avatar_key,
+    no_password: !!user.no_password,
     language: user.language ?? 'en',
   };
 }
@@ -174,6 +178,53 @@ export class AuthService implements OnModuleInit {
     if (user.blocked_at) throw blockedError();
 
     return { token: await this.issueToken(user.id), user: toSafeUser(user) };
+  }
+
+  /**
+   * "Continue with Google". Google vouches for the address, so an account with that email is signed in to.
+   * No account yet: answers what is still missing (the phone goes on every application), and the
+   * same call with the phone makes the account.
+   */
+  async google(input: GoogleInput) {
+    const who = await verifyGoogleToken(this.jwtService, input.id_token);
+    const user = await this.userService.findByEmail(who.email);
+    if (user) {
+      if (user.blocked_at) throw blockedError();
+      return {
+        token: await this.issueToken(user.id),
+        user: toSafeUser(user),
+        // Signed up with this address but never proved it was theirs: whoever did must not keep a way in.
+        unproven: !user.email_verified_at,
+      };
+    }
+    if (!input.phone)
+      return { needs_phone: true as const, email: who.email, name: who.name };
+    if (await this.phoneTaken(input.phone))
+      throw new ConflictException(PHONE_TAKEN);
+    try {
+      const made = await this.userService.create({
+        full_name:
+          input.full_name ||
+          who.name.slice(0, 100) ||
+          who.email.split('@')[0].slice(0, 100),
+        email: who.email,
+        phone: input.phone,
+        // Nobody knows it: a password comes only through the emailed reset link.
+        password_hash: await bcrypt.hash(
+          randomBytes(32).toString('base64url'),
+          SALT_ROUNDS,
+        ),
+        no_password: true,
+        email_verified_at: new Date(),
+      });
+      return {
+        token: await this.issueToken(made.id),
+        user: toSafeUser(made),
+        created: true,
+      };
+    } catch (error) {
+      throw conflict(error);
+    }
   }
 
   /** Settings → Account: name and phone. Both go onto every application Plato fills. */

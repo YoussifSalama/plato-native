@@ -10,7 +10,7 @@ import { CountUp } from "@/components/count-up"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { OutcomePicker } from "@/components/outcome-picker"
 import { InfoTip } from "@/components/info-tip"
-import { getApplicationResume, getApplicationScreenshot, SOURCE_LABEL, type AnswerValue, type ApplicationDetail, type ApplicationOutcome, type ApplyItemStep, type FieldReview, type ReviewSource } from "@/lib/jobs/api"
+import { getApplicationResume, getApplicationScreenshot, setInterviewTime, SOURCE_LABEL, type AnswerValue, type ApplicationDetail, type ApplicationOutcome, type ApplyItemStep, type FieldReview, type ReviewSource } from "@/lib/jobs/api"
 import { failureLabel, isVerifySubmission } from "@/lib/jobs/application-status"
 import { threadHref } from "@/lib/jobs/links"
 import { getApplicationEmails, meetingLink, useEmailStatus, type ApplicationEmail, type EmailKind } from "@/lib/email/api"
@@ -702,11 +702,78 @@ export function JobCard({ app }: { app: ApplicationDetail }) {
 
 // ---- Outcome and details ------------------------------------------------------
 
-export function OutcomeCard({ app, onChange }: { app: ApplicationDetail; onChange: (o: ApplicationOutcome | null) => void }) {
+// "2027-01-05T15:00" on this device's clock, what a datetime-local input speaks.
+const localInput = (iso: string) => {
+  const d = new Date(iso)
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+// When the interview is: read from the employer's email when it says so, and always the seeker's to set or correct.
+function InterviewTime({ app, onSaved }: { app: ApplicationDetail; onSaved: (at: string | null) => void }) {
+  const at = app.interview_at ?? null
+  const [edit, setEdit] = useState(!at)
+  const [value, setValue] = useState(at ? localInput(at) : "")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const meet = meetingLink(app.interview_url ?? null)
+  async function save() {
+    const d = new Date(value)
+    if (!value || Number.isNaN(d.getTime())) return setError("Pick the day and the time.")
+    setBusy(true)
+    setError(null)
+    try {
+      onSaved((await setInterviewTime(app.id, d.toISOString())).interview_at)
+      setEdit(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save that. Try again.")
+    }
+    setBusy(false)
+  }
+  return (
+    <div className="flex flex-col gap-2 border-t border-divider pt-3">
+      <label htmlFor="interview-at" className="flex items-center gap-2 text-sm font-semibold text-foreground">
+        <CalendarCheck className="size-4 text-primary" aria-hidden />
+        {edit ? "When is your interview?" : new Date(at!).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+      </label>
+      {edit ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <input id="interview-at" type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} aria-invalid={!!error} className="h-9 min-w-0 flex-1 rounded-lg border bg-card px-3 text-sm text-foreground transition-colors duration-200 outline-none hover:border-primary-line focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20" />
+            <Button size="sm" disabled={busy} onClick={() => void save()}>
+              {busy && <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />}
+              Save
+            </Button>
+          </div>
+          <p className="type-meta text-text-tertiary">Plato reminds you the day before and an hour before.</p>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {meet && (
+            <a href={meet.href} target="_blank" rel="noreferrer noopener" className={buttonVariants({ size: "sm" })}>
+              <ExternalLink className="size-3.5" aria-hidden />
+              Open meeting link
+            </a>
+          )}
+          <button type="button" onClick={() => setEdit(true)} className="text-sm font-semibold text-primary transition-colors duration-200 hover:text-primary-hover">
+            Change the time
+          </button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="type-meta text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function OutcomeCard({ app, onChange, onInterview }: { app: ApplicationDetail; onChange: (o: ApplicationOutcome | null) => void; onInterview: (at: string | null) => void }) {
   if (app.status !== "SUBMITTED" || app.evidence?.dryRun) return null
   return (
     <section id="outcome" data-tour="application-outcome" className="card ap-in scroll-mt-24" style={{ "--i": 2 } as CSSProperties}>
-      <OutcomePicker id={app.id} value={app.outcome ?? null} onChange={onChange} />
+      <OutcomePicker key={app.outcome ?? "none"} id={app.id} value={app.outcome ?? null} onChange={onChange} />
+      {app.outcome === "INTERVIEW" && <InterviewTime key={app.interview_at ?? "none"} app={app} onSaved={onInterview} />}
       {app.outcome_at && <p className="type-meta text-text-tertiary">Marked {dayTime(app.outcome_at)}</p>}
     </section>
   )

@@ -23,8 +23,10 @@ export interface MailMessage {
   body: string;
   /** http(s) links in the email, in order. */
   links: string[];
+  /** The calendar invite inside it (text/calendar), when there is one. */
+  invite?: string;
 }
-export type MailHeader = Omit<MailMessage, 'body' | 'links'>;
+export type MailHeader = Omit<MailMessage, 'body' | 'links' | 'invite'>;
 
 export interface MailTokens {
   accessToken: string;

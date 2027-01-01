@@ -1514,6 +1514,20 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  async setInterview(jobSeekerId: string, id: string, at: Date | null) {
+    const app = await this.own(jobSeekerId, id);
+    // A time means there is an interview: marked too, with the same rule (sent ones only). An offer stays an offer.
+    const mark =
+      at && app.outcome !== 'INTERVIEW' && app.outcome !== 'OFFER'
+        ? outcomeUpdate(app.status, 'INTERVIEW')
+        : {};
+    return this.prisma.jobApplication.update({
+      where: { id },
+      data: { ...mark, interview_at: at },
+      select: { id: true, outcome: true, interview_at: true },
+    });
+  }
+
   // Legacy actions must never touch rows the extension engine owns.
   private async ownLegacy(jobSeekerId: string, id: string) {
     const app = await this.own(jobSeekerId, id);

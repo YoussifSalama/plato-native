@@ -43,6 +43,13 @@ export const signupSchema = z.object({
   password: passwordSchema,
 });
 
+// "Continue with Google": the phone and name come only with the second call, for an email that has no account.
+export const googleSchema = z.object({
+  id_token: z.string().min(100).max(5000),
+  phone: phoneSchema.optional(),
+  full_name: fullNameSchema.optional(),
+});
+
 export const forgotSchema = z.object({
   email: emailSchema,
 });
@@ -88,5 +95,6 @@ export const passwordConfirmSchema = z.object({
 });
 
 export type SignupInput = z.infer<typeof signupSchema>;
+export type GoogleInput = z.infer<typeof googleSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;

@@ -121,6 +121,21 @@ export class AccountService {
     return now;
   }
 
+  /**
+   * Google proved the address of an account that never confirmed it. Someone else may have signed up with it, so
+   * the old password and every session stop working; the owner can set a new password by email.
+   */
+  async claimByGoogle(userId: string) {
+    await this.endSessions(userId, {
+      password_hash: await bcrypt.hash(
+        randomBytes(32).toString('base64url'),
+        SALT_ROUNDS,
+      ),
+      no_password: true,
+      email_verified_at: new Date(),
+    });
+  }
+
   private async checkPassword(userId: string, password: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || !(await bcrypt.compare(password, user.password_hash)))
@@ -166,6 +181,7 @@ export class AccountService {
     await this.endSessions(userId, {
       password_hash: await bcrypt.hash(password, SALT_ROUNDS),
       password_changed_at: new Date(),
+      no_password: null,
       // Opening a link sent to the address proves it, too.
       email_verified_at: new Date(),
     });

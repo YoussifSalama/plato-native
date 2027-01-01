@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { statfs } from 'node:fs/promises';
 import { memo } from '../admin-users/memo';
+import { KEYS as GOOGLE_KEYS } from '../auth/google-token';
 import { StorageService } from '../documents/storage.service';
 import { ingestMode } from '../ingest/ingest.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -130,6 +131,12 @@ export class HealthService {
       ],
       ['sendgrid', 'SendGrid', 'All of Plato’s email', () => this.sendgrid()],
       ['stripe', 'Stripe', 'Plans and top-ups', () => this.stripe()],
+      [
+        'google-sign-in',
+        'Google sign-in',
+        '“Continue with Google”',
+        () => this.googleSignIn(),
+      ],
       [
         'gmail',
         'Gmail connect',
@@ -291,6 +298,14 @@ export class HealthService {
     ]);
     const at = done?.finished_at ?? done?.started_at ?? null;
     return { ...readFantastic(ingestMode(), at, last, now), lastAt: at };
+  }
+
+  private async googleSignIn(): Promise<Result> {
+    if (!env('FIREBASE_PROJECT_ID'))
+      return { state: 'off', note: 'FIREBASE_PROJECT_ID not set' };
+    // Google's public keys: what every sign-in is checked against
+    const r = await this.http(GOOGLE_KEYS, {});
+    return r.state === 'ok' ? { ...r, note: 'Answers' } : r;
   }
 
   private async sendgrid(): Promise<Result> {

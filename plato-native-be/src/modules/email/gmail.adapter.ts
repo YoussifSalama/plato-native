@@ -45,6 +45,12 @@ function textOf(part: Part | undefined, mime: string): string {
     .join('\n');
 }
 
+// An invite is often a named part (invite.ics), and only its inline copy is read.
+const inviteOf = (part: Part | undefined): string | undefined =>
+  part?.mimeType === 'text/calendar' && part.body?.data
+    ? Buffer.from(part.body.data, 'base64url').toString('utf8')
+    : part?.parts?.map(inviteOf).find(Boolean);
+
 @Injectable()
 export class GmailAdapter implements MailAdapter {
   readonly provider = 'gmail' as const;
@@ -143,6 +149,7 @@ export class GmailAdapter implements MailAdapter {
         textOf(m.payload, 'text/plain'),
         textOf(m.payload, 'text/html'),
       ),
+      invite: inviteOf(m.payload),
     };
   }
 

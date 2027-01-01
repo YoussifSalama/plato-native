@@ -75,6 +75,7 @@ services:
       TRUST_PROXY: "1"
       DB_URI: mongodb://root:${MONGO_ROOT_PASSWORD}@mongo:27017/plato?authSource=admin&replicaSet=rs0&directConnection=true
       REDIS_URL: redis://redis:6379
+      FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
       VECTOR_DB_URL: postgresql://plato:${VECTOR_DB_PASSWORD}@vectors:5432/plato_vectors
       FRONTEND_URL: https://${WEB_DOMAIN:?set WEB_DOMAIN in .env}
       API_PUBLIC_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
@@ -100,6 +101,10 @@ services:
         NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
         NEXT_PUBLIC_EXTENSION_STORE_URL: ${EXTENSION_STORE_URL:-}
         NEXT_PUBLIC_EXTENSION_IDS: ${EXTENSION_IDS:-}
+        NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
+        NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
         NEXT_PUBLIC_SUPPORT_EMAIL: ${SUPPORT_EMAIL:-raefalwani06@gmail.com}
     restart: unless-stopped
     depends_on:

@@ -11,7 +11,8 @@ export interface SeekerNotification {
   id: string;
   // queue: live-only batch messages (ETA up front, summary at the end).
   // alert: a job-alert digest (stored, so it outlives the jobs it lists).
-  kind: 'run' | 'application' | 'queue' | 'alert';
+  // reminder: something left waiting (reminders.service.ts). account: money, a mailbox to reconnect.
+  kind: 'run' | 'application' | 'queue' | 'alert' | 'reminder' | 'account';
   status: string;
   tone: NotificationTone;
   title: string;

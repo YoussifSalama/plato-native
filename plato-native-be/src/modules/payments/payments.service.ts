@@ -1,9 +1,15 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import type Stripe from 'stripe';
 import { planOf } from '../credits/credit-prices';
 import { CreditsService, type PaymentIn } from '../credits/credits.service';
 import { actionEmail } from '../mail/action-email';
 import { MailService } from '../mail/mail.service';
+import { type Notice, NoticesService } from '../notifications/notices.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StripeApi } from './stripe-api';
 
@@ -30,6 +36,7 @@ export class PaymentsService {
     private readonly credits: CreditsService,
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
+    @Optional() private readonly notices?: NoticesService,
   ) {}
 
   async handle(event: Stripe.Event) {
@@ -47,9 +54,7 @@ export class PaymentsService {
         return;
       case 'customer.subscription.updated':
       case 'customer.subscription.deleted':
-        await this.stripe.sync(
-          await this.stripe.client.subscriptions.retrieve(event.data.object.id),
-        );
+        await this.subscriptionChanged(event.data.object.id);
         return;
       case 'charge.refunded':
         await this.refunded(event.data.object.id);
@@ -60,6 +65,46 @@ export class PaymentsService {
           `Dispute ${event.data.object.id}. Answer it in the Stripe Dashboard before its deadline. The seeker's tokens were not changed.`,
         );
         return;
+    }
+  }
+
+  private async subscriptionChanged(id: string) {
+    const sub = await this.stripe.client.subscriptions.retrieve(id);
+    await this.stripe.sync(sub);
+    if (sub.status !== 'past_due' || !sub.metadata.user_id) return;
+    // once per unpaid bill, however often Stripe tries the card again
+    await this.tell(sub.metadata.user_id, {
+      key: `pastdue:${idOf(sub.latest_invoice) ?? sub.id}`,
+      kind: 'account',
+      status: 'PAYMENT_FAILED',
+      tone: 'warning',
+      title: "Your payment didn't go through",
+      body: 'Update your card to keep your plan.',
+      href: '/plans',
+      mail: {
+        subject: "Your Plato payment didn't go through",
+        lines: [
+          "Your bank didn't accept the payment for your Plato plan.",
+          'Update your card and we will try again. Your tokens stay where they are.',
+        ],
+        button: 'Update my card',
+        href: '/plans',
+        category: 'payments',
+      },
+    });
+  }
+
+  private async tell(userId: string, n: Notice) {
+    if (!this.notices) return;
+    // The money is already handled: news that can't be told must not make Stripe send the event again.
+    try {
+      const seeker = await this.prisma.jobSeeker.findUnique({
+        where: { user_id: userId },
+        select: { id: true },
+      });
+      if (seeker) await this.notices.tell(seeker.id, n);
+    } catch (e) {
+      this.logger.warn(`${n.key} not told: ${(e as Error).name}`);
     }
   }
 
@@ -155,8 +200,20 @@ export class PaymentsService {
       !user || orphan
         ? await this.credits.recordForReview(user ? userId : null, p)
         : await this.credits.paid(userId, p);
-    if (result === 'applied')
+    if (result === 'applied') {
       this.logger.log(`${p.id}: ${p.kind} ${p.key} for user ${userId}`);
+      const plan = p.kind === 'plan' ? planOf(p.key).label : null;
+      const tokens = p.tokens.toLocaleString('en-US');
+      await this.tell(userId, {
+        key: `paid:${p.id}`,
+        kind: 'account',
+        status: 'PAID',
+        tone: 'success',
+        title: plan ? `Your ${plan} plan is paid` : 'Your tokens are here',
+        body: `${tokens} tokens were added to your account.`,
+        href: '/plans',
+      });
+    }
     if (result === 'review')
       await this.alert(
         'a payment needs a look',

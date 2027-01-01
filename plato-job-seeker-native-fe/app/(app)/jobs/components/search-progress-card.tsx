@@ -49,8 +49,11 @@ export function useRunProgress(run: DiscoveryRun | null) {
       poll ??= setInterval(() => {
         getRun(run.id)
           .then((r) => {
-            if (r.progress) setProgress(r.progress)
-            if (r.status !== "RUNNING" && poll) clearInterval(poll)
+            // A restart ends a run without moving its stage: the run's own status is the last word.
+            const over = r.status === "RUNNING" ? null : r.status === "DONE" ? "done" : "failed"
+            if (over) setProgress({ ...(r.progress ?? run.progress), stage: over } as RunProgress)
+            else if (r.progress) setProgress(r.progress)
+            if (over && poll) clearInterval(poll)
           })
           .catch(() => undefined)
       }, 4000)

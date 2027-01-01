@@ -346,6 +346,11 @@ model JobApplication {
   submitted_at DateTime?
   outcome      ApplicationOutcome?
   outcome_at   DateTime?
+  // When the interview is and where it happens: read from the employer's email (email/interview-time.ts) or set by the seeker.
+  interview_at  DateTime?
+  interview_url String?
+  // When the seeker was last told about this status: a second failure is news again, not the one they already read.
+  notified_at  DateTime?
 
   @@unique([job_seeker_id, job_id])
   @@index([job_seeker_id, status])

@@ -2,9 +2,11 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { EmailConnection } from '@prisma/client';
+import { NoticesService } from '../notifications/notices.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   MailAuthError,
@@ -34,6 +36,7 @@ export class MailboxService {
     private readonly prisma: PrismaService,
     gmail: GmailAdapter,
     outlook: OutlookAdapter,
+    @Optional() private readonly notices?: NoticesService,
   ) {
     this.adapters = [gmail, outlook];
   }
@@ -186,6 +189,29 @@ export class MailboxService {
     return fn(adapter, await this.refresh(c, adapter));
   }
 
+  /** Replies and interview invitations stop arriving without it, so the seeker hears at once. */
+  private async askReconnect(c: EmailConnection) {
+    const name = c.provider === 'gmail' ? 'Gmail' : 'Outlook';
+    await this.notices?.tell(c.job_seeker_id, {
+      key: `mailbox:${Date.now()}`,
+      kind: 'account',
+      status: 'RECONNECT',
+      tone: 'warning',
+      title: `Reconnect your ${name}`,
+      body: `Plato can't read ${c.address} any more, so employer replies won't show until you connect it again.`,
+      href: '/profile/settings?connect=email',
+      mail: {
+        subject: `Reconnect your ${name} to Plato`,
+        lines: [
+          `Plato can't read ${c.address} any more.`,
+          "Until you connect it again, employer replies and interview invitations won't show in Plato.",
+        ],
+        button: `Reconnect ${name}`,
+        href: '/profile/settings?connect=email',
+      },
+    });
+  }
+
   private async refresh(c: EmailConnection, adapter: MailAdapter) {
     // Only while these are still the stored tokens: the seeker may have connected again meanwhile.
     const where = { id: c.id, refresh_token: c.refresh_token };
@@ -200,11 +226,13 @@ export class MailboxService {
       Object.assign(c, data);
       return t.accessToken;
     } catch (e) {
-      if (e instanceof MailAuthError)
-        await this.prisma.emailConnection.updateMany({
-          where,
+      if (e instanceof MailAuthError) {
+        const { count } = await this.prisma.emailConnection.updateMany({
+          where: { ...where, status: 'active' },
           data: { status: 'reconnect', access_token: null },
         });
+        if (count) await this.askReconnect(c);
+      }
       throw e;
     }
   }

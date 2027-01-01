@@ -1,6 +1,6 @@
 import { AxiosError } from "axios"
 import { apiClient } from "@/lib/api-client"
-import type { LoginFormValues, SignupFormValues } from "./schema"
+import type { GooglePhoneValues, LoginFormValues, SignupFormValues } from "./schema"
 
 export type AuthUser = {
   id: string
@@ -14,6 +14,7 @@ export type AuthUser = {
   email_verified?: boolean
   has_photo?: boolean
   language?: string
+  no_password?: boolean // signed up with Google and chose no password yet
   password_changed_at?: string | null // null: never changed since sign-up (created_at)
   created_at?: string
   updated_at?: string
@@ -39,6 +40,11 @@ function signup(input: SignupFormValues): Promise<AuthUser> {
 
 function login(input: LoginFormValues): Promise<AuthUser> {
   return request(apiClient.post("/auth/login", input))
+}
+
+// Google's ID token, checked by the server. The phone and name come with the second call, for an email with no account.
+function loginWithGoogle(idToken: string, more?: GooglePhoneValues): Promise<{ user: AuthUser; created: boolean } | { needs_phone: true; email: string; name: string }> {
+  return request(apiClient.post("/auth/google", { id_token: idToken, ...(more && { phone: more.phone, full_name: more.fullName }) }))
 }
 
 function logout(): Promise<{ success: boolean }> {
@@ -88,4 +94,4 @@ function safeNext(raw: string | null | undefined): string | null {
   }
 }
 
-export { signup, login, logout, getMe, forgotPassword, resetPassword, verifyEmail, resendVerification, updateMe, uploadPhoto, removePhoto, getPhotoUrl, USER_CHANGED_EVENT, reportUserChanged, changeEmail, changePassword, logoutEverywhere, deleteAccount, requestAccountDelete, confirmAccountDelete, exportUrl, safeNext }
+export { signup, login, loginWithGoogle, logout, getMe, forgotPassword, resetPassword, verifyEmail, resendVerification, updateMe, uploadPhoto, removePhoto, getPhotoUrl, USER_CHANGED_EVENT, reportUserChanged, changeEmail, changePassword, logoutEverywhere, deleteAccount, requestAccountDelete, confirmAccountDelete, exportUrl, safeNext }

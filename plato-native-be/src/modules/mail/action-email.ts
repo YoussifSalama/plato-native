@@ -1,15 +1,6 @@
-// One branded email with a single button: confirm an address, reset a
-// password. Plain table layout and inline styles, what email clients render.
+import { button, esc, layout, MAIL, row } from './layout';
 
-const esc = (s: string) =>
-  s.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
-        c
-      ]!,
-  );
-
+// An email with a few lines and one button: confirm an address, reset a password, something needs you.
 export function actionEmail(input: {
   subject: string;
   name: string;
@@ -17,19 +8,32 @@ export function actionEmail(input: {
   button: string;
   url: string;
   footer: string;
+  /** Where these emails are switched off, for the ones that can be. */
+  settingsUrl?: string;
 }) {
   const first = input.name.trim().split(/\s+/)[0] || 'there';
-  const html = `<!doctype html><html><body style="margin:0;background:#f5f3ff;font-family:'Plus Jakarta Sans',Arial,sans-serif">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f3ff;padding:24px 12px"><tr><td align="center">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:16px;padding:28px">
-      <tr><td style="font-size:13px;font-weight:700;color:#4f3ff7;letter-spacing:.04em;text-transform:uppercase">Plato</td></tr>
-      <tr><td style="padding-top:8px;font-size:22px;font-weight:800;color:#1b1340">Hi ${esc(first)},</td></tr>
-      ${input.lines.map((l) => `<tr><td style="padding-top:10px;font-size:15px;line-height:1.6;color:#4b4668">${esc(l)}</td></tr>`).join('')}
-      <tr><td style="padding-top:22px"><a href="${esc(input.url)}" style="display:inline-block;background:#4f3ff7;color:#ffffff;font-weight:700;font-size:15px;padding:13px 22px;border-radius:12px;text-decoration:none">${esc(input.button)}</a></td></tr>
-      <tr><td style="padding-top:18px;font-size:12px;color:#8a85a6;line-height:1.6;word-break:break-all">If the button doesn't work, open this link: ${esc(input.url)}</td></tr>
-      <tr><td style="padding-top:18px;font-size:12px;color:#8a85a6;line-height:1.6">${esc(input.footer)}</td></tr>
-    </table>
-  </td></tr></table></body></html>`;
+  const html = layout({
+    preview: input.lines[0] ?? '',
+    title: `Hi ${first},`,
+    body: [
+      ...input.lines.map((l) =>
+        row(
+          esc(l),
+          `padding-top:12px;font-size:15px;line-height:1.6;color:${MAIL.text};word-break:break-word`,
+        ),
+      ),
+      button(input.button, input.url),
+      row(
+        `If the button doesn't work, open this link:<br><a href="${esc(input.url)}" style="color:${MAIL.brand};word-break:break-all">${esc(input.url)}</a>`,
+        `padding-top:20px;font-size:12px;line-height:1.6;color:${MAIL.soft}`,
+      ),
+    ].join('\n        '),
+    footer: `${esc(input.footer)}${
+      input.settingsUrl
+        ? ` <a href="${esc(input.settingsUrl)}" style="color:${MAIL.soft}">Change this in Settings</a>`
+        : ''
+    }`,
+  });
   const text = [
     `Hi ${first},`,
     '',
@@ -38,6 +42,9 @@ export function actionEmail(input: {
     `${input.button}: ${input.url}`,
     '',
     input.footer,
+    ...(input.settingsUrl
+      ? [`Change this in Settings: ${input.settingsUrl}`]
+      : []),
   ].join('\n');
   return { subject: input.subject, html, text };
 }

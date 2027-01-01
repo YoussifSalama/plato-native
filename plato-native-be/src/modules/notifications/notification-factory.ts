@@ -22,6 +22,9 @@ interface ApplicationLike {
   verify_attempt?: string | null;
   error: string | null;
   updated_at: Date;
+  // Set each time the extension engine ends it; missing on older rows and on the server worker's.
+  notified_at?: Date | null;
+  submitted_at?: Date | null;
   needs_input: unknown;
   job: { title: string; company: string };
 }
@@ -123,14 +126,19 @@ export function applicationNotification(
                 `${job}: ${app.error ?? 'something went wrong'}`,
               ];
   return {
-    id: `app:${app.id}:${app.status}`,
+    id: `app:${app.id}:${app.status}${app.notified_at ? `:${app.notified_at.getTime()}` : ''}`,
     kind: 'application',
     status: app.status,
     tone,
     title,
     body,
     href: `/applications?focus=${app.id}`,
-    at: app.updated_at.toISOString(),
+    // not updated_at: a later write (a reply marked, a proof uploaded) is not news about this
+    at: (
+      app.notified_at ??
+      (app.status === 'SUBMITTED' ? app.submitted_at : null) ??
+      app.updated_at
+    ).toISOString(),
   };
 }
 

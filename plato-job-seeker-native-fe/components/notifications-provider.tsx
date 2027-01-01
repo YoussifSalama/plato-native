@@ -9,26 +9,21 @@ import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-r
 import { cn } from "cn"
 import { applicationsChanged, listGroup } from "@/lib/applications/api"
 import { applicationEventsUrl } from "@/lib/jobs/api"
-import { listNotifications, notificationEventsUrl, type NotificationTone, type SeekerNotification } from "@/lib/notifications/api"
+import { reportTokensChanged } from "@/lib/credits/api"
+import { getReadIds, listNotifications, notificationEventsUrl, saveReadIds, type NotificationTone, type SeekerNotification } from "@/lib/notifications/api"
 import { spring } from "@/lib/motion-system"
 
 const SEEN_KEY = "plato.seenNotifications"
 const TOAST_MS = 7000
 
-// Read-state is a per-browser convenience; the feed itself is server truth.
-function readSeen(): Set<string> | null {
+// What this browser remembered before read-state moved to the account: handed over once.
+function readSeen(): string[] | null {
   try {
     const raw = localStorage.getItem(SEEN_KEY)
-    return raw ? new Set(JSON.parse(raw) as string[]) : null
+    return raw ? (JSON.parse(raw) as string[]) : null
   } catch {
-    return new Set()
+    return null
   }
-}
-function writeSeen(ids: Set<string>) {
-  try {
-    // Ids for items that left the feed are dead weight; cap the list.
-    localStorage.setItem(SEEN_KEY, JSON.stringify([...ids].slice(-300)))
-  } catch {}
 }
 
 type Ctx = {
@@ -107,17 +102,16 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    const fetchFeed = () => listNotifications()
-    fetchFeed()
-      .then((feed) => {
-        setItems(feed)
-        // First visit on this browser: history is not news.
-        const stored = readSeen()
-        const initial = stored ?? new Set(feed.map((n) => n.id))
-        if (!stored) writeSeen(initial)
-        setSeen(initial)
-      })
-      .catch(() => setItems([]))
+    const sync = async () => {
+      const [feed, read] = await Promise.all([listNotifications(), getReadIds()])
+      // The account's first visit: what this browser had read, or everything so far (history is not news).
+      const ids = read ?? readSeen() ?? feed.map((n) => n.id)
+      if (!read) void saveReadIds(ids).catch(() => undefined)
+      setItems(feed)
+      setSeen((prev) => new Set([...prev, ...ids]))
+    }
+    sync()
+      .catch(() => undefined)
       .finally(() => setLoading(false))
 
     // Open only while this tab is visible (see lib/live-source); back on the tab, refetch what was missed.
@@ -127,22 +121,17 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       const subject = n.id.split(":").slice(0, 2).join(":")
       setItems((prev) => [n, ...prev.filter((p) => !p.id.startsWith(`${subject}:`))])
       setToasts((prev) => [n, ...prev.filter((p) => p.id !== n.id)].slice(0, 3))
-      if (n.kind === "application") window.dispatchEvent(new Event("plato:applications-changed"))
+      // A finished search, new jobs from a follow, a reply: pages on screen read again (money: the token count too).
+      applicationsChanged()
+      if (n.kind === "account") reportTokensChanged()
       setTimeout(() => setToasts((prev) => prev.filter((p) => p.id !== n.id)), TOAST_MS)
     }
-    return liveSource(notificationEventsUrl(), onMessage, () => {
-      fetchFeed()
-        .then(setItems)
-        .catch(() => undefined)
-    })
+    return liveSource(notificationEventsUrl(), onMessage, () => void sync().catch(() => undefined))
   }, [])
 
   const markRead = useCallback((ids: string[]) => {
-    setSeen((prev) => {
-      const next = new Set([...prev, ...ids])
-      writeSeen(next)
-      return next
-    })
+    setSeen((prev) => new Set([...prev, ...ids]))
+    if (ids.length) void saveReadIds(ids).catch(() => undefined)
   }, [])
 
   const value = useMemo<Ctx>(() => {

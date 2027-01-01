@@ -19,6 +19,16 @@ export const JOBS = {
     what: 'Sends applications from the server, one at a time.',
     off: 'APPLY_WORKER_ENABLED=false',
   },
+  reminders: {
+    label: 'Reminders',
+    what: 'Reminds seekers of interviews and of what they left waiting.',
+    off: 'Runs in production only (or REMINDERS=on)',
+  },
+  'extension-sweep': {
+    label: 'Extension clean-up',
+    what: 'Frees applications whose browser stopped answering.',
+    off: 'Not started',
+  },
   'email-sync': {
     label: 'Email sync',
     what: 'Reads employers’ replies in connected Gmail and Outlook mailboxes.',

@@ -256,6 +256,25 @@ export function JobsBoard({ threadId, command, onState, tourState }: { threadId?
     // eslint-disable-next-line react-hooks/exhaustive-deps -- queryKey stands for query
   }, [queryKey, skip, retry])
 
+  // The extension applied to a job, or a search finished: the same page read again, without the loading state.
+  const shownKey = useRef("")
+  const quiet = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    quiet.current = () => {
+      if (!query || loading) return
+      const key = queryKey + skip
+      getJobList({ ...query, skip, take: PAGE })
+        .then((r) => shownKey.current === key && r.items.length > 0 && setData(r))
+        .catch(() => undefined)
+    }
+    shownKey.current = queryKey + skip
+  })
+  useEffect(() => {
+    const on = () => quiet.current()
+    window.addEventListener("plato:applications-changed", on)
+    return () => window.removeEventListener("plato:applications-changed", on)
+  }, [])
+
   // An old search or a saved job may have been taken down since: ask about the jobs on screen, once per page shown.
   const openIds = (data?.items ?? []).filter((m) => !isClosed(m)).map((m) => m.job.id)
   const pageKey = (data?.items ?? []).map((m) => m.job.id).join(",")

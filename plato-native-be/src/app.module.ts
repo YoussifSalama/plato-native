@@ -44,6 +44,7 @@ import { ErrorLogModule } from './modules/error-log/error-log.module';
 import { IngestModule } from './modules/ingest/ingest.module';
 import { JobListModule } from './modules/job-list/job-list.module';
 import { HealthModule } from './modules/health/health.module';
+import { RemindersModule } from './modules/reminders/reminders.module';
 import { HomeModule } from './modules/home/home.module';
 import {
   ErrorLogFilter,
@@ -96,6 +97,7 @@ import { RateLimitStoreService } from './modules/extension/rate-limit-store.serv
     JobListModule,
     HomeModule,
     HealthModule,
+    RemindersModule,
   ],
   controllers: [AppController],
   providers: [

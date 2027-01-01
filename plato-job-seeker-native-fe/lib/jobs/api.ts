@@ -288,6 +288,9 @@ export type JobApplication = {
   // What the seeker heard back, marked by them (optional).
   outcome?: ApplicationOutcome | null
   outcome_at?: string | null
+  // Read from the employer's email, or set by the seeker. Reminders follow it.
+  interview_at?: string | null
+  interview_url?: string | null
   job: JobMatch["job"]
 }
 
@@ -510,6 +513,7 @@ const getApplication = (id: string) => request<ApplicationDetail>(apiClient.get(
 const continueApplication = (id: string) => request<{ live: boolean; status: ApplicationStatus; message: string }>(apiClient.post(`/job-seeker/applications/${id}/continue`))
 const retryApplication = (id: string) => request<ApplicationDetail>(apiClient.post(`/job-seeker/applications/${id}/retry`))
 // "I got an interview": the seeker's own mark on a sent application (null clears it).
+const setInterviewTime = (id: string, at: string | null) => request<{ id: string; outcome: ApplicationOutcome | null; interview_at: string | null }>(apiClient.post(`/job-seeker/applications/${id}/interview`, { at }))
 const setApplicationOutcome = (id: string, outcome: ApplicationOutcome | null) => request<{ id: string; outcome: ApplicationOutcome | null; outcome_at: string | null }>(apiClient.post(`/job-seeker/applications/${id}/outcome`, { outcome }))
 const withdrawApplication = (id: string) => request<{ id: string; withdrawn: boolean }>(apiClient.delete(`/job-seeker/applications/${id}`))
 // "Apply" on the web only tags jobs for the browser extension: nothing is applied until the extension runs.
@@ -564,7 +568,7 @@ export {
   setSaved,
   setHidden,
   listApplications,
-  setApplicationOutcome,
+  setInterviewTime, setApplicationOutcome,
   getApplication,
   retryApplication,
   continueApplication,

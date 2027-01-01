@@ -8,7 +8,8 @@ export type SeekerNotification = {
   id: string
   // queue: live-only batch messages (ETA when 5+ are queued, summary when done).
   // alert: a job-alert digest (many new jobs in one notification).
-  kind: "run" | "application" | "queue" | "alert"
+  // reminder: something left waiting. account: money, a mailbox to reconnect.
+  kind: "run" | "application" | "queue" | "alert" | "reminder" | "account"
   status: string
   tone: NotificationTone
   title: string
@@ -18,4 +19,7 @@ export type SeekerNotification = {
 }
 
 export const listNotifications = async () => (await apiClient.get<SeekerNotification[]>("/job-seeker/notifications")).data
+// What was read, kept on the account so every browser agrees; null = this account was never asked.
+export const getReadIds = async () => (await apiClient.get<{ ids: string[] | null }>("/job-seeker/notifications/read")).data.ids
+export const saveReadIds = async (ids: string[]) => void (await apiClient.post("/job-seeker/notifications/read", { ids: ids.slice(-500) }))
 export const notificationEventsUrl = () => `${apiClient.defaults.baseURL}/job-seeker/notifications/events`

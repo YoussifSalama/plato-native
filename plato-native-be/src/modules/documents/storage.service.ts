@@ -8,6 +8,8 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { randomUUID } from 'crypto';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { IEnvParams } from '../../types/config/env.types';
 
 @Injectable()
@@ -51,6 +53,30 @@ export class StorageService {
       }),
     );
     return key;
+  }
+
+  /** A file from disk, read as it is sent: a big one never sits in memory. */
+  async putFile(key: string, path: string) {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: createReadStream(path),
+        ContentLength: (await stat(path)).size,
+      }),
+    );
+  }
+
+  /** When the newest object under a prefix was written (the first 1,000 names). */
+  async newest(prefix: string): Promise<Date | null> {
+    const { Contents = [] } = await this.client.send(
+      new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix }),
+    );
+    const at = Math.max(
+      0,
+      ...Contents.map((o) => o.LastModified?.getTime() ?? 0),
+    );
+    return at ? new Date(at) : null;
   }
 
   async getObjectBuffer(key: string): Promise<Buffer> {

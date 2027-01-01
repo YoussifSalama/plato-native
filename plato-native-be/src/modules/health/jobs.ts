@@ -9,6 +9,11 @@ import { PrismaService } from '../prisma/prisma.service';
 
 type Info = { label: string; what: string; off: string };
 export const JOBS = {
+  backup: {
+    label: 'Database backup',
+    what: 'Checks every 30 minutes whether tonight’s copy of the database is in the file storage (after 00:00 UTC).',
+    off: 'Runs in production only',
+  },
   ingest: {
     label: 'Nightly job pull',
     what: 'Checks every 10 minutes whether tonight’s pull from Fantastic Jobs has run (after 01:30 UTC).',

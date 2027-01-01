@@ -11,6 +11,16 @@ Without mail nobody can confirm an email address. An unconfirmed account gets no
    - Sign up with an address you can read and check that the confirmation email arrives. Open the link and check that the account shows its 1,000 free tokens.
    - On the login page, use *Forgot password* for the same address and check that the reset email arrives.
 
+## Database backup: automatic, check it once
+
+Every night after 00:00 UTC the API copies the main database to the file storage (R2), in the folder `db-backups/`. It keeps the last 31 days (`day-01.gz` to `day-31.gz`) and the first of each month for a year (`month-01.gz` to `month-12.gz`). New files replace old ones by name, so nothing has to be cleaned up. It uses the `CLOUDFLARE_*` settings that are already in `.env`.
+
+- The first one runs about 30 minutes after the first deploy. Check it on the admin panel under *System health* (*Database backup*). A failed backup shows there and goes out with the alert emails.
+- The bucket must stay private: the files hold everyone's data.
+- To get a day back, run this in `/opt/plato/src` with the day you need:
+  `docker compose -p plato exec api node dist/modules/backup/restore.js day-02`
+  It loads the backup as a second database next to the live one and prints its name. The live one is not changed.
+
 ## Admin panel subdomain: required
 
 The stack does not start without these values (compose stops with "set ADMIN_DOMAIN in .env" and the like).

@@ -10,7 +10,8 @@ RUN npm run build
 
 FROM node:22-alpine
 # chromium + fonts: tailored resumes are rendered to PDF by a headless browser (resume/resume-render.ts).
-RUN apk add --no-cache openssl chromium font-noto ttf-freefont
+# mongodb-tools: the nightly database backup (backup/backup.service.ts).
+RUN apk add --no-cache openssl mongodb-tools chromium font-noto ttf-freefont
 ENV NODE_ENV=production
 ENV CHROMIUM_PATH=/usr/bin/chromium-browser
 WORKDIR /app

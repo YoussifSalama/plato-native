@@ -50,8 +50,8 @@ export default function Welcome() {
             <span className="num">10</span>
             <span>Submit presses per job</span>
             <span className="num">1</span>
-            <span>Cost to apply</span>
-            <span className="num">$0</span>
+            <span>Free tokens every month</span>
+            <span className="num">1,000</span>
           </div>
         </header>
 
@@ -177,8 +177,8 @@ export default function Welcome() {
           <div className="wrap">
             <div className="center">
               <span className="eyebrow">Pricing</span>
-              <h2 className="h2">Applying is free.</h2>
-              <p className="lead">Searching, ranking, CVs and interviews use tokens; plans refill every month. Every feature is on every plan, and top-ups never expire. Your first search needs no account at all.</p>
+              <h2 className="h2">Spend your time on interviews, not on forms.</h2>
+              <p className="lead">Searching, ranking, CVs and applying use tokens; plans refill every month. Every feature is on every plan, and top-ups never expire. Your first search needs no account at all.</p>
             </div>
             <Plans />
           </div>

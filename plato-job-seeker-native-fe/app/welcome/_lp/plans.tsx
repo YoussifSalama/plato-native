@@ -24,7 +24,7 @@ function fromApi(p: Prices): { plans: Card[]; packs: (readonly [string, number])
         name: v.label,
         price: v.priceUsd,
         tokens: n(v.monthly),
-        items: c?.items ?? ["Everything in Free", `${n(v.monthly)} tokens a month for searching, CVs and interviews`],
+        items: c?.items ?? ["Everything in Free", `${n(v.monthly)} tokens a month for searching, CVs and applying`],
         cta: c?.cta ?? (free ? "Start free" : "Coming soon"),
         ...(free ? { hi: true } : { soon: true }),
       } as Card;

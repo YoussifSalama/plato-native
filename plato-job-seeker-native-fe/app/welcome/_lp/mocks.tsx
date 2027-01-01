@@ -12,9 +12,9 @@ function Win({ url, dark, children }: { url: string; dark?: boolean; children: R
 }
 
 const JOBS = [
-  { a: "N", c: "#005ba7", t: "Frontend Engineer", m: "Northwind · Lever · Remote, Europe", p: 92, l: "Excellent match" },
+  { a: "N", c: "#005ba7", t: "Frontend Engineer", m: "Northwind · Lever · Remote, Egypt", p: 92, l: "Excellent match" },
   { a: "C", c: "#1c9a4b", t: "Full Stack Developer", m: "Contoso · Greenhouse · Cairo", p: 88, l: "Strong match" },
-  { a: "F", c: "#0d9488", t: "Product Engineer", m: "Fabrikam · LinkedIn · Berlin, hybrid", p: 76, l: "Strong match" },
+  { a: "F", c: "#0d9488", t: "Product Engineer", m: "Fabrikam · LinkedIn · Riyadh, hybrid", p: 76, l: "Strong match" },
   { a: "L", c: "#d97706", t: "React Developer", m: "Litware · Workable · Dubai", p: 71, l: "Match" },
 ];
 
@@ -42,7 +42,7 @@ export function SearchMock() {
       <div className="mt2" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {SOURCES.slice(0, 9).map(([n, c]) => <span key={n} className="pill n" style={{ color: c }}>{n}</span>)}
       </div>
-      <div className="mt2 muted">38 postings from 11 sources · last 30 days only</div>
+      <div className="mt2 muted">38 open jobs found · duplicates merged</div>
     </Win>
   );
 }
@@ -145,9 +145,9 @@ export function CareerMock() {
 export function AlertsMock() {
   return (
     <Win url="jobs.platohiring.com/insights">
-      <div className="tabs"><span className="on">Roles you want</span><span>Companies you follow</span></div>
+      <div className="tabs"><span className="on">Companies you follow</span></div>
       <div className="mt2">
-        {[["Frontend engineer · Remote", "Daily", "3 new"], ["React developer · Cairo", "Every 3 days", "1 new"], ["Every opening at Northwind", "Weekly", "Paused"]].map(([t, c, s]) => (
+        {[["Northwind", "Daily", "3 new"], ["Contoso", "Every 3 days", "1 new"], ["Fabrikam", "Weekly", "Paused"]].map(([t, c, s]) => (
           <div key={t} className="row" style={{ padding: "11px 4px", borderBottom: "1px solid var(--divider)", fontSize: 13.5 }}><span><b>{t}</b><span className="muted" style={{ display: "block" }}>{c} · in Plato or by email</span></span><span className={`pill ${s === "Paused" ? "n" : "v"}`}>{s}</span></div>
         ))}
       </div>

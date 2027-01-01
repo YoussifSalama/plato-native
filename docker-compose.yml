@@ -126,7 +126,10 @@ services:
   landing:
     <<: *logging
     image: ${LANDING_IMAGE:-ghcr.io/youssifsalama/plato-landing:latest}
-    build: ./plato-landing
+    build:
+      context: ./plato-landing
+      args:
+        NEXT_PUBLIC_SUPPORT_EMAIL: ${SUPPORT_EMAIL:-raefalwani06@gmail.com}
     restart: unless-stopped
 
   caddy:

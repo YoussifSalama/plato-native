@@ -2,17 +2,19 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { CONTACT } from "./links";
 import { Beams } from "./sections";
+import { Crumbs } from "./seo";
 
 // Privacy and Terms, in the landing's own frame: short dark hero, then the paper surface with a sticky contents
 // list and prose sized to read. Sections come as { id, title, body } so the contents and the anchors never drift.
 export interface LegalSection { id: string; title: string; body: ReactNode }
 
-export function Legal({ title, lead, updated, sections, other }: { title: string; lead: string; updated: string; sections: LegalSection[]; other: { href: string; label: string } }) {
+export function Legal({ path, title, lead, updated, sections, other }: { path: string; title: string; lead: string; updated: string; sections: LegalSection[]; other: { href: string; label: string } }) {
   return (
     <main>
       <header className="hero short">
         <Beams n={2} />
         <div className="hero-center page-head" style={{ paddingBottom: 0 }}>
+          <Crumbs name={title} path={path} />
           <span className="badge"><b>Plato</b>Legal</span>
           <h1>{title}</h1>
           <p className="sub">{lead}</p>

@@ -16,6 +16,8 @@
 
 {$API_DOMAIN} {
 	import hsts
+	# answers for the apps, not pages: keep them out of search results
+	header X-Robots-Tag "noindex"
 	encode gzip
 	# the extension posts screenshots (a few MB) per turn
 	request_body {

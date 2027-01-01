@@ -7,22 +7,21 @@ const SITE = "https://platohiring.com";
 export const PRIVACY = `${SITE}/privacy/`;
 export const TERMS = `${SITE}/terms/`;
 export const SECURITY = `${SITE}/security/`;
-export const CONTACT = "raefalwani06@gmail.com";
 
 // One page: the nav jumps to its sections.
 export const NAV = [
   { href: "#story", label: "How it works" },
-  { href: "#inside", label: "Inside" },
+  { href: "#inside", label: "Features" },
+  { href: "#countries", label: "Countries" },
   { href: "#pricing", label: "Pricing" },
   { href: "#faq", label: "FAQ" },
 ];
 
-// Boards the search really uses (plato-native-be discovery adapters; labels as in the app's SOURCE_LABEL). Which of
-// them a search reaches depends on the seeker's country, so the page never promises a count.
+// Where the jobs come from: LinkedIn and employers' own career sites (the job index, plato-native-be/src/modules/ingest).
+// The rest are the hiring systems those career sites run on. Never name a board the index does not read.
 export const SOURCES: [string, string][] = [
-  ["LinkedIn", "#0a66c2"], ["Indeed", "#2557a7"], ["Google Jobs", "#4285f4"], ["Glassdoor", "#0caa41"], ["Wuzzuf", "#0055d9"], ["Bayt", "#e55b13"],
-  ["GulfTalent", "#0b6e4f"], ["Naukrigulf", "#4a90e2"], ["Greenhouse", "#24a47f"], ["Lever", "#1e1d2b"], ["Ashby", "#5b4cf0"], ["Workable", "#1a9e8f"],
-  ["Wellfound", "#e5484d"], ["Built In", "#2b6cb0"], ["ZipRecruiter", "#4a90e2"], ["Remote OK", "#ff4742"], ["We Work Remotely", "#1e1d2b"], ["Himalayas", "#5b4cf0"],
+  ["LinkedIn", "#0a66c2"], ["Career sites", "#005ba7"], ["Greenhouse", "#24a47f"], ["Lever", "#1e1d2b"], ["Ashby", "#5b4cf0"], ["Workable", "#1a9e8f"],
+  ["SmartRecruiters", "#1c9a4b"], ["BambooHR", "#4c8c2b"], ["Recruitee", "#2b6cb0"], ["Teamtailor", "#e5484d"], ["Personio", "#0b6e4f"], ["JazzHR", "#d97706"],
 ];
 
 // Every feature is on every plan; plans differ by tokens. Paid plans can't be bought yet (payments are off in the

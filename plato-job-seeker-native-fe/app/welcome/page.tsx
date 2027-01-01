@@ -1,6 +1,8 @@
-import type { Metadata } from "next"
+import { JsonLd } from "@/components/json-ld"
+import { COMPANY_SITE, pageMeta, SITE } from "@/lib/site"
+import { SUPPORT_EMAIL } from "@/lib/support"
 import "./landing.css"
-import { CONTACT, LOGIN, PRIVACY, SEARCH, SECURITY, SIGNUP, TERMS } from "./_lp/links"
+import { LOGIN, PRIVACY, SEARCH, SECURITY, SIGNUP, TERMS } from "./_lp/links"
 import { AlertsMock, ApplicationsMock, ApplyLogMock, AskMock, CareerMock, PaletteMock, ProfileMock, ResultsMock, SearchMock, TokensMock } from "./_lp/mocks"
 import { Beams, Closing, Faq, FAQ_HOME, Marquee, Plans, Rules } from "./_lp/sections"
 import { SCard, Stack } from "./_lp/stack"
@@ -10,14 +12,43 @@ import { Motion } from "./_lp/motion"
 // The job-seeker landing: what signed-out visitors see at jobs.platohiring.com/ (proxy.ts rewrites / here when there
 // is no session). One page, two ways in: try a first search from the CV (the main road, every section leads back to
 // it) or log in. Moved from plato-landing's home, which becomes the company site.
-export const metadata: Metadata = {
-  title: "Plato Job Seeker · Upload your CV, see the jobs that fit you",
-  description: "Upload your CV. Plato searches the job boards for your roles, ranks every posting against your CV and applies from your own browser. Your first search needs no account.",
-}
+export const metadata = pageMeta({
+  title: "AI Job Search in Egypt, Saudi Arabia & UAE | Plato",
+  description: "Upload your CV and see the jobs that match it in Egypt, Saudi Arabia and the UAE. Plato tailors your CV and applies for you. First search is free.",
+  path: "/",
+  keywords: ["AI job search", "auto apply to jobs", "AI job application", "CV job match", "tailored CV", "AI cover letter", "jobs in Egypt", "jobs in Saudi Arabia", "jobs in UAE", "jobs in Cairo", "jobs in Riyadh", "jobs in Dubai"],
+})
+
+const ORG = `${COMPANY_SITE}/#organization`
+const GRAPH = [
+  { "@type": "Organization", "@id": ORG, name: "Plato", url: `${COMPANY_SITE}/`, logo: `${COMPANY_SITE}/logo.png` },
+  { "@type": "WebSite", "@id": `${SITE}/#website`, name: "Plato Job Seeker", alternateName: "Plato", url: `${SITE}/`, inLanguage: "en", publisher: { "@id": ORG } },
+  {
+    "@type": "WebApplication",
+    "@id": `${SITE}/#app`,
+    name: "Plato Job Seeker",
+    url: `${SITE}/`,
+    description: "AI job search that matches jobs to your CV, tailors a CV and cover letter for each one, and applies to the jobs you pick.",
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    browserRequirements: "Applying uses the Plato extension for Google Chrome",
+    areaServed: ["Egypt", "Saudi Arabia", "United Arab Emirates"].map((name) => ({ "@type": "Country", name })),
+    offers: { "@type": "Offer", name: "Free plan", price: "0", priceCurrency: "USD" },
+    publisher: { "@id": ORG },
+  },
+  { "@type": "FAQPage", "@id": `${SITE}/#faq`, mainEntity: FAQ_HOME.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) },
+]
+
+const COUNTRIES: [string, string][] = [
+  ["Jobs in Egypt", "Office, hybrid and remote roles in Cairo, Giza, Alexandria and across the country, from Egyptian companies and international employers hiring there."],
+  ["Jobs in Saudi Arabia", "Openings in Riyadh, Jeddah, Dammam and the rest of the Kingdom, read from LinkedIn and from employers' own career sites."],
+  ["Jobs in the UAE", "Roles in Dubai, Abu Dhabi, Sharjah and the other emirates, on-site, hybrid or remote, ranked against your CV."],
+]
 
 export default function Welcome() {
   return (
     <div className="lp">
+      <JsonLd graph={GRAPH} />
       <Motion />
       <Nav />
       <main>
@@ -30,7 +61,7 @@ export default function Welcome() {
             <h1>
               Upload your CV. <span className="grad">See the jobs that fit you.</span>
             </h1>
-            <p className="sub">Plato searches the job boards for your roles, ranks every posting against your CV, and applies for you from your own browser.</p>
+            <p className="sub">Plato is an AI job search for Egypt, Saudi Arabia and the UAE. It finds the open jobs that match your CV, tailors your CV to each one, and applies to the ones you pick.</p>
             <div className="cta">
               <a className="btn white lg" href={SEARCH}>
                 Find jobs from your CV
@@ -40,12 +71,12 @@ export default function Welcome() {
               </a>
             </div>
             <p className="sub" style={{ marginTop: 18, fontSize: 13.5 }}>
-              Your first search runs on LinkedIn, free. Sign up and your CV and results come with you.
+              Your first search is free and needs no account. Sign up later and your CV and results come with you.
             </p>
           </div>
           <div className="stats" aria-label="Plato in numbers">
-            <span>Postings from the last</span>
-            <span className="num">30 days</span>
+            <span>Countries covered</span>
+            <span className="num">3</span>
             <span>Jobs per batch, up to</span>
             <span className="num">10</span>
             <span>Submit presses per job</span>
@@ -66,7 +97,7 @@ export default function Welcome() {
             <div className="steps4 three">
               {[
                 ["1", "Upload your CV", "PDF or DOCX. Plato reads your roles, skills and experience."],
-                ["2", "Plato searches LinkedIn", "For the roles in your CV, postings from the last 30 days, ranked against you."],
+                ["2", "Plato finds matching jobs", "From LinkedIn and employers' career sites, for the roles in your CV, in the country you choose."],
                 ["3", "See your best matches", "Your two best matches are free. Sign up to see every job and apply."],
               ].map(([n, t, d]) => (
                 <div key={n}>
@@ -101,13 +132,13 @@ export default function Welcome() {
               <SCard i={0} step="01 / Your CV" title="Your profile, from your CV." text="Plato reads your CV once: roles, skills, experience, work rights. It asks only for what's missing, and keeps your preferences for every search." tags={["Upload CV", "Only what's missing", "Preferences"]}>
                 <ProfileMock />
               </SCard>
-              <SCard i={1} step="02 / Search" title="One search, many boards." text="LinkedIn, Indeed, Google Jobs, Wuzzuf, Bayt and more, depending on your country. Only the last 30 days, with duplicates merged into one card. You watch each stage." tags={["Your country's boards", "Last 30 days", "No duplicates"]}>
+              <SCard i={1} step="02 / Search" title="One search, every match." text="Jobs from LinkedIn and employers' own career sites in Egypt, Saudi Arabia and the UAE. New jobs come in every night, closed ones go, and duplicates are merged into one card." tags={["LinkedIn", "Career sites", "No duplicates"]}>
                 <SearchMock />
               </SCard>
-              <SCard i={2} step="03 / Rank" title="Ranked against your CV." text="Every posting gets a match score and the skills and roles it matched. Excellent and Strong matches come first." tags={["Match score", "What matched", "Best first"]}>
+              <SCard i={2} step="03 / Rank" title="A match score for every job." text="Plato compares each job with your roles, skills and experience, and shows what matched. Excellent and Strong matches come first." tags={["Match score", "What matched", "Best first"]}>
                 <ResultsMock />
               </SCard>
-              <SCard i={3} step="04 / Apply" title="It applies in your browser." text="Pick up to ten and press Start. Each job opens in a tab you can see; Plato fills the form from your profile and presses Submit once. If the site needs an account, it can create one." tags={["Your tabs", "One Submit", "Up to 10 at once"]}>
+              <SCard i={3} step="04 / Apply" title="It applies to jobs for you." text="Pick up to ten and press Start. Each job opens in a tab you can see; Plato fills the form from your profile and presses Submit once. If the site needs an account, it can create one." tags={["Your tabs", "One Submit", "Up to 10 at once"]}>
                 <ApplyLogMock />
               </SCard>
               <SCard i={4} step="05 / Ask" title="It asks, it doesn't guess." text="A question your profile can't answer comes to you: Yes or No, a choice, or your own words. Your answer is saved for the next form." tags={["Yes / No", "Choices", "Saved answers"]}>
@@ -137,8 +168,8 @@ export default function Welcome() {
             <div className="bento">
               <div className="tile w6 two">
                 <div>
-                <h3>A CV for each job</h3>
-                <p>Build your CV from your profile as a PDF, and tailor it to a posting&apos;s keywords, with a cover letter.</p>
+                <h3>A tailored CV for each job</h3>
+                <p>Build your CV from your profile as a PDF, tailor it to the keywords in the job post, and get a cover letter to go with it.</p>
                 </div>
                 <div className="ui">
                   <CareerMock />
@@ -146,7 +177,7 @@ export default function Welcome() {
               </div>
               <div className="tile w3">
                 <h3>Job alerts that never spam</h3>
-                <p>Roles you want and companies you follow. Daily, every three days or weekly. No empty emails.</p>
+                <p>Follow companies and hear when they post a job in your line of work. Daily, every three days or weekly. No empty emails.</p>
                 <div className="ui">
                   <AlertsMock />
                 </div>
@@ -171,6 +202,28 @@ export default function Welcome() {
           </div>
         </section>
 
+        <section className="sec" id="countries">
+          <div className="wrap">
+            <span className="eyebrow">Where it works</span>
+            <h2 className="h2" style={{ maxWidth: "18ch" }}>Jobs in Egypt, Saudi Arabia and the UAE.</h2>
+            <div className="steps4 three">
+              {COUNTRIES.map(([t, d]) => (
+                <div key={t}>
+                  <h3 style={{ marginTop: 0 }}>{t}</h3>
+                  <p>{d}</p>
+                </div>
+              ))}
+            </div>
+            <div className="center" style={{ marginTop: 32 }}>
+              <div className="cta">
+                <a className="btn white lg" href={SEARCH}>
+                  Find jobs in your country
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <Rules />
 
         <section className="sec" id="pricing" style={{ paddingTop: 0 }}>
@@ -187,7 +240,7 @@ export default function Welcome() {
         <section className="sec" id="faq" style={{ paddingTop: 0 }}>
           <div className="wrap">
             <span className="eyebrow">Questions</span>
-            <h2 className="h2">Straight answers.</h2>
+            <h2 className="h2" style={{ maxWidth: "20ch" }}>Questions about finding a job with AI.</h2>
             <Faq items={FAQ_HOME} />
           </div>
         </section>
@@ -203,12 +256,13 @@ export default function Welcome() {
                 <Logo />
                 Plato Job Seeker
               </a>
-              <p>The AI job hunter that searches, ranks and applies, in the open. You step in only when it needs you.</p>
+              <p>AI job search for Egypt, Saudi Arabia and the UAE. It finds the jobs that match your CV and applies to the ones you pick.</p>
             </div>
             <div>
               <h4>Product</h4>
               <a href="#story">How it works</a>
-              <a href="#inside">Inside</a>
+              <a href="#inside">Features</a>
+              <a href="#countries">Jobs by country</a>
               <a href="#pricing">Pricing</a>
               <a href="#faq">FAQ</a>
             </div>
@@ -223,11 +277,11 @@ export default function Welcome() {
               <a href={SEARCH}>Find jobs from your CV</a>
               <a href={SIGNUP}>Create account</a>
               <a href={LOGIN}>Log in</a>
-              <span style={{ display: "block", padding: "4px 0" }}>{CONTACT}</span>
+              {SUPPORT_EMAIL && <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>}
             </div>
           </div>
           <div className="foot-bottom">
-            <span>© 2026 Plato Job Seeker · jobs.platohiring.com</span>
+            <span>© 2027 Plato Job Seeker · <a href={COMPANY_SITE} style={{ display: "inline" }}>About Plato</a></span>
             <span>Made for job seekers who&apos;d rather interview than fill forms.</span>
             <span>This service uses the ESCO classification of the European Commission.</span>
           </div>

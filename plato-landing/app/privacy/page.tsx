@@ -1,8 +1,12 @@
-import type { Metadata } from "next";
+import { pageMeta } from "@/components/seo";
 import { Legal, type LegalSection } from "@/components/legal";
 import { CONTACT } from "@/components/links";
 
-export const metadata: Metadata = { title: "Privacy policy", description: "What Plato stores, where it sends it, and how to delete it." };
+export const metadata = pageMeta({
+  title: "Privacy Policy | Plato",
+  description: "What Plato stores about you, which services it sends data to, how long it keeps it, and how to delete your account, CV and application history.",
+  path: "/privacy/",
+});
 
 // Linked from the Chrome Web Store listing of the Plato Apply extension (a privacy policy URL is required there)
 // and from the app. Plain statements of what the code actually does; keep it true when the code changes.
@@ -61,5 +65,5 @@ const sections: LegalSection[] = [
 ];
 
 export default function PrivacyPage() {
-  return <Legal title="Privacy policy" lead="What Plato stores, where it sends it, and how to delete it." updated={UPDATED} sections={sections} other={{ href: "/terms/", label: "Terms of service" }} />;
+  return <Legal path="/privacy/" title="Privacy policy" lead="What Plato stores, where it sends it, and how to delete it." updated={UPDATED} sections={sections} other={{ href: "/terms/", label: "Terms of service" }} />;
 }

@@ -24,7 +24,7 @@ export function Marquee() {
   const row = [...SOURCES, ...SOURCES];
   return (
     <div className="marquee" aria-label="Job sources Plato searches">
-      <div className="lbl">One search across the boards for your country</div>
+      <div className="lbl">Jobs from LinkedIn and employers&apos; own career sites</div>
       <div className="track">
         {row.map(([n, c], i) => <span className="src" key={i}><i style={{ background: c }}>{n[0]}</i>{n}</span>)}
       </div>
@@ -72,10 +72,13 @@ export function Closing({ title = "Start with your CV." }: { title?: string }) {
 }
 
 export const FAQ_HOME: [string, string][] = [
-  ["Do I need an account to try it?", "No. Upload your CV and Plato runs a first search on LinkedIn for the roles in it, from the last 30 days. You see your two best matches free; sign up to see all of them and apply. Your CV and the search come with you."],
-  ["Which job boards does Plato search?", "LinkedIn, Indeed, Google Jobs, Glassdoor, Wuzzuf, Bayt, GulfTalent, Greenhouse, Lever, Ashby, Workable, remote-job boards and more. Which ones a search reaches depends on your country. Only postings from the last 30 days, with duplicates merged."],
-  ["Does Plato press Submit for me?", "Yes, once per application, in a tab you can see. Pick up to ten jobs and press Start; the Chrome extension fills each form from your profile and submits it. It stops for anything it can't answer and for human checks."],
-  ["Which sites can it apply on?", "Jobs that start on Greenhouse, Lever, Ashby, Workable, SmartRecruiters, BambooHR, Recruitee, Teamtailor, Personio, JazzHR, LinkedIn, Indeed and Wuzzuf, including when the posting continues on the employer's own careers site."],
-  ["Does it create accounts on job sites?", "When a site needs an account to apply, Plato can create one for you and sign in to it later. It stops and hands over to you for email codes, single sign-on, or accounts it didn't create. You can turn this off in your apply settings."],
-  ["What does it cost?", "Searching, ranking, CVs and applying use tokens: Free gives 1,000 a month, with every feature included. Top-ups never expire."],
+  ["What is Plato?", "Plato is an AI job search for Egypt, Saudi Arabia and the UAE. It reads your CV, finds the open jobs that match it, writes a CV and cover letter for each job, and applies to the ones you pick."],
+  ["Do I need an account to try it?", "No. Upload your CV and Plato runs a first search for the roles in it. You see your two best matches; create a free account to see all of them and apply. Your CV and the search come with you."],
+  ["Where do the jobs come from?", "LinkedIn and employers' own career sites. Plato checks them every night, adds new jobs and removes the ones that closed. The same job posted twice shows once."],
+  ["Which countries does Plato cover?", "Egypt, Saudi Arabia and the United Arab Emirates, with on-site, hybrid and remote jobs."],
+  ["Can AI apply to jobs for me?", "Yes. Pick up to ten jobs and press Start. Plato fills each application from your profile and submits it once. It stops and asks you when a form needs something only you know, and when a site asks for a human check."],
+  ["Which sites can it apply on?", "Employers' career sites, including the ones that run on Greenhouse, Lever, Ashby, Workable, SmartRecruiters, BambooHR, Recruitee, Teamtailor, Personio and JazzHR."],
+  ["How does the match score work?", "Plato compares each job with the roles, skills and experience in your CV and gives it a score. You see what matched, and the best matches come first."],
+  ["Does it create accounts on job sites?", "When a site needs an account to apply, Plato can create one for you if you allow it. It hands over to you for email codes, single sign-on and accounts it didn't create."],
+  ["How much does Plato cost?", "The Free plan gives 1,000 tokens a month, with every feature included and no card. Searching, ranking, CVs and applying use tokens. When you need more, top up; tokens you buy never expire."],
 ];

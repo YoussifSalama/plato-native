@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
 import { APP } from "./links";
+import { Crumbs } from "./seo";
 
 export function Beams({ n = 4 }: { n?: number }) {
   return <>{["b1", "b2", "b3", "b4"].slice(0, n).map((b) => <span key={b} className={`beam ${b}`} aria-hidden />)}</>;
 }
 
-export function PageHero({ eyebrow, title, sub, children }: { eyebrow: string; title: ReactNode; sub: string; children?: ReactNode }) {
+export function PageHero({ crumb, eyebrow, title, sub, children }: { crumb: { name: string; path: string }; eyebrow: string; title: ReactNode; sub: string; children?: ReactNode }) {
   return (
     <header className="hero short">
       <Beams n={3} />
       <div className="hero-center page-head" style={{ paddingBottom: 0 }}>
+        <Crumbs {...crumb} />
         <span className="badge"><b>Plato</b>{eyebrow}</span>
         <h1>{title}</h1>
         <p className="sub">{sub}</p>

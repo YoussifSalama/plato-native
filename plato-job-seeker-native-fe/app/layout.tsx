@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { WebVitals } from "@/components/web-vitals";
 import { CardFx } from "@/components/card-fx";
+import { SITE } from "@/lib/site";
 
 // Font files live in the repo: a build must not depend on what Google Fonts answers that day.
 const plusJakartaSans = localFont({
@@ -18,8 +19,9 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE),
   title: "Plato Job Seeker",
-  description: "Plato searches company career sites and LinkedIn, ranks every posting against your profile and applies to the ones you choose.",
+  description: "Plato finds the jobs that match your CV on LinkedIn and employers' career sites, and applies to the ones you choose.",
   icons: { icon: "/favicon.ico", apple: "/logo.png" },
 };
 

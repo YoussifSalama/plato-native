@@ -1,10 +1,12 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
+import { PRIVATE } from "@/lib/site"
 import { UnsubscribeCard } from "./unsubscribe-card"
 
 export const metadata: Metadata = {
   title: "Stop alert emails | Plato Job Seeker",
   description: "Stop Plato job alert emails.",
+  robots: PRIVATE,
 }
 
 // The link at the bottom of every job alert email. No login: the token in the link is the proof.

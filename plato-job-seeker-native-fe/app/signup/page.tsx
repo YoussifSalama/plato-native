@@ -1,11 +1,12 @@
-import type { Metadata } from "next"
 import { AuthShell } from "@/components/auth/auth-shell"
 import { AuthForm } from "@/components/auth-form"
+import { pageMeta } from "@/lib/site"
 
-export const metadata: Metadata = {
-  title: "Sign up | Plato Job Seeker",
-  description: "Create your Plato account. It searches, ranks and applies to jobs for you.",
-}
+export const metadata = pageMeta({
+  title: "Create Your Free Account | Plato Job Seeker",
+  description: "Create a free Plato account: 1,000 tokens every month to find jobs that match your CV, tailor your CV and apply. No card needed.",
+  path: "/signup",
+})
 
 export default function SignupPage() {
   return (

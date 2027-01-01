@@ -247,6 +247,8 @@ footer.foot { padding: 56px 0 40px; color: var(--night-ink-3); font-size: 14px; 
 .page-head { text-align: center; }
 .page-head h1 { font-weight: 500; font-size: clamp(42px, 6.4vw, 88px); line-height: 1.03; letter-spacing: -0.045em; max-width: 15ch; margin: 22px auto 0; }
 .page-head .sub { font: 400 15.5px/1.75 var(--mono); color: var(--night-ink-2); max-width: 60ch; margin: 22px auto 0; }
+.crumbs ol { display: flex; justify-content: center; gap: 8px; list-style: none; padding: 0; margin: 0 0 18px; font: 400 13px/1.5 var(--mono); color: var(--night-ink-2); }
+.crumbs li + li::before { content: "/"; margin-right: 8px; opacity: .6; } .crumbs a:hover { text-decoration: underline; }
 .toc { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 34px; }
 .toc a { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--night-line); background: rgba(255,255,255,.04); font-size: 14px; font-weight: 600; color: var(--night-ink-2); }
 .toc a:hover { color: #fff; border-color: rgba(169,220,247,.4); }

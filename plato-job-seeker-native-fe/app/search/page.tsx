@@ -209,6 +209,18 @@ function Hero({ title, sub, children, tall }: { title: ReactNode; sub?: ReactNod
 
 // ---------- 1. Upload ----------
 
+// Also in the first HTML (the skeleton below): what a search engine reads, and no flash of grey for a visitor.
+function UploadHero() {
+  return (
+    <Hero tall title="See jobs that fit your CV, before you sign up" sub="Upload your CV. Plato reads it, searches its index of open jobs and shows you the best matches in about a minute.">
+      <p className="mx-auto mt-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium text-white/80 backdrop-blur">
+        <Check className="size-3.5 text-sky-300" />
+        Free · No account needed for your first search
+      </p>
+    </Hero>
+  )
+}
+
 // What is wrong with a file before it is sent, in the "The selected file must..." style.
 function checkFile(f: File): string | null {
   const name = f.name.toLowerCase()
@@ -255,12 +267,7 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
   return (
     <div>
       {/* The landing's night-blue hero, continued: the visitor arrives from its main button. */}
-      <Hero tall title="See jobs that fit your CV, before you sign up" sub="Upload your CV. Plato reads it, searches its index of open jobs and shows you the best matches in about a minute.">
-        <p className="mx-auto mt-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium text-white/80 backdrop-blur">
-          <Check className="size-3.5 text-sky-300" />
-          Free · No account needed for your first search
-        </p>
-      </Hero>
+      <UploadHero />
 
       <div className="relative z-10 mx-auto -mt-36 max-w-2xl px-4 pb-10">
         <div
@@ -983,11 +990,10 @@ function StepSkeleton({ slug }: { slug: Slug }) {
   return (
     <div role="status" aria-label="Loading" className={upload ? "pb-10" : "pb-12"}>
       <span className="sr-only">Loading…</span>
-      <section aria-hidden className={cn("relative isolate overflow-hidden rounded-b-[36px] bg-[radial-gradient(60%_70%_at_50%_38%,#0b4f96_0%,#08264c_50%,#050b16_100%)] px-4", upload ? "pt-28 pb-48 sm:pt-32" : "pt-24 pb-32 sm:pt-28 sm:pb-36")}>
-        <HeroBar className={cn("w-[min(560px,85%)]", upload ? "h-10 sm:h-12" : "h-8 sm:h-10")} />
-        <HeroBar className={cn("mt-3 w-[min(420px,70%)]", upload ? "h-10 sm:h-12" : "hidden")} />
+      {upload ? <UploadHero /> : (
+      <section aria-hidden className="relative isolate overflow-hidden rounded-b-[36px] bg-[radial-gradient(60%_70%_at_50%_38%,#0b4f96_0%,#08264c_50%,#050b16_100%)] px-4 pt-24 pb-32 sm:pt-28 sm:pb-36">
+        <HeroBar className="h-8 w-[min(560px,85%)] sm:h-10" />
         <HeroBar className="mt-5 h-4 w-[min(480px,80%)]" />
-        {upload && <HeroBar className="mt-6 h-7 w-64" />}
         {slug === "searching" && <span className="mx-auto mt-8 block size-28 animate-pulse rounded-full bg-white/8 ring-1 ring-white/15" />}
         {slug === "jobs" && (
           <span className="mt-6 flex justify-center gap-2">
@@ -997,6 +1003,7 @@ function StepSkeleton({ slug }: { slug: Slug }) {
           </span>
         )}
       </section>
+      )}
 
       {upload && (
         <div aria-hidden className="relative z-10 mx-auto -mt-36 max-w-2xl px-4">

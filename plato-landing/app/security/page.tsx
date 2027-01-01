@@ -1,8 +1,12 @@
-import type { Metadata } from "next";
+import { pageMeta } from "@/components/seo";
 import { Closing, PageHero, Rules } from "@/components/sections";
 import { CONTACT, PRIVACY, TERMS } from "@/components/links";
 
-export const metadata: Metadata = { title: "Rules and data", description: "What Plato stores, where it sends it, and the rules the extension enforces in code." };
+export const metadata = pageMeta({
+  title: "How Plato Applies for You and Protects Your Data",
+  description: "The rules Plato follows when it applies to jobs in your name: only jobs you pick, one submit each, no invented answers. And where your data goes.",
+  path: "/security/",
+});
 
 const DATA: [string, string][] = [
   ["Your account", "Name, email and a hashed password. The password itself is never stored."],
@@ -16,7 +20,7 @@ const DATA: [string, string][] = [
 export default function Security() {
   return (
     <main>
-      <PageHero eyebrow="Rules and data" title={<>Built like a <span className="grad">careful person</span>.</>} sub="Plato applies in your name, so it behaves the way you would: only where you chose, once, and never with an invented answer." />
+      <PageHero crumb={{ name: "Rules and data", path: "/security/" }} eyebrow="Rules and data" title={<>Built like a <span className="grad">careful person</span>.</>} sub="Plato applies in your name, so it behaves the way you would: only where you chose, once, and never with an invented answer." />
       <Rules />
       <section className="sec paper">
         <div className="wrap">

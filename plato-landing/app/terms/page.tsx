@@ -1,8 +1,12 @@
-import type { Metadata } from "next";
+import { pageMeta } from "@/components/seo";
 import { Legal, type LegalSection } from "@/components/legal";
 import { CONTACT } from "@/components/links";
 
-export const metadata: Metadata = { title: "Terms of service", description: "The terms for using Plato and the Plato Apply extension." };
+export const metadata = pageMeta({
+  title: "Terms of Service | Plato",
+  description: "The terms for using Plato and the Plato Apply Chrome extension: your account, applications made for you, tokens and payment, and fair use.",
+  path: "/terms/",
+});
 
 const UPDATED = "3 November 2026";
 
@@ -39,5 +43,5 @@ const sections: LegalSection[] = [
 ];
 
 export default function TermsPage() {
-  return <Legal title="Terms of service" lead="The terms for using Plato and the Plato Apply extension." updated={UPDATED} sections={sections} other={{ href: "/privacy/", label: "Privacy policy" }} />;
+  return <Legal path="/terms/" title="Terms of service" lead="The terms for using Plato and the Plato Apply extension." updated={UPDATED} sections={sections} other={{ href: "/privacy/", label: "Privacy policy" }} />;
 }

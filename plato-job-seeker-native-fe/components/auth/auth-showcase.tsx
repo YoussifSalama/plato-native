@@ -263,9 +263,10 @@ function AuthShowcase() {
             <Check className="size-3.5 text-sky-300" />
             Free · No card · 1,000 tokens a month
           </span>
-          <h1 className="max-w-lg text-[30px] leading-[1.08] font-medium tracking-[-0.035em] text-balance text-white xl:text-[38px]">
+          {/* not a heading: the form beside it has the page's own h1 */}
+          <p className="max-w-lg text-[30px] leading-[1.08] font-medium tracking-[-0.035em] text-balance text-white xl:text-[38px]">
             Upload your CV. <span className="bg-[linear-gradient(90deg,#7cc8ff,#3fb4ee_45%,#9fe1ff)] bg-clip-text text-transparent">See the jobs that fit you.</span>
-          </h1>
+          </p>
           <p className="sr-only">An example: Plato reads a CV, searches its job index, finds a 91% match, applies, and the seeker gets an interview invite.</p>
           <span className="flex items-center gap-2" aria-hidden>
             {SOURCES.slice(0, 5).map((s) => (

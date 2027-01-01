@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import localFont from "next/font/local"
 import "./board.css"
@@ -8,6 +9,9 @@ import { CommandPalette } from "@/components/command-palette"
 import { OutOfTokensDialog, TokensCoverDialog } from "@/components/plato-tokens"
 import { PageTour } from "@/components/page-tour"
 import { UsageBeacon } from "@/components/usage-beacon"
+import { PRIVATE } from "@/lib/site"
+
+export const metadata: Metadata = { robots: PRIVATE }
 
 // The boards' mono face (the date line on Home, "YOUR SEARCHES" on Jobs).
 const mono = localFont({ src: "../fonts/JetBrainsMono.woff2", variable: "--font-jetbrains-mono", weight: "100 800" })

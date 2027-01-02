@@ -244,7 +244,7 @@ function SignupForm({ onGoogle }: { onGoogle: (idToken: string) => Promise<void>
         footer={
           <div className="flex flex-col gap-2">
             <FooterLink href="/login" label="Already have an account? Log in" />
-            <FooterLink href={onSite("/search")} label="Just looking? See jobs from your resume first, no account" />
+            <FooterLink href={onSite("/search")} label="Just looking? Search as a guest, no account" />
           </div>
         }
       >
@@ -359,7 +359,7 @@ function LoginForm({ onGoogle }: { onGoogle: (idToken: string) => Promise<void> 
       footer={
         <div className="flex flex-col gap-2">
           <FooterLink href="/signup" label="New here? Create an account" />
-          <FooterLink href={onSite("/search")} label="Just looking? See jobs from your resume first, no account" />
+          <FooterLink href={onSite("/search")} label="Just looking? Search as a guest, no account" />
         </div>
       }
     >

@@ -69,7 +69,7 @@ export const QUESTIONS: Question[] = [
 ]
 
 export const FOOTER = [
-  { title: "Plato", links: [NAV[0], { label: "Countries", href: "/#countries" }, NAV[1], { label: "Create account", href: SIGNUP }, NAV[3]] },
+  { title: "Plato", links: [NAV[0], { label: "Countries", href: "/#countries" }, NAV[1], { label: "Search as a guest", href: "/search" }, { label: "Create account", href: SIGNUP }, NAV[3]] },
   {
     title: "Help",
     links: [

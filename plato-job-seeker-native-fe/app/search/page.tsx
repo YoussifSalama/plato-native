@@ -187,6 +187,27 @@ function UploadHero() {
   return <Hero scene title="See your jobs before you sign up" sub="Upload your resume. Plato reads it, goes through every open job and shows you the best matches in about a minute." />
 }
 
+// Also part of the page as the server sends it, so search engines read it.
+function HowItWorks() {
+  return (
+    <ol aria-label="How it works" className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {(
+        [
+          ["Upload your resume", "PDF or Word. Plato reads your roles, skills and experience."],
+          ["Check what Plato read", "Your roles, where and level, filled in for you."],
+          ["See your best matches", "Two are free. Sign up free to see every job and apply."],
+        ] as const
+      ).map(([t, d], i) => (
+        <li key={t} className="rounded-[22px] bg-white p-5">
+          <span className="block text-[40px] leading-none font-bold tracking-[-.05em] text-primary">{i + 1}</span>
+          <b className="mt-3 block text-lg leading-tight tracking-[-.02em]">{t}</b>
+          <span className="mt-1.5 block text-[15px] leading-normal text-text-secondary">{d}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 // What is wrong with a file before it is sent, in the "The selected file must..." style.
 function checkFile(f: File): string | null {
   const name = f.name.toLowerCase()
@@ -288,7 +309,10 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
             <Problem message={error} className="mt-4" onRetry={file && !busy && retryable(error) ? () => void send(file) : undefined} />
           )}
 
-          <p className="mt-4 text-center text-sm text-text-tertiary">Scanned images can&apos;t be read: use the Word file or a PDF exported from it.</p>
+          <p className="mt-4 text-center text-sm text-text-secondary [&_a]:underline">
+            By uploading, you agree to our <a href={TERMS}>Terms</a> and <a href={PRIVACY}>Privacy policy</a>.
+          </p>
+          <p className="mt-1.5 text-center text-sm text-text-tertiary">Scanned images can&apos;t be read: use the Word file or a PDF exported from it.</p>
           <ul className="mt-5 grid grid-cols-1 gap-2.5 border-t border-divider pt-5 sm:grid-cols-3">
             {(
               [
@@ -306,21 +330,7 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
             ))}
           </ul>
         </div>
-        <ol aria-label="How it works" className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {(
-            [
-              ["Upload your resume", "PDF or Word. Plato reads your roles, skills and experience."],
-              ["Check what Plato read", "Your roles, where and level, filled in for you."],
-              ["See your best matches", "Two are free. Sign up free to see every job and apply."],
-            ] as const
-          ).map(([t, d], i) => (
-            <li key={t} className="rounded-[22px] bg-white p-5">
-              <span className="block text-[40px] leading-none font-bold tracking-[-.05em] text-primary">{i + 1}</span>
-              <b className="mt-3 block text-lg leading-tight tracking-[-.02em]">{t}</b>
-              <span className="mt-1.5 block text-[15px] leading-normal text-text-secondary">{d}</span>
-            </li>
-          ))}
-        </ol>
+        <HowItWorks />
 
         <p className="mt-6 text-center text-sm text-text-secondary">
           {onBack ? (
@@ -964,8 +974,8 @@ function StepSkeleton({ slug }: { slug: Slug }) {
       )}
 
       {upload && (
-        <div aria-hidden className="relative z-10 mx-auto -mt-[250px] max-sm:-mt-[120px] max-w-[720px] px-4">
-          <div className="rounded-[28px] bg-white p-5 shadow-(--site-float) sm:p-8">
+        <div className="relative z-10 mx-auto -mt-[250px] max-sm:-mt-[120px] max-w-[720px] px-4">
+          <div aria-hidden className="rounded-[28px] bg-white p-5 shadow-(--site-float) sm:p-8">
             <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed px-4 py-10">
               <Skeleton className="size-14 rounded-2xl" />
               <Skeleton className="h-5 w-48" />
@@ -982,6 +992,7 @@ function StepSkeleton({ slug }: { slug: Slug }) {
               ))}
             </div>
           </div>
+          <HowItWorks />
         </div>
       )}
 

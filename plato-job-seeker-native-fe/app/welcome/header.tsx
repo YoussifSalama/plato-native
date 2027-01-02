@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { SiteLogo } from "@/components/site/scene"
-import { UploadButton } from "@/components/site/upload-button"
+import { pill } from "@/components/site/ui"
 import { NAV } from "./content"
 
 export function Header() {
@@ -18,9 +18,9 @@ export function Header() {
               {l.label}
             </Link>
           ))}
-          <UploadButton size="small" className="max-sm:px-4">
-            Upload<span className="max-[380px]:hidden">&nbsp;resume</span>
-          </UploadButton>
+          <Link href="/search" className={pill({ size: "small", className: "max-sm:px-4" })}>
+            Search<span className="max-[380px]:hidden">&nbsp;as a guest</span>
+          </Link>
           {/* Phones: the same links behind one button. */}
           <details
             className="group relative md:hidden"

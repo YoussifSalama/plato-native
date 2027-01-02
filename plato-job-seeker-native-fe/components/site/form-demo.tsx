@@ -102,13 +102,3 @@ export function FormDemo() {
     </div>
   )
 }
-
-/** Only the jobs, ticking over from Next to Applied: the card beside login and signup. */
-export function JobsDemo({ className }: { className?: string }) {
-  const { ref, current, step } = useBeat()
-  return (
-    <div ref={ref} aria-hidden className={cn("overflow-hidden rounded-[26px] text-foreground shadow-[0_30px_60px_-24px_#0a467873]", className)}>
-      <JobsList current={current} sent={step >= SENT_AT} className="bg-white [&_.bg-white]:bg-primary-tint" />
-    </div>
-  )
-}

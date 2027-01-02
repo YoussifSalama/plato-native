@@ -258,7 +258,7 @@ export async function tailor(
         ].join('\n\n'),
       );
       last = draft;
-      problems = checkDraft(draft, facts, post).filter(
+      problems = checkDraft(draft, facts, post, owner.now).filter(
         (p) => !p.minor || !minorSeen.has(p.code),
       );
       problems.filter((p) => p.minor).forEach((p) => minorSeen.add(p.code));

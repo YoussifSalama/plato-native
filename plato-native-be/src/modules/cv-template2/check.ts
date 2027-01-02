@@ -1,6 +1,6 @@
 import { inSource } from '../cv-template/cv-template';
 import type { Facts, Project, Role } from './facts';
-import { factsText } from './facts';
+import { experiencePhrase, factsText, monthsIn } from './facts';
 import type { Draft, Post } from './prompts';
 import {
   allowedForms,
@@ -148,7 +148,12 @@ function bulletProblem(
     : null;
 }
 
-export function checkDraft(d: Draft, facts: Facts, post: Post): Problem[] {
+export function checkDraft(
+  d: Draft,
+  facts: Facts,
+  post: Post,
+  now = new Date(),
+): Problem[] {
   const out: Problem[] = [];
   const add = (code: string, text: string, minor = false) =>
     out.push({ code, text, ...(minor && { minor }) });
@@ -314,6 +319,10 @@ export function checkDraft(d: Draft, facts: Facts, post: Post): Problem[] {
   const title = headlineProblem(d, facts);
   if (title) out.push(title);
   out.push(...summaryProblems(d, facts, post));
+  const low = yearsLow(d, facts, post, now);
+  if (low) out.push(low);
+  const mixed = titleMixed(d, facts);
+  if (mixed) out.push(mixed);
 
   // ---- bridges and leftovers ----
   const body = [
@@ -378,6 +387,44 @@ const inCertOrLanguage = (facts: Facts, name: string) =>
   ].some((c) => inSource(c, name)) || /\bdegree\b/i.test(name);
 
 const hasDate = (r: Role) => r.titles.some((t) => t.start);
+
+/** A job the writer left out of the count made it a year shorter: asked about once, by name. Another career's years stay out. */
+function yearsLow(
+  d: Draft,
+  facts: Facts,
+  post: Post,
+  now: Date,
+): Problem | null {
+  const used = facts.roles.filter((r) => d.experience_from.includes(r.id));
+  const left = facts.roles.filter((r) => !used.includes(r) && hasDate(r));
+  if (d.mode === 'change' || !used.some(hasDate) || !left.length) return null;
+  const years = (roles: Role[]) => Math.floor(monthsIn(roles, now) / 12);
+  if (years(facts.roles) <= years(used)) return null;
+  const asks =
+    post.min_years && years(used) < post.min_years
+      ? ` The job asks for ${post.min_years}.`
+      : '';
+  return {
+    code: 'YEARS_LOW',
+    text: `The summary will say "${experiencePhrase(used, now)}"; with every job it is "${experiencePhrase(facts.roles, now)}".${asks} Left out of experience_from: ${left.map((r) => `${r.id} (${r.titles[0].title}, ${r.company})`).join('; ')}. Add the ones that are work in this field, internships and teaching included, and word the field so it is true for all of them, such as "across development, internships and teaching". Leave out only work of another field.`,
+    minor: true,
+  };
+}
+
+/** "Backend Developer" on top and "Full Stack Developer with ..." under it: one person, one title. */
+function titleMixed(d: Draft, facts: Facts): Problem | null {
+  const plain = (t: string) => compactKey(t.replace(LEVEL, ' '));
+  const top = plain(d.headline.split('|')[0]);
+  const opening = plain(d.summary.split('{EXPERIENCE}')[0]);
+  const other = heldTitle(facts)
+    .filter((t) => plain(t) && opening.startsWith(plain(t)))
+    .sort((a, b) => b.length - a.length)[0];
+  if (!other || !top || opening.startsWith(top)) return null;
+  return {
+    code: 'TITLE_MIXED',
+    text: `The headline says "${d.headline}" but the summary opens with "${other}". Use the same title in both.`,
+  };
+}
 
 function summaryProblems(d: Draft, facts: Facts, post: Post): Problem[] {
   const out: Problem[] = [];

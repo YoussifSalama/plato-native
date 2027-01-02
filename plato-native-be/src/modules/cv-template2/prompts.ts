@@ -138,12 +138,14 @@ ${DATA}`;
 export const reviewSchema = z.object({
   problems: z.array(z.string()),
 });
+// The last line of the list is ours, asked for by the owner (2 Jan 2027); the rest is the guide's, word for word.
 export const REVIEW = `You are a careful interviewer. Compare the NEW RESUME with the ORIGINAL. List only real problems, one short sentence each:
 - Anything the original does not support, or that sounds bigger than it was. Check the summary hardest: has this person really done that work, for that long?
 - "Led", "owned" or "built" where the original only supports "helped" or "worked on".
 - A skill that their work does not prove.
 - A bullet under the wrong employer.
 - A strong proof for this job that is buried or missing.
+- Parts that do not agree with each other: the title on top and the title in the summary, or the years in the summary and the dates of the jobs it speaks of. Years below what the job asks for are a problem only when their own dates in this field support more.
 
 These are allowed: better wording, a new order, joined bullets, clear skills such as Git for GitHub Actions, and honest "transferable to" or "similar to" sentences. Do not list style preferences.
 Return [] if it is clean.

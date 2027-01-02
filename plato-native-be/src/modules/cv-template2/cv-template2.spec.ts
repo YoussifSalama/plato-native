@@ -532,3 +532,22 @@ it('a saved reading is used again, and the uploaded PDF is what "original" sends
   expect(r.doc.contact).toContain('sara.cv@example.com');
   expect((await s.originalFile(r.cv))?.toString()).toBe('%PDF-1.7');
 });
+
+it('the title, the years and the job agree: a job left out of the count is asked about, two titles are not accepted', () => {
+  const at = (d: Draft, min: number | null = 3) =>
+    checkDraft(d, facts, { ...post, min_years: min }, owner.now);
+  const short = at({ ...good, experience_from: ['r2'] });
+  expect(short.map((p) => [p.code, p.minor])).toEqual([['YEARS_LOW', true]]);
+  expect(short[0].text).toContain('The job asks for 3. Left out');
+  expect(short[0].text).toContain('r1 (Accountant, Nile Stores)');
+  // another career's years are not theirs here
+  expect(
+    at({ ...good, mode: 'change', experience_from: ['r2'] }).map((p) => p.code),
+  ).not.toContain('YEARS_LOW');
+  expect(
+    at({ ...good, headline: 'Junior Accountant' }).map((p) => p.code),
+  ).toEqual(['TITLE_MIXED']);
+  expect(
+    at({ ...good, headline: 'Accountant | Retail' }).map((p) => p.code),
+  ).toEqual([]);
+});

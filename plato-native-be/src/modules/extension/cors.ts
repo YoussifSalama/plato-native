@@ -3,7 +3,8 @@ import type { Request } from 'express';
 
 // Extension routes: the fixed extension origin only, no credentials (the
 // extension sends a Bearer token, never cookies). Admin routes: the admin panel
-// only, with cookies. Everything else: the web app.
+// only, with cookies. Public routes: the web app and the public site (guest search, prices).
+// Everything else: the web app.
 export const isExtensionRoute = (url = '') =>
   url.startsWith('/extension/v1') ||
   url.startsWith('/extension/pairing/exchange');
@@ -16,6 +17,7 @@ export function corsFor(
   web: string,
   ext: string | undefined, // one origin, or several comma-separated (dev build id, store id)
   admin?: string, // ADMIN_URL: the only origin for /admin/*, with cookies; unset = none
+  landing?: string, // LANDING_URL: the public site, for /public/* only
 ): CorsOptions {
   if (isAdminRoute(req.url)) {
     let origin: string | false = false;
@@ -41,5 +43,7 @@ export function corsFor(
       methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Authorization', 'Content-Type'],
     };
+  if (landing && /^\/public\//.test(req.url))
+    return { origin: [web, landing], credentials: true };
   return { origin: web, credentials: true };
 }

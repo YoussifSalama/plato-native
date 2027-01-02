@@ -7,7 +7,8 @@ import { cn } from "cn"
 import { PeriodSwitch } from "@/components/site/period-switch"
 import { pill, Tick } from "@/components/site/ui"
 import { choosePlan, periodOf, PERIODS, priceFor, savedUsd, sold, topSaving, usd, type Every, type PlanPrice } from "@/lib/credits/periods"
-import { PRIVACY, SIGNUP, TERMS } from "./content"
+import { PRIVACY, TERMS } from "@/lib/site"
+import { SIGNUP } from "./content"
 
 type Prices = { plans: Record<string, PlanPrice>; topups: Record<string, { tokens: number; priceUsd: number }>; onlinePayment?: boolean }
 type Period = (typeof PERIODS)[number]

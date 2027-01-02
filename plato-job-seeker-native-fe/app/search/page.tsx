@@ -13,6 +13,7 @@ import { CompanyAvatar } from "@/components/company-avatar"
 import { useLeaveGuard } from "@/lib/use-leave-guard"
 import { COVERED_COUNTRIES } from "@/lib/countries"
 import { takeCv } from "@/lib/jobs/pending-cv"
+import { onApp, PRIVACY, TERMS } from "@/lib/site"
 import { getGuest, getGuestSearch, OFFLINE, retryable, pickGuestJobs, startGuestSearch, uploadGuestCv, type GuestJob, type GuestPreviewJob, type GuestSearch, type GuestSearchInput, type GuestView } from "@/lib/jobs/guest"
 
 // The public first search (owner request 2026-11-26): CV first, then one "is this right?" screen, then the search
@@ -71,10 +72,10 @@ function Shell({ step, children }: { step: Step | null; children: ReactNode }) {
             </ol>
           )}
           <nav className="flex shrink-0 items-center gap-5 text-base font-semibold whitespace-nowrap max-sm:gap-3">
-            <Link href="/login" className="transition-colors hover:text-primary">
+            <Link href={onApp("/login")} className="transition-colors hover:text-primary">
               Log in
             </Link>
-            <Link href="/signup" className={pill({ size: "small", className: "max-sm:px-4" })}>
+            <Link href={onApp("/signup")} className={pill({ size: "small", className: "max-sm:px-4" })}>
               Sign up
             </Link>
           </nav>
@@ -84,10 +85,10 @@ function Shell({ step, children }: { step: Step | null; children: ReactNode }) {
       <footer className="mx-auto flex w-full max-w-[1080px] flex-wrap justify-between gap-3 px-6 py-8 text-sm text-text-tertiary">
         <span>Plato finds jobs, tailors your resume and applies for you.</span>
         <span className="flex gap-5">
-          <a href="https://platohiring.com/privacy/" className="hover:text-primary">
+          <a href={PRIVACY} className="hover:text-primary">
             Privacy
           </a>
-          <a href="https://platohiring.com/terms/" className="hover:text-primary">
+          <a href={TERMS} className="hover:text-primary">
             Terms
           </a>
         </span>
@@ -146,10 +147,10 @@ function LimitNotice({ message, className }: { message: string; className?: stri
         {message} Free. No card. Your resume and search come with you.
       </p>
       <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
-        <Link href="/signup" className={pill()}>
+        <Link href={onApp("/signup")} className={pill()}>
           Create free account
         </Link>
-        <Link href="/login" className={buttonVariants({ variant: "ghost", className: "h-11" })}>
+        <Link href={onApp("/login")} className={buttonVariants({ variant: "ghost", className: "h-11" })}>
           Log in
         </Link>
       </div>
@@ -329,7 +330,7 @@ function UploadScreen({ onUploaded, onBack, announce }: { onUploaded: (g: GuestV
           ) : (
             <>
               Already have an account?{" "}
-              <Link href="/login" className="font-semibold text-primary hover:underline">
+              <Link href={onApp("/login")} className="font-semibold text-primary hover:underline">
                 Log in
               </Link>
             </>
@@ -650,7 +651,7 @@ function SearchingScreen({ search }: { search: GuestSearch }) {
       </section>
 
       <p className="mt-6 text-center text-sm text-text-secondary">
-        <Link href="/signup" className="font-semibold text-primary hover:underline">
+        <Link href={onApp("/signup")} className="font-semibold text-primary hover:underline">
           Create your free account while you wait.
         </Link>{" "}
         Your results will be there.
@@ -765,7 +766,7 @@ function ResultsScreen({ search, picked: initial, onEdit, onNewCv }: { search: G
   async function go(to: "/signup" | "/login") {
     setGoing(true)
     await pickGuestJobs(picked).catch(() => undefined)
-    router.push(to)
+    router.push(onApp(to))
   }
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
   // Each pick is kept on this device's guest right away, so a refresh (or coming back) shows it picked.

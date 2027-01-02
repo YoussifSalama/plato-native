@@ -1,17 +1,16 @@
-import { pageMeta } from "@/components/seo";
-import { Legal, type LegalSection } from "@/components/legal";
-import { CONTACT } from "@/components/links";
+import { Contact, Legal, type LegalSection } from "@/components/site/info-page"
+import { pageMeta } from "@/lib/site"
 
 export const metadata = pageMeta({
   title: "Terms of Service | Plato",
   description: "The terms for using Plato and the Plato Apply Chrome extension: your account, applications made for you, tokens and payment, and fair use.",
   path: "/terms/",
-});
+})
 
-const UPDATED = "3 November 2026";
+const UPDATED = "2 January 2027"
 
 const sections: LegalSection[] = [
-  { id: "service", title: "The service", body: <p>Plato (jobs.platohiring.com) and the Plato Apply Chrome extension help you find jobs and apply to them with information from your own profile. By creating an account or installing the extension you agree to these terms. If you do not agree, do not use Plato.</p> },
+  { id: "service", title: "The service", body: <p>Plato (platohiring.com and jobs.platohiring.com) and the Plato Apply Chrome extension help you find jobs and apply to them with information from your own profile. By creating an account or installing the extension you agree to these terms. If you do not agree, do not use Plato.</p> },
   { id: "your-account", title: "Your account", body: (
     <ul>
       <li>You must be at least 16 and give accurate information about yourself. Applications are made in your name; what goes into them is your responsibility.</li>
@@ -27,7 +26,7 @@ const sections: LegalSection[] = [
       <li>Plato does not solve captchas or work around site protections, and will not apply to a job twice. Follow the terms of the job sites you apply on.</li>
     </ul>
   ) },
-  { id: "credits", title: "Credits and payment", body: <p>AI features consume credits (tokens) from your balance. Free credits are granted per period; paid credits, where offered, are charged as shown at the time of purchase and are not refundable once used. Balances are shown in the app.</p> },
+  { id: "credits", title: "Credits and payment", body: <p>AI features use tokens from your balance, which the app always shows. Free tokens are granted each month. Paid plans and extra tokens are charged through Stripe at the price shown when you buy. A plan is paid for the period you choose and renews for the same period until you cancel; after you cancel it works until the end of the time you paid for. Tokens are not refundable once used. Nothing here takes away the rights the law gives you.</p> },
   { id: "acceptable-use", title: "Acceptable use", body: (
     <ul>
       <li>Do not use Plato to apply for other people without their consent, to submit false information, or to spam employers.</li>
@@ -39,9 +38,9 @@ const sections: LegalSection[] = [
   { id: "availability", title: "Availability and changes", body: <p>Plato is provided as is. We work to keep it up and accurate, but we do not guarantee uninterrupted service, that every job site will keep working with the extension, or that a job listing is current. Features may change; material changes are announced by email.</p> },
   { id: "liability", title: "Liability", body: <p>To the extent the law allows, Plato is not liable for indirect or consequential loss, for the outcome of any application, or for the acts of job sites, employers or third-party providers. Our total liability for any claim is limited to what you paid Plato in the three months before it.</p> },
   { id: "termination", title: "Ending the agreement", body: <p>You can stop at any time by deleting your account and removing the extension. We can end or suspend access for a breach of these terms, with notice where practical. Sections on content, liability and law survive.</p> },
-  { id: "law", title: "Law and contact", body: <p>These terms are governed by the laws of Egypt. Questions: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p> },
-];
+  { id: "law", title: "Law and contact", body: <p>These terms are governed by the laws of Egypt. Questions: <Contact />.</p> },
+]
 
 export default function TermsPage() {
-  return <Legal path="/terms/" title="Terms of service" lead="The terms for using Plato and the Plato Apply extension." updated={UPDATED} sections={sections} other={{ href: "/privacy/", label: "Privacy policy" }} />;
+  return <Legal path="/terms/" name="Terms of service" title="Terms of service" lead="The terms for using Plato and the Plato Apply extension." updated={UPDATED} sections={sections} other={{ href: "/privacy/", label: "Privacy policy" }} />
 }

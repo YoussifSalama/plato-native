@@ -1,4 +1,4 @@
-# Plato on one VPS: Mongo (single-node replica set, Prisma needs one), Redis, API, web app, admin panel, landing site, Caddy (the only
+# Plato on one VPS: Mongo (single-node replica set, Prisma needs one), Redis, API, web app, admin panel, Caddy (the only
 # public ports; TLS from Let's Encrypt). Settings and secrets come from ./.env next to this file (deploy/env.example).
 # Local smoke test: WEB_DOMAIN=localhost API_DOMAIN=api.localhost -> Caddy serves a self-signed cert.
 # Every container's logs rotate: 20 MB x 3 files, so logs can never fill the disk (the usual cause of a stuck VPS).
@@ -78,6 +78,7 @@ services:
       FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
       VECTOR_DB_URL: postgresql://plato:${VECTOR_DB_PASSWORD}@vectors:5432/plato_vectors
       FRONTEND_URL: https://${WEB_DOMAIN:?set WEB_DOMAIN in .env}
+      LANDING_URL: https://${LANDING_DOMAIN:?set LANDING_DOMAIN in .env} # the public site, on the same web container
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-raefalwani06@gmail.com} # named in account emails, same as the web app
       API_PUBLIC_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
       ADMIN_URL: https://${ADMIN_DOMAIN:?set ADMIN_DOMAIN in .env}
@@ -100,6 +101,8 @@ services:
       context: ./plato-job-seeker-native-fe
       args:
         NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
+        NEXT_PUBLIC_SITE_URL: https://${LANDING_DOMAIN}
+        NEXT_PUBLIC_APP_URL: https://${WEB_DOMAIN}
         NEXT_PUBLIC_EXTENSION_STORE_URL: ${EXTENSION_STORE_URL:-}
         NEXT_PUBLIC_EXTENSION_IDS: ${EXTENSION_IDS:-}
         NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
@@ -123,15 +126,6 @@ services:
     depends_on:
       - api
 
-  landing:
-    <<: *logging
-    image: ${LANDING_IMAGE:-ghcr.io/youssifsalama/plato-landing:latest}
-    build:
-      context: ./plato-landing
-      args:
-        NEXT_PUBLIC_SUPPORT_EMAIL: ${SUPPORT_EMAIL:-raefalwani06@gmail.com}
-    restart: unless-stopped
-
   caddy:
     <<: *logging
     image: caddy:2-alpine
@@ -153,7 +147,6 @@ services:
       - api
       - web
       - admin
-      - landing
 
 volumes:
   mongo-data:

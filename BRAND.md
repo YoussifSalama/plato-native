@@ -1,10 +1,9 @@
 # Plato brand palette
 
-Taken from the logo (`plato-landing/public/logo.png`): a "P" filled with a gradient from deep cobalt to azure.
-The same tokens are used in three places. If you change one, change all three:
+Taken from the logo (`plato-job-seeker-native-fe/public/logo.png`): a "P" filled with a gradient from deep cobalt to azure.
+The same tokens are used in two places. If you change one, change both:
 
-- landing: `plato-landing/app/globals.css` (`:root`)
-- web app: `plato-job-seeker-native-fe/app/globals.css` (`:root`, `.theme-app`)
+- website and web app: `plato-job-seeker-native-fe/app/globals.css` (`:root`, `.theme-app`)
 - extension: `plato-extension/panel.css` (`:root`) and `src/content/overlay.ts`
 
 ## Brand

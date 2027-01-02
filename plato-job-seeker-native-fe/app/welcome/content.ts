@@ -1,19 +1,16 @@
 import { SUPPORT_EMAIL } from "@/lib/support"
-import { COMPANY_SITE } from "@/lib/site"
+import { onApp, PRIVACY, SECURITY, TERMS } from "@/lib/site"
 
 // Every word on the landing. Copy rules: jobs come from LinkedIn and employers' own career sites only; never say
 // applying is free; numbers on plans come from the live prices (pricing.tsx).
 
-export const LOGIN = "/login"
-export const SIGNUP = "/signup"
-export const TERMS = `${COMPANY_SITE}/terms/`
-export const PRIVACY = `${COMPANY_SITE}/privacy/`
-export const SECURITY = `${COMPANY_SITE}/security/`
+export const LOGIN = onApp("/login")
+export const SIGNUP = onApp("/signup")
 
 export const NAV = [
-  { label: "How it works", href: "#how" },
-  { label: "Pricing", href: "#pricing" },
-  { label: "Questions", href: "#questions" },
+  { label: "How it works", href: "/#how" },
+  { label: "Pricing", href: "/#pricing" },
+  { label: "Questions", href: "/#questions" },
   { label: "Log in", href: LOGIN },
 ]
 
@@ -72,12 +69,12 @@ export const QUESTIONS: Question[] = [
 ]
 
 export const FOOTER = [
-  { title: "Plato", links: [NAV[0], { label: "Countries", href: "#countries" }, NAV[1], { label: "Create account", href: SIGNUP }, NAV[3]] },
+  { title: "Plato", links: [NAV[0], { label: "Countries", href: "/#countries" }, NAV[1], { label: "Create account", href: SIGNUP }, NAV[3]] },
   {
     title: "Help",
     links: [
       NAV[2],
-      { label: "Delete my data", href: PRIVACY },
+      { label: "Delete my data", href: `${PRIVACY}#deleting` },
       ...(SUPPORT_EMAIL ? [{ label: "Report a problem", href: `mailto:${SUPPORT_EMAIL}` }] : []),
     ],
   },
@@ -87,7 +84,6 @@ export const FOOTER = [
       { label: "Terms of service", href: TERMS },
       { label: "Privacy policy", href: PRIVACY },
       { label: "Rules and data", href: SECURITY },
-      { label: "About Plato", href: COMPANY_SITE },
     ],
   },
 ]

@@ -6,11 +6,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/integrations/email/callback", headers: [{ key: "Referrer-Policy", value: "no-referrer" }, { key: "Cache-Control", value: "no-store" }] }];
   },
-  // The legal pages moved to the landing site; old links (the Chrome Web Store listing, emails) still work.
+  // /privacy/, /terms/ and /security/ keep their slash: those exact links are on file with Google (proxy.ts).
+  skipTrailingSlashRedirect: true,
   async redirects() {
     return [
-      { source: "/privacy", destination: "https://platohiring.com/privacy/", permanent: true },
-      { source: "/terms", destination: "https://platohiring.com/terms/", permanent: true },
       // Plans and tokens moved from /tokens to /plans (board 4d); old links and bookmarks still land.
       { source: "/tokens", destination: "/plans", permanent: false },
       // Career is closed (owner, 1 Jan 2027). Its pages stay in the code; the API answers 410 (career-closed.guard.ts).

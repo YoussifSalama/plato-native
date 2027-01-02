@@ -13,12 +13,15 @@ REPO=https://github.com/YoussifSalama/plato-native.git
 git -C "$SRC" fetch -q origin
 git -C "$SRC" checkout -q main
 git -C "$SRC" reset -q --hard origin/main
+# carry on with the version of this script that was just pulled
+[ "${1:-}" = --pulled ] || exec bash "$SRC/deploy/deploy.sh" --pulled
 ln -sfn "$ROOT/.env" "$SRC/.env"
 cd "$SRC"
 echo "== deploying $(git log --oneline -1)"
-export API_IMAGE=plato-api:local WEB_IMAGE=plato-web:local LANDING_IMAGE=plato-landing:local ADMIN_IMAGE=plato-admin:local
-docker compose -p plato build --pull api web admin landing
+export API_IMAGE=plato-api:local WEB_IMAGE=plato-web:local ADMIN_IMAGE=plato-admin:local
+docker compose -p plato build --pull api web admin
 docker compose -p plato up -d --remove-orphans
+docker compose -p plato up -d --no-deps --force-recreate caddy   # it reads the Caddyfile only when it starts
 docker image prune -f >/dev/null
 docker builder prune -f --filter until=72h >/dev/null 2>&1 || true   # build cache from older deploys; weekly job does the rest
 docker compose -p plato ps

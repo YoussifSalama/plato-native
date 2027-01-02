@@ -2,17 +2,17 @@ import type { Viewport } from "next"
 import { cn } from "cn"
 import { JsonLd } from "@/components/json-ld"
 import { FormDemo } from "@/components/site/form-demo"
-import { Boat, OliveTree, Plane, Sea, SiteLogo, Temple } from "@/components/site/scene"
+import { Boat, OliveTree, Plane, Sea, Temple } from "@/components/site/scene"
 import { Initial, pill, Strip, Tick } from "@/components/site/ui"
 import { UploadButton } from "@/components/site/upload-button"
-import { COMPANY_SITE, pageMeta, SITE } from "@/lib/site"
+import { APP, pageMeta, PRIVACY, SITE, TERMS } from "@/lib/site"
 import { SUPPORT_EMAIL } from "@/lib/support"
-import { APPLIED, COUNTRIES, FOOTER, FORM_ANSWERS, NOTICES, PRIVACY, QUESTIONS, TERMS } from "./content"
+import { APPLIED, COUNTRIES, FORM_ANSWERS, QUESTIONS } from "./content"
+import { Footer } from "./footer"
 import { Header } from "./header"
 import { Pricing } from "./pricing"
 
-// The job-seeker landing: what signed-out visitors see at jobs.platohiring.com/ (proxy.ts rewrites / here when there
-// is no session). The business owner's design (Jan 2027). Every upload button picks the file here and /search takes it on.
+// The public site's front page, platohiring.com (proxy.ts shows it at "/"). The business owner's design (Jan 2027). Every upload button picks the file here and /search takes it on.
 export const metadata = pageMeta({
   title: "AI Job Search in Egypt, Saudi Arabia & UAE | Plato",
   description: "Upload your resume (CV) and see the jobs that match it in Egypt, Saudi Arabia and the UAE. Plato tailors it to each job, fills in the forms and applies.",
@@ -22,20 +22,21 @@ export const metadata = pageMeta({
 
 export const viewport: Viewport = { themeColor: "#4db8f7" }
 
-const ORG = `${COMPANY_SITE}/#organization`
+const ORG = `${SITE}/#organization`
+const AREA = ["Egypt", "Saudi Arabia", "United Arab Emirates"].map((name) => ({ "@type": "Country", name }))
 const GRAPH = [
-  { "@type": "Organization", "@id": ORG, name: "Plato", url: `${COMPANY_SITE}/`, logo: `${COMPANY_SITE}/logo.png` },
-  { "@type": "WebSite", "@id": `${SITE}/#website`, name: "Plato Job Seeker", alternateName: "Plato", url: `${SITE}/`, inLanguage: "en", publisher: { "@id": ORG } },
+  { "@type": "Organization", "@id": ORG, name: "Plato", url: `${SITE}/`, logo: `${SITE}/logo.png`, ...(SUPPORT_EMAIL && { email: SUPPORT_EMAIL }), areaServed: AREA },
+  { "@type": "WebSite", "@id": `${SITE}/#website`, name: "Plato", alternateName: "Plato Job Seeker", url: `${SITE}/`, inLanguage: "en", publisher: { "@id": ORG } },
   {
     "@type": "WebApplication",
     "@id": `${SITE}/#app`,
     name: "Plato Job Seeker",
-    url: `${SITE}/`,
+    url: `${APP}/`,
     description: "AI job search that matches jobs to your CV, tailors a CV and cover letter for each one, and applies to the jobs you pick.",
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
     browserRequirements: "Applying uses the Plato extension for Google Chrome",
-    areaServed: ["Egypt", "Saudi Arabia", "United Arab Emirates"].map((name) => ({ "@type": "Country", name })),
+    areaServed: AREA,
     offers: { "@type": "Offer", name: "Free plan", price: "0", priceCurrency: "USD" },
     publisher: { "@id": ORG },
   },
@@ -261,47 +262,6 @@ function Closing() {
         </div>
       </div>
     </section>
-  )
-}
-
-function Footer() {
-  const small = "border-t border-border text-sm leading-[1.6] text-text-secondary"
-  return (
-    <footer className="mx-auto max-w-[1200px] px-6 pt-[88px] pb-14 text-base">
-      <div className="flex flex-wrap gap-x-12 gap-y-11">
-        <div className="min-w-0 flex-[2_1_320px] text-[17px]">
-          <SiteLogo height={36} />
-          <p className="mt-5 mb-4 max-w-[300px] text-text-secondary">Plato finds jobs, tailors your resume and applies for you.</p>
-          {SUPPORT_EMAIL && (
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-primary">
-              {SUPPORT_EMAIL}
-            </a>
-          )}
-        </div>
-        {FOOTER.map((c) => (
-          <nav key={c.title} aria-label={c.title} className="flex min-w-0 flex-[1_1_170px] flex-col items-start">
-            <h2 className="mb-2 font-semibold">{c.title}</h2>
-            {c.links.map((l) => (
-              <a key={l.label} href={l.href} className="inline-flex min-h-9 items-center transition-colors hover:text-primary">
-                {l.label}
-              </a>
-            ))}
-          </nav>
-        ))}
-      </div>
-      <div className={cn(small, "mt-14 grid grid-cols-[repeat(auto-fit,minmax(min(100%,440px),1fr))] gap-x-12 gap-y-[18px] pt-8")}>
-        {NOTICES.map(([lead, text]) => (
-          <p key={lead}>
-            <strong className="font-semibold text-foreground">{lead}</strong> {text}
-          </p>
-        ))}
-      </div>
-      <div className={cn(small, "mt-8 flex flex-wrap justify-between gap-x-10 gap-y-2.5 pt-6")}>
-        {/* ponytail: the registered name, commercial register and tax card go here once the owner gives them */}
-        <span>© 2027 Plato. All rights reserved.</span>
-        <span>This service uses the ESCO classification of the European Commission.</span>
-      </div>
-    </footer>
   )
 }
 

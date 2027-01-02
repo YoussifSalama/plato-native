@@ -18,6 +18,7 @@ import { getMe, login, loginWithGoogle, safeNext, signup } from "@/lib/auth/api"
 import { GOOGLE_ON, GoogleButton } from "@/components/auth/google-button"
 import { clearLoginNotice, readLoginNotice } from "@/lib/api-client"
 import { claimGuest } from "@/lib/jobs/guest"
+import { onSite, PRIVACY, TERMS } from "@/lib/site"
 import { chosenPlan } from "@/lib/credits/periods"
 import { googlePhoneSchema, loginSchema, signupSchema, type GooglePhoneValues, type LoginFormValues, type SignupFormValues } from "@/lib/auth/schema"
 import { fadeUpItem, staggerContainer } from "@/lib/motion-variants"
@@ -152,11 +153,11 @@ function GooglePhoneForm({ who, onBack }: { who: NewGoogle; onBack: () => void }
         <div className="flex flex-col gap-3 text-center text-sm text-text-secondary">
           <p>
             By creating an account you accept the{" "}
-            <a href="https://platohiring.com/terms/" target="_blank" rel="noopener" className="underline underline-offset-2 transition-colors duration-200 hover:text-primary">
+            <a href={TERMS} target="_blank" rel="noopener" className="underline underline-offset-2 transition-colors duration-200 hover:text-primary">
               Terms of Service
             </a>{" "}
             and{" "}
-            <a href="https://platohiring.com/privacy/" target="_blank" rel="noopener" className="underline underline-offset-2 transition-colors duration-200 hover:text-primary">
+            <a href={PRIVACY} target="_blank" rel="noopener" className="underline underline-offset-2 transition-colors duration-200 hover:text-primary">
               Privacy Policy
             </a>
             .
@@ -243,7 +244,7 @@ function SignupForm({ onGoogle }: { onGoogle: (idToken: string) => Promise<void>
         footer={
           <div className="flex flex-col gap-2">
             <FooterLink href="/login" label="Already have an account? Log in" />
-            <FooterLink href="/search" label="Just looking? See jobs from your resume first, no account" />
+            <FooterLink href={onSite("/search")} label="Just looking? See jobs from your resume first, no account" />
           </div>
         }
       >
@@ -295,11 +296,11 @@ function SignupForm({ onGoogle }: { onGoogle: (idToken: string) => Promise<void>
             <FieldLabel htmlFor="termsAccepted" className="font-normal">
               <span>
                 I accept the{" "}
-                <a href="https://platohiring.com/terms/" target="_blank" rel="noopener" className="underline underline-offset-2 transition-colors duration-200 hover:text-primary">
+                <a href={TERMS} target="_blank" rel="noopener" className="underline underline-offset-2 transition-colors duration-200 hover:text-primary">
                   Terms of Service
                 </a>{" "}
                 and{" "}
-                <a href="https://platohiring.com/privacy/" target="_blank" rel="noopener" className="underline underline-offset-2 transition-colors duration-200 hover:text-primary">
+                <a href={PRIVACY} target="_blank" rel="noopener" className="underline underline-offset-2 transition-colors duration-200 hover:text-primary">
                   Privacy Policy
                 </a>
               </span>
@@ -358,7 +359,7 @@ function LoginForm({ onGoogle }: { onGoogle: (idToken: string) => Promise<void> 
       footer={
         <div className="flex flex-col gap-2">
           <FooterLink href="/signup" label="New here? Create an account" />
-          <FooterLink href="/search" label="Just looking? See jobs from your resume first, no account" />
+          <FooterLink href={onSite("/search")} label="Just looking? See jobs from your resume first, no account" />
         </div>
       }
     >

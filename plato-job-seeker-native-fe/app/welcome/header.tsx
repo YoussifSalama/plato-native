@@ -9,7 +9,7 @@ export function Header() {
   return (
     <header className="sticky top-[30px] z-20 h-0">
       <div className="mx-auto flex min-h-[68px] w-[calc(100%-60px)] max-w-[1080px] items-center justify-between gap-4 rounded-full bg-white/94 py-2 pr-2.5 pl-[26px] shadow-[0_14px_34px_-18px_#0a3c7880] max-sm:w-[calc(100%-44px)] max-sm:gap-2 max-sm:pl-5">
-        <Link href="#top" aria-label="Plato home" className="shrink-0">
+        <Link href="/" aria-label="Plato home" className="shrink-0">
           <SiteLogo />
         </Link>
         <nav aria-label="Main" className="flex items-center gap-[30px] text-base font-semibold max-md:gap-1.5">

@@ -164,6 +164,17 @@ describe('CORS per route', () => {
   });
 });
 
+describe('corsFor: the public site', () => {
+  it('may call the public routes, and nothing that reads an account', () => {
+    const origin = (url: string) =>
+      corsFor({ url }, 'https://web', undefined, undefined, 'https://site')
+        .origin;
+    expect(origin('/public/guest/cv')).toEqual(['https://web', 'https://site']);
+    expect(origin('/job-seeker/credits')).toBe('https://web');
+    expect(origin('/publicity')).toBe('https://web');
+  });
+});
+
 describe('corsFor: several extension origins', () => {
   it('EXTENSION_ORIGIN may list the unpacked build id and the Web Store id; extension routes allow both, the web app none', () => {
     const o = corsFor(

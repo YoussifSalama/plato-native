@@ -68,6 +68,8 @@ jobs:
           push: true
           build-args: |
             NEXT_PUBLIC_API_URL=https://${{ vars.API_DOMAIN || 'api.platohiring.com' }}
+            NEXT_PUBLIC_SITE_URL=https://${{ vars.LANDING_DOMAIN || 'platohiring.com' }}
+            NEXT_PUBLIC_APP_URL=https://${{ vars.WEB_DOMAIN || 'jobs.platohiring.com' }}
             NEXT_PUBLIC_SUPPORT_EMAIL=${{ vars.SUPPORT_EMAIL || 'raefalwani06@gmail.com' }}
           tags: |
             ${{ env.WEB_LOWER }}:${{ github.sha }}
@@ -126,7 +128,7 @@ jobs:
       - name: Smoke check
         run: |
           sleep 20
-          curl -fsS -o /dev/null -w 'web %{http_code}\n' "https://${{ vars.WEB_DOMAIN || 'platohiring.com' }}/"
+          curl -fsS -o /dev/null -w 'web %{http_code}\n' "https://${{ vars.LANDING_DOMAIN || 'platohiring.com' }}/"
           code=$(curl -s -o /dev/null -w '%{http_code}' "https://${{ vars.API_DOMAIN || 'api.platohiring.com' }}/extension/v1/me")
           echo "api $code"; test "$code" = "403" -o "$code" = "401"
           health=$(curl -fsS "https://${{ vars.API_DOMAIN || 'api.platohiring.com' }}/health")

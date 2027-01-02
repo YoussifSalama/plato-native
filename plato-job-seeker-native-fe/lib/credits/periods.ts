@@ -19,21 +19,20 @@ export const topSaving = (plans: PlanPrice[], e: Every) => Math.max(0, ...plans.
 /** 16 -> "16", 16.5 -> "16.50" */
 export const usd = (n: number) => (Number.isInteger(Math.round(n * 100) / 100) ? String(Math.round(n)) : n.toFixed(2))
 
-// The plan picked on the landing page, kept in this tab through signup or login: the Plans page then opens its payment.
-// Not in the address, so a link from someone else can never start a payment or change a plan.
-const KEY = "plato.plan"
+// The plan picked on the landing page, kept for an hour through signup or login: the Plans page then opens its payment.
+// A cookie on the parent domain, because the landing and the app are on two addresses (lib/site.ts). Not in the link, so
+// a link from someone else can never start a payment or change a plan.
+export const PLAN_COOKIE = "plato_plan"
 export type Chosen = { plan: string; every: Every }
 export const choosePlan = (c: Chosen | null) => {
-  try {
-    if (c) sessionStorage.setItem(KEY, JSON.stringify(c))
-    else sessionStorage.removeItem(KEY)
-  } catch {} // storage is off: they pick it again on the Plans page
+  const site = process.env.NEXT_PUBLIC_SITE_URL
+  const host = site && new URL(site).hostname
+  const shared = host && `.${window.location.hostname}`.endsWith(`.${host}`) ? `; Domain=${host}` : ""
+  const secure = window.location.protocol === "https:" ? "; Secure" : ""
+  document.cookie = `${PLAN_COOKIE}=${c ? encodeURIComponent(`${c.plan}.${c.every}`) : ""}; Path=/; Max-Age=${c ? 3600 : 0}; SameSite=Lax${shared}${secure}`
 }
 export const chosenPlan = (): Chosen | null => {
-  try {
-    const c = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as Chosen | null
-    return c?.plan ? { plan: c.plan, every: periodOf(c.every).key } : null
-  } catch {
-    return null
-  }
+  const v = document.cookie.split("; ").find((x) => x.startsWith(`${PLAN_COOKIE}=`))?.slice(PLAN_COOKIE.length + 1)
+  const [plan, every] = decodeURIComponent(v ?? "").split(".")
+  return plan ? { plan, every: periodOf(every as Every).key } : null
 }

@@ -61,6 +61,7 @@ async function bootstrap() {
         process.env.FRONTEND_URL ?? 'http://localhost:3001',
         process.env.EXTENSION_ORIGIN,
         process.env.ADMIN_URL,
+        process.env.LANDING_URL,
       ),
     ),
   );

@@ -90,8 +90,8 @@
   /* Plato palette, taken from the logo: deep cobalt #005ba7 brightening to
      azure #00a1e2. Cobalt is the action colour (6.9:1 on white); azure and
      sky are for gradients, glows and fills, never small text on white.
-     Neutrals are cool navy-greys. Shared with plato-landing (globals.css)
-     and the extension panel (panel.css): change all three together. */
+     Neutrals are cool navy-greys. Shared with the extension panel
+     (panel.css): change both together. */
   --background: #ffffff;
   --foreground: #0e1b2c;
   --card: #ffffff;

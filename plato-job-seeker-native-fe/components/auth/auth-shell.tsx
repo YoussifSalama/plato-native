@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
 import { Boat, OliveTree, Plane, Sea, SiteLogo } from "@/components/site/scene"
+import { onSite } from "@/lib/site"
 
 // Login, signup and the small account pages wear the landing's coast: the scene on one side,
 // the form on white on the other. On a desktop the page is locked to the viewport and only the form scrolls;
@@ -19,7 +20,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
           <Plane className="top-[9%] right-[9%] w-[92px] max-lg:w-[60px]" />
           <Plane move="late" className="top-[24%] left-[7%] w-[58px] max-lg:hidden" />
         </div>
-        <Link href="/" aria-label="Plato home" className="w-fit rounded-full bg-white/94 px-5 py-2.5 shadow-[0_14px_34px_-18px_#0a3c7880]">
+        <Link href={onSite("/")} aria-label="Plato home" className="w-fit rounded-full bg-white/94 px-5 py-2.5 shadow-[0_14px_34px_-18px_#0a3c7880]">
           <SiteLogo height={28} />
         </Link>
         <div className="flex min-h-0 flex-1 flex-col items-center pt-6 pb-16 text-center lg:pt-[12vh]">

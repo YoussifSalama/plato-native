@@ -6,6 +6,10 @@ RUN npm ci
 COPY . .
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# The two public addresses this one build answers on (lib/site.ts): the public site, and the app.
+ARG NEXT_PUBLIC_SITE_URL=
+ARG NEXT_PUBLIC_APP_URL=
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 # Where a seeker writes for a plan, a top-up or help (no payment provider yet).
 ARG NEXT_PUBLIC_SUPPORT_EMAIL=
 ENV NEXT_PUBLIC_SUPPORT_EMAIL=$NEXT_PUBLIC_SUPPORT_EMAIL

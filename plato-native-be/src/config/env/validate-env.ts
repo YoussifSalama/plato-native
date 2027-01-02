@@ -34,6 +34,7 @@ const PAIRS: [string, string, string][] = [
 
 const URLS = [
   'FRONTEND_URL',
+  'LANDING_URL',
   'API_PUBLIC_URL',
   'EXTENSION_ORIGIN',
   'ADMIN_URL',

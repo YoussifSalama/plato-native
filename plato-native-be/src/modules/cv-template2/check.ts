@@ -417,7 +417,8 @@ function yearsLow(
 
 /** "Backend Developer" on top and "Full Stack Developer with ..." under it: one person, one title. */
 function titleMixed(d: Draft, facts: Facts): Problem | null {
-  const plain = (t: string) => compactKey(t.replace(LEVEL, ' '));
+  const plain = (t: string) =>
+    compactKey(t.replace(/\([^)]*\)/g, ' ').replace(LEVEL, ' '));
   const top = plain(d.headline.split('|')[0]);
   const opening = plain(d.summary.split('{EXPERIENCE}')[0]);
   const other = heldTitle(facts)
@@ -426,7 +427,7 @@ function titleMixed(d: Draft, facts: Facts): Problem | null {
   if (!other || !top || opening.startsWith(top)) return null;
   return {
     code: 'TITLE_MIXED',
-    text: `The headline says "${d.headline}" but the summary opens with "${other}". Use the same title in both.`,
+    text: `The headline says "${d.headline}" but the summary opens with "${other}". Use the same title in both, without anything in brackets in the summary.`,
   };
 }
 
@@ -497,10 +498,31 @@ function summaryProblems(d: Draft, facts: Facts, post: Post): Problem[] {
     ...post.core_needs,
     ...post.skills.map((x) => x.name),
   ].some((x) => AI_WORK.test(x));
-  if (asksAi && aiTools.length && !AI_TOOL.test(s))
+  const namedAi = new Set(
+    (s.match(new RegExp(AI_TOOL.source, 'gi')) ?? []).map((x: string) =>
+      compactKey(x),
+    ),
+  );
+  if (asksAi && namedAi.size < Math.min(2, aiTools.length))
     out.push({
       code: 'SUMMARY_AI',
-      text: `The job asks for AI work. Name their AI tools in the summary: ${aiTools.slice(0, 4).join(', ')}.`,
+      text: `The job asks for AI work. Name their main AI tools in the summary, two when they have two: ${aiTools.slice(0, 4).join(', ')}.`,
+      minor: true,
+    });
+  // the general topic is not enough: one of the post's must-haves they have is named as the real tool
+  const tools = fit(post, facts).held.filter(
+    (x) => x.must && /\p{Lu}/u.test(x.name),
+  );
+  if (
+    tools.length &&
+    !tools.some((x) => [x.name, ...x.aliases].some((n) => inSource(s, n)))
+  )
+    out.push({
+      code: 'SUMMARY_TOOLS',
+      text: `The summary names none of what the job requires and they have: ${tools
+        .slice(0, 5)
+        .map((x) => x.name)
+        .join(', ')}. Name the real tools.`,
       minor: true,
     });
   if (WORKTYPE.test(s))

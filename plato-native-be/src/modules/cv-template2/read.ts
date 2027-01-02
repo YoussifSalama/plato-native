@@ -1,7 +1,17 @@
 import { z } from 'zod';
 import { inSource } from '../cv-template/cv-template';
 import type { ResumeProfile } from '../resume/resume.types';
-import { Facts, factsOf, namesIn, Project, REST, Role } from './facts';
+import {
+  Facts,
+  factsOf,
+  HEADING,
+  namesIn,
+  Project,
+  projectKind,
+  projectLine,
+  REST,
+  Role,
+} from './facts';
 import type { Problem } from './check';
 import { DATA } from './prompts';
 import { compactKey, numbersIn, numbersSaid, sameSkill } from './words';
@@ -264,14 +274,15 @@ const overlap = (
   );
 };
 
-/** A heading copied as a label: "FREELANCE PROJECTS" is "Freelance project" beside one; "PROJECTS" says nothing. */
-const sectionLabel = (l: string): string | null => {
-  const m = /^(.*?)\s*projects?$/i.exec(l.trim());
-  if (!m) return l.trim() || null;
-  const kind = m[1].replace(/\p{Lu}{5,}/gu, (w) => w.toLowerCase()); // MERN stays
-
-  return kind ? `${kind[0].toUpperCase()}${kind.slice(1)} project` : null;
-};
+/** The kind in the section title a project stands under: "FREELANCE PROJECTS" above it makes it Freelance. */
+function kindAbove(text: string, name: string): string | null {
+  const lines = text.split('\n');
+  const at = lines.findIndex((l) => squeeze(l).startsWith(squeeze(name)));
+  for (let i = at - 1; i >= 0; i--)
+    if (SECTION.test(lines[i]) || HEADING.test(lines[i].trim()))
+      return projectKind(lines[i]);
+  return null;
+}
 
 /**
  * The CV's facts, completed by the profile: an empty field is filled, and a job, project, skill, degree, certificate
@@ -310,7 +321,8 @@ export function completeCv(
 
   const projects: Project[] = cv.projects.map((p) => ({
     ...p,
-    label: sectionLabel(p.label),
+    name: projectLine(p.name, p.label).name,
+    label: projectLine(p.name, p.label).label ?? kindAbove(text, p.name),
     link: p.link || null,
   }));
   // a saved achievement with no job of its own may be a CV line in other words: it is left to the CV

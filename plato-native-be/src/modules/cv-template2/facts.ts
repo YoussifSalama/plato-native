@@ -298,3 +298,28 @@ export function experiencePhrase(
     ? `خبرة تزيد عن ${years} سنوات`
     : `${years}+ years of experience`;
 }
+
+const KIND =
+  /^(freelance|personal|university|academic|college|school|graduation|part-time|full-time|internship|contract|volunteer(?:ing)?|open[- ]source|hackathon|side|client|commercial|team|training|course|حر|شخصي|جامعي|تخرج)$/i;
+/** "FREELANCE PROJECTS", "Graduation project" or "Personal": the kind alone, never a heading or capitals. */
+export function projectKind(label: string | null): string | null {
+  const text = (label ?? '')
+    .replace(/\b(?:projects?|work)\b|مشاريع|مشروع|[:()]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return KIND.test(text)
+    ? text[0].toUpperCase() + text.slice(1).toLowerCase()
+    : null;
+}
+/** A section's own title: it says nothing about one project. */
+export const HEADING =
+  /^(?:[\p{L}&]+\s+){0,3}(?:projects?|portfolio|experience|work|activities)$|^(?:ال)?مشاريع/iu;
+
+/** A project's label says only what kind it is, in one or two words; what it is ("E-Wallet Backend") stays with its name. */
+export function projectLine(name: string, label: string | null) {
+  const kind = projectKind(label);
+  const says = (label ?? '').trim();
+  if (kind || !says || HEADING.test(says) || name.includes(says))
+    return { name, label: kind };
+  return { name: `${name} — ${says}`, label: null };
+}

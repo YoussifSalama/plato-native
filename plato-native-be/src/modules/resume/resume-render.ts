@@ -169,7 +169,7 @@ export function resumeHtml(d: ResumeDoc): string {
   return `<!doctype html><html${d.rtl ? ' lang="ar" dir="rtl"' : ''}><head><meta charset="utf-8"><title>${esc(d.name)} Resume</title><style>
 body{font:${size}/1.4 ${s.font};color:#111;margin:0}
 h1{font-size:20pt;margin:0;color:${s.accent}}
-h2{font-size:11pt;text-transform:uppercase;letter-spacing:.04em;color:${s.accent};border-bottom:1px solid ${s.rule};margin:${d.compact ? '10px' : '14px'} 0 6px}
+h2{font-size:11pt;text-transform:uppercase;letter-spacing:.04em;color:${s.accent};border-bottom:1px solid ${s.rule};margin:${d.compact || d.tight ? '10px' : '14px'} 0 6px}
 .h{font-size:12pt;font-weight:600;margin:2px 0}.c{color:#444;font-size:10pt}.row{display:flex;justify-content:space-between;gap:12px;margin-top:6px}
 .e{margin-top:7px;break-inside:avoid;break-after:avoid}.u{color:#444;font-size:10pt}li{break-inside:avoid}h2{break-after:avoid}
 ul{margin:4px 0 0;margin-inline-start:18px;padding:0}a{color:inherit;text-decoration:none}p{margin:0}
@@ -183,7 +183,11 @@ export async function resumePdf(
   d: ResumeDoc,
   browserChannel: string,
 ): Promise<Buffer> {
-  return htmlPdf(resumeHtml(d), browserChannel, d.compact ? '11mm' : '16mm');
+  return htmlPdf(
+    resumeHtml(d),
+    browserChannel,
+    d.compact || d.tight ? '11mm' : '16mm',
+  );
 }
 
 /** An HTML page as an A4 PDF with real text (the resume, the cover letter). */

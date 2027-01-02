@@ -132,6 +132,7 @@ export interface ResumeDoc {
   rtl?: boolean;
   // Tighter spacing, used once when the page limit is exceeded.
   compact: boolean;
+  tight?: boolean; // template2: narrower margins with the text at its normal size, tried before compact
 }
 
 export interface Check {

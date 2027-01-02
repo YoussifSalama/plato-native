@@ -102,8 +102,12 @@ export class ResumeEngine {
   ): Promise<{ pdf: Buffer; checks: Check[]; pages: number }> {
     let pdf = await resumePdf(doc, this.env.applyBrowserChannel);
     let parsed = await parsePdf(pdf);
-    if (parsed.pages > strategy.maxPages) {
-      doc.compact = true;
+    // template2 (it has skill groups) keeps the text at its normal size when narrower margins are enough
+    for (const step of doc.skillGroups
+      ? (['tight', 'compact'] as const)
+      : (['compact'] as const)) {
+      if (parsed.pages <= strategy.maxPages) break;
+      doc[step] = true;
       pdf = await resumePdf(doc, this.env.applyBrowserChannel);
       parsed = await parsePdf(pdf);
     }

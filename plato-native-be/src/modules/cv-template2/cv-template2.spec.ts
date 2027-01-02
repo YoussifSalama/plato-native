@@ -579,8 +579,8 @@ it('a job with AI work: their AI tools are named in the summary', () => {
   );
 });
 
-it('a section heading is not printed in capitals as a project label', () => {
-  const label = (l: string) =>
+it('a project label is its kind, never a heading or capitals; what the project is stays with its name', () => {
+  const at = (label: string, heading = 'PROJECTS') =>
     completeCv(
       {
         ...cv,
@@ -588,7 +588,7 @@ it('a section heading is not printed in capitals as a project label', () => {
           {
             id: 'p1',
             name: 'Shop',
-            label: l,
+            label,
             link: '',
             date: '',
             tools: [],
@@ -596,12 +596,34 @@ it('a section heading is not printed in capitals as a project label', () => {
           },
         ],
       },
-      TEXT,
+      `${TEXT}\n${heading}\nShop — Online store`,
       profile,
-    ).projects[0].label;
+    ).projects.map((p) => [p.name, p.label])[0];
+  expect(at('FREELANCE PROJECTS')).toEqual(['Shop', 'Freelance']);
+  expect(at('Graduation project')).toEqual(['Shop', 'Graduation']);
+  expect(at('SELECTED PROJECTS')).toEqual(['Shop', null]);
+  expect(at('')).toEqual(['Shop', null]);
+  expect(at('', 'FREELANCE PROJECTS')).toEqual(['Shop', 'Freelance']);
+  expect(at('Online store', 'Freelance Projects')).toEqual([
+    'Shop — Online store',
+    'Freelance',
+  ]);
+});
+
+it('the summary uses the title without its brackets, and names a real tool the job requires', () => {
+  const d: Draft = {
+    ...good,
+    headline: 'Accountant (SAP + Excel)',
+    summary: good.summary.replace('Accountant', 'Accountant (SAP + Excel)'),
+  };
+  expect(buildDoc(facts, d, owner).summary).toMatch(/^Accountant with 7\+/);
+  expect(buildDoc(facts, d, owner).headline).toBe('Accountant (SAP + Excel)');
+  const of = (x: Draft) =>
+    checkDraft(x, facts, post, owner.now).map((p) => p.code);
+  expect(of({ ...d, summary: good.summary })).not.toContain('TITLE_MIXED');
   expect(
-    ['FREELANCE PROJECTS', 'MERN Projects', 'PROJECTS', 'Team lead'].map(label),
-  ).toEqual(['Freelance project', 'MERN project', null, 'Team lead']);
+    of({ ...good, summary: good.summary.replace('SAP and ', '') }),
+  ).toContain('SUMMARY_TOOLS');
 });
 
 it('a skill that only joins two others is printed once; a real name of two words stays', () => {

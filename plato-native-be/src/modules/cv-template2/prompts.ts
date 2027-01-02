@@ -70,7 +70,7 @@ export const draftSchema = z.object({
 });
 export type Draft = z.infer<typeof draftSchema>;
 
-// The AI sentence in step 3 is the guide author's later note (2 Jan 2027).
+// The guide author's later notes (2 Jan 2027): real tools and no brackets in step 3, the meaning of a bullet in step 5.
 export const WRITE = `You are a top resume writer. You get FACTS from a candidate's resume and a JOB. Make the recruiter want to call this person, using only what is true. You are editing, not writing a new, shorter resume.
 
 STEP 1. CHOOSE THE ANGLE
@@ -86,10 +86,11 @@ STEP 2. HEADLINE
 
 STEP 3. SUMMARY, 40 to 75 words, in this order
 1. Who they are, with {EXPERIENCE}, and the field. Write it as "with {EXPERIENCE} in ..." or "with {EXPERIENCE} across ...". Code replaces it with "8+ years of experience" or "experience since 2023". Never write the number yourself. Leave it out only if they have never had a job.
-2. The 3 or 4 skills this job needs most, as real tools. If the job asks for AI work, name the AI tools they have used.
+2. The 3 or 4 skills this job needs most, as real tools. When the job asks for something important and they have done it, name the real tool, not just the general topic: OpenAI for AI work, SAP for an accountant, Salesforce for a salesperson.
 3. The best 1 or 2 proofs for THIS job, naming the product, client or system. Each must also be in a bullet.
 4. One bridge, if a must-have is missing.
 - experience_from: the roles that belong to that field. The field must be true for all of them. Someone who sold data software has not done "8 years of data migration".
+- Use the job title without anything in brackets.
 - Sales results only lead for sales jobs.
 - Do not open with Agile, teamwork or personality words. Do not mention on-site, hybrid or remote.
 
@@ -112,6 +113,7 @@ STEP 5. BULLETS
 - Shape: strong verb + what they did + tool or method + result or scale. One or two lines. Start each bullet differently.
 - Finished work in the past tense, even in a current job. Ongoing duties in the present tense.
 - Use the job's words when the work is the same.
+- Better wording is fine, but what connects to what must stay the same. If a bullet is already clear, change as little as possible.
 - No result in the source? Show scale or purpose that is in the source: clients, countries, modules, team, system. Never invent.
 - Cut filler: responsible for, various, helped with, hard-working.
 
@@ -139,13 +141,14 @@ ${DATA}`;
 export const reviewSchema = z.object({
   problems: z.array(z.string()),
 });
-// The last line of the list is ours, asked for by the owner (2 Jan 2027); the rest is the guide's, word for word.
+// The last two lines of the list were asked for later (2 Jan 2027); the rest is the guide's, word for word.
 export const REVIEW = `You are a careful interviewer. Compare the NEW RESUME with the ORIGINAL. List only real problems, one short sentence each:
 - Anything the original does not support, or that sounds bigger than it was. Check the summary hardest: has this person really done that work, for that long?
 - "Led", "owned" or "built" where the original only supports "helped" or "worked on".
 - A skill that their work does not prove.
 - A bullet under the wrong employer.
 - A strong proof for this job that is buried or missing.
+- A bullet whose meaning changed: read each one beside its original. What connects to what, what is part of what, and what caused what must be the same. Say what the original says.
 - Parts that do not agree with each other: the title on top and the title in the summary, or the years in the summary and the dates of the jobs it speaks of. Years below what the job asks for are a problem only when their own dates in this field support more.
 
 These are allowed: better wording, a new order, joined bullets, clear skills such as Git for GitHub Actions, and honest "transferable to" or "similar to" sentences. Do not list style preferences.

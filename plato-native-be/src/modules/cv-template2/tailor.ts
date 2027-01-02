@@ -1,5 +1,11 @@
 import { checkDraft, Problem } from './check';
-import { experiencePhrase, Facts, factsText, monthsIn } from './facts';
+import {
+  experiencePhrase,
+  Facts,
+  factsText,
+  monthsIn,
+  projectLine,
+} from './facts';
 import type { Draft, Post } from './prompts';
 import type {
   ResumeDoc,
@@ -63,6 +69,12 @@ const yearsOf = (
   );
 };
 
+/** "Full Stack Developer (Node.js + React) with ...": the brackets are in the title above, not said again. */
+const plainOpening = (s: string) => {
+  const at = s.indexOf('{EXPERIENCE}');
+  return at < 0 ? s : s.slice(0, at).replace(/\s*\([^)]*\)/g, '') + s.slice(at);
+};
+
 // "AI Integration Engineer (Part-time)"; Remote with no city is where the job was.
 const titled = (title: string, labels: string[]) => {
   const more = labels.filter(
@@ -117,7 +129,7 @@ export function buildDoc(
     ].filter(Boolean),
     nationality: strategy.nationality ? p.nationality : null,
     sections: [],
-    summary: (draft?.summary ?? facts.summary)
+    summary: (draft ? plainOpening(draft.summary) : facts.summary)
       .replaceAll('{EXPERIENCE}', phrase ?? 'experience')
       .replace(
         /(experience)\s+of experience|(experience) experience/gi,
@@ -148,8 +160,8 @@ export function buildDoc(
       }),
     ),
     projects: facts.projects.map((x) => ({
-      name: x.name,
-      role: x.label,
+      name: projectLine(x.name, x.label).name,
+      role: projectLine(x.name, x.label).label,
       url: x.link,
       tools: x.tools,
       bullets: bullets(x.id, x.bullets),

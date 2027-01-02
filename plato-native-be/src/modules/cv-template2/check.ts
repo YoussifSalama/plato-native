@@ -44,9 +44,14 @@ const NOT_A_LANGUAGE =
 // said of anything made or done: repeated, they tell nothing. Led, Managed or Closed may repeat when they are the true word
 const PLAIN_VERB =
   /^(built|delivered|developed|created|implemented|designed|worked|made|provided|supported)$/;
+const LIST_VERB =
+  /^(covered|worked (?:across|on)|included|spanned|comprised|handled the following)\b/i;
 const RAISED_VERB =
   /^(directed|headed|oversaw|spearheaded|orchestrated|championed|pioneered)\b/i;
 const TWO_LINES = 190; // characters, at the normal text size
+const isList = (t: string) => t.split(',').length > 4;
+// a list that may not be cut gets what two lines hold at the narrower margins
+const tooLong = (t: string) => t.length > (isList(t) ? 215 : TWO_LINES);
 const AI_WORK =
   /\b(ai|artificial intelligence|machine learning|ml|deep learning|llms?|nlp|generative)\b|ذكاء اصطناعي|الذكاء الاصطناعي/i;
 const AI_TOOL =
@@ -207,11 +212,33 @@ export function checkDraft(
       const p = bulletProblem(b, u, facts, post);
       if (p) out.push(p);
     }
-    const long = mine.filter((b) => b.text.length > TWO_LINES);
+    const long = mine.filter((b) => tooLong(b.text));
     if (long.length)
       add(
         'BULLET_LONG',
         `Longer than 2 lines: ${long.map((b) => `"${b.text.slice(0, 60)}..." (${b.text.length} characters)`).join('; ')}. Write each in at most ${TWO_LINES} characters: cut extra words, never a fact or who it is about. If it is still longer, split it into 2 full bullets, each with its own work and result, the second starting with a verb that job does not use yet.`,
+        true,
+      );
+    // one original bullet cut in two: the second half is work of its own, not the list that belonged to the first
+    const hollow = mine.filter((b, i) =>
+      mine
+        .slice(0, i)
+        .some(
+          (a) =>
+            a.from.some((id) => b.from.includes(id)) &&
+            (LIST_VERB.test(b.text) ||
+              isList(b.text) ||
+              a.text
+                .toLowerCase()
+                .includes(
+                  b.text.toLowerCase().split(/\s+/).slice(0, 3).join(' '),
+                )),
+        ),
+    );
+    if (hollow.length)
+      add(
+        'SPLIT_WEAK',
+        `These only list or repeat what the bullet before them says: ${hollow.map((b) => `"${b.text.slice(0, 60)}..."`).join('; ')}. Join each with that bullet again, keep every item of the list, and make it fit in ${TWO_LINES} characters (215 with a long list) with shorter wording, such as "NestJS/PostgreSQL backend".`,
         true,
       );
     const verbs = mine.map((b) => b.text.split(/\s+/)[0].toLowerCase());
@@ -242,6 +269,17 @@ export function checkDraft(
         add(
           'VERB_RAISED',
           `"${b.text.slice(0, 60)}..." says "${verb}", which the original does not. Use the original's own verb, such as Led, even if another bullet starts with it.`,
+        );
+    }
+    for (const x of u.bullets.filter((y) => /\b(?:led|lead)\b/i.test(y.text))) {
+      const from = mine.filter((b) => b.from.includes(x.id));
+      if (
+        from.length &&
+        !from.some((b) => /\b(?:led|lead|leads|leading)\b/i.test(b.text))
+      )
+        add(
+          'LED_LOST',
+          `${x.id} says they led this work, and the draft says they did it all: "${from[0].text.slice(0, 80)}...". Say led, as the original does.`,
         );
     }
     // "Client projects: Set up CI/CD": under which work it was. The job's first heading is its main product, named once.

@@ -119,7 +119,7 @@ STEP 5. BULLETS
 - Use the job's words when the work is the same.
 - Better wording is fine, but what connects to what must stay the same. If a bullet is already clear, change as little as possible.
 - Every main tool the job asks for, and they have used, is named in at least 1 bullet: the first one of the job or project where it was used.
-- A bullet is at most 2 lines, about 190 characters. Cut extra words first; if it is still longer, split it into 2 full bullets. Keep who and what: "over 80% of graduates hired", not "over 80% hired".
+- A bullet is at most 2 lines, about 190 characters. Cut extra words first; if it is still longer, split it into 2 full bullets. Each must be work of its own: a list of modules or products stays in the bullet it belongs to. Keep who and what: "over 80% of graduates hired", not "over 80% hired".
 - A repeated Led is better than Headed, Directed or Oversaw when the original says Lead.
 - Keep the context a bullet has in the original, such as "for client projects". The main product of a job is named in its first bullet, not again in every one.
 - No result in the source? Show scale or purpose that is in the source: clients, countries, modules, team, system. Never invent.

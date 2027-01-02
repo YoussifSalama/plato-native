@@ -921,3 +921,36 @@ it('a product their own summary describes is described in the new one too', () =
     ).filter((p) => p.code === 'SUMMARY_PRODUCT').length;
   expect([of('Nile'), of('Nile, an AI hiring platform')]).toEqual([1, 0]);
 });
+
+it('a bullet cut in two: the second half is work of its own, not a list or a repeat', () => {
+  const of = (second: string) => {
+    const d = structuredClone(good);
+    const [first] = d.roles[0].bullets;
+    first.text = 'Led the move of the accounts to SAP';
+    d.roles[0].bullets.splice(1, 0, { from: first.from, text: second });
+    return checkDraft(d, facts, post, owner.now).some(
+      (p) => p.code === 'SPLIT_WEAK',
+    );
+  };
+  expect([
+    of('Covered payables, receivables and payroll'),
+    of('Led the move of payables and payroll'),
+    of('Trained the staff on it'),
+  ]).toEqual([true, true, false]);
+});
+
+it('led stays led', () => {
+  const f = structuredClone(facts);
+  f.roles[0].bullets[0].text = `Led the rebuild: ${f.roles[0].bullets[0].text}`;
+  const of = (text: string) => {
+    const d = structuredClone(good);
+    d.roles[0].bullets
+      .filter((b) => b.from.includes('r1.1'))
+      .forEach((b) => (b.text = text));
+    return checkDraft(d, f, post, owner.now).some((p) => p.code === 'LED_LOST');
+  };
+  expect([of('Rebuilt the accounts'), of('Led the rebuild')]).toEqual([
+    true,
+    false,
+  ]);
+});

@@ -61,6 +61,9 @@ export type BuildResult =
   | { status: 'needs_input'; kind: 'skill_gaps'; gaps: string[] }
   | { status: 'needs_input'; kind: 'market_preference'; market: Market };
 
+// More pages than any resume has: no limit to shrink to (a stored plan must stay a number).
+const ANY_LENGTH = 20;
+
 async function parsePdf(pdf: Buffer) {
   const parser = new PDFParse({ data: pdf });
   try {
@@ -96,7 +99,7 @@ export class ResumeEngine {
   async render(
     doc: ResumeDoc,
     strategy: Pick<ResumeStrategy, 'maxPages'>,
-  ): Promise<{ pdf: Buffer; checks: Check[] }> {
+  ): Promise<{ pdf: Buffer; checks: Check[]; pages: number }> {
     let pdf = await resumePdf(doc, this.env.applyBrowserChannel);
     let parsed = await parsePdf(pdf);
     if (parsed.pages > strategy.maxPages) {
@@ -106,6 +109,7 @@ export class ResumeEngine {
     }
     return {
       pdf,
+      pages: parsed.pages,
       checks: [
         ...verifyParsedText(parsed.text, doc),
         {
@@ -385,6 +389,7 @@ export class ResumeEngine {
       p,
       strategy,
       {
+        id: input.job?.id,
         title: input.targetRole ?? p.headline,
         company: input.job?.company ?? '',
         description: input.jobDescription!,
@@ -392,7 +397,17 @@ export class ResumeEngine {
       confirmed,
     );
     let doc = made.doc;
-    let drawn = await this.render(doc, strategy);
+    // Two pages when the original fits in two; else the extra page stays: work is never cut to save space.
+    let maxPages = ANY_LENGTH;
+    let drawn = await this.render(doc, { maxPages });
+    if (drawn.pages <= 2) maxPages = 2;
+    else if (
+      made.kind === 'tailored' &&
+      (await this.render(made.original, { maxPages })).pages <= 2
+    ) {
+      maxPages = 2;
+      drawn = await this.render(doc, { maxPages });
+    }
     // An employer's system must read the page back; when it cannot, the profile's own wording goes instead.
     if (
       made.kind === 'tailored' &&
@@ -400,10 +415,24 @@ export class ResumeEngine {
     ) {
       this.logger.warn('template2: the PDF did not read back, original used');
       doc = made.original;
-      drawn = await this.render(doc, strategy);
+      drawn = await this.render(doc, { maxPages: ANY_LENGTH });
     }
+    const { post } = made;
+    const unbridged = (s: string) =>
+      (made.bridges ?? []).reduce(
+        (x, b) => x.replace(b.replace(/\.$/, ''), ''),
+        s,
+      );
+    const scored: ResumeDoc = {
+      ...doc,
+      summary: unbridged(doc.summary),
+      experiences: doc.experiences.map((e) => ({
+        ...e,
+        bullets: e.bullets.map(unbridged),
+      })),
+    };
     const names = (must: boolean) =>
-      made.post.skills.filter((s) => s.must === must).map((s) => s.name);
+      (post?.skills ?? []).filter((s) => s.must === must).map((s) => s.name);
     return {
       status: 'built',
       pdf: drawn.pdf,
@@ -413,26 +442,29 @@ export class ResumeEngine {
         doc === made.original
           ? {
               ...strategy,
+              maxPages,
               reasons: [
                 ...strategy.reasons,
                 'Your own wording was kept: a rewritten version was not clearly better for this job.',
               ],
             }
-          : strategy,
+          : { ...strategy, maxPages },
       checks: [
         ...drawn.checks,
         { name: 'claims_gate', ok: true, detail: 'template2' },
       ],
-      ats: buildAts(
-        doc,
-        {
-          text: doc.headline,
-          jobTitle: made.post.title,
-          aligned: true,
-          note: '',
-        },
-        { required: names(true), preferred: names(false), keywords: [] },
-      ),
+      ats:
+        post &&
+        buildAts(
+          scored,
+          {
+            text: doc.headline,
+            jobTitle: post.title,
+            aligned: true,
+            note: '',
+          },
+          { required: names(true), preferred: names(false), keywords: [] },
+        ),
       gaps: [],
     };
   }

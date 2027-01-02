@@ -26,6 +26,18 @@ export const SECTION_TITLES: Record<SectionKey, string> = {
   languages: 'Languages',
 };
 
+const ARABIC_TITLES: Record<SectionKey, string> = {
+  summary: 'الملخص المهني',
+  skills: 'المهارات',
+  experience: 'الخبرة العملية',
+  projects: 'المشاريع',
+  education: 'التعليم',
+  certifications: 'الشهادات',
+  languages: 'اللغات',
+};
+export const titlesOf = (d: Pick<ResumeDoc, 'rtl'>) =>
+  d.rtl ? ARABIC_TITLES : SECTION_TITLES;
+
 // Everything the seeker has really said about their work.
 function evidenceText(p: ResumeProfile) {
   return [
@@ -269,8 +281,37 @@ export function buildDoc(
   };
 }
 
+// Our reader gives Arabic letters in the order they are drawn, so a line is known by its letters, not their order.
+// ponytail: cannot tell two lines of the same letters apart; a reader that restores the order would
+function verifyArabicText(text: string, doc: ResumeDoc): Check[] {
+  const letters = (s: string) =>
+    [...s.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '')].sort().join('');
+  const lines = text.split('\n').map(letters);
+  const holds = (line: string, want: string) => {
+    let i = 0;
+    for (const c of line) if (c === want[i]) i++;
+    return i === want.length;
+  };
+  const missing = [doc.name, ...doc.experiences.map((e) => e.company)].filter(
+    (x) => !lines.some((l) => holds(l, letters(x))),
+  );
+  const at = doc.sections.map((s) => lines.indexOf(letters(titlesOf(doc)[s])));
+  doc.sections.forEach((s, i) => {
+    if (at[i] < 0) missing.push(`heading ${titlesOf(doc)[s]}`);
+  });
+  return [
+    {
+      name: 'parse_fields',
+      ok: !missing.length,
+      detail: missing.join(', ') || undefined,
+    },
+    { name: 'parse_order', ok: at.every((x, i) => !i || x > at[i - 1]) },
+  ];
+}
+
 // Re-read the finished PDF the way a parser would: the same fields, in order.
 export function verifyParsedText(text: string, doc: ResumeDoc): Check[] {
+  if (doc.rtl) return verifyArabicText(text, doc);
   const flat = text.replace(/\s+/g, ' ').toLowerCase();
   const has = (s: string) =>
     flat.includes(s.replace(/\s+/g, ' ').toLowerCase());
@@ -286,8 +327,9 @@ export function verifyParsedText(text: string, doc: ResumeDoc): Check[] {
   let last = -1;
   let inOrder = true;
   for (const s of doc.sections) {
-    const at = upper.indexOf(SECTION_TITLES[s].toUpperCase());
-    if (at < 0) missing.push(`heading ${SECTION_TITLES[s]}`);
+    const title = titlesOf(doc)[s];
+    const at = upper.indexOf(title.toUpperCase());
+    if (at < 0) missing.push(`heading ${title}`);
     else {
       if (at < last) inOrder = false;
       last = Math.max(last, at);

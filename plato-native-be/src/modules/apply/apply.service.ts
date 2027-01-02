@@ -742,6 +742,7 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
 
       // A resume written for this job from real facts only. Skills the job
       // asks for and the profile lacks are confirmed with the seeker first.
+      await this.stillOpen(app.job_id);
       const tailored = await this.tailorFor(app, confirmed, emit);
       if (tailored.park) return await this.park(app, tailored.park);
 
@@ -832,6 +833,7 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
+      await this.stillOpen(app.job_id);
       emit('filling', 'Opening the application form');
       const browser = await openBrowser(
         {
@@ -1313,6 +1315,16 @@ export class ApplyService implements OnModuleInit, OnModuleDestroy {
       );
       return {};
     }
+  }
+
+  // Closed since this application was queued (the jobs feed or another seeker's try said so): nothing is written or sent.
+  private async stillOpen(jobId: string) {
+    const job = await this.prisma.job.findUnique({
+      where: { id: jobId },
+      select: { expired_at: true },
+    });
+    if (job?.expired_at)
+      throw new JobExpiredError('This job is no longer open.');
   }
 
   // Waiting on the seeker is not a failed attempt.

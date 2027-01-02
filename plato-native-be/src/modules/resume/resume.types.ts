@@ -81,7 +81,7 @@ export interface ResumeStrategy {
   stage: Stage;
   careerChanger: boolean;
   format: 'chronological' | 'hybrid';
-  maxPages: 1 | 2 | 3;
+  maxPages: number;
   sections: SectionKey[];
   nationality: boolean;
   // Policy for the market. MVP renders no photo in any case.
@@ -125,6 +125,8 @@ export interface ResumeDoc {
   certifications: ResumeProfile['certifications'];
   languages: ResumeProfile['languages'];
   template: TemplateId;
+  // An Arabic resume (template2): right to left, Arabic headings and months.
+  rtl?: boolean;
   // Tighter spacing, used once when the page limit is exceeded.
   compact: boolean;
 }

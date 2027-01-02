@@ -1,12 +1,4 @@
-import {
-  checkDraft,
-  fit,
-  ownSummary,
-  Problem,
-  repair,
-  settle,
-  withdraw,
-} from './check';
+import { checkDraft, Problem } from './check';
 import { experiencePhrase, Facts, factsText, monthsIn } from './facts';
 import type { Draft, Post } from './prompts';
 import type {
@@ -22,16 +14,15 @@ export const TRIES = 4;
 /** The AI calls, given by the service (and by the tests). */
 export interface Ai {
   write(prompt: string): Promise<Draft>;
-  review(
-    prompt: string,
-  ): Promise<{ problems: { quote: string; problem: string }[] }>;
-  compare(prompt: string): Promise<{ choice: 'A' | 'B' | 'tie'; why: string }>;
+  review(prompt: string): Promise<{ problems: string[] }>;
+  compare(prompt: string): Promise<{ choice: 'A' | 'B' | 'tie' }>;
 }
 export interface Tailored {
   kind: 'tailored' | 'original';
   doc: ResumeDoc;
   original: ResumeDoc; // the profile as it is, for when the PDF of `doc` does not read back
   tries: number;
+  bridges?: string[]; // "AWS is transferable to GCP": names a skill they do not have, so never scored as one
   log: string[]; // per try: the problem codes that sent it back
 }
 
@@ -98,7 +89,7 @@ export function buildDoc(
     ].filter((x): x is string => !!x),
     nationality: strategy.nationality ? p.nationality : null,
     sections: [],
-    summary: (draft?.summary ?? ownSummary(facts))
+    summary: (draft?.summary ?? facts.summary)
       .replaceAll('{EXPERIENCE}', phrase ?? 'experience')
       .replace(
         /(experience)\s+of experience|(experience) experience/gi,
@@ -129,6 +120,7 @@ export function buildDoc(
     languages: p.languages,
     template: strategy.template,
     compact: false,
+    rtl: isArabic(factsText(facts)),
   };
   const filled: Record<SectionKey, boolean> = {
     summary: !!doc.summary,
@@ -146,9 +138,13 @@ export function buildDoc(
 }
 
 /** The resume as plain text, for the review and the comparison. No name or contact: neither judge needs them. */
-export const docText = (d: ResumeDoc) => {
+export const docText = (d: ResumeDoc, now?: Date) => {
+  // the judges cannot tell how long a current job has lasted without today's month
+  const present = now
+    ? `Present (${now.toISOString().slice(0, 7)})`
+    : 'Present';
   const dates = (s: string | null, e: string | null) =>
-    `${s?.slice(0, 7) ?? ''} - ${e?.slice(0, 7) ?? 'Present'}`;
+    `${s?.slice(0, 7) ?? ''} - ${e?.slice(0, 7) ?? present}`;
   const list = (b: string[]) => b.map((x) => `- ${x}`);
   const parts: Record<SectionKey, string[]> = {
     summary: [d.summary],
@@ -168,7 +164,9 @@ export const docText = (d: ResumeDoc) => {
         .filter(Boolean)
         .join(', '),
     ),
-    certifications: d.certifications.map((c) => c.name),
+    certifications: d.certifications.map((c) =>
+      [c.name, c.issuer].filter(Boolean).join(', '),
+    ),
     languages: d.languages.map(
       (l) => `${l.language}${l.proficiency ? ` (${l.proficiency})` : ''}`,
     ),
@@ -182,7 +180,10 @@ export const docText = (d: ResumeDoc) => {
 const block = (name: string, body: unknown) =>
   `${name}:\n${typeof body === 'string' ? body : JSON.stringify(body)}`;
 
-/** Steps 3 to 7 of the guide: write, check, build, review, compare, at most 4 times; then the profile as it is. */
+/**
+ * Steps 3 to 7 of the guide: write, check, build, review, compare. Any problem goes back to the writer, 4 tries in all;
+ * then the profile as it is. So does an AI call that failed twice.
+ */
 export async function tailor(
   facts: Facts,
   post: Post,
@@ -191,105 +192,85 @@ export async function tailor(
   coin: () => boolean = () => Math.random() < 0.5,
 ): Promise<Tailored> {
   const own = buildDoc(facts, null, owner);
-  const ownText = docText(own);
-  const { held, missing } = fit(post, facts);
-  const base = [
-    block('FACTS', { ...facts, names: undefined }),
-    block('JOB', post),
-    block(
-      'THE JOB ASKS AND THEY HAVE (each must be in SKILLS, spelled this way)',
-      held.map((s) => s.name).join(', ') || 'none',
-    ),
-    block(
-      'THE JOB ASKS AND FACTS DO NOT NAME (in SKILLS only when included or shown; else only as a bridge)',
-      missing.map((s) => s.name).join(', ') || 'none',
-    ),
-  ].join('\n\n');
+  const ownText = docText(own, owner.now);
   const log: string[] = [];
   let problems: Problem[] = [];
   let last: Draft | null = null;
-  let reviewed = false;
   const minorSeen = new Set<string>();
+  const original = (tries: number): Tailored => ({
+    kind: 'original',
+    doc: own,
+    original: own,
+    tries,
+    log,
+  });
 
   for (let t = 1; t <= TRIES; t++) {
-    let draft = await ai.write(
-      problems.length
-        ? `${base}\n\n${block('PROBLEMS', problems.map((p) => `- ${p.text}`).join('\n'))}\n\n${block('LAST DRAFT', last)}`
-        : base,
-    );
-    draft = settle(draft, facts);
-    last = draft;
-    const open = (list: Problem[]) =>
-      list.filter((p) => !p.minor || !minorSeen.has(p.code));
-    problems = open(checkDraft(draft, facts, post));
-    problems.filter((p) => p.minor).forEach((p) => minorSeen.add(p.code));
-    if (problems.length && t === TRIES) {
-      log.push(`${t}: repaired ${codes(problems)}`);
-      draft = repair(draft, facts, post);
-      problems = [];
-    }
-    if (problems.length) {
-      log.push(`${t}: ${codes(problems)}`);
-      continue;
-    }
-    let doc = buildDoc(facts, draft, owner);
-    let text = docText(doc);
-    const review = await ai.review(
-      [
-        block('TODAY', owner.now.toISOString().slice(0, 10)),
-        block('ORIGINAL', ownText),
-        block('JOB', post),
-        block('NEW RESUME', text),
-      ].join('\n\n'),
-    );
-    // words that are not on the new resume are no problem of it
-    const flat = (x: string) =>
-      x
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}]+/gu, ' ')
-        .trim();
-    const real = review.problems.filter(
-      (p) => flat(p.quote) && flat(text).includes(flat(p.quote)),
-    );
-    if (real.length && !reviewed && t < TRIES) {
-      reviewed = true; // one rewrite for the review; after that its words are taken out
-      problems = real.map((p) => ({
-        code: 'REVIEW',
-        text: `"${p.quote}": ${p.problem}`,
-      }));
-      log.push(`${t}: REVIEW x${problems.length}`);
-      continue;
-    }
-    if (real.length) {
-      log.push(`${t}: withdrawn x${real.length}`);
-      draft = withdraw(
-        draft,
-        real.map((p) => p.quote),
-        facts,
-        yearsOf(facts, draft, owner.now),
+    try {
+      const draft: Draft = await ai.write(
+        [
+          block('FACTS', facts),
+          block('JOB', post),
+          block(
+            'PROBLEMS',
+            problems.map((p) => `- ${p.text}`).join('\n') || 'none',
+          ),
+          block('LAST DRAFT', last ?? 'none'),
+        ].join('\n\n'),
       );
-      doc = buildDoc(facts, draft, owner);
-      text = docText(doc);
+      last = draft;
+      problems = checkDraft(draft, facts, post).filter(
+        (p) => !p.minor || !minorSeen.has(p.code),
+      );
+      problems.filter((p) => p.minor).forEach((p) => minorSeen.add(p.code));
+      if (problems.length) {
+        log.push(`${t}: ${codes(problems)}`);
+        continue;
+      }
+      const doc = buildDoc(facts, draft, owner);
+      const text = docText(doc, owner.now);
+      const review = await ai.review(
+        [
+          block('ORIGINAL', ownText),
+          block('JOB', post),
+          block('NEW RESUME', text),
+        ].join('\n\n'),
+      );
+      if (review.problems.length) {
+        problems = review.problems.map((p) => ({ code: 'REVIEW', text: p }));
+        log.push(`${t}: REVIEW x${problems.length}`);
+        continue;
+      }
+      const first = coin();
+      const judged = await ai.compare(
+        [
+          block('JOB', post),
+          block('A', first ? text : ownText),
+          block('B', first ? ownText : text),
+        ].join('\n\n'),
+      );
+      if (judged.choice === (first ? 'A' : 'B'))
+        return {
+          kind: 'tailored',
+          doc,
+          original: own,
+          tries: t,
+          bridges: draft.bridges.map((b) => b.text),
+          log,
+        };
+      problems = [
+        {
+          code: 'NOT_BETTER',
+          text: 'The recruiter did not pick this resume over the original. Make the proof for the core needs quicker to see.',
+        },
+      ];
+      log.push(`${t}: NOT_BETTER (${judged.choice})`);
+    } catch (e) {
+      log.push(`${t}: AI_FAILED (${(e as Error).message})`);
+      return original(t);
     }
-    const first = coin();
-    const judged = await ai.compare(
-      [
-        block('JOB', post),
-        block('A', first ? text : ownText),
-        block('B', first ? ownText : text),
-      ].join('\n\n'),
-    );
-    if (judged.choice === (first ? 'A' : 'B'))
-      return { kind: 'tailored', doc, original: own, tries: t, log };
-    problems = [
-      {
-        code: 'NOT_BETTER',
-        text: `A recruiter did not find this resume better than the original: ${judged.why} Make the proof for the core needs quicker to see.`,
-      },
-    ];
-    log.push(`${t}: NOT_BETTER (${judged.choice})`);
   }
-  return { kind: 'original', doc: own, original: own, tries: TRIES, log };
+  return original(TRIES);
 }
 const codes = (list: Problem[]) =>
   [...new Set(list.map((p) => p.code))].join(',');

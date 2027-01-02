@@ -1,14 +1,11 @@
-import {
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Agent, run } from '@openai/agents';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { ResumeProfile, ResumeStrategy } from '../resume/resume.types';
+import { PrismaService } from '../prisma/prisma.service';
 import { metered } from '../usage/usage';
-import { factsOf } from './facts';
+import { factsOf, factsText } from './facts';
 import {
   COMPARE,
   compareSchema,
@@ -20,10 +17,12 @@ import {
   WRITE,
   draftSchema,
 } from './prompts';
-import { Ai, tailor, Tailored } from './tailor';
+import { Ai, buildDoc, tailor, Tailored } from './tailor';
+import { isArabic } from './words';
 
-// The guide asks for the strongest model on the writing and the judging; reading a post is easy work.
-const WRITER = process.env.TEMPLATE2_MODEL || 'gpt-4.1';
+// Owner, 2 Jan 2027: the cheapest model that does the job, not the strongest. Of the ones tried on the guide's 22 cases
+// this one cost about a cent a CV and followed the prompt; gpt-4.1 cost more and never passed the checks.
+const WRITER = process.env.TEMPLATE2_MODEL || 'gpt-6.1-terra';
 const READER = 'gpt-4.1-mini';
 
 async function ask<T extends z.ZodObject>(
@@ -39,7 +38,9 @@ async function ask<T extends z.ZodObject>(
     instructions,
     model,
     outputType,
-    modelSettings: { temperature },
+    modelSettings: model.startsWith('gpt-4')
+      ? { temperature }
+      : { temperature, reasoning: { effort: 'none' } }, // it takes a temperature only without reasoning
   });
   const once = async () => {
     const r = metered(`template2.${step}`, model, await run(agent, prompt));
@@ -61,6 +62,21 @@ export class CvTemplate2Service {
   private readonly logger = new Logger(CvTemplate2Service.name);
   // ponytail: in memory, per server process; a table when many seekers apply to one post
   private readonly posts = new Map<string, Promise<Post>>();
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Nothing is written for a job that closed, or that is not the one it was asked for any more. */
+  private async stillOpen(job: { id?: string; description: string }) {
+    if (!job.id) return;
+    const now = await this.prisma.job.findUnique({
+      where: { id: job.id },
+      select: { expired_at: true, description: true },
+    });
+    if (!now || now.expired_at)
+      throw new ConflictException('This job is closed.');
+    if (now.description !== job.description)
+      throw new ConflictException('This job post has changed. Try again.');
+  }
 
   /** The post read once, by its own text. */
   private post(
@@ -88,25 +104,37 @@ export class CvTemplate2Service {
   async write(
     profile: ResumeProfile,
     strategy: ResumeStrategy,
-    job: { title: string; company: string; description: string },
+    job: { id?: string; title: string; company: string; description: string },
     confirmed: string[] = [],
-  ): Promise<Tailored & { post: Post }> {
+  ): Promise<Tailored & { post: Post | null }> {
+    await this.stillOpen(job);
+    const facts = factsOf(profile, confirmed);
+    const owner = { profile, strategy, now: new Date() };
+    const original = (why: string): Tailored & { post: Post | null } => {
+      this.logger.warn(`template2: original (${why})`);
+      const doc = buildDoc(facts, null, owner);
+      return {
+        kind: 'original',
+        doc,
+        original: doc,
+        tries: 0,
+        log: [why],
+        post: null,
+      };
+    };
+    // ponytail: tells Arabic from Latin script only, the two of our countries
+    if (isArabic(job.description) !== isArabic(factsText(facts)))
+      return original('OTHER_LANGUAGE');
+    let post: Post;
     try {
-      const post = await this.post(job.title, job.company, job.description);
-      const made = await tailor(
-        factsOf(profile, confirmed),
-        post,
-        { profile, strategy, now: new Date() },
-        AI,
-      );
-      this.logger.log(
-        `template2: ${made.kind} after ${made.tries} (${made.log.join(' | ') || 'clean'})`,
-      );
-      return { ...made, post };
+      post = await this.post(job.title, job.company, job.description);
     } catch (e) {
-      throw new ServiceUnavailableException(
-        `The CV could not be written: ${(e as Error).message}`,
-      );
+      return original(`AI_FAILED (${(e as Error).message})`);
     }
+    const made = await tailor(facts, post, owner, AI);
+    this.logger.log(
+      `template2: ${made.kind} after ${made.tries} (${made.log.join(' | ') || 'clean'})`,
+    );
+    return { ...made, post };
   }
 }

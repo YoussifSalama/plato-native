@@ -10,8 +10,7 @@ import {
   sameSkill,
 } from './words';
 
-// The build guide's code checks (its section 8). Each problem goes back to the writer in words it can act on; what is
-// still wrong on the last try is put right by repair(), from the seeker's own lines.
+// The build guide's code checks (its section 8). Each problem goes back to the writer in words it can act on.
 export interface Problem {
   code: string;
   text: string;
@@ -39,7 +38,7 @@ const SALES_JOB =
 const BAD_GROUP =
   /^(others?|main|general|misc\w*|additional|key|core)?\s*(technical\s+)?(skills?)?$/i;
 const NOT_A_LANGUAGE =
-  /react|next\.?js|node|nest|express|angular|vue|\bgit\b|github|docker|rest|graphql|\bapis?\b|oop|object-oriented|aws|azure|gcp|laravel|django|spring|flutter|tailwind/i;
+  /arabic|english|french|german|spanish|react|next\.?js|node|nest|express|angular|vue|\bgit\b|github|docker|rest|graphql|\bapis?\b|oop|object-oriented|aws|azure|gcp|laravel|django|spring|flutter|tailwind/i;
 const YEARS =
   /\d+\s*\+?\s*(?:years?|yrs?)\b|\b(?:two|three|four|five|six|seven|eight|nine|ten) years\b|\d+\s*(?:سنوات|سنة|عام|أعوام)/i;
 
@@ -148,7 +147,7 @@ function bulletProblem(
 
 export function checkDraft(d: Draft, facts: Facts, post: Post): Problem[] {
   const out: Problem[] = [];
-  const add = (code: string, text: string, minor = code === 'SKILL_GROUPS') =>
+  const add = (code: string, text: string, minor = false) =>
     out.push({ code, text, ...(minor && { minor }) });
   const src = factsText(facts);
   const { held, missing } = fit(post, facts);
@@ -229,7 +228,10 @@ export function checkDraft(d: Draft, facts: Facts, post: Post): Problem[] {
   for (const s of held)
     if (
       !skills.some((x) =>
-        [s.name, ...s.aliases].some((n) => sameSkill(x.name, n)),
+        [s.name, ...s.aliases].some(
+          // "Agile Scrum" shows Agile
+          (n) => sameSkill(x.name, n) || inSource(x.name, n),
+        ),
       ) &&
       !inCertOrLanguage(facts, s.name)
     )
@@ -251,22 +253,26 @@ export function checkDraft(d: Draft, facts: Facts, post: Post): Problem[] {
     unitsOf(facts).flatMap((u) => [u.id, ...u.bullets.map((b) => b.id)]),
   );
   for (const s of skills) {
-    if (written(facts, src, s.name)) continue;
+    // the post's own spelling of a skill they have is theirs: KEYWORD_LOST asks for exactly that
+    if (
+      written(facts, src, s.name) ||
+      held.some((h) => [h.name, ...h.aliases].some((n) => sameSkill(n, s.name)))
+    )
+      continue;
+    const asked = post.skills.some((x) =>
+      [x.name, ...x.aliases].some((n) => sameSkill(n, s.name)),
+    );
     if (s.level === 'written')
       add(
         'SKILL_FALSE',
-        `"${s.name}" is marked written but is not in FACTS. Remove it, or mark it included or shown with the id that proves it.`,
+        `"${s.name}" is marked written but is not in FACTS. ${asked ? 'Mark it included or shown with the id that proves it, or remove it.' : 'This job does not ask for it: remove it.'}`,
       );
     else if (!s.from.some((i) => ids.has(i)))
       add(
         'SKILL_NO_PROOF',
         `"${s.name}" gives no id that proves it. Give one or remove it.`,
       );
-    else if (
-      !post.skills.some((x) =>
-        [x.name, ...x.aliases].some((n) => sameSkill(n, s.name)),
-      )
-    )
+    else if (!asked)
       add(
         'SKILL_NO_PROOF',
         `"${s.name}" is not in FACTS and this job does not ask for it. Remove it.`,
@@ -361,13 +367,24 @@ export function checkDraft(d: Draft, facts: Facts, post: Post): Problem[] {
 }
 
 const inCertOrLanguage = (facts: Facts, name: string) =>
-  [...facts.certifications, ...facts.languages].some((c) => inSource(c, name));
+  [
+    ...facts.certifications,
+    ...facts.languages,
+    // a degree has its own section
+    ...facts.education.flatMap((e) => [e.degree, e.field ?? '']),
+  ].some((c) => inSource(c, name)) || /\bdegree\b/i.test(name);
 
 function summaryProblems(d: Draft, facts: Facts, post: Post): Problem[] {
   const out: Problem[] = [];
   const s = d.summary;
   const dated = facts.roles.some((r) => r.start);
-  if (YEARS.test(s))
+  // "35% in 2 years" is a result of theirs when a bullet says it; any other number of years is the model's own count
+  const theirs = unitsOf(facts)
+    .flatMap((u) => u.bullets.map((b) => b.text))
+    .filter((b) => YEARS.test(b))
+    .flatMap(numbersSaid);
+  const counted = s.match(new RegExp(YEARS.source, 'gi')) ?? [];
+  if (counted.some((y) => !numbersSaid(y).some((n) => theirs.includes(n))))
     out.push({
       code: 'YEARS',
       text: 'The summary writes a number of years. Write {EXPERIENCE} instead.',
@@ -426,263 +443,3 @@ function summaryProblems(d: Draft, facts: Facts, post: Post): Problem[] {
     });
   return out;
 }
-
-/**
- * The last try, put right by code: lost lines come back word for word, a line that added something becomes its source
- * again, unproven skills go, missing ones return, and a headline or summary still wrong becomes their own.
- */
-export function repair(d: Draft, facts: Facts, post: Post): Draft {
-  const src = factsText(facts);
-  const fixUnit = (u: Unit) => {
-    const mine = draftUnits(d)
-      .filter((x) => x.id === u.id)
-      .flatMap((x) => x.bullets)
-      .flatMap((b) => {
-        const p = bulletProblem(b, u, facts, post);
-        const from = u.bullets.filter((x) => b.from.includes(x.id));
-        return p ? from.map((x) => ({ from: [x.id], text: x.text })) : [b];
-      });
-    const said = () => mine.map((b) => b.text).join('\n');
-    for (const b of u.bullets) {
-      const users = mine.filter((x) => x.from.includes(b.id));
-      const numbers = new Set(numbersSaid(said()));
-      const lost =
-        numbersIn(b.text).some((n) => !numbers.has(n)) ||
-        facts.names.some((n) => b.text.includes(n) && !textHas(said(), n));
-      if (users.length && !lost) continue;
-      // in the place of the first line written from it, with every other source of that line
-      const at = users.length ? mine.indexOf(users[0]) : mine.length;
-      const ids = [...new Set([b.id, ...users.flatMap((x) => x.from)])];
-      for (const x of users) mine.splice(mine.indexOf(x), 1);
-      mine.splice(
-        at,
-        0,
-        ...u.bullets
-          .filter(
-            (x) =>
-              ids.includes(x.id) && !mine.some((m) => m.from.includes(x.id)),
-          )
-          .map((x) => ({ from: [x.id], text: x.text })),
-      );
-    }
-    // the same line twice, when two rewrites fell back to one source
-    return {
-      id: u.id,
-      bullets: mine.filter(
-        (b, i) => mine.findIndex((x) => x.text === b.text) === i,
-      ),
-    };
-  };
-  const roles = facts.roles.map(fixUnit);
-  const projects = facts.projects.map(fixUnit);
-  const body = [...roles, ...projects]
-    .flatMap((u) => u.bullets.map((b) => b.text))
-    .join('\n');
-
-  const ids = new Set(
-    unitsOf(facts).flatMap((u) => [u.id, ...u.bullets.map((b) => b.id)]),
-  );
-  const asked = (n: string) =>
-    post.skills.some((x) =>
-      [x.name, ...x.aliases].some((a) => sameSkill(a, n)),
-    );
-  const seen = new Set<string>();
-  let groups = d.skill_groups
-    .map((g) => ({
-      name: BAD_GROUP.test(g.name.trim()) ? 'Tools and methods' : g.name,
-      skills: g.skills.filter((s) => {
-        const k = compactKey(s.name);
-        if (
-          seen.has(k) ||
-          !(
-            written(facts, src, s.name) ||
-            (s.level !== 'written' &&
-              asked(s.name) &&
-              s.from.some((i) => ids.has(i)))
-          )
-        )
-          return false;
-        seen.add(k);
-        return true;
-      }),
-    }))
-    .filter((g) => g.skills.length);
-  const listed = () => groups.flatMap((g) => g.skills);
-  const back = [
-    ...fit(post, facts)
-      .held.filter((h) => !inCertOrLanguage(facts, h.name))
-      .map((h) => h.name),
-    ...facts.skills,
-  ].filter(
-    (s, i, all) =>
-      all.findIndex((x) => sameSkill(x, s)) === i &&
-      !listed().some((x) => sameSkill(x.name, s)),
-  );
-  const moved: string[] = [];
-  groups = groups.map((g) => {
-    if (!/^(programming )?languages$/i.test(g.name.trim())) return g;
-    moved.push(
-      ...g.skills.filter((s) => NOT_A_LANGUAGE.test(s.name)).map((s) => s.name),
-    );
-    return {
-      ...g,
-      skills: g.skills.filter((s) => !NOT_A_LANGUAGE.test(s.name)),
-    };
-  });
-  const extra = [...moved, ...back].map((name) => ({
-    name,
-    from: [],
-    level: 'written' as const,
-  }));
-  if (extra.length) {
-    const g = groups.find((x) => x.name === 'Tools and methods');
-    if (g) g.skills.push(...extra);
-    else groups.push({ name: 'Tools and methods', skills: extra });
-  }
-  groups = groups.filter((g) => g.skills.length);
-
-  const text = `${d.summary}\n${body}`.replace(/\s+/g, ' ').toLowerCase();
-  const next: Draft = {
-    ...d,
-    roles,
-    projects,
-    skill_groups: groups,
-    dropped: [],
-    bridges: d.bridges
-      .filter((b) =>
-        text.includes(
-          b.text
-            .replace(/\s+/g, ' ')
-            .replace(/[.\s]+$/, '')
-            .toLowerCase(),
-        ),
-      )
-      .slice(0, 2),
-  };
-  if (headlineProblem(next, facts)) next.headline = facts.title;
-  if (
-    !next.experience_from.some((id) =>
-      facts.roles.some((r) => r.id === id && r.start),
-    )
-  )
-    next.experience_from = facts.roles.slice(0, 1).map((r) => r.id);
-  // only the sentence at fault goes; their own summary when that is not enough
-  const wrong = (summary: string) => {
-    const d2 = { ...next, summary };
-    return (
-      summaryProblems(d2, facts, post).some(
-        (p) => !p.minor && p.code !== 'YEARS',
-      ) ||
-      checkDraft(d2, facts, post).some(
-        (p) => p.code === 'SKILL_FALSE' || p.code === 'PLACEHOLDER',
-      )
-    );
-  };
-  next.summary = keepSentences(next.summary, facts, (s) => !wrong(s));
-  if (
-    wrong(next.summary) ||
-    summaryProblems(next, facts, post).some((p) => p.code === 'YEARS')
-  )
-    next.summary = ownSummary(facts);
-  return next;
-}
-
-const keepSentences = (
-  summary: string,
-  facts: Facts,
-  ok: (s: string) => boolean,
-) => {
-  const all = summary.split(/(?<=[.!?])\s+(?=\p{Lu})/u);
-  const kept = all.filter((s, i) => i > 0 && ok(s));
-  // the first one says who they are and for how long, so it is replaced, never just dropped
-  return [ok(all[0]) ? all[0] : ownLine(facts), ...kept]
-    .filter(Boolean)
-    .join(' ');
-};
-
-/**
- * Two slips code puts right before the checks: the years written out become {EXPERIENCE} (they are code's to write), and
- * a bridge listed but never written comes off the list (what the text says is checked either way).
- */
-export function settle(draft: Draft, facts: Facts): Draft {
-  const plain = (s: string) =>
-    s
-      .replace(/\s+/g, ' ')
-      .replace(/[.\s]+$/, '')
-      .toLowerCase();
-  const text = plain(
-    [
-      draft.summary,
-      ...draftUnits(draft).flatMap((u) => u.bullets.map((b) => b.text)),
-    ].join('\n'),
-  );
-  const d = {
-    ...draft,
-    bridges: draft.bridges.filter((b) => text.includes(plain(b.text))),
-  };
-  if (d.summary.includes('{EXPERIENCE}') || !facts.roles.some((r) => r.start))
-    return d;
-  const forms = [
-    /\bexperience since (?:\w+ )?\d{4}/i,
-    /(?:\b(?:over|more than|nearly|almost|about) )?(?:\d+\s*\+?|\b(?:two|three|four|five|six|seven|eight|nine|ten)) years?['’]? (?:of )?(?:[\w-]+ ){0,3}?experience\b/i,
-    /(?<=\bwith )(?:[\w&-]+ ){0,4}?experience\b/i,
-  ];
-  const form = forms.find((f) => f.test(d.summary));
-  return form ? { ...d, summary: d.summary.replace(form, '{EXPERIENCE}') } : d;
-}
-
-/** What the review still objects to after a rewrite, taken out: that skill, that line, that sentence, that headline. */
-export function withdraw(
-  d: Draft,
-  quotes: string[],
-  facts: Facts,
-  years: string | null,
-): Draft {
-  const key = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]+/gu, ' ')
-      .trim();
-  const hit = (text: string) =>
-    quotes.some((q) => key(q) && ` ${key(text)} `.includes(` ${key(q)} `));
-  const part = (units: Draft['roles'], own: Unit[]) =>
-    units.map((u) => ({
-      ...u,
-      bullets: u.bullets.flatMap((b) =>
-        hit(b.text)
-          ? (own.find((x) => x.id === u.id)?.bullets ?? [])
-              .filter((x) => b.from.includes(x.id))
-              .map((x) => ({ from: [x.id], text: x.text }))
-          : [b],
-      ),
-    }));
-  return {
-    ...d,
-    headline: hit(d.headline) ? facts.title : d.headline,
-    summary: keepSentences(
-      d.summary,
-      facts,
-      (s) => !hit(s.replaceAll('{EXPERIENCE}', years ?? '')),
-    ),
-    skill_groups: d.skill_groups
-      .map((g) => ({
-        ...g,
-        // a skill of their own stays, whatever the review thinks of it
-        skills: g.skills.filter(
-          (s) =>
-            !quotes.some((q) => key(q) === key(s.name)) ||
-            facts.skills.some((x) => sameSkill(x, s.name)),
-        ),
-      }))
-      .filter((g) => g.skills.length),
-    roles: part(d.roles, facts.roles),
-    projects: part(d.projects, facts.projects),
-  };
-}
-const ownLine = (facts: Facts) =>
-  facts.title && facts.roles.some((r) => r.start)
-    ? `${facts.title} with {EXPERIENCE}.`
-    : facts.title;
-/** Their saved summary; with none, one plain line from their title and dates. */
-export const ownSummary = (facts: Facts) =>
-  facts.summary.trim() || ownLine(facts);

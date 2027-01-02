@@ -1,10 +1,12 @@
 import type { ResumeProfile, ResumeStrategy } from '../resume/resume.types';
+import { verifyParsedText } from '../resume/resume-checks';
 import { resumeHtml } from '../resume/resume-render';
-import { checkDraft, repair } from './check';
+import { checkDraft } from './check';
 import { bulletsOf, experiencePhrase, factsOf } from './facts';
 import type { Draft, Post } from './prompts';
 import { numbersIn } from './words';
-import { Ai, docText, tailor, TRIES } from './tailor';
+import { Ai, buildDoc, docText, tailor, TRIES } from './tailor';
+import { CvTemplate2Service } from './cv-template2.service';
 
 jest.mock('playwright-core', () => ({ chromium: {} }));
 
@@ -122,7 +124,7 @@ const owner = {
 const ai = (over: Partial<Ai>): Ai => ({
   write: () => Promise.resolve(good),
   review: () => Promise.resolve({ problems: [] }),
-  compare: () => Promise.resolve({ choice: 'A', why: '' }),
+  compare: () => Promise.resolve({ choice: 'A' }),
   ...over,
 });
 
@@ -160,19 +162,6 @@ it('a true draft passes; an invented number, skill, level, a lost job or client 
   );
 });
 
-it('repair leaves nothing false and nothing lost', () => {
-  const fixed = repair(bad, facts, post);
-  expect(
-    checkDraft(fixed, facts, post).filter(
-      (p) => !p.minor && p.code !== 'YEARS',
-    ),
-  ).toEqual([]);
-  expect(fixed.roles[0].bullets.map((b) => b.text)).toEqual(
-    facts.roles[0].bullets.map((b) => b.text),
-  );
-  expect(JSON.stringify(fixed)).not.toMatch(/Oracle|40%|Senior/);
-});
-
 it('a better draft is used, with the account name and contact and grouped skills', async () => {
   const r = await tailor(facts, post, owner, ai({}), () => true);
   expect([r.kind, r.tries]).toEqual(['tailored', 1]);
@@ -203,7 +192,7 @@ it('problems go back to the writer; a tie every time keeps the original', async 
     facts,
     post,
     owner,
-    ai({ compare: () => Promise.resolve({ choice: 'tie', why: 'same' }) }),
+    ai({ compare: () => Promise.resolve({ choice: 'tie' }) }),
   );
   expect([tie.kind, tie.tries]).toEqual(['original', TRIES]);
   expect(tie.doc.experiences[0].bullets).toEqual(
@@ -211,25 +200,165 @@ it('problems go back to the writer; a tie every time keeps the original', async 
   );
 });
 
-it("years written by the model become code's; what the review still rejects is taken out, the rest kept", async () => {
-  const wrote = {
-    ...good,
-    summary: good.summary.replace('{EXPERIENCE}', 'experience since 2015'),
+it('the review sends it back every time: 4 tries, then the original; so does an AI call that fails', async () => {
+  const review = jest.fn(() =>
+    Promise.resolve({ problems: ['Nobody says they led the team.'] }),
+  );
+  const write = jest.fn<Promise<Draft>, [string]>(() => Promise.resolve(good));
+  const r = await tailor(facts, post, owner, ai({ write, review }));
+  expect([r.kind, r.tries, review.mock.calls.length]).toEqual([
+    'original',
+    4,
+    4,
+  ]);
+  expect(write.mock.calls[1][0]).toContain('Nobody says they led the team.');
+  const down = await tailor(
+    facts,
+    post,
+    owner,
+    ai({ compare: () => Promise.reject(new Error('offline')) }),
+  );
+  expect(down.kind).toBe('original');
+  expect(down.log.join()).toContain('AI_FAILED');
+});
+
+it('a job in another language keeps the original; a closed or changed job is refused', async () => {
+  const job = {
+    id: 'j',
+    title: 'محاسب',
+    company: 'x',
+    description: 'مطلوب محاسب',
   };
-  const write = () =>
-    Promise.resolve({
-      ...wrote,
-      summary: `${wrote.summary} Led the finance team.`,
-    });
-  const review = () =>
-    Promise.resolve({
-      problems: [
-        { quote: 'Led the finance team', problem: 'not in the original' },
-        { quote: 'Oracle', problem: 'missing' },
+  const service = (row: object | null) =>
+    new CvTemplate2Service({
+      job: { findUnique: () => Promise.resolve(row) },
+    } as never);
+  const r = await service({
+    expired_at: null,
+    description: job.description,
+  }).write(profile, owner.strategy, job);
+  expect([r.kind, r.post, r.log]).toEqual([
+    'original',
+    null,
+    ['OTHER_LANGUAGE'],
+  ]);
+  await expect(
+    service({ expired_at: new Date(), description: job.description }).write(
+      profile,
+      owner.strategy,
+      job,
+    ),
+  ).rejects.toThrow('closed');
+  await expect(
+    service({ expired_at: null, description: 'another' }).write(
+      profile,
+      owner.strategy,
+      job,
+    ),
+  ).rejects.toThrow('changed');
+});
+
+it('the layout of the guide: full months, links, stacked education; Arabic right to left', () => {
+  const doc = buildDoc(
+    factsOf({
+      ...profile,
+      educations: [
+        {
+          institution: 'Cairo University',
+          degree: 'BSc',
+          field: 'Accounting',
+          end: '2018-07',
+        },
       ],
-    });
-  const r = await tailor(facts, post, owner, ai({ write, review }), () => true);
-  expect([r.kind, r.tries]).toEqual(['tailored', 2]);
-  expect(r.doc.summary).toContain('with 7+ years of experience in retail');
-  expect(r.doc.summary).not.toMatch(/2015|Led the finance/);
+    }),
+    good,
+    {
+      ...owner,
+      profile: {
+        ...profile,
+        links: { linkedin: 'linkedin.com/in/sara' },
+        educations: [
+          {
+            institution: 'Cairo University',
+            degree: 'BSc',
+            field: 'Accounting',
+            end: '2018-07',
+          },
+        ],
+      },
+    },
+  );
+  const html = resumeHtml(doc);
+  expect(html).toContain('Nile Stores | January 2021 - Present');
+  expect(html).toContain(
+    '<b>BSc, Accounting</b><div class="u">Cairo University | July 2018',
+  );
+  expect(html).toContain('<a href="https://linkedin.com/in/sara">');
+  const ar = resumeHtml({ ...doc, rtl: true });
+  expect(ar).toContain('dir="rtl"');
+  expect(ar).toContain('<h2>الخبرة العملية</h2>');
+  expect(ar).toContain('يناير 2021 - حتى الآن');
+});
+
+it('a result over years from a bullet is theirs; spoken languages are no skill group; "Agile Scrum" shows Agile', () => {
+  const p = {
+    ...profile,
+    skills: [...profile.skills, 'Agile Scrum'],
+    experiences: [
+      {
+        ...profile.experiences[0],
+        description: `${profile.experiences[0].description}\n• Cut costs by 15% in 2 years`,
+      },
+      profile.experiences[1],
+    ],
+  };
+  const f = factsOf(p);
+  const draft = (years: string, name: string, skills: string[]): Draft => ({
+    ...good,
+    summary: `${good.summary} Cut costs by 15% in ${years}.`,
+    skill_groups: [
+      ...good.skill_groups,
+      {
+        name,
+        skills: skills.map((s) => ({ name: s, from: [], level: 'written' })),
+      },
+    ],
+    roles: [
+      {
+        ...good.roles[0],
+        bullets: [
+          ...good.roles[0].bullets,
+          { from: ['r1.3'], text: 'Cut costs by 15% in 2 years' },
+        ],
+      },
+      good.roles[1],
+    ],
+  });
+  const of = (d: Draft) =>
+    checkDraft(d, f, {
+      ...post,
+      skills: [...post.skills, { name: 'Agile', aliases: [], must: true }],
+    }).map((x) => x.code);
+  expect(of(draft('2 years', 'Methods', ['Agile Scrum']))).toEqual([]);
+  expect(of(draft('9 years', 'Methods', ['Agile Scrum']))).toContain('YEARS');
+  expect(
+    of(draft('2 years', 'Languages', ['Agile Scrum', 'Arabic'])),
+  ).toContain('SKILL_GROUPS');
+});
+
+it('an Arabic PDF is checked by its letters: headings in order, and nothing missing', () => {
+  const doc = {
+    ...buildDoc(facts, null, owner),
+    name: 'أحمد',
+    experiences: [],
+    sections: ['skills', 'experience'],
+    rtl: true,
+  } as unknown as Parameters<typeof verifyParsedText>[1];
+  const ok = (lines: string[]) =>
+    verifyParsedText(lines.join('\n'), doc).every((c) => c.ok);
+  const back = (s: string) => [...s].reverse().join('');
+  const [name, skills, work] = ['أحمد', 'المهارات', 'الخبرة العملية'].map(back);
+  expect(ok([name, skills, work])).toBe(true);
+  expect(ok([name, work, skills])).toBe(false);
+  expect(ok([skills, work])).toBe(false);
 });

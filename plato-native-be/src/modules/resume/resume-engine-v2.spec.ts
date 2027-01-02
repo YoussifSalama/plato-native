@@ -342,7 +342,15 @@ it('RESUME_ENGINE=template2: the profile tailored, in groups, with a score; the 
   };
   const write = jest
     .fn()
-    .mockResolvedValueOnce({ kind: 'tailored', doc, original, log: [], post })
+    .mockResolvedValueOnce({
+      kind: 'tailored',
+      // an honest bridge names a skill they do not have: it is not scored as theirs
+      doc: { ...doc, summary: 'Docker is transferable to Kubernetes.' },
+      bridges: ['Docker is transferable to Kubernetes.'],
+      original,
+      log: [],
+      post,
+    })
     .mockResolvedValue({
       kind: 'original',
       doc: original,
@@ -355,7 +363,7 @@ it('RESUME_ENGINE=template2: the profile tailored, in groups, with a score; the 
     // the PDF of this suite is a stand-in: say it read back
     jest
       .spyOn(e, 'render')
-      .mockResolvedValue({ pdf: Buffer.from('x'), checks: [] });
+      .mockResolvedValue({ pdf: Buffer.from('x'), checks: [], pages: 1 });
     const r = await built(e);
     expect(r.checks).toContainEqual({
       name: 'claims_gate',

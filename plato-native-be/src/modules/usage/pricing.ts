@@ -22,6 +22,9 @@ const TEXT: Record<string, Price> = {
   'gpt-4.1-mini': { in: 0.4, out: 1.6, cacheRead: 0.1 },
   // ponytail: nano is not on the pricing page any more; a quarter of input, like the rest of 4.1
   'gpt-4.1-nano': { in: 0.1, out: 0.4, cacheRead: 0.025 },
+  'gpt-6.1-terra': { in: 1, out: 5, cacheRead: 0.05 },
+  'gpt-6.2-sol': { in: 2, out: 10, cacheRead: 0.1 },
+  'gpt-6.3-astra': { in: 8, out: 40, cacheRead: 0.4 },
   'text-embedding-3-small': { in: 0.02, out: 0, cacheRead: 0.02 },
   // Claude (cache reads on Sonnet/Opus 5.5 and 5.6 are 0.05x input)
   'claude-sonnet-5-6': { in: 2, out: 10, cacheRead: 0.1, cacheWrite: 2.5 },

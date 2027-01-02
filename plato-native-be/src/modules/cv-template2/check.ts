@@ -39,6 +39,10 @@ const BAD_GROUP =
   /^(others?|main|general|misc\w*|additional|key|core)?\s*(technical\s+)?(skills?)?$/i;
 const NOT_A_LANGUAGE =
   /arabic|english|french|german|spanish|react|next\.?js|node|nest|express|angular|vue|\bgit\b|github|docker|rest|graphql|\bapis?\b|oop|object-oriented|aws|azure|gcp|laravel|django|spring|flutter|tailwind/i;
+const AI_WORK =
+  /\b(ai|artificial intelligence|machine learning|ml|deep learning|llms?|nlp|generative)\b|ذكاء اصطناعي|الذكاء الاصطناعي/i;
+const AI_TOOL =
+  /\b(open ?ai|chat ?gpt|gpt|claude|anthropic|gemini|llama|mistral|deepseek|lang(chain|graph)|llamaindex|hugging ?face|tensorflow|pytorch|keras|scikit-learn|elevenlabs|whisper|midjourney|copilot|vertex ai|bedrock|rag|llms?|stable diffusion)\b/i;
 const YEARS =
   /\d+\s*\+?\s*(?:years?|yrs?)\b|\b(?:two|three|four|five|six|seven|eight|nine|ten) years\b|\d+\s*(?:سنوات|سنة|عام|أعوام)/i;
 
@@ -406,7 +410,7 @@ function yearsLow(
       : '';
   return {
     code: 'YEARS_LOW',
-    text: `The summary will say "${experiencePhrase(used, now)}"; with every job it is "${experiencePhrase(facts.roles, now)}".${asks} Left out of experience_from: ${left.map((r) => `${r.id} (${r.titles[0].title}, ${r.company})`).join('; ')}. Add the ones that are work in this field, internships and teaching included, and word the field so it is true for all of them, such as "across development, internships and teaching". Leave out only work of another field.`,
+    text: `The summary will say "${experiencePhrase(used, now, false, post.min_years)}"; with every job it is "${experiencePhrase(facts.roles, now, false, post.min_years)}".${asks} Left out of experience_from: ${left.map((r) => `${r.id} (${r.titles[0].title}, ${r.company})`).join('; ')}. Add the ones that are work in this field, internships and teaching included, and word the field so it is true for all of them, such as "across development, internships and teaching". Leave out only work of another field.`,
     minor: true,
   };
 }
@@ -480,6 +484,24 @@ function summaryProblems(d: Draft, facts: Facts, post: Post): Problem[] {
     out.push({
       code: 'SUMMARY_SALES',
       text: 'The summary leads with sales deals, and this is not a sales job. Use proof of the work this job needs.',
+    });
+  const aiTools = [
+    ...new Set(
+      [...facts.skills, ...unitsOf(facts).flatMap((u) => u.tools)].filter((x) =>
+        AI_TOOL.test(x),
+      ),
+    ),
+  ];
+  const asksAi = [
+    post.title,
+    ...post.core_needs,
+    ...post.skills.map((x) => x.name),
+  ].some((x) => AI_WORK.test(x));
+  if (asksAi && aiTools.length && !AI_TOOL.test(s))
+    out.push({
+      code: 'SUMMARY_AI',
+      text: `The job asks for AI work. Name their AI tools in the summary: ${aiTools.slice(0, 4).join(', ')}.`,
+      minor: true,
     });
   if (WORKTYPE.test(s))
     out.push({

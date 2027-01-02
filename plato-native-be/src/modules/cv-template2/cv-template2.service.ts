@@ -20,7 +20,7 @@ import {
   draftSchema,
 } from './prompts';
 import { Ai, buildDoc, tailor, Tailored } from './tailor';
-import { isArabic } from './words';
+import { isArabic, numbersSaid } from './words';
 
 // Owner, 2 Jan 2027: the cheapest model that does the job, not the strongest. Of the ones tried on the guide's 22 cases
 // this one cost about a cent a CV and followed the prompt; gpt-4.1 cost more and never passed the checks.
@@ -221,6 +221,13 @@ export class CvTemplate2Service {
     let post: Post;
     try {
       post = await this.post(job.title, job.company, job.description);
+      // the years come from the text of the post: a number only a title or a tag has is not what they ask for
+      if (
+        post.min_years !== null &&
+        !isArabic(job.description) &&
+        !numbersSaid(job.description).includes(String(post.min_years))
+      )
+        post = { ...post, min_years: null };
     } catch (e) {
       return original(`AI_FAILED (${(e as Error).message})`);
     }

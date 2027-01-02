@@ -277,11 +277,12 @@ export function monthsIn(roles: Role[], now: Date): number {
   }
   return total;
 }
-/** "3+ years of experience", or "experience since 2026" under a year; null when no job has a date. */
+/** "3+ years of experience"; "experience since 2026" under a year, or when the job asks for more years; null when no job has a date. */
 export function experiencePhrase(
   roles: Role[],
   now: Date,
   arabic = false,
+  asked: number | null = null,
 ): string | null {
   const starts = roles
     .flatMap((r) => r.titles)
@@ -289,7 +290,7 @@ export function experiencePhrase(
     .filter((y): y is string => !!y);
   if (!starts.length) return null;
   const years = Math.floor(monthsIn(roles, now) / 12);
-  if (years < 1)
+  if (years < Math.max(1, asked ?? 0))
     return arabic
       ? `خبرة منذ ${starts.sort()[0]}`
       : `experience since ${starts.sort()[0]}`;

@@ -7,7 +7,7 @@ import type {
   ResumeStrategy,
   SectionKey,
 } from '../resume/resume.types';
-import { isArabic } from './words';
+import { isArabic, withoutJoined } from './words';
 
 export const TRIES = 4;
 
@@ -48,12 +48,18 @@ const JUNIOR: SectionKey[] = [
 ];
 
 /** The years in the summary, from the roles the draft names (all of them when it names none). */
-const yearsOf = (facts: Facts, draft: Draft | null, now: Date) => {
+const yearsOf = (
+  facts: Facts,
+  draft: Draft | null,
+  now: Date,
+  asked: number | null,
+) => {
   const from = facts.roles.filter((r) => draft?.experience_from.includes(r.id));
   return experiencePhrase(
     from.length ? from : facts.roles,
     now,
     isArabic(factsText(facts)),
+    asked,
   );
 };
 
@@ -74,6 +80,7 @@ export function buildDoc(
   facts: Facts,
   draft: Draft | null,
   { profile: p, strategy, now }: Owner,
+  asked: number | null = null, // the years the post asks for
 ): ResumeDoc {
   const bullets = (id: string, own: { text: string }[]) =>
     (draft
@@ -82,10 +89,20 @@ export function buildDoc(
           .flatMap((x) => x.bullets)
       : own
     ).map((b) => b.text.trim());
-  const phrase = yearsOf(facts, draft, now);
+  const phrase = yearsOf(facts, draft, now, asked);
+  const printed = new Set(
+    withoutJoined(
+      draft
+        ? draft.skill_groups.flatMap((g) => g.skills.map((s) => s.name))
+        : facts.skills,
+    ),
+  );
   const groups = draft
     ? draft.skill_groups
-        .map((g) => ({ name: g.name, skills: g.skills.map((s) => s.name) }))
+        .map((g) => ({
+          name: g.name,
+          skills: g.skills.map((s) => s.name).filter((s) => printed.has(s)),
+        }))
         .filter((g) => g.skills.length)
     : [];
   const doc: ResumeDoc = {
@@ -106,7 +123,7 @@ export function buildDoc(
         /(experience)\s+of experience|(experience) experience/gi,
         '$1$2',
       ),
-    skills: draft ? groups.flatMap((g) => g.skills) : facts.skills,
+    skills: draft ? groups.flatMap((g) => g.skills) : [...printed],
     skillGroups: groups,
     learning: p.skillEvidence
       .filter((e) => e.level === 'LEARNING')
@@ -266,7 +283,7 @@ export async function tailor(
         log.push(`${t}: ${codes(problems)}`);
         continue;
       }
-      const doc = buildDoc(facts, draft, owner);
+      const doc = buildDoc(facts, draft, owner, post.min_years);
       const text = docText(doc, owner.now);
       const review = await ai.review(
         [

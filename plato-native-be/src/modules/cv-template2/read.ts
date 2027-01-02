@@ -264,6 +264,15 @@ const overlap = (
   );
 };
 
+/** A heading copied as a label: "FREELANCE PROJECTS" is "Freelance project" beside one; "PROJECTS" says nothing. */
+const sectionLabel = (l: string): string | null => {
+  const m = /^(.*?)\s*projects?$/i.exec(l.trim());
+  if (!m) return l.trim() || null;
+  const kind = m[1].replace(/\p{Lu}{5,}/gu, (w) => w.toLowerCase()); // MERN stays
+
+  return kind ? `${kind[0].toUpperCase()}${kind.slice(1)} project` : null;
+};
+
 /**
  * The CV's facts, completed by the profile: an empty field is filled, and a job, project, skill, degree, certificate
  * or language the CV does not have at all is added whole. Where both have it the CV's own is kept, never a mix.
@@ -301,7 +310,7 @@ export function completeCv(
 
   const projects: Project[] = cv.projects.map((p) => ({
     ...p,
-    label: p.label || null,
+    label: sectionLabel(p.label),
     link: p.link || null,
   }));
   // a saved achievement with no job of its own may be a CV line in other words: it is left to the CV

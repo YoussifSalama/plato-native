@@ -5,7 +5,7 @@ import { resumeHtml } from '../resume/resume-render';
 import { checkDraft } from './check';
 import { bulletsOf, experiencePhrase, factsOf } from './facts';
 import type { Draft, Post } from './prompts';
-import { numbersIn } from './words';
+import { numbersIn, withoutJoined } from './words';
 import { checkRead, completeCv, Cv, readCv } from './read';
 import { Ai, buildDoc, docText, tailor, TRIES } from './tailor';
 import { CvTemplate2Service } from './cv-template2.service';
@@ -550,4 +550,72 @@ it('the title, the years and the job agree: a job left out of the count is asked
   expect(
     at({ ...good, headline: 'Accountant | Retail' }).map((p) => p.code),
   ).toEqual([]);
+});
+
+it('fewer years than the post asks for: "experience since", else the count', () => {
+  const at = (min: number | null) =>
+    buildDoc(facts, good, owner, min).summary.split(' in retail')[0];
+  expect(at(10)).toBe('Accountant with experience since 2019');
+  expect(at(5)).toBe('Accountant with 7+ years of experience');
+  expect(at(null)).toBe('Accountant with 7+ years of experience');
+});
+
+it('a job with AI work: their AI tools are named in the summary', () => {
+  const f = factsOf({ ...profile, skills: [...profile.skills, 'OpenAI API'] });
+  const of = (summary: string, need: string) =>
+    checkDraft(
+      { ...good, summary },
+      f,
+      { ...post, core_needs: [need] },
+      owner.now,
+    ).map((p) => p.code);
+  const need = 'Integrate AI solutions into existing platforms';
+  expect(of(good.summary, need)).toContain('SUMMARY_AI');
+  expect(of(`${good.summary} Uses OpenAI API.`, need)).not.toContain(
+    'SUMMARY_AI',
+  );
+  expect(of(good.summary, 'Maintain the email system')).not.toContain(
+    'SUMMARY_AI',
+  );
+});
+
+it('a section heading is not printed in capitals as a project label', () => {
+  const label = (l: string) =>
+    completeCv(
+      {
+        ...cv,
+        projects: [
+          {
+            id: 'p1',
+            name: 'Shop',
+            label: l,
+            link: '',
+            date: '',
+            tools: [],
+            bullets: [],
+          },
+        ],
+      },
+      TEXT,
+      profile,
+    ).projects[0].label;
+  expect(
+    ['FREELANCE PROJECTS', 'MERN Projects', 'PROJECTS', 'Team lead'].map(label),
+  ).toEqual(['Freelance project', 'MERN project', null, 'Team lead']);
+});
+
+it('a skill that only joins two others is printed once; a real name of two words stays', () => {
+  const list = [
+    'CI/CD',
+    'GitHub Actions',
+    'React',
+    'React Native',
+    'SQL',
+    'SQL Server',
+    'Agile',
+    'Scrum',
+  ];
+  expect(
+    withoutJoined([...list, 'GitHub Actions CI/CD', 'Agile/Scrum']),
+  ).toEqual(list);
 });

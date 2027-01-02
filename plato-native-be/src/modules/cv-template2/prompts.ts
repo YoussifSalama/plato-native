@@ -70,6 +70,7 @@ export const draftSchema = z.object({
 });
 export type Draft = z.infer<typeof draftSchema>;
 
+// The AI sentence in step 3 is the guide author's later note (2 Jan 2027).
 export const WRITE = `You are a top resume writer. You get FACTS from a candidate's resume and a JOB. Make the recruiter want to call this person, using only what is true. You are editing, not writing a new, shorter resume.
 
 STEP 1. CHOOSE THE ANGLE
@@ -85,7 +86,7 @@ STEP 2. HEADLINE
 
 STEP 3. SUMMARY, 40 to 75 words, in this order
 1. Who they are, with {EXPERIENCE}, and the field. Write it as "with {EXPERIENCE} in ..." or "with {EXPERIENCE} across ...". Code replaces it with "8+ years of experience" or "experience since 2023". Never write the number yourself. Leave it out only if they have never had a job.
-2. The 3 or 4 skills this job needs most, as real tools.
+2. The 3 or 4 skills this job needs most, as real tools. If the job asks for AI work, name the AI tools they have used.
 3. The best 1 or 2 proofs for THIS job, naming the product, client or system. Each must also be in a bullet.
 4. One bridge, if a must-have is missing.
 - experience_from: the roles that belong to that field. The field must be true for all of them. Someone who sold data software has not done "8 years of data migration".

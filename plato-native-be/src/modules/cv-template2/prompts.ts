@@ -19,7 +19,9 @@ export const postSchema = z.object({
     }),
   ),
 });
-export type Post = z.infer<typeof postSchema>;
+export type Post = z.infer<typeof postSchema> & {
+  preferred?: string[]; // tools the post itself calls preferred, found by code
+};
 
 export const READ_POST = `Read this job post like the hiring manager who wrote it.
 - title: the real job. If the heading and the description disagree, trust the description.
@@ -86,8 +88,8 @@ STEP 2. HEADLINE
 
 STEP 3. SUMMARY, 40 to 75 words, in this order
 1. Who they are, with {EXPERIENCE}, and the field. Write it as "with {EXPERIENCE} in ..." or "with {EXPERIENCE} across ...". Code replaces it with "8+ years of experience" or "experience since 2023". Never write the number yourself. Leave it out only if they have never had a job.
-2. The 3 or 4 skills this job needs most, as real tools. When the job asks for something important and they have done it, name the real tool, not just the general topic: OpenAI for AI work, SAP for an accountant, Salesforce for a salesperson.
-3. The best 1 or 2 proofs for THIS job, naming the product, client or system. Each must also be in a bullet.
+2. The 3 or 4 skills this job needs most, as real tools. When the job asks for something important and they have done it, name the real tool, not just the general topic: OpenAI for AI work, SAP for an accountant, Salesforce for a salesperson. Always include the main tools the job asks for, preferred ones too, if they have them.
+3. The best 1 or 2 proofs for THIS job, naming the product, client or system. Each must also be in a bullet. After each product they built, say in 2 to 5 words what it is, as FACTS say it, such as "a live logistics marketplace" or "an AI hiring platform". Never explain a known company or a known tool such as SAP or Salesforce.
 4. One bridge, if a must-have is missing.
 - experience_from: the roles that belong to that field. The field must be true for all of them. Someone who sold data software has not done "8 years of data migration".
 - Use the job title without anything in brackets.
@@ -96,6 +98,8 @@ STEP 3. SUMMARY, 40 to 75 words, in this order
 
 STEP 4. SKILLS
 - Keep every skill in FACTS. Put what this job asks for first, with the job's spelling.
+- Details in brackets stay with their main skill: "AWS (EC2, S3)" is one skill.
+- About 10 skills in a group at most. Split a bigger one, such as Backend and Frontend.
 - Use 3 to 8 clear groups that fit the field. The first group is the one this job cares about most. Languages means programming languages only. Never use Other, Main or General.
 - level:
   written: it is in FACTS.
@@ -114,6 +118,10 @@ STEP 5. BULLETS
 - Finished work in the past tense, even in a current job. Ongoing duties in the present tense.
 - Use the job's words when the work is the same.
 - Better wording is fine, but what connects to what must stay the same. If a bullet is already clear, change as little as possible.
+- Every main tool the job asks for, and they have used, is named in at least 1 bullet: the first one of the job or project where it was used.
+- A bullet is at most 2 lines, about 190 characters. Cut extra words first; if it is still longer, split it into 2 full bullets. Keep who and what: "over 80% of graduates hired", not "over 80% hired".
+- A repeated Led is better than Headed, Directed or Oversaw when the original says Lead.
+- Keep the context a bullet has in the original, such as "for client projects". The main product of a job is named in its first bullet, not again in every one.
 - No result in the source? Show scale or purpose that is in the source: clients, countries, modules, team, system. Never invent.
 - Cut filler: responsible for, various, helped with, hard-working.
 

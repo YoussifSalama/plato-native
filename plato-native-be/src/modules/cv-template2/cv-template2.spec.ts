@@ -2,10 +2,16 @@ import { createHash } from 'node:crypto';
 import type { ResumeProfile, ResumeStrategy } from '../resume/resume.types';
 import { verifyParsedText } from '../resume/resume-checks';
 import { resumeHtml } from '../resume/resume-render';
-import { checkDraft } from './check';
+import { checkDraft, preferredIn } from './check';
 import { bulletsOf, experiencePhrase, factsOf } from './facts';
 import type { Draft, Post } from './prompts';
-import { numbersIn, withoutJoined } from './words';
+import {
+  asWritten,
+  numbersIn,
+  plainSkills,
+  withDetails,
+  withoutJoined,
+} from './words';
 import { checkRead, completeCv, Cv, readCv } from './read';
 import { Ai, buildDoc, docText, tailor, TRIES } from './tailor';
 import { CvTemplate2Service } from './cv-template2.service';
@@ -513,7 +519,7 @@ it('a saved reading is used again, and the uploaded PDF is what "original" sends
     page_count: 1,
     extracted_text: TEXT,
     resume_facts: {
-      v: 1,
+      v: 2,
       hash: createHash('sha256').update(TEXT).digest('hex'),
       cv,
     },
@@ -640,4 +646,278 @@ it('a skill that only joins two others is printed once; a real name of two words
   expect(
     withoutJoined([...list, 'GitHub Actions CI/CD', 'Agile/Scrum']),
   ).toEqual(list);
+});
+
+it('details in brackets stay with their skill, unless the main word is general', () => {
+  const text =
+    'Cloud: AWS (EC2, S3), MongoDB (Mongoose), ETL tools (DataStage, Talend)';
+  const read = [
+    'AWS',
+    'EC2',
+    'S3',
+    'MongoDB',
+    'Mongoose',
+    'ETL',
+    'DataStage',
+    'Talend',
+  ];
+  const own = asWritten(read, text);
+  expect(own).toEqual([
+    'AWS (EC2, S3)',
+    'MongoDB (Mongoose)',
+    'ETL',
+    'DataStage',
+    'Talend',
+  ]);
+  expect(
+    withDetails(
+      [{ skills: ['S3', 'Docker'] }, { skills: ['Mongo DB', 'AWS', 'EC2'] }],
+      own,
+    ).map((g) => g.skills),
+  ).toEqual([['Docker'], ['Mongo DB (Mongoose)', 'AWS (EC2, S3)']]);
+});
+
+it('a preferred tool in the summary, short bullets, different verbs, and whose work it was: each asked for once', () => {
+  expect(
+    preferredIn(
+      'Proficient in ERP (preferably SAP)\nOracle is used here.',
+      post,
+      facts,
+    ),
+  ).toEqual(['SAP']);
+  const p = {
+    ...profile,
+    experiences: [
+      {
+        ...profile.experiences[0],
+        description:
+          '• Nile app: Closed the accounts\n• Client projects: Set up the payroll\n• Client projects: Set up the stock report',
+      },
+    ],
+  };
+  const bullets = (texts: string[]): Draft => ({
+    ...good,
+    experience_from: ['r1'],
+    roles: [
+      {
+        id: 'r1',
+        bullets: texts.map((text, i) => ({ from: [`r1.${i + 1}`], text })),
+      },
+    ],
+  });
+  const of = (d: Draft, summary = good.summary) =>
+    checkDraft(
+      { ...d, summary },
+      factsOf(p),
+      { ...post, preferred: ['SAP'] },
+      owner.now,
+    ).filter((x) => /LONG|TWICE|CONTEXT|PREFERRED/.test(x.code));
+  const first = of(
+    bullets([
+      'Closed the accounts',
+      'Built the payroll',
+      `Built the stock report ${'and more '.repeat(25)}`,
+    ]),
+    good.summary.replace('SAP and ', ''),
+  );
+  expect([...new Set(first.map((x) => x.code))].sort()).toEqual([
+    'BULLET_LONG',
+    'CONTEXT_LOST',
+    'SUMMARY_PREFERRED',
+    'VERB_TWICE',
+  ]);
+  expect(first.every((x) => x.minor)).toBe(true);
+  expect(
+    of(
+      bullets([
+        'Closed the accounts',
+        'Set up the payroll for client projects',
+        'Built the stock report for clients',
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+it('years the writer counted itself are replaced by the count of the code, in the same try', async () => {
+  const write = () =>
+    Promise.resolve({
+      ...good,
+      summary: good.summary.replace('{EXPERIENCE}', '9+ years of experience'),
+    });
+  const r = await tailor(facts, post, owner, ai({ write }), () => true);
+  expect([r.kind, r.tries]).toEqual(['tailored', 1]);
+  expect(r.doc.summary).toContain('7+ years of experience');
+});
+
+it('Led may repeat; a verb that says more than the original may not take its place', () => {
+  const f = factsOf({
+    ...profile,
+    experiences: [
+      {
+        ...profile.experiences[0],
+        description: '• Lead consultant for Nile\n• Lead consultant for Delta',
+      },
+    ],
+  });
+  const of = (a: string, b: string) =>
+    checkDraft(
+      {
+        ...good,
+        experience_from: ['r1'],
+        roles: [
+          {
+            id: 'r1',
+            bullets: [
+              { from: ['r1.1'], text: a },
+              { from: ['r1.2'], text: b },
+            ],
+          },
+        ],
+      },
+      f,
+      post,
+      owner.now,
+    )
+      .map((p) => p.code)
+      .filter((c) => c.startsWith('VERB'));
+  expect(of('Led consulting for Nile', 'Led consulting for Delta')).toEqual([]);
+  expect(of('Led consulting for Nile', 'Headed consulting for Delta')).toEqual([
+    'VERB_RAISED',
+  ]);
+  expect(of('Built it for Nile', 'Built it for Delta')).toEqual(['VERB_TWICE']);
+});
+
+it('one skill said two ways is printed once, and a real two-word name is left alone', () => {
+  const of = (...skills: string[]) =>
+    plainSkills([{ skills }], 'Set up CI with GitHub Actions and AWS')[0]
+      .skills;
+  expect(of('CI/CD', 'GitHub Actions CI/CD')).toEqual([
+    'CI/CD',
+    'GitHub Actions',
+  ]);
+  expect(of('SQL', 'Querying using SQL', 'Querying using MySQL')).toEqual([
+    'SQL',
+    'MySQL',
+  ]);
+  expect(of('Server', 'SQL Server', 'Data analysis using Python')).toEqual([
+    'Server',
+    'SQL Server',
+    'Data analysis using Python',
+  ]);
+});
+
+it('what a product is stays in the job', () => {
+  const f = factsOf({
+    ...profile,
+    experiences: [
+      {
+        ...profile.experiences[0],
+        description: '• Nile, a live grocery marketplace: Closed the accounts',
+      },
+    ],
+  });
+  const of = (text: string) =>
+    checkDraft(
+      {
+        ...good,
+        experience_from: ['r1'],
+        roles: [{ id: 'r1', bullets: [{ from: ['r1.1'], text }] }],
+      },
+      f,
+      post,
+      owner.now,
+    ).map((p) => p.code);
+  expect(of('Closed the accounts of Nile')).toContain('PRODUCT_LOST');
+  expect(
+    of('Closed the accounts of Nile, a live grocery marketplace'),
+  ).not.toContain('PRODUCT_LOST');
+});
+
+it('the third notes: what a product is, a main tool in the work, and a share says of whom', () => {
+  const f = factsOf({
+    ...profile,
+    experiences: [
+      {
+        ...profile.experiences[0],
+        technologies: ['SAP'],
+        description:
+          '• Nile, a live grocery marketplace: Closed the accounts\n• Trained staff, over 80% of graduates hired',
+      },
+    ],
+  });
+  const of = (a: string, b: string, summary = good.summary) =>
+    checkDraft(
+      {
+        ...good,
+        summary,
+        experience_from: ['r1'],
+        roles: [
+          {
+            id: 'r1',
+            bullets: [
+              { from: ['r1.1'], text: a },
+              { from: ['r1.2'], text: b },
+            ],
+          },
+        ],
+      },
+      f,
+      post,
+      owner.now,
+    )
+      .map((p) => p.code)
+      .filter((c) => /PRODUCT|TOOL_UNUSED|SHARE/.test(c));
+  expect(
+    of(
+      'Closed the accounts of Nile, a live marketplace',
+      'Trained staff, over 80% hired',
+      good.summary.replace('Carrefour', 'Nile'),
+    ).sort(),
+  ).toEqual(['PRODUCT_LOST', 'SHARE_OF', 'SUMMARY_PRODUCT', 'TOOL_UNUSED']);
+  expect(
+    of(
+      'Closed the accounts of Nile, a live grocery marketplace, in SAP',
+      'Trained staff, over 80% of graduates hired',
+      good.summary.replace('Carrefour', 'Nile, a grocery marketplace'),
+    ),
+  ).toEqual([]);
+});
+
+it('the review sees the tools of each job; a minor problem on the last try does not cost the resume', async () => {
+  const f = structuredClone(facts);
+  f.roles[0].tools = ['Odoo'];
+  const review = jest.fn<Promise<{ problems: string[] }>, [string]>(() =>
+    Promise.resolve({ problems: [] }),
+  );
+  await tailor(f, post, owner, ai({ review }), () => true);
+  expect(review.mock.calls[0]?.[0]).toMatch(/Tools used at .+: Odoo/);
+
+  // three drafts with a hard problem, then one that is only too long
+  const long = structuredClone(good);
+  long.roles[0].bullets[0].text += ` ${'and kept it in order '.repeat(9)}`;
+  const codes = checkDraft(long, facts, post, owner.now);
+  expect([codes.length > 0, codes.every((p) => p.minor)]).toEqual([true, true]);
+  const write = jest
+    .fn<Promise<Draft>, [string]>()
+    .mockResolvedValueOnce({ ...good, headline: 'Chief Pilot' })
+    .mockResolvedValueOnce({ ...good, headline: 'Chief Pilot' })
+    .mockResolvedValueOnce({ ...good, headline: 'Chief Pilot' })
+    .mockResolvedValue(long);
+  const r = await tailor(facts, post, owner, ai({ write }), () => true);
+  expect([r.kind, r.tries]).toEqual(['tailored', TRIES]);
+});
+
+it('a product their own summary describes is described in the new one too', () => {
+  const f = {
+    ...structuredClone(facts),
+    summary: 'Runs Nile, an AI hiring platform with many users.',
+  };
+  const of = (name: string) =>
+    checkDraft(
+      { ...good, summary: good.summary.replace('Carrefour', name) },
+      f,
+      post,
+      owner.now,
+    ).filter((p) => p.code === 'SUMMARY_PRODUCT').length;
+  expect([of('Nile'), of('Nile, an AI hiring platform')]).toEqual([1, 0]);
 });

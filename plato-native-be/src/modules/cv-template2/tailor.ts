@@ -13,7 +13,7 @@ import type {
   ResumeStrategy,
   SectionKey,
 } from '../resume/resume.types';
-import { isArabic, withoutJoined } from './words';
+import { isArabic, plainSkills, withDetails, withoutJoined } from './words';
 
 export const TRIES = 4;
 
@@ -102,19 +102,23 @@ export function buildDoc(
       : own
     ).map((b) => b.text.trim());
   const phrase = yearsOf(facts, draft, now, asked);
-  const printed = new Set(
-    withoutJoined(
-      draft
-        ? draft.skill_groups.flatMap((g) => g.skills.map((s) => s.name))
-        : facts.skills,
-    ),
-  );
-  const groups = draft
-    ? draft.skill_groups
-        .map((g) => ({
+  const whole = withDetails(
+    draft
+      ? draft.skill_groups.map((g) => ({
           name: g.name,
-          skills: g.skills.map((s) => s.name).filter((s) => printed.has(s)),
+          skills: g.skills.map((s) => s.name),
         }))
+      : [{ name: '', skills: facts.skills }],
+    facts.skills,
+  );
+  const listed = plainSkills(
+    whole,
+    facts.roles.flatMap((r) => r.bullets.map((b) => b.text)).join('\n'),
+  );
+  const printed = new Set(withoutJoined(listed.flatMap((g) => g.skills)));
+  const groups = draft
+    ? listed
+        .map((g) => ({ ...g, skills: g.skills.filter((s) => printed.has(s)) }))
         .filter((g) => g.skills.length)
     : [];
   const doc: ResumeDoc = {
@@ -244,6 +248,15 @@ export const docText = (d: ResumeDoc, now?: Date) => {
   ].join('\n');
 };
 
+/** The writer counted the years itself in the one place the code fills: the code's count goes there, no try is spent on it. */
+const withToken = (s: string) =>
+  s.includes('{EXPERIENCE}')
+    ? s
+    : s.replace(
+        /\b(?:over |more than )?\d+\+? years(?:['’]| of)? experience\b|\bexperience since \d{4}\b/i,
+        '{EXPERIENCE}',
+      );
+
 const block = (name: string, body: unknown) =>
   `${name}:\n${typeof body === 'string' ? body : JSON.stringify(body)}`;
 
@@ -259,10 +272,18 @@ export async function tailor(
   coin: () => boolean = () => Math.random() < 0.5,
 ): Promise<Tailored> {
   const own = buildDoc(facts, null, owner);
+  // a job's tools are not printed under it, but the review must see they are its own
   const ownText = docText(own, owner.now);
+  const ownWithTools = [
+    ownText,
+    ...facts.roles
+      .filter((r) => r.tools.length)
+      .map((r) => `Tools used at ${r.company}: ${r.tools.join(', ')}`),
+  ].join('\n');
   const log: string[] = [];
   let problems: Problem[] = [];
   let last: Draft | null = null;
+  let minor: Problem[] = [];
   const minorSeen = new Set<string>();
   const original = (tries: number): Tailored => ({
     kind: 'original',
@@ -286,11 +307,17 @@ export async function tailor(
           block('LAST DRAFT', last ?? 'none'),
         ].join('\n\n'),
       );
+      draft.summary = withToken(draft.summary);
       last = draft;
-      problems = checkDraft(draft, facts, post, owner.now).filter(
-        (p) => !p.minor || !minorSeen.has(p.code),
-      );
-      problems.filter((p) => p.minor).forEach((p) => minorSeen.add(p.code));
+      problems = checkDraft(draft, facts, post, owner.now);
+      // a minor problem alone goes back once; beside another one it is always named, so a later draft does not lose it
+      minor = problems.filter((p) => p.minor);
+      if (
+        minor.length === problems.length &&
+        (t === TRIES || minor.every((p) => minorSeen.has(p.code))) // never the original over a minor one
+      )
+        problems = [];
+      minor.forEach((p) => minorSeen.add(p.code));
       if (problems.length) {
         log.push(`${t}: ${codes(problems)}`);
         continue;
@@ -299,14 +326,17 @@ export async function tailor(
       const text = docText(doc, owner.now);
       const review = await ai.review(
         [
-          block('ORIGINAL', ownText),
+          block('ORIGINAL', ownWithTools),
           block('JOB', post),
           block('NEW RESUME', text),
         ].join('\n\n'),
       );
       if (review.problems.length) {
-        problems = review.problems.map((p) => ({ code: 'REVIEW', text: p }));
-        log.push(`${t}: REVIEW x${problems.length}`);
+        log.push(`${t}: REVIEW x${review.problems.length}`);
+        problems = [
+          ...review.problems.map((p) => ({ code: 'REVIEW', text: p })),
+          ...minor,
+        ];
         continue;
       }
       const first = coin();

@@ -14,7 +14,13 @@ import {
 } from './facts';
 import type { Problem } from './check';
 import { DATA } from './prompts';
-import { compactKey, numbersIn, numbersSaid, sameSkill } from './words';
+import {
+  asWritten,
+  compactKey,
+  numbersIn,
+  numbersSaid,
+  sameSkill,
+} from './words';
 
 // Step 1 of the build guide: the uploaded resume turned into FACTS, checked against its own text, and then the gaps
 // filled from the Plato profile (owner, 2 Jan 2027: the CV leads, the profile only completes it).
@@ -76,12 +82,12 @@ export const cvSchema = z.object({
 });
 export type Cv = z.infer<typeof cvSchema>;
 
-// Prompt 1 of the guide, word for word.
+// Prompt 1 of the guide, word for word; when brackets stay is the guide author's later note (2 Jan 2027).
 export const READ_RESUME = `Turn this resume into FACTS. Copy, do not improve.
 
 - Copy every bullet, title, company, date, degree, certificate and language level word for word. Fix only broken line breaks.
 - Read every column, sidebar and page.
-- Split skills so each item is one skill. "ETL tools (IBM DataStage, Infor Smart Data tool)" becomes ETL, IBM DataStage and Infor Smart Data tool.
+- Split skills so each item is one skill. "ETL tools (IBM DataStage, Infor Smart Data tool)" becomes ETL, IBM DataStage and Infor Smart Data tool. Split brackets only when the main word is general like this; "AWS (EC2, S3)" and "Next.js (App Router, SSR)" stay one skill.
 - If two titles share one list of bullets, make one role with two titles. Do not guess which bullet belongs to which title.
 - If a heading or sub-heading explains a bullet, such as a product or client name, add it to the start of that bullet.
 - Nested lists, achievements and client projects are bullets too.
@@ -338,7 +344,7 @@ export function completeCv(
     ...projects.filter((p) => own.projects.includes(p)),
   ].flatMap((u) => u.bullets.map((b) => b.text));
 
-  const skills = [...cv.skills];
+  const skills = asWritten(cv.skills, text);
   for (const s of own.skills)
     // named anywhere in the CV ("Agile/Scrum"): it is not missing from it
     if (!skills.some((x) => sameSkill(x, s)) && !inSource(text, s))

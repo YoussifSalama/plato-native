@@ -7,7 +7,9 @@ import {
   compactKey,
   numbersIn,
   numbersSaid,
+  plainSkill,
   sameSkill,
+  withDetails,
 } from './words';
 
 // The build guide's code checks (its section 8). Each problem goes back to the writer in words it can act on.
@@ -39,6 +41,12 @@ const BAD_GROUP =
   /^(others?|main|general|misc\w*|additional|key|core)?\s*(technical\s+)?(skills?)?$/i;
 const NOT_A_LANGUAGE =
   /arabic|english|french|german|spanish|react|next\.?js|node|nest|express|angular|vue|\bgit\b|github|docker|rest|graphql|\bapis?\b|oop|object-oriented|aws|azure|gcp|laravel|django|spring|flutter|tailwind/i;
+// said of anything made or done: repeated, they tell nothing. Led, Managed or Closed may repeat when they are the true word
+const PLAIN_VERB =
+  /^(built|delivered|developed|created|implemented|designed|worked|made|provided|supported)$/;
+const RAISED_VERB =
+  /^(directed|headed|oversaw|spearheaded|orchestrated|championed|pioneered)\b/i;
+const TWO_LINES = 190; // characters, at the normal text size
 const AI_WORK =
   /\b(ai|artificial intelligence|machine learning|ml|deep learning|llms?|nlp|generative)\b|ذكاء اصطناعي|الذكاء الاصطناعي/i;
 const AI_TOOL =
@@ -55,6 +63,23 @@ export function fit(post: Post, facts: Facts) {
     held: post.skills.filter(has),
     missing: post.skills.filter((s) => !has(s)),
   };
+}
+/** Their tools that the post calls preferred in its own text: "Proficient in React (preferably Next.js)". */
+export function preferredIn(
+  description: string,
+  post: Post,
+  facts: Facts,
+): string[] {
+  const near = [
+    ...description.matchAll(/[^\n]{0,60}\bprefer(?:ably|red)\b[^\n]{0,60}/gi),
+  ].map((m) => m[0]);
+  const names = [
+    ...fit(post, facts).held.map((s) => s.name),
+    ...facts.skills.map((s) => s.replace(/\s*\(.*\)\s*$/, '')),
+  ].filter((n) => /\p{Lu}/u.test(n) && near.some((l) => inSource(l, n)));
+  return names
+    .filter((n, i) => names.findIndex((x) => sameSkill(x, n)) === i)
+    .slice(0, 3);
 }
 // "AWS (EC2, S3)" needs every part; "Customer Relationship Management (CRM)" one of its two forms.
 const written = (facts: Facts, src: string, name: string) => {
@@ -182,9 +207,95 @@ export function checkDraft(
       const p = bulletProblem(b, u, facts, post);
       if (p) out.push(p);
     }
+    const long = mine.filter((b) => b.text.length > TWO_LINES);
+    if (long.length)
+      add(
+        'BULLET_LONG',
+        `Longer than 2 lines: ${long.map((b) => `"${b.text.slice(0, 60)}..." (${b.text.length} characters)`).join('; ')}. Write each in at most ${TWO_LINES} characters: cut extra words, never a fact or who it is about. If it is still longer, split it into 2 full bullets, each with its own work and result, the second starting with a verb that job does not use yet.`,
+        true,
+      );
+    const verbs = mine.map((b) => b.text.split(/\s+/)[0].toLowerCase());
+    const again = [
+      ...new Set(
+        verbs.filter((v, i) => PLAIN_VERB.test(v) && verbs.indexOf(v) < i),
+      ),
+    ];
+    if (again.length)
+      add(
+        'VERB_TWICE',
+        `In ${u.id} several bullets start with "${again.join('", "')}". Keep the first of each and change only the verb of the others: ${mine
+          .filter(
+            (_, i) => again.includes(verbs[i]) && verbs.indexOf(verbs[i]) < i,
+          )
+          .map((b) => `"${b.text.slice(0, 50)}..."`)
+          .join(
+            '; ',
+          )}. Use verbs that are just as true, never one that says more than the original.`,
+        true,
+      );
+    for (const b of mine) {
+      const verb = RAISED_VERB.exec(b.text)?.[0].toLowerCase();
+      const from = u.bullets
+        .filter((x) => b.from.includes(x.id))
+        .map((x) => x.text.toLowerCase());
+      if (verb && !from.some((t) => t.includes(verb.slice(0, 5))))
+        add(
+          'VERB_RAISED',
+          `"${b.text.slice(0, 60)}..." says "${verb}", which the original does not. Use the original's own verb, such as Led, even if another bullet starts with it.`,
+        );
+    }
+    // "Client projects: Set up CI/CD": under which work it was. The job's first heading is its main product, named once.
+    const under = (t: string) =>
+      /^([^:.]{3,120}?)\s*(?:\([^)]*\))?\s*:\s/.exec(t)?.[1];
+    const main = under(u.bullets[0]?.text ?? '');
+    // "Wasel Fleet, a live logistics marketplace: ...": what the product is, said once in the job
+    for (const heading of new Set(u.bullets.map((b) => under(b.text)))) {
+      const what = /,\s*((?:an?|the)\s.+)$/i.exec(heading ?? '')?.[1];
+      const words = what?.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
+      const told = mine.map((b) => b.text.toLowerCase()).join('\n');
+      // "a live logistics marketplace" is not "a live marketplace": the last two words are what it is
+      if (
+        words.filter((w) => told.includes(w)).length < words.length / 2 ||
+        words.slice(-2).some((w) => !told.includes(w))
+      )
+        add(
+          'PRODUCT_LOST',
+          `${u.id} no longer says what ${heading!.split(',')[0]} is: "${what}". Say it in the first bullet about it.`,
+        );
+    }
+    for (const b of mine)
+      for (const x of u.bullets.filter((y) => b.from.includes(y.id))) {
+        const heading = under(x.text);
+        if (
+          !heading ||
+          heading === main ||
+          u.bullets.filter((y) => under(y.text) === heading).length < 2
+        )
+          continue;
+        const key = heading.split(/\s+/)[0].toLowerCase().slice(0, 6);
+        if (!b.text.toLowerCase().includes(key))
+          add(
+            'CONTEXT_LOST',
+            `"${b.text.slice(0, 70)}..." does not say it was for "${heading}". Add it in a few words, such as "for client projects".`,
+            true,
+          );
+      }
     const text = mine.map((b) => b.text).join('\n');
     const said = new Set(numbersSaid(text));
     const used = new Set(mine.flatMap((b) => b.from));
+    for (const b of u.bullets)
+      // "over 80% of graduates": a share says of whom or of what
+      for (const [whole, share, who] of b.text.matchAll(
+        /(\d+%)\s+of\s+(?:the\s+|its\s+|their\s+|all\s+)?(\p{L}{4,})/giu,
+      ))
+        if (
+          text.includes(share) &&
+          !text.toLowerCase().includes(who.toLowerCase().slice(0, 6))
+        )
+          add(
+            'SHARE_OF',
+            `${b.id} says "${whole}", but the draft only says ${share}. Say of whom or of what.`,
+          );
     for (const b of u.bullets) {
       const lostNumber = numbersIn(b.text).filter((n) => !said.has(n));
       if (lostNumber.length)
@@ -235,6 +346,23 @@ export function checkDraft(
       'The bullets are much shorter than the original. Keep the details: tools, clients, scale and results.',
     );
 
+  // ---- a main tool of the job is shown in work, not only listed ----
+  for (const k of held.filter((x) => x.must && /\p{Lu}/u.test(x.name))) {
+    const says = (t: string) =>
+      [k.name, ...k.aliases].some((n) => inSource(t, n));
+    if (all.some((u) => u.bullets.some((b) => says(b.text)))) continue;
+    const where = unitsOf(facts).find(
+      (u) =>
+        u.bullets.length &&
+        says([...u.tools, ...u.bullets.map((b) => b.text)].join('\n')),
+    );
+    if (where)
+      add(
+        'TOOL_UNUSED',
+        `The job asks for ${k.name} and ${where.id} used it, but no bullet says so. Name it in the first bullet of ${where.id}.`,
+      );
+  }
+
   // ---- skills ----
   const skills = skillsOf(d);
   for (const s of held)
@@ -253,7 +381,9 @@ export function checkDraft(
       );
   const lost = facts.skills.filter(
     (s) =>
-      !skills.some((x) => sameSkill(x.name, s)) &&
+      !skills.some((x) =>
+        [s, plainSkill(s)].some((n) => sameSkill(x.name, n)),
+      ) &&
       !held.some((h) => [h.name, ...h.aliases].some((n) => sameSkill(n, s))),
   );
   if (lost.length)
@@ -305,6 +435,16 @@ export function checkDraft(
     add(
       'SKILL_GROUPS',
       `"${bad.map((g) => g.name).join('", "')}" says nothing. Name the group by what is in it.`,
+    );
+  const big = withDetails(
+    groups.map((g) => ({ name: g.name, skills: g.skills.map((s) => s.name) })),
+    facts.skills,
+  ).filter((g) => g.skills.length > 10);
+  if (big.length)
+    add(
+      'SKILL_GROUPS_BIG',
+      `${big.map((g) => `"${g.name}" has ${g.skills.length} skills`).join('; ')}. Keep about 10 in a group: split it, such as into Backend and Frontend.`,
+      true,
     );
   if (groups.length > 8 || (skills.length > 8 && groups.length < 3))
     add('SKILL_GROUPS', `SKILLS has ${groups.length} groups. Use 3 to 8.`);
@@ -485,6 +625,50 @@ function summaryProblems(d: Draft, facts: Facts, post: Post): Problem[] {
     out.push({
       code: 'SUMMARY_SALES',
       text: 'The summary leads with sales deals, and this is not a sales job. Use proof of the work this job needs.',
+    });
+  // what they say a product is: "Nile, a live grocery marketplace: ..." in a bullet, "Nile, an AI hiring platform" in their own summary
+  const products = [
+    ...facts.roles.flatMap((r) =>
+      r.bullets.flatMap((b) => {
+        const m = /^([^:,.]{2,40}),\s*((?:an?|the)\s[^:(]+):/i.exec(b.text);
+        return m ? [[m[1], m[2]]] : [];
+      }),
+    ),
+    ...[
+      ...facts.summary.matchAll(
+        /(\p{Lu}[\p{L}\p{N}&'’-]*(?: \p{Lu}[\p{L}\p{N}&'’-]*)*), (an? [^,.;]+?)(?= (?:with|using|integrating|that|for)\b|[,.;])/gu,
+      ),
+    ].map((m) => {
+      // "Runs Nile, an AI ...": the first word of a sentence is no part of the name
+      let name = m[1];
+      while (!s.includes(name) && name.includes(' '))
+        name = name.slice(name.indexOf(' ') + 1);
+      return [name, m[2]];
+    }),
+  ];
+  const plain = products.filter(([name, what], i) => {
+    const words = what.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
+    return (
+      words.length > 0 &&
+      products.findIndex((p) => p[0] === name) === i &&
+      s.includes(name) &&
+      !s
+        .slice(s.indexOf(name), s.indexOf(name) + name.length + 80)
+        .toLowerCase()
+        .includes(words[words.length - 1])
+    );
+  });
+  if (plain.length)
+    out.push({
+      code: 'SUMMARY_PRODUCT',
+      text: `The summary does not say what these are: ${plain.map(([name, what]) => `${name} ("${what.trim()}")`).join('; ')}. Add it in 2 to 5 words right after each name.`,
+    });
+  const unsaid = (post.preferred ?? []).filter((n) => !inSource(s, n));
+  if (unsaid.length)
+    out.push({
+      code: 'SUMMARY_PREFERRED',
+      text: `The job prefers ${unsaid.join(', ')} and they have it, but the summary does not name it. Add it to the tools there.`,
+      minor: true,
     });
   const aiTools = [
     ...new Set(

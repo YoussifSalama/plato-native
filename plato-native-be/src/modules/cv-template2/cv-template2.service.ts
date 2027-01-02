@@ -20,6 +20,7 @@ import {
   draftSchema,
 } from './prompts';
 import { Ai, buildDoc, tailor, Tailored } from './tailor';
+import { preferredIn } from './check';
 import { isArabic, numbersSaid } from './words';
 
 // Owner, 2 Jan 2027: the cheapest model that does the job, not the strongest. Of the ones tried on the guide's 22 cases
@@ -52,7 +53,7 @@ async function ask<T extends z.ZodObject>(
   return once().catch(once); // a dropped call or a cut answer: once more
 }
 
-const FACTS_VERSION = 1; // bump when the reading changes: saved ones are made again
+const FACTS_VERSION = 2; // bump when the reading changes: saved ones are made again
 
 type Made = Tailored & {
   post: Post | null;
@@ -228,6 +229,7 @@ export class CvTemplate2Service {
         !numbersSaid(job.description).includes(String(post.min_years))
       )
         post = { ...post, min_years: null };
+      post = { ...post, preferred: preferredIn(job.description, post, facts) };
     } catch (e) {
       return original(`AI_FAILED (${(e as Error).message})`);
     }

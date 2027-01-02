@@ -1,4 +1,4 @@
-import { formsOf } from '../cv-template/cv-template';
+import { formsOf, inSource } from '../cv-template/cv-template';
 import { canon } from '../resume/resume-checks';
 
 // How two spellings are told to be one skill or name: "ReactJS" = "React.js" = "React".
@@ -52,4 +52,87 @@ export function withoutJoined(skills: string[]): string[] {
   return skills.filter(
     (s, i) => !/[\s/&,+]/.test(s.trim()) || !covered(keys[i], keys[i]),
   );
+}
+
+const DETAILS = /^(.+?)\s*\(([^()]+)\)$/;
+const detailsOf = (s: string) => {
+  const m = DETAILS.exec(s.trim());
+  return m && { base: m[1], parts: m[2].split(/[,;]/).map((x) => x.trim()) };
+};
+/** "AWS (EC2, S3)" of theirs is printed whole, where the draft has AWS, and EC2 is not listed again beside it. */
+export function withDetails<G extends { skills: string[] }>(
+  groups: G[],
+  own: string[],
+): G[] {
+  let out = groups;
+  for (const skill of own) {
+    const d = detailsOf(skill);
+    if (!d) continue;
+    const base = compactKey(d.base);
+    const parts = d.parts.map(compactKey);
+    const isBase = (s: string) => compactKey(detailsOf(s)?.base ?? s) === base;
+    const all = out.flatMap((g) => g.skills);
+    const at =
+      all.find(isBase) ?? all.find((s) => parts.includes(compactKey(s)));
+    if (at === undefined) continue;
+    const name = isBase(at)
+      ? `${detailsOf(at)?.base ?? at} (${d.parts.join(', ')})`
+      : skill;
+    out = out.map((g) => ({
+      ...g,
+      skills: g.skills
+        .filter(
+          (s) => s === at || !(isBase(s) || parts.includes(compactKey(s))),
+        )
+        .map((s) => (s === at ? name : s)),
+    }));
+  }
+  return out;
+}
+/** Skills the reading took apart, put back as the CV has them: "Next.js (App Router, SSR)". "ETL tools (DataStage)" stays apart. */
+export function asWritten(skills: string[], text: string): string[] {
+  const flat = text.replace(/\s+/g, ' ');
+  const have = new Set(skills.map(compactKey));
+  const whole = [...flat.matchAll(/([^,:;|•()]{2,40}?)\s*\(([^()]{2,160})\)/g)]
+    .map((m) => ({
+      base: m[1].trim(),
+      parts: m[2].split(/[,;]/).map((x) => x.trim()),
+    }))
+    .filter((d) =>
+      [d.base, ...d.parts].every((x) => x && have.has(compactKey(x))),
+    )
+    .map((d) => `${d.base} (${d.parts.join(', ')})`);
+  return withDetails([{ skills }], whole)[0].skills;
+}
+
+const ACT =
+  /^(?:querying|programming|coding|scripting) (?:using|with|in) (.+)$/i;
+/** "Querying using SQL" is SQL: what is printed, so what is looked for. */
+export const plainSkill = (s: string) => ACT.exec(s)?.[1] ?? s;
+
+/** "Querying using SQL" is SQL; "GitHub Actions CI/CD" beside CI/CD is GitHub Actions, when their work names it alone. Each once. */
+export function plainSkills<G extends { skills: string[] }>(
+  groups: G[],
+  work: string,
+): G[] {
+  const all = groups.flatMap((g) => g.skills);
+  const plain = (s: string) => {
+    const act = ACT.exec(s)?.[1];
+    if (act) return act;
+    const other = all.find((x) => x !== s && s.endsWith(` ${x}`));
+    const rest = other && s.slice(0, -other.length).trim();
+    return rest && /\s/.test(rest) && inSource(work, rest) ? rest : s;
+  };
+  const own = new Set(all.filter((s) => plain(s) === s).map(compactKey));
+  const seen = new Set<string>();
+  return groups.map((g) => ({
+    ...g,
+    skills: g.skills.flatMap((s) => {
+      const p = plain(s);
+      const key = compactKey(p);
+      if (seen.has(key) || (p !== s && own.has(key))) return [];
+      seen.add(key);
+      return [p];
+    }),
+  }));
 }

@@ -57,7 +57,7 @@ function ResumeEditPanel({ card, onClose, onSaved }: { card: ResumeCard; onClose
       const { card: saved } = await saveResumeEdits(card.resumeId, {
         headline: doc.headline,
         summary: doc.summary,
-        skills: skills.split(",").map((s) => s.trim()).filter(Boolean),
+        skills: skills.split(/,(?![^()]*\))/).map((s) => s.trim()).filter(Boolean),
         experiences: doc.experiences.map((e) => ({ bullets: clean(e.bullets) })),
         projects: doc.projects.map((p) => ({ bullets: clean(p.bullets) })),
       })
@@ -99,14 +99,14 @@ function ResumeEditPanel({ card, onClose, onSaved }: { card: ResumeCard; onClose
           <div className="flex flex-col gap-5 animate-in fade-in-0 duration-300">
             <Field className="gap-1.5">
               <FieldLabel htmlFor="resume-headline" className="text-xs font-semibold text-muted-foreground">Headline (the job title under your name)</FieldLabel>
-              <Input id="resume-headline" maxLength={80} value={doc.headline} onChange={(e) => set({ headline: e.target.value })} />
+              <Input id="resume-headline" maxLength={120} value={doc.headline} onChange={(e) => set({ headline: e.target.value })} />
             </Field>
             <Field className="gap-1.5">
               <div className="flex items-center justify-between">
                 <FieldLabel htmlFor="resume-summary" className="text-xs font-semibold text-muted-foreground">Summary</FieldLabel>
                 {rewriteButton("summary", () => void rewrite("summary", { section: "summary" }, (r) => r.summary && set({ summary: r.summary })))}
               </div>
-              <Textarea id="resume-summary" rows={4} maxLength={700} value={doc.summary} onChange={(e) => set({ summary: e.target.value })} />
+              <Textarea id="resume-summary" rows={4} maxLength={1000} value={doc.summary} onChange={(e) => set({ summary: e.target.value })} />
             </Field>
             <Field className="gap-1.5">
               <FieldLabel htmlFor="resume-skills" className="text-xs font-semibold text-muted-foreground">Skills (comma separated)</FieldLabel>
@@ -119,7 +119,7 @@ function ResumeEditPanel({ card, onClose, onSaved }: { card: ResumeCard; onClose
                     <FieldLabel htmlFor={`resume-${key}-${i}`} className="block truncate text-xs font-semibold text-muted-foreground">{"title" in item ? `${item.title}, ${item.company}` : item.name}</FieldLabel>
                     {rewriteButton(`${key}-${i}`, () => void rewrite(`${key}-${i}`, { section: key === "experiences" ? "experience" : "project", index: i }, (r) => r.bullets && setBullets(key, i, r.bullets)))}
                   </div>
-                  <Textarea id={`resume-${key}-${i}`} rows={Math.max(3, item.bullets.length + 1)} maxLength={2400} value={item.bullets.join("\n")} onChange={(e) => setBullets(key, i, e.target.value.split("\n"))} placeholder="One bullet per line" />
+                  <Textarea id={`resume-${key}-${i}`} rows={Math.max(3, item.bullets.length + 1)} maxLength={12000} value={item.bullets.join("\n")} onChange={(e) => setBullets(key, i, e.target.value.split("\n"))} placeholder="One bullet per line" />
                 </Field>
               )),
             )}

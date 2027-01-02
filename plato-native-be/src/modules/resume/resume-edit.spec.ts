@@ -29,7 +29,7 @@ it('applies wording edits only and keeps employer facts', () => {
     bullets: ['Built dashboards', 'Cut load time'],
   });
   expect(
-    docEditsSchema.safeParse({ experiences: [{ bullets: ['x'.repeat(301)] }] })
+    docEditsSchema.safeParse({ experiences: [{ bullets: ['x'.repeat(501)] }] })
       .success,
   ).toBe(false);
 });

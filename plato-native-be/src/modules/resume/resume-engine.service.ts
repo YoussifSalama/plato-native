@@ -4,6 +4,7 @@ import { PDFParse } from 'pdf-parse';
 import { IEnvParams } from '../../types/config/env.types';
 import { rangeOf } from '../resume-v2/cv/cv.engine';
 import { CvTemplateService } from '../cv-template/cv-template.service';
+import { CvTemplate2Service } from '../cv-template2/cv-template2.service';
 import { ResumeV2Service } from '../resume-v2/resume-v2.service';
 import { analyzeJob, writeResume } from './resume-ai';
 import { AtsReport, buildAts, chooseHeadline } from './resume-ats';
@@ -85,6 +86,7 @@ export class ResumeEngine {
     config: ConfigService,
     private readonly v2: ResumeV2Service,
     private readonly template: CvTemplateService,
+    private readonly template2: CvTemplate2Service,
   ) {
     this.env = config.get<IEnvParams>('env')!;
   }
@@ -161,7 +163,10 @@ export class ResumeEngine {
     strategy: ResumeStrategy,
     confirmed: string[],
   ): Promise<BuildResult> {
-    // RESUME_ENGINE=template: the CV comes from the manager's-template engine (cv-template); anything else: resume-v2.
+    // RESUME_ENGINE=template: the manager's-template engine (cv-template); template2: the profile tailored and checked
+    // (cv-template2); anything else: resume-v2.
+    if (process.env.RESUME_ENGINE === 'template2' && input.jobDescription)
+      return this.writeTemplate2(input, p, strategy, confirmed);
     if (process.env.RESUME_ENGINE === 'template' && input.jobDescription)
       return this.writeTemplate(input, p, strategy);
     const made = await this.v2.tailor(
@@ -366,6 +371,68 @@ export class ResumeEngine {
         { name: 'claims_gate', ok: true, detail: 'cv-template' },
       ],
       ats: null,
+      gaps: [],
+    };
+  }
+
+  private async writeTemplate2(
+    input: BuildInput,
+    p: ResumeProfile,
+    strategy: ResumeStrategy,
+    confirmed: string[],
+  ): Promise<BuildResult> {
+    const made = await this.template2.write(
+      p,
+      strategy,
+      {
+        title: input.targetRole ?? p.headline,
+        company: input.job?.company ?? '',
+        description: input.jobDescription!,
+      },
+      confirmed,
+    );
+    let doc = made.doc;
+    let drawn = await this.render(doc, strategy);
+    // An employer's system must read the page back; when it cannot, the profile's own wording goes instead.
+    if (
+      made.kind === 'tailored' &&
+      drawn.checks.some((c) => c.name.startsWith('parse_') && !c.ok)
+    ) {
+      this.logger.warn('template2: the PDF did not read back, original used');
+      doc = made.original;
+      drawn = await this.render(doc, strategy);
+    }
+    const names = (must: boolean) =>
+      made.post.skills.filter((s) => s.must === must).map((s) => s.name);
+    return {
+      status: 'built',
+      pdf: drawn.pdf,
+      doc,
+      // no draft was clearly better: say so, in the reasons the seeker reads
+      strategy:
+        doc === made.original
+          ? {
+              ...strategy,
+              reasons: [
+                ...strategy.reasons,
+                'Your own wording was kept: a rewritten version was not clearly better for this job.',
+              ],
+            }
+          : strategy,
+      checks: [
+        ...drawn.checks,
+        { name: 'claims_gate', ok: true, detail: 'template2' },
+      ],
+      ats: buildAts(
+        doc,
+        {
+          text: doc.headline,
+          jobTitle: made.post.title,
+          aligned: true,
+          note: '',
+        },
+        { required: names(true), preferred: names(false), keywords: [] },
+      ),
       gaps: [],
     };
   }

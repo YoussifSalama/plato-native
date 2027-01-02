@@ -16,7 +16,7 @@ const ACTIONS: Record<
     parts: [['chat.orchestrator', 1]],
     fallback: 1,
   },
-  // the resume-v2 engine: the bullet rewrites (about 15 bullets, 5 a call), plus the posting's
+  // by the engine in use (RESUME_ENGINE, see resumeParts); this is the resume-v2 engine: the bullet rewrites (about 15 bullets, 5 a call), plus the posting's
   // terms and review, which run once per posting and are kept for the next CV for that job
   resume: {
     label: 'A tailored resume',
@@ -63,8 +63,33 @@ export function nice(n: number) {
   return Math.round(10 * m);
 }
 
+// The newer engines' calls for one CV: template2 writes two or three drafts, has each checked, and compares once.
+const ENGINE_RESUME: Record<string, { parts: Part[]; fallback: number }> = {
+  template: {
+    parts: [
+      ['cv_template.write', 2],
+      ['cv_template.read_post', 1, 'optional'],
+    ],
+    fallback: 3,
+  },
+  template2: {
+    parts: [
+      ['template2.write', 3],
+      ['template2.review', 2],
+      ['template2.compare', 1],
+      ['template2.read_post', 1, 'optional'],
+    ],
+    fallback: 50,
+  },
+};
+
 export function buildEstimates(avg: Map<string, number>): Estimate[] {
-  return Object.entries(ACTIONS).map(([action, a]) => {
+  return Object.entries(ACTIONS).map(([action, base]) => {
+    const a = {
+      ...base,
+      ...(action === 'resume' &&
+        ENGINE_RESUME[process.env.RESUME_ENGINE ?? '']),
+    };
     const raw =
       a.parts && a.parts.every(([f, , optional]) => optional || avg.has(f))
         ? a.parts.reduce((s, [f, times]) => s + (avg.get(f) ?? 0) * times, 0)

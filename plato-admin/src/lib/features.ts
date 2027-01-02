@@ -26,6 +26,10 @@ const MODULES: Record<string, Record<string, string>> = {
     'resume_v2.cv_rephrase': 'Rewriting the CV lines',
     'cv_template.read_post': 'Template CV: reading the job',
     'cv_template.write': 'Template CV: writing',
+    'template2.read_post': 'Template 2 CV: reading the job',
+    'template2.write': 'Template 2 CV: writing',
+    'template2.review': 'Template 2 CV: checking the claims',
+    'template2.compare': 'Template 2 CV: comparing with the original',
     'resume.analyze': 'CV editor: reading the job',
     'resume.write': 'CV editor: "Suggest"',
   },
@@ -63,8 +67,8 @@ const HIDDEN = /^(discovery\.apify$|career\.|interview\.|quiz\.|assessments\.)/;
 
 export const shownFeatures = <T extends { feature: string }>(rows: T[]) => rows.filter((r) => !HIDDEN.test(r.feature));
 
-/** The template CV engine's steps show only once it has run (RESUME_ENGINE=template). */
-export const usedEngines = <T extends { feature: string; n: number }>(rows: T[]) => rows.filter((r) => r.n || !r.feature.startsWith('cv_template.'));
+/** The template CV engines' steps show only once one has run (RESUME_ENGINE). */
+export const usedEngines = <T extends { feature: string; n: number }>(rows: T[]) => rows.filter((r) => r.n || !/^(cv_template|template2)\./.test(r.feature));
 
 /** The same money by part of Plato, biggest first. `fantastic`: the plan's share, which has no feature row. */
 export function byModule(rows: { feature: string; costUsd: number; events: number }[], fantastic?: { costUsd: number; events: number }) {

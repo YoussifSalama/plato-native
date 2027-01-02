@@ -88,6 +88,7 @@ const engine = (
   analysis: object = jd,
   cv: string | null = CV,
   template: object = {},
+  template2: object = {},
 ) => {
   const prisma = {
     jobSeekerDocument: {
@@ -110,6 +111,7 @@ const engine = (
     { get: () => ({}) } as never,
     v2,
     template as never,
+    template2 as never,
   );
 };
 const input = {
@@ -315,6 +317,56 @@ it('RESUME_ENGINE=template: the CV comes from the template engine, in the shared
       ok: true,
       detail: 'cv-template',
     });
+  } finally {
+    delete process.env.RESUME_ENGINE;
+  }
+});
+
+it('RESUME_ENGINE=template2: the profile tailored, in groups, with a score; the original when nothing was better', async () => {
+  process.env.RESUME_ENGINE = 'template2';
+  const own = await engine().build({ ...input, jobDescription: null });
+  if (own.status !== 'built') throw new Error(own.status);
+  const original = { ...own.doc, headline: 'Developer' };
+  const doc = {
+    ...own.doc,
+    headline: 'Full Stack Developer',
+    skills: ['Node.js', 'React'],
+    skillGroups: [{ name: 'Backend', skills: ['Node.js', 'React'] }],
+  };
+  const post = {
+    title: 'Full Stack Developer',
+    skills: [
+      { name: 'Node.js', aliases: [], must: true },
+      { name: 'Kubernetes', aliases: [], must: true },
+    ],
+  };
+  const write = jest
+    .fn()
+    .mockResolvedValueOnce({ kind: 'tailored', doc, original, log: [], post })
+    .mockResolvedValue({
+      kind: 'original',
+      doc: original,
+      original,
+      log: [],
+      post,
+    });
+  try {
+    const e = engine({}, jd, CV, {}, { write });
+    // the PDF of this suite is a stand-in: say it read back
+    jest
+      .spyOn(e, 'render')
+      .mockResolvedValue({ pdf: Buffer.from('x'), checks: [] });
+    const r = await built(e);
+    expect(r.checks).toContainEqual({
+      name: 'claims_gate',
+      ok: true,
+      detail: 'template2',
+    });
+    expect(r.ats?.missing).toEqual(['Kubernetes']);
+    expect(r.doc.headline).toBe('Full Stack Developer');
+    const kept = await built(e);
+    expect(kept.doc.headline).toBe('Developer');
+    expect(kept.strategy.reasons.join(' ')).toContain('Your own wording');
   } finally {
     delete process.env.RESUME_ENGINE;
   }

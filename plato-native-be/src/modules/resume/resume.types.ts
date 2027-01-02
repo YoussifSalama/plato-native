@@ -103,6 +103,8 @@ export interface ResumeDoc {
   sections: SectionKey[];
   summary: string;
   skills: string[];
+  // The same skills in named groups (template2); `skills` stays the list that is edited and scored.
+  skillGroups?: { name: string; skills: string[] }[];
   // Skills the seeker is learning, shown as such and never as proficiency.
   learning: string[];
   experiences: {
@@ -116,6 +118,7 @@ export interface ResumeDoc {
     name: string;
     role: string | null;
     url: string | null;
+    tools?: string[];
     bullets: string[];
   }[];
   educations: ResumeProfile['educations'];

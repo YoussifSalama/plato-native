@@ -37,14 +37,19 @@ export const monthlyServiceSchema = z.object({
 
 // The steps of each journey, by today's features (26 Dec 2026).
 const SIGNUP = ['onboarding.extract', 'onboarding.preferences'];
-// a tailored CV, by either engine (RESUME_ENGINE): resume-v2 (the posting's terms and review, kept per
-// posting, and the bullet rewrites) or the manager's template (cv-template)
+// a tailored CV, by the engine in use (RESUME_ENGINE): resume-v2 (the posting's terms and review, kept per
+// posting, and the bullet rewrites) the manager's template (cv-template)
+// or template2
 const RESUME = [
   'resume_v2.posting_terms',
   'resume_v2.jd_review',
   'resume_v2.cv_rephrase',
   'cv_template.read_post',
   'cv_template.write',
+  'template2.read_post',
+  'template2.write',
+  'template2.review',
+  'template2.compare',
 ];
 const COVER_LETTER = 'resume_v2.cover_letter';
 // what one application uses besides its Claude form steps

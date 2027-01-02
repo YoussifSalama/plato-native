@@ -52,23 +52,63 @@ export function resumeHtml(d: ResumeDoc): string {
       ? `<ul>${bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`
       : '';
 
+  // Grouped skills (template2), true to the list: one removed by hand is not drawn, one added joins the last group.
+  const grouped = (d.skillGroups ?? [])
+    .map((g) => ({
+      ...g,
+      skills: g.skills.filter((x) => d.skills.includes(x)),
+    }))
+    .filter((g) => g.skills.length);
+  const added = d.skills.filter(
+    (x) => !grouped.some((g) => g.skills.includes(x)),
+  );
+  if (grouped.length) grouped[grouped.length - 1].skills.push(...added);
+  // template2 prints an entry as two lines: what it is in bold, then where and when.
+  const stacked = !!d.skillGroups;
+  const entry = (
+    title: string,
+    under: (string | null | undefined)[],
+    bullets: string[],
+  ) =>
+    `<div class="e"><b>${esc(title)}</b>${
+      under.some(Boolean)
+        ? `<div class="u">${under
+            .filter((x): x is string => !!x)
+            .map(esc)
+            .join(' | ')}</div>`
+        : ''
+    }</div>${list(bullets)}`;
+  const dates = (e: { start: string | null; end: string | null }) =>
+    `${e.start ? `${month(e.start)} – ` : ''}${e.end ? month(e.end) : 'Present'}`;
+
   const body: Record<(typeof d.sections)[number], string> = {
     summary: d.summary ? `<p>${esc(d.summary)}</p>` : '',
     skills:
-      (d.skills.length ? `<p>${d.skills.map(esc).join(', ')}</p>` : '') +
+      (grouped.length
+        ? grouped
+            .map(
+              (g) =>
+                `<p><b>${esc(g.name)}:</b> ${g.skills.map(esc).join(', ')}</p>`,
+            )
+            .join('')
+        : d.skills.length
+          ? `<p>${d.skills.map(esc).join(', ')}</p>`
+          : '') +
       (d.learning.length
         ? `<p>Currently learning: ${d.learning.map(esc).join(', ')}</p>`
         : ''),
     experience: d.experiences
-      .map(
-        (e) =>
-          `<div class="row"><span><b>${esc(e.title)}</b>, ${esc(e.company)}</span><span>${e.start ? `${month(e.start)} – ` : ''}${e.end ? month(e.end) : 'Present'}</span></div>${list(e.bullets)}`,
+      .map((e) =>
+        stacked
+          ? entry(e.title, [e.company, dates(e)], e.bullets)
+          : `<div class="row"><span><b>${esc(e.title)}</b>, ${esc(e.company)}</span><span>${dates(e)}</span></div>${list(e.bullets)}`,
       )
       .join(''),
     projects: d.projects
-      .map(
-        (p) =>
-          `<div class="row"><span><b>${esc(p.name)}</b>${p.role ? `, ${esc(p.role)}` : ''}</span>${p.url ? `<span>${esc(p.url)}</span>` : ''}</div>${list(p.bullets)}`,
+      .map((p) =>
+        stacked
+          ? entry(p.name, [p.role, p.tools?.join(', '), p.url], p.bullets)
+          : `<div class="row"><span><b>${esc(p.name)}</b>${p.role ? `, ${esc(p.role)}` : ''}</span>${p.url ? `<span>${esc(p.url)}</span>` : ''}</div>${list(p.bullets)}`,
       )
       .join(''),
     education: d.educations
@@ -97,6 +137,7 @@ body{font:${size}/1.4 ${s.font};color:#111;margin:0}
 h1{font-size:20pt;margin:0;color:${s.accent}}
 h2{font-size:11pt;text-transform:uppercase;letter-spacing:.04em;color:${s.accent};border-bottom:1px solid ${s.rule};margin:${d.compact ? '10px' : '14px'} 0 6px}
 .h{font-size:12pt;font-weight:600;margin:2px 0}.c{color:#444;font-size:10pt}.row{display:flex;justify-content:space-between;gap:12px;margin-top:6px}
+.e{margin-top:7px;break-after:avoid}.u{color:#444;font-size:10pt}li{break-inside:avoid}h2{break-after:avoid}
 ul{margin:4px 0 0 18px;padding:0}p{margin:0}
 </style></head><body>
 <h1>${esc(d.name)}</h1>${d.headline ? `<div class="h">${esc(d.headline)}</div>` : ''}<div class="c">${contact.map(esc).join(' | ')}</div>

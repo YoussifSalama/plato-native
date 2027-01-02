@@ -46,6 +46,7 @@ const RESUME = [
   'resume_v2.cv_rephrase',
   'cv_template.read_post',
   'cv_template.write',
+  'template2.read_resume',
   'template2.read_post',
   'template2.write',
   'template2.review',

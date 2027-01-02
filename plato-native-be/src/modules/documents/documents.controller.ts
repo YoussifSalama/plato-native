@@ -181,7 +181,13 @@ export class DocumentsController {
   // Only what the screens use: never the text, the storage key or the cache.
   private shown(d: object) {
     const out: Record<string, unknown> = { ...d };
-    for (const k of ['extracted_text', 'storage_key', 'url', 'apply_json'])
+    for (const k of [
+      'extracted_text',
+      'storage_key',
+      'url',
+      'apply_json',
+      'resume_facts',
+    ])
       delete out[k];
     return out;
   }
@@ -286,8 +292,9 @@ export class DocumentsController {
         extracted_text: text,
         page_count: pages,
         processing_error: null,
-        // The apply engine's parse of the old CV (extension/v3) must go.
+        // The apply and resume engines' readings of the old CV must go.
         apply_json: null,
+        resume_facts: null,
         // A new file: counts as added now, so the profile shows it needs a new read.
         created_at: new Date(),
       });

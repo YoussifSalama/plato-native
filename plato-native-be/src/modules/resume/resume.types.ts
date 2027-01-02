@@ -64,6 +64,8 @@ export interface ResumeProfile {
     degree: string;
     field: string | null;
     end: string | null;
+    location?: string | null; // these two only from the CV itself (template2)
+    details?: string[];
   }[];
   languages: { language: string; proficiency: string | null }[];
   certifications: { name: string; issuer: string | null }[];
@@ -110,8 +112,9 @@ export interface ResumeDoc {
   experiences: {
     title: string;
     company: string;
+    location?: string | null;
     start: string | null;
-    end: string | null;
+    end: string | null; // null = current; '' = the CV does not say
     bullets: string[];
   }[];
   projects: {

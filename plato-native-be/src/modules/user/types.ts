@@ -48,6 +48,7 @@ export interface UpdateDocumentInput {
   name?: string;
   created_at?: Date;
   apply_json?: Prisma.InputJsonValue | null;
+  resume_facts?: Prisma.InputJsonValue | null;
 }
 
 export interface PreferenceInput {

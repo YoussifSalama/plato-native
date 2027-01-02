@@ -5,7 +5,9 @@ import { z } from 'zod';
 import type { ResumeProfile, ResumeStrategy } from '../resume/resume.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { metered } from '../usage/usage';
-import { factsOf, factsText } from './facts';
+import { StorageService } from '../documents/storage.service';
+import { Facts, factsOf, factsText } from './facts';
+import { completeCv, Cv, cvSchema, READ_RESUME, readCv } from './read';
 import {
   COMPARE,
   compareSchema,
@@ -50,20 +52,38 @@ async function ask<T extends z.ZodObject>(
   return once().catch(once); // a dropped call or a cut answer: once more
 }
 
+const FACTS_VERSION = 1; // bump when the reading changes: saved ones are made again
+
+type Made = Tailored & {
+  post: Post | null;
+  cv: UploadedCv | null; // null: the profile was the source
+};
+interface UploadedCv {
+  id: string;
+  name: string | null;
+  storage_key: string;
+  page_count: number | null;
+}
+
 const AI: Ai = {
   write: (p) => ask('write', WRITER, WRITE, draftSchema, p, 0.2),
   review: (p) => ask('review', WRITER, REVIEW, reviewSchema, p),
   compare: (p) => ask('compare', WRITER, COMPARE, compareSchema, p),
 };
 
-/** Resume engine 3 (RESUME_ENGINE=template2): the seeker's Plato profile, tailored to one post and checked. */
+/** Resume engine 3 (RESUME_ENGINE=template2): the seeker's CV, completed by their profile, tailored to one post and checked. */
 @Injectable()
 export class CvTemplate2Service {
   private readonly logger = new Logger(CvTemplate2Service.name);
   // ponytail: in memory, per server process; a table when many seekers apply to one post
   private readonly posts = new Map<string, Promise<Post>>();
 
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly reading = new Map<string, Promise<Cv | null>>(); // five jobs at once read the CV once
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+  ) {}
 
   /** Nothing is written for a job that closed, or that is not the one it was asked for any more. */
   private async stillOpen(job: { id?: string; description: string }) {
@@ -101,16 +121,88 @@ export class CvTemplate2Service {
     return made;
   }
 
+  /** The CV's facts: saved with the upload, for every job after the first. */
+  private async readOnce(
+    id: string,
+    text: string,
+    saved: unknown,
+  ): Promise<Cv | null> {
+    const hash = createHash('sha256').update(text).digest('hex');
+    const have = saved as { v?: number; hash?: string; cv?: Cv | null } | null;
+    if (
+      have?.v === FACTS_VERSION &&
+      have.hash === hash &&
+      have.cv !== undefined
+    )
+      return have.cv;
+    const { cv, log } = await readCv(text, (p) =>
+      ask('read_resume', WRITER, READ_RESUME, cvSchema, p),
+    );
+    this.logger.log(
+      `template2: CV ${cv ? 'read' : 'not read, the profile is used'} (${log.join(' | ') || 'clean'})`,
+    );
+    // a dropped call is tried again next time; a CV that does not read is not paid for twice
+    if (cv || !log.some((l) => l.includes('AI_FAILED')))
+      await this.prisma.jobSeekerDocument.updateMany({
+        where: { id }, // the hash tells a CV replaced meanwhile
+        data: { resume_facts: { v: FACTS_VERSION, hash, cv } },
+      });
+    return cv;
+  }
+
+  /** What the resume may say: the newest uploaded CV, completed by the profile; the profile alone when none reads. */
+  private async source(
+    seekerId: string,
+    profile: ResumeProfile,
+    confirmed: string[],
+  ): Promise<{ facts: Facts; cv: UploadedCv | null }> {
+    const doc = await this.prisma.jobSeekerDocument.findFirst({
+      where: { job_seeker_id: seekerId, type: 'CV_RESUME', status: 'READY' },
+      orderBy: { created_at: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        storage_key: true,
+        page_count: true,
+        extracted_text: true,
+        resume_facts: true,
+      },
+    });
+    const text = doc?.extracted_text?.trim().slice(0, 60_000);
+    if (!doc || !text) return { facts: factsOf(profile, confirmed), cv: null };
+    const key = `${doc.id}:${text.length}`;
+    const run =
+      this.reading.get(key) ??
+      this.readOnce(doc.id, text, doc.resume_facts).finally(() =>
+        this.reading.delete(key),
+      );
+    this.reading.set(key, run);
+    const cv = await run;
+    return cv
+      ? { facts: completeCv(cv, text, profile, confirmed), cv: doc }
+      : { facts: factsOf(profile, confirmed), cv: null };
+  }
+
+  /** The uploaded file itself, for when no rewrite was better. Only a PDF: every resume we keep and send is one. */
+  async originalFile(cv: UploadedCv | null): Promise<Buffer | null> {
+    if (!cv) return null;
+    const file = await this.storage
+      .getObjectBuffer(cv.storage_key)
+      .catch(() => null);
+    return file?.subarray(0, 5).toString() === '%PDF-' ? file : null;
+  }
+
   async write(
+    seekerId: string,
     profile: ResumeProfile,
     strategy: ResumeStrategy,
     job: { id?: string; title: string; company: string; description: string },
     confirmed: string[] = [],
-  ): Promise<Tailored & { post: Post | null }> {
+  ): Promise<Made> {
     await this.stillOpen(job);
-    const facts = factsOf(profile, confirmed);
+    const { facts, cv } = await this.source(seekerId, profile, confirmed);
     const owner = { profile, strategy, now: new Date() };
-    const original = (why: string): Tailored & { post: Post | null } => {
+    const original = (why: string): Made => {
       this.logger.warn(`template2: original (${why})`);
       const doc = buildDoc(facts, null, owner);
       return {
@@ -120,6 +212,7 @@ export class CvTemplate2Service {
         tries: 0,
         log: [why],
         post: null,
+        cv,
       };
     };
     // ponytail: tells Arabic from Latin script only, the two of our countries
@@ -133,8 +226,8 @@ export class CvTemplate2Service {
     }
     const made = await tailor(facts, post, owner, AI);
     this.logger.log(
-      `template2: ${made.kind} after ${made.tries} (${made.log.join(' | ') || 'clean'})`,
+      `template2: ${made.kind} from the ${cv ? 'CV' : 'profile'} after ${made.tries} (${made.log.join(' | ') || 'clean'})`,
     );
-    return { ...made, post };
+    return { ...made, post, cv };
   }
 }

@@ -95,12 +95,14 @@ export function resumeHtml(d: ResumeDoc): string {
             .join(' | ')}</div>`
         : ''
     }</div>${list(bullets)}`;
+  const place = (name: string, where?: string | null) =>
+    [name, where].filter(Boolean).join(', ');
   const dates = (e: { start: string | null; end: string | null }) =>
     stacked
       ? // what the profile says and no more: no date saved, no date shown
         [
           fullMonth(e.start, d.rtl),
-          e.end
+          e.end !== null
             ? fullMonth(e.end, d.rtl)
             : e.start && (d.rtl ? 'حتى الآن' : 'Present'),
         ]
@@ -127,7 +129,7 @@ export function resumeHtml(d: ResumeDoc): string {
     experience: d.experiences
       .map((e) =>
         stacked
-          ? entry(e.title, [e.company, dates(e)], e.bullets)
+          ? entry(e.title, [place(e.company, e.location), dates(e)], e.bullets)
           : `<div class="row"><span><b>${esc(e.title)}</b>, ${esc(e.company)}</span><span>${dates(e)}</span></div>${list(e.bullets)}`,
       )
       .join(''),
@@ -143,8 +145,8 @@ export function resumeHtml(d: ResumeDoc): string {
         stacked
           ? entry(
               [e.degree, e.field].filter(Boolean).join(', '),
-              [e.institution, fullMonth(e.end, d.rtl)],
-              [],
+              [place(e.institution, e.location), fullMonth(e.end, d.rtl)],
+              e.details ?? [],
             )
           : `<div class="row"><span><b>${esc(e.degree)}${e.field ? `, ${esc(e.field)}` : ''}</b>, ${esc(e.institution)}</span><span>${month(e.end)}</span></div>`,
       )

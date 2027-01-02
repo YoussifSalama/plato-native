@@ -69,7 +69,10 @@ const written = (facts: Facts, src: string, name: string) => {
   );
 };
 const heldTitle = (facts: Facts) =>
-  [facts.title, ...facts.roles.map((r) => r.title)].filter(Boolean);
+  [
+    facts.title,
+    ...facts.roles.flatMap((r) => r.titles.map((t) => t.title)),
+  ].filter(Boolean);
 const titleWords = (t: string) =>
   t
     .toLowerCase()
@@ -162,7 +165,7 @@ export function checkDraft(d: Draft, facts: Facts, post: Post): Problem[] {
       if (u.bullets.length)
         add(
           'UNIT_LOST',
-          `${u.id} (${'name' in u ? u.name : `${u.title}, ${u.company}`}) has no bullets. Keep its work: ${u.bullets.map((b) => b.id).join(', ')}.`,
+          `${u.id} (${'name' in u ? u.name : `${u.titles[0].title}, ${u.company}`}) has no bullets. Keep its work: ${u.bullets.map((b) => b.id).join(', ')}.`,
         );
       continue;
     }
@@ -369,15 +372,17 @@ export function checkDraft(d: Draft, facts: Facts, post: Post): Problem[] {
 const inCertOrLanguage = (facts: Facts, name: string) =>
   [
     ...facts.certifications,
-    ...facts.languages,
+    ...facts.languages.map((l) => l.name),
     // a degree has its own section
-    ...facts.education.flatMap((e) => [e.degree, e.field ?? '']),
+    ...facts.education.map((e) => e.degree),
   ].some((c) => inSource(c, name)) || /\bdegree\b/i.test(name);
+
+const hasDate = (r: Role) => r.titles.some((t) => t.start);
 
 function summaryProblems(d: Draft, facts: Facts, post: Post): Problem[] {
   const out: Problem[] = [];
   const s = d.summary;
-  const dated = facts.roles.some((r) => r.start);
+  const dated = facts.roles.some(hasDate);
   // "35% in 2 years" is a result of theirs when a bullet says it; any other number of years is the model's own count
   const theirs = unitsOf(facts)
     .flatMap((u) => u.bullets.map((b) => b.text))
@@ -402,7 +407,7 @@ function summaryProblems(d: Draft, facts: Facts, post: Post): Problem[] {
   if (
     dated &&
     !d.experience_from.some((id) =>
-      facts.roles.some((r) => r.id === id && r.start),
+      facts.roles.some((r) => r.id === id && hasDate(r)),
     )
   )
     out.push({

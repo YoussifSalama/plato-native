@@ -227,6 +227,7 @@ describe('DocumentsController: replacing a document', () => {
         extracted_text: 'new text',
         processing_error: null,
         apply_json: null,
+        resume_facts: null,
       }),
     );
     expect(storage.delete).toHaveBeenCalledWith('old-key');

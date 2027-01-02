@@ -12,7 +12,7 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
 export function resumeChanges(
   profile: Pick<ResumeProfile, 'summary' | 'skills' | 'experiences'>,
-  doc: Pick<ResumeDoc, 'summary' | 'experiences'>,
+  doc: Pick<ResumeDoc, 'summary' | 'experiences' | 'skillGroups'>,
   ats: { matched: string[] } | null,
 ): ResumeChange[] {
   const out: ResumeChange[] = [];
@@ -28,6 +28,7 @@ export function resumeChanges(
   if (
     first &&
     was &&
+    !doc.skillGroups && // template2 keeps the CV's own order: nothing was moved
     (norm(first.company) !== norm(was.company) ||
       norm(first.title) !== norm(was.title))
   )

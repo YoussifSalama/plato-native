@@ -1,18 +1,23 @@
 import { allowedForms, compactKey } from './words';
 import type { ResumeProfile } from '../resume/resume.types';
 
-// What the engine may say, all of it from the seeker's Plato profile (owner, 2 Jan 2027: never from the uploaded
-// file). Code copies these; the model only orders and words the bullets, and names the ids it used.
+// What the engine may say: the uploaded CV, completed by the Plato profile (read.ts), or the profile alone when there is
+// no CV it can read. Code copies these; the model only orders and words the bullets, and names the ids it used.
 export interface FactBullet {
   id: string;
   text: string;
 }
 export interface Role {
   id: string;
-  title: string;
   company: string;
-  start: string | null;
-  end: string | null; // null = current
+  location: string;
+  // newest first; two titles that share one list of work are one role
+  titles: {
+    title: string;
+    start: string | null;
+    end: string | null; // null = current, '' = not said
+    labels: string[]; // Part-time, Freelance, Internship...
+  }[];
   tools: string[];
   bullets: FactBullet[];
 }
@@ -27,12 +32,26 @@ export interface Project {
 export interface Facts {
   title: string; // their current title
   summary: string;
+  contact: {
+    name: string;
+    phones: string[];
+    email: string;
+    location: string;
+    links: string[];
+    extra: string[];
+  };
   roles: Role[];
   projects: Project[];
   skills: string[];
-  education: ResumeProfile['educations'];
+  education: {
+    degree: string;
+    school: string;
+    location: string;
+    date: string;
+    details: string[];
+  }[];
   certifications: string[];
-  languages: string[];
+  languages: { name: string; level: string }[];
   names: string[]; // clients, products and brands named inside the bullets
 }
 
@@ -82,6 +101,8 @@ export function namesIn(texts: string[], known: string[]): string[] {
   return [...found.values()];
 }
 
+/** The profile's results saved with no job or project of their own. */
+export const REST = 'Key achievements';
 const same = (a: string, b: string) => compactKey(a) === compactKey(b);
 const uniq = (list: string[]) =>
   list
@@ -102,26 +123,34 @@ export function factsOf(p: ResumeProfile, confirmed: string[] = []): Facts {
   const number = (unit: string, texts: string[]) =>
     uniq(texts).map((text, i) => ({ id: `${unit}.${i + 1}`, text }));
 
-  const roles = p.experiences.map((e, i): Role => {
+  // Two titles at one company saved with the same description are one role.
+  const jobs: ResumeProfile['experiences'][] = [];
+  for (const e of p.experiences) {
+    const one = jobs.find(
+      ([x]) =>
+        same(x.company, e.company) &&
+        !!e.description?.trim() &&
+        x.description === e.description,
+    );
+    if (one) one.push(e);
+    else jobs.push([e]);
+  }
+  const roles = jobs.map((titles, i): Role => {
     const id = `r${i + 1}`;
-    // Two titles at one company saved with the same description: the work is listed once, under the earlier title.
-    const again = p.experiences
-      .slice(i + 1)
-      .some(
-        (x) =>
-          same(x.company, e.company) &&
-          !!e.description?.trim() &&
-          x.description === e.description,
-      );
+    const e = titles[0];
     return {
       id,
-      title: e.title,
       company: e.company,
-      start: e.start,
-      end: e.end,
-      tools: e.technologies,
+      location: '',
+      titles: titles.map(({ title, start, end }) => ({
+        title,
+        start,
+        end,
+        labels: [],
+      })),
+      tools: [...new Set(titles.flatMap((x) => x.technologies))],
       bullets: number(id, [
-        ...(again ? [] : bulletsOf(e.description)),
+        ...bulletsOf(e.description),
         ...extra(
           (a) => !a.projectName && !!a.company && same(a.company, e.company),
         ),
@@ -148,7 +177,7 @@ export function factsOf(p: ResumeProfile, confirmed: string[] = []): Facts {
   if (rest.length)
     projects.push({
       id: `p${projects.length + 1}`,
-      name: 'Key achievements',
+      name: REST,
       label: null,
       tools: [],
       link: null,
@@ -164,18 +193,35 @@ export function factsOf(p: ResumeProfile, confirmed: string[] = []): Facts {
   ]);
   const units = [...roles, ...projects];
   return {
-    title: p.headline || roles[0]?.title || '',
+    title: p.headline || roles[0]?.titles[0].title || '',
     summary: p.summary,
+    contact: {
+      name: p.fullName,
+      phones: [p.phone].filter(Boolean),
+      email: p.email,
+      location: p.location,
+      links: [p.links.linkedin, p.links.github, p.links.portfolio].filter(
+        (x): x is string => !!x,
+      ),
+      extra: [],
+    },
     roles,
     projects,
     skills,
-    education: p.educations,
+    education: p.educations.map((e) => ({
+      degree: [e.degree, e.field].filter(Boolean).join(', '),
+      school: e.institution,
+      location: '',
+      date: e.end ?? '',
+      details: [],
+    })),
     certifications: p.certifications.map((c) =>
       [c.name, c.issuer].filter(Boolean).join(', '),
     ),
-    languages: p.languages.map((l) =>
-      l.proficiency ? `${l.language} (${l.proficiency})` : l.language,
-    ),
+    languages: p.languages.map((l) => ({
+      name: l.language,
+      level: l.proficiency ?? '',
+    })),
     names: namesIn(
       units.flatMap((u) => u.bullets.map((b) => b.text)),
       [...skills, ...units.flatMap((u) => u.tools)],
@@ -190,7 +236,7 @@ export const factsText = (f: Facts) =>
     f.summary,
     ...f.skills,
     ...f.roles.flatMap((r) => [
-      r.title,
+      ...r.titles.map((t) => t.title),
       r.company,
       ...r.tools,
       ...r.bullets.map((b) => b.text),
@@ -201,9 +247,9 @@ export const factsText = (f: Facts) =>
       ...p.tools,
       ...p.bullets.map((b) => b.text),
     ]),
-    ...f.education.flatMap((e) => [e.degree, e.field ?? '', e.institution]),
+    ...f.education.flatMap((e) => [e.degree, e.school, ...e.details]),
     ...f.certifications,
-    ...f.languages,
+    ...f.languages.map((l) => `${l.name} ${l.level}`),
   ].join('\n');
 
 const monthIndex = (d: string | null, now: Date) => {
@@ -215,8 +261,12 @@ const monthIndex = (d: string | null, now: Date) => {
 /** Months worked in these roles, overlapping jobs counted once. */
 export function monthsIn(roles: Role[], now: Date): number {
   const spans = roles
-    .filter((r) => r.start)
-    .map((r) => [monthIndex(r.start, now), monthIndex(r.end, now)])
+    .flatMap((r) => r.titles)
+    .filter((t) => t.start)
+    .map((t) => [
+      monthIndex(t.start, now),
+      monthIndex(t.end === '' ? t.start : t.end, now), // an end the CV does not say adds nothing
+    ])
     .filter(([a, b]) => b >= a)
     .sort((a, b) => a[0] - b[0]);
   let total = 0;
@@ -234,7 +284,8 @@ export function experiencePhrase(
   arabic = false,
 ): string | null {
   const starts = roles
-    .map((r) => r.start?.slice(0, 4))
+    .flatMap((r) => r.titles)
+    .map((t) => t.start?.slice(0, 4))
     .filter((y): y is string => !!y);
   if (!starts.length) return null;
   const years = Math.floor(monthsIn(roles, now) / 12);

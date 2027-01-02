@@ -359,7 +359,16 @@ it('RESUME_ENGINE=template2: the profile tailored, in groups, with a score; the 
       post,
     });
   try {
-    const e = engine({}, jd, CV, {}, { write });
+    const e = engine(
+      {},
+      jd,
+      CV,
+      {},
+      {
+        write,
+        originalFile: () => Promise.resolve(Buffer.from('uploaded')),
+      },
+    );
     // the PDF of this suite is a stand-in: say it read back
     jest
       .spyOn(e, 'render')
@@ -374,6 +383,7 @@ it('RESUME_ENGINE=template2: the profile tailored, in groups, with a score; the 
     expect(r.doc.headline).toBe('Full Stack Developer');
     const kept = await built(e);
     expect(kept.doc.headline).toBe('Developer');
+    expect([r.pdf, kept.pdf].map(String)).toEqual(['x', 'uploaded']);
     expect(kept.strategy.reasons.join(' ')).toContain('Your own wording');
   } finally {
     delete process.env.RESUME_ENGINE;

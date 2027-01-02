@@ -20,7 +20,7 @@ export interface Ai {
 export interface Tailored {
   kind: 'tailored' | 'original';
   doc: ResumeDoc;
-  original: ResumeDoc; // the profile as it is, for when the PDF of `doc` does not read back
+  original: ResumeDoc; // the facts as they are, for when the PDF of `doc` does not read back
   tries: number;
   bridges?: string[]; // "AWS is transferable to GCP": names a skill they do not have, so never scored as one
   log: string[]; // per try: the problem codes that sent it back
@@ -57,7 +57,19 @@ const yearsOf = (facts: Facts, draft: Draft | null, now: Date) => {
   );
 };
 
-/** The document: every fact copied from the profile by code, the wording from the draft. No draft: the profile as it is. */
+// "AI Integration Engineer (Part-time)"; Remote with no city is where the job was.
+const titled = (title: string, labels: string[]) => {
+  const more = labels.filter(
+    (l) =>
+      l.trim() &&
+      !/^(on-?site|hybrid)$/i.test(l.trim()) && // where they sat, not what the job was
+      !title.toLowerCase().includes(l.toLowerCase()),
+  );
+  return more.length ? `${title} (${more.join(', ')})` : title;
+};
+const isRemote = (l: string) => /^remote(ly)?$/i.test(l.trim());
+
+/** The document: every fact copied by code, the wording from the draft. No draft: the facts as they are. */
 export function buildDoc(
   facts: Facts,
   draft: Draft | null,
@@ -77,16 +89,15 @@ export function buildDoc(
         .filter((g) => g.skills.length)
     : [];
   const doc: ResumeDoc = {
-    name: p.fullName,
+    name: facts.contact.name,
     headline: draft?.headline ?? facts.title,
     contact: [
-      p.location,
-      p.phone,
-      p.email,
-      p.links.linkedin,
-      p.links.github,
-      p.links.portfolio,
-    ].filter((x): x is string => !!x),
+      facts.contact.location,
+      ...facts.contact.phones,
+      facts.contact.email,
+      ...facts.contact.links,
+      ...facts.contact.extra,
+    ].filter(Boolean),
     nationality: strategy.nationality ? p.nationality : null,
     sections: [],
     summary: (draft?.summary ?? facts.summary)
@@ -101,13 +112,24 @@ export function buildDoc(
       .filter((e) => e.level === 'LEARNING')
       .map((e) => e.skill)
       .filter((s) => !facts.skills.includes(s)),
-    experiences: facts.roles.map((r) => ({
-      title: r.title,
-      company: r.company,
-      start: r.start,
-      end: r.end,
-      bullets: bullets(r.id, r.bullets),
-    })),
+    // two titles with one list of work: the work is under the earlier one
+    experiences: facts.roles.flatMap((r) =>
+      r.titles.map((t, i) => {
+        const location =
+          r.location || (t.labels.some(isRemote) ? 'Remote' : null);
+        return {
+          title: titled(
+            t.title,
+            t.labels.filter((l) => !(isRemote(l) && /remote/i.test(location!))),
+          ),
+          company: r.company,
+          location,
+          start: t.start,
+          end: t.end,
+          bullets: i === r.titles.length - 1 ? bullets(r.id, r.bullets) : [],
+        };
+      }),
+    ),
     projects: facts.projects.map((x) => ({
       name: x.name,
       role: x.label,
@@ -115,9 +137,22 @@ export function buildDoc(
       tools: x.tools,
       bullets: bullets(x.id, x.bullets),
     })),
-    educations: p.educations,
-    certifications: p.certifications,
-    languages: p.languages,
+    educations: facts.education.map((e) => ({
+      institution: e.school,
+      degree: e.degree,
+      field: null,
+      end: e.date || null,
+      location: e.location || null,
+      details: e.details,
+    })),
+    certifications: facts.certifications.map((name) => ({
+      name,
+      issuer: null,
+    })),
+    languages: facts.languages.map((l) => ({
+      language: l.name,
+      proficiency: l.level || null,
+    })),
     template: strategy.template,
     compact: false,
     rtl: isArabic(factsText(facts)),
@@ -144,7 +179,9 @@ export const docText = (d: ResumeDoc, now?: Date) => {
     ? `Present (${now.toISOString().slice(0, 7)})`
     : 'Present';
   const dates = (s: string | null, e: string | null) =>
-    `${s?.slice(0, 7) ?? ''} - ${e?.slice(0, 7) ?? present}`;
+    [s?.slice(0, 7), e === null ? s && present : e.slice(0, 7)]
+      .filter(Boolean)
+      .join(' - ');
   const list = (b: string[]) => b.map((x) => `- ${x}`);
   const parts: Record<SectionKey, string[]> = {
     summary: [d.summary],
@@ -152,18 +189,19 @@ export const docText = (d: ResumeDoc, now?: Date) => {
       ? d.skillGroups.map((g) => `${g.name}: ${g.skills.join(', ')}`)
       : [d.skills.join(', ')],
     experience: d.experiences.flatMap((e) => [
-      `${e.title}, ${e.company} | ${dates(e.start, e.end)}`,
+      `${[e.title, e.company, e.location].filter(Boolean).join(', ')} | ${dates(e.start, e.end)}`,
       ...list(e.bullets),
     ]),
     projects: d.projects.flatMap((x) => [
       [x.name, x.role, x.tools?.join(', ')].filter(Boolean).join(' | '),
       ...list(x.bullets),
     ]),
-    education: d.educations.map((e) =>
-      [e.degree, e.field, e.institution, e.end?.slice(0, 7)]
+    education: d.educations.flatMap((e) => [
+      [e.degree, e.field, e.institution, e.location, e.end?.slice(0, 7)]
         .filter(Boolean)
         .join(', '),
-    ),
+      ...list(e.details ?? []),
+    ]),
     certifications: d.certifications.map((c) =>
       [c.name, c.issuer].filter(Boolean).join(', '),
     ),
@@ -182,7 +220,7 @@ const block = (name: string, body: unknown) =>
 
 /**
  * Steps 3 to 7 of the guide: write, check, build, review, compare. Any problem goes back to the writer, 4 tries in all;
- * then the profile as it is. So does an AI call that failed twice.
+ * then the original. So does an AI call that failed twice.
  */
 export async function tailor(
   facts: Facts,
@@ -209,7 +247,8 @@ export async function tailor(
     try {
       const draft: Draft = await ai.write(
         [
-          block('FACTS', facts),
+          // code copies the name and contact details: the writer never sees them
+          block('FACTS', { ...facts, contact: undefined }),
           block('JOB', post),
           block(
             'PROBLEMS',

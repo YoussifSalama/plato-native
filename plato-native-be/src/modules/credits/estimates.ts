@@ -78,6 +78,7 @@ const ENGINE_RESUME: Record<string, { parts: Part[]; fallback: number }> = {
       ['template2.review', 2],
       ['template2.compare', 1],
       ['template2.read_post', 1, 'optional'],
+      ['template2.read_resume', 1, 'optional'],
     ],
     fallback: 15,
   },

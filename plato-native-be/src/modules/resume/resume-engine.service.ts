@@ -167,7 +167,7 @@ export class ResumeEngine {
     strategy: ResumeStrategy,
     confirmed: string[],
   ): Promise<BuildResult> {
-    // RESUME_ENGINE=template: the manager's-template engine (cv-template); template2: the profile tailored and checked
+    // RESUME_ENGINE=template: the manager's-template engine (cv-template); template2: the CV tailored and checked
     // (cv-template2); anything else: resume-v2.
     if (process.env.RESUME_ENGINE === 'template2' && input.jobDescription)
       return this.writeTemplate2(input, p, strategy, confirmed);
@@ -386,6 +386,7 @@ export class ResumeEngine {
     confirmed: string[],
   ): Promise<BuildResult> {
     const made = await this.template2.write(
+      input.jobSeekerId,
       p,
       strategy,
       {
@@ -403,12 +404,13 @@ export class ResumeEngine {
     if (drawn.pages <= 2) maxPages = 2;
     else if (
       made.kind === 'tailored' &&
-      (await this.render(made.original, { maxPages })).pages <= 2
+      (made.cv?.page_count ??
+        (await this.render(made.original, { maxPages })).pages) <= 2
     ) {
       maxPages = 2;
       drawn = await this.render(doc, { maxPages });
     }
-    // An employer's system must read the page back; when it cannot, the profile's own wording goes instead.
+    // An employer's system must read the page back; when it cannot, the original goes instead.
     if (
       made.kind === 'tailored' &&
       drawn.checks.some((c) => c.name.startsWith('parse_') && !c.ok)
@@ -417,6 +419,9 @@ export class ResumeEngine {
       doc = made.original;
       drawn = await this.render(doc, { maxPages: ANY_LENGTH });
     }
+    // No rewrite was better: the file they uploaded goes, unchanged.
+    const file =
+      doc === made.original ? await this.template2.originalFile(made.cv) : null;
     const { post } = made;
     const unbridged = (s: string) =>
       (made.bridges ?? []).reduce(
@@ -435,7 +440,7 @@ export class ResumeEngine {
       (post?.skills ?? []).filter((s) => s.must === must).map((s) => s.name);
     return {
       status: 'built',
-      pdf: drawn.pdf,
+      pdf: file ?? drawn.pdf,
       doc,
       // no draft was clearly better: say so, in the reasons the seeker reads
       strategy:
@@ -450,7 +455,7 @@ export class ResumeEngine {
             }
           : { ...strategy, maxPages },
       checks: [
-        ...drawn.checks,
+        ...(file ? [] : drawn.checks), // they are about our drawing, not the uploaded file
         { name: 'claims_gate', ok: true, detail: 'template2' },
       ],
       ats:

@@ -1952,6 +1952,8 @@ model JobSeekerDocument {
   extracted_text   String?
   // The CV as JSON for the extension's apply brain (src/modules/extension/v3/cv-facts.ts): { v, json }, made once per upload
   apply_json       Json?
+  // The CV as the resume engine's FACTS (src/modules/cv-template2/read.ts): { v, hash, cv }, made once per upload
+  resume_facts     Json?
   processing_error String?
   // PDF pages, read with the text ("Read · 2 pages" on onboarding); null for Word and images.
   page_count       Int?

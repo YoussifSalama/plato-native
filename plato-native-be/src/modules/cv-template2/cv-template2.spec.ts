@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ResumeProfile, ResumeStrategy } from '../resume/resume.types';
 import { verifyParsedText } from '../resume/resume-checks';
 import { resumeHtml } from '../resume/resume-render';
@@ -5,10 +6,12 @@ import { checkDraft } from './check';
 import { bulletsOf, experiencePhrase, factsOf } from './facts';
 import type { Draft, Post } from './prompts';
 import { numbersIn } from './words';
+import { checkRead, completeCv, Cv, readCv } from './read';
 import { Ai, buildDoc, docText, tailor, TRIES } from './tailor';
 import { CvTemplate2Service } from './cv-template2.service';
 
 jest.mock('playwright-core', () => ({ chromium: {} }));
+jest.mock('../documents/storage.service', () => ({ StorageService: class {} }));
 
 const profile = {
   fullName: 'Sara Nabil',
@@ -230,13 +233,17 @@ it('a job in another language keeps the original; a closed or changed job is ref
     description: 'مطلوب محاسب',
   };
   const service = (row: object | null) =>
-    new CvTemplate2Service({
-      job: { findUnique: () => Promise.resolve(row) },
-    } as never);
+    new CvTemplate2Service(
+      {
+        job: { findUnique: () => Promise.resolve(row) },
+        jobSeekerDocument: { findFirst: () => Promise.resolve(null) },
+      } as never,
+      {} as never,
+    );
   const r = await service({
     expired_at: null,
     description: job.description,
-  }).write(profile, owner.strategy, job);
+  }).write('s', profile, owner.strategy, job);
   expect([r.kind, r.post, r.log]).toEqual([
     'original',
     null,
@@ -244,6 +251,7 @@ it('a job in another language keeps the original; a closed or changed job is ref
   ]);
   await expect(
     service({ expired_at: new Date(), description: job.description }).write(
+      's',
       profile,
       owner.strategy,
       job,
@@ -251,6 +259,7 @@ it('a job in another language keeps the original; a closed or changed job is ref
   ).rejects.toThrow('closed');
   await expect(
     service({ expired_at: null, description: 'another' }).write(
+      's',
       profile,
       owner.strategy,
       job,
@@ -259,35 +268,19 @@ it('a job in another language keeps the original; a closed or changed job is ref
 });
 
 it('the layout of the guide: full months, links, stacked education; Arabic right to left', () => {
-  const doc = buildDoc(
-    factsOf({
-      ...profile,
-      educations: [
-        {
-          institution: 'Cairo University',
-          degree: 'BSc',
-          field: 'Accounting',
-          end: '2018-07',
-        },
-      ],
-    }),
-    good,
-    {
-      ...owner,
-      profile: {
-        ...profile,
-        links: { linkedin: 'linkedin.com/in/sara' },
-        educations: [
-          {
-            institution: 'Cairo University',
-            degree: 'BSc',
-            field: 'Accounting',
-            end: '2018-07',
-          },
-        ],
+  const full = {
+    ...profile,
+    links: { linkedin: 'linkedin.com/in/sara' },
+    educations: [
+      {
+        institution: 'Cairo University',
+        degree: 'BSc',
+        field: 'Accounting',
+        end: '2018-07',
       },
-    },
-  );
+    ],
+  };
+  const doc = buildDoc(factsOf(full), good, { ...owner, profile: full });
   const html = resumeHtml(doc);
   expect(html).toContain('Nile Stores | January 2021 - Present');
   expect(html).toContain(
@@ -361,4 +354,181 @@ it('an Arabic PDF is checked by its letters: headings in order, and nothing miss
   expect(ok([name, skills, work])).toBe(true);
   expect(ok([name, work, skills])).toBe(false);
   expect(ok([skills, work])).toBe(false);
+});
+
+// ---- the uploaded CV ----
+const TEXT = `SARA NABIL
+Cairo, Egypt | +20 100 555 1234 | sara.cv@example.com | LinkedIn
+EXPERIENCE
+Senior Accountant
+Accountant (Part-time)
+Nile Stores, Giza, Egypt | Jan 2021 - Present
+- Closed monthly accounts for 12 branches in SAP
+- Prepared VAT returns for Carrefour worth 450 invoices a month
+EDUCATION
+BSc Accounting, Cairo University, 2018
+- Grade: Very Good
+SKILLS
+SAP, VAT
+LANGUAGES
+English`;
+const cv: Cv = {
+  summary: '',
+  contact: {
+    name: 'SARA NABIL',
+    phones: ['+20 100 555 1234'],
+    email: 'sara.cv@example.com',
+    location: 'Cairo, Egypt',
+    links: ['LinkedIn'],
+    extra: [],
+  },
+  roles: [
+    {
+      id: 'r1',
+      company: 'Nile Stores',
+      location: 'Giza, Egypt',
+      tools: [],
+      titles: [
+        {
+          title: 'Senior Accountant',
+          start: '2021-01',
+          end: null,
+          labels: [],
+        },
+        {
+          title: 'Accountant',
+          start: '2021-01',
+          end: '',
+          labels: ['Part-time'],
+        },
+      ],
+      bullets: [
+        { id: 'r1.1', text: 'Closed monthly accounts for 12 branches in SAP' },
+        {
+          id: 'r1.2',
+          text: 'Prepared VAT returns for Carrefour worth 450 invoices a month',
+        },
+      ],
+    },
+  ],
+  projects: [],
+  education: [
+    {
+      id: 'e1',
+      degree: 'BSc Accounting',
+      school: 'Cairo University',
+      location: '',
+      date: '2018',
+      details: ['Grade: Very Good'],
+    },
+  ],
+  certifications: [],
+  languages: [{ name: 'English', level: '' }],
+  skills: ['SAP', 'VAT'],
+  names: ['Carrefour'],
+};
+
+it('the CV read into facts: all of it passes; a lost line, an invented skill or the account email does not', async () => {
+  expect(checkRead(cv, TEXT)).toMatchObject({ problems: [], ok: true });
+  const hobbies = `HOBBIES\nReading historical novels, chess and football 55\n${TEXT}\nREFERENCES\nAvailable from former managers upon request`;
+  expect(
+    checkRead(cv, hobbies.replace('SARA', 'PROFILE\nSARA')).problems,
+  ).toEqual([]);
+  const wrong: Cv = {
+    ...cv,
+    contact: { ...cv.contact, email: 'account@plato.com' },
+    skills: ['SAP', 'VAT', 'Oracle'],
+    roles: [{ ...cv.roles[0], bullets: [cv.roles[0].bullets[0]] }],
+  };
+  const r = checkRead(wrong, TEXT);
+  expect(r.problems.map((p) => p.code)).toEqual([
+    'FACTS_CONTACT',
+    'FACTS_INVENTED',
+    'FACTS_TEXT',
+    'FACTS_NUMBERS',
+  ]);
+  expect(r.ok).toBe(false);
+  const read = jest
+    .fn<Promise<Cv>, [string]>()
+    .mockResolvedValueOnce(wrong)
+    .mockResolvedValue(cv);
+  expect((await readCv(TEXT, read)).cv).toBe(cv);
+  expect(read.mock.calls[1][0]).toContain('Oracle');
+  expect((await readCv(TEXT, () => Promise.resolve(wrong))).cv).toBeNull();
+});
+
+it('the CV leads and the profile completes it: gaps filled, missing items added whole, one job never mixed', () => {
+  const onSite: Cv = {
+    ...cv,
+    roles: [
+      {
+        ...cv.roles[0],
+        titles: [
+          { ...cv.roles[0].titles[0], labels: ['On-site'] },
+          cv.roles[0].titles[1],
+        ],
+      },
+    ],
+  };
+  const f = completeCv(onSite, `${TEXT}, Agile/Scrum`, {
+    ...profile,
+    skills: [...profile.skills, 'Scrum'],
+    links: { linkedin: 'linkedin.com/in/sara' },
+    languages: [
+      { language: 'English', proficiency: 'Fluent' },
+      { language: 'Arabic', proficiency: 'Native' },
+    ],
+    educations: [
+      { institution: 'Cairo University', degree: 'BA', field: null, end: null },
+    ],
+  });
+  expect(f.contact).toMatchObject({
+    email: 'sara.cv@example.com',
+    links: ['linkedin.com/in/sara'],
+  });
+  expect(f.summary).toBe('Accountant for retail companies.');
+  expect(f.roles.map((r) => [r.id, r.company, r.bullets.length])).toEqual([
+    ['r1', 'Nile Stores', 2],
+    ['r2', 'Delta Foods', 1],
+  ]);
+  expect(f.roles[1].bullets[0].id).toBe('r2.1');
+  expect(f.skills).toEqual(['SAP', 'VAT', 'Excel']);
+  expect(f.education).toHaveLength(1);
+  expect(f.languages.map((l) => l.level)).toEqual(['Fluent', 'Native']);
+  const html = resumeHtml({
+    ...buildDoc(f, null, owner),
+    skillGroups: [],
+  });
+  expect(html).toContain(
+    '<b>Senior Accountant</b><div class="u">Nile Stores, Giza, Egypt | January 2021 - Present</div></div><div class="e"><b>Accountant (Part-time)</b><div class="u">Nile Stores, Giza, Egypt | January 2021</div>',
+  );
+  expect(html).toContain('<li>Grade: Very Good</li>');
+});
+
+it('a saved reading is used again, and the uploaded PDF is what "original" sends', async () => {
+  const saved = {
+    id: 'd',
+    name: 'cv.pdf',
+    storage_key: 'k',
+    page_count: 1,
+    extracted_text: TEXT,
+    resume_facts: {
+      v: 1,
+      hash: createHash('sha256').update(TEXT).digest('hex'),
+      cv,
+    },
+  };
+  const s = new CvTemplate2Service(
+    { jobSeekerDocument: { findFirst: () => Promise.resolve(saved) } } as never,
+    {
+      getObjectBuffer: () => Promise.resolve(Buffer.from('%PDF-1.7')),
+    } as never,
+  );
+  const r = await s.write('s', profile, owner.strategy, {
+    title: 'x',
+    company: 'x',
+    description: 'مطلوب محاسب',
+  });
+  expect(r.doc.contact).toContain('sara.cv@example.com');
+  expect((await s.originalFile(r.cv))?.toString()).toBe('%PDF-1.7');
 });

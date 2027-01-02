@@ -253,6 +253,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   'resume.write': 'Writing a resume',
   'cv_template.read_post': 'Writing a resume',
   'cv_template.write': 'Writing a resume',
+  'template2.read_resume': 'Writing a resume',
   'template2.read_post': 'Writing a resume',
   'template2.write': 'Writing a resume',
   'template2.review': 'Writing a resume',
